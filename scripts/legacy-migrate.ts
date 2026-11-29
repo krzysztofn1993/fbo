@@ -1,7 +1,9 @@
 // Moves the active accounts, all categories and all transactions of the old
 // version into the empty tables of the new one, once, marks the pairs of
-// possible duplicates among the transactions, and prints a summary of counts
-// only (no descriptions or amounts).
+// possible duplicates among the transactions, and prints a summary: the names
+// of the renamed and merged accounts, of the renamed, merged, labeled and
+// appended categories and any layout file warnings, and the transactions as
+// counts only (no descriptions or amounts).
 //
 // Needs DATABASE_URL (the new database), LEGACY_DATABASE_URL (a separate
 // database restored from the old version's dump) and

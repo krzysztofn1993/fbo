@@ -1,7 +1,7 @@
 // Prints the month totals of the database in DATABASE_URL as CSV on stdout:
 // income, expense and its subsets, net, and the classification completeness
 // per reporting view, month and currency, counted by the one month totals
-// query that the month overview page is to use as well. Reads only; writes
+// query that the month overview page uses as well. Reads only; writes
 // nothing. Nothing but the CSV goes to stdout, so the output can be compared
 // with `diff`.
 //

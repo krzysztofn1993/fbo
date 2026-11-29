@@ -4,9 +4,10 @@
 // Takes the database handle as a parameter and knows nothing about Next, so
 // the database tests can load it. Enum values stay the English identifiers and
 // amounts stay bigint in minor units; the pages translate and format them. The
-// classification state is derived from the parts by the one rule in
-// `classification-state.ts`, never read from a column. Imports only packages
-// and relative `.ts` paths.
+// list and the details derive the classification state from the parts by the
+// TypeScript rule in `classification-state.ts`, never read from a column; its
+// SQL counterpart, with a parity test, is in `classification-state-sql.ts`.
+// Imports only packages and relative `.ts` paths.
 
 import { asc, count, eq, inArray, or, sql } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";

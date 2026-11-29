@@ -150,11 +150,22 @@ const reportingViews = sql`(VALUES ${sql.join(
 const viewName = sql`reporting_views.view_name`;
 const viewOrder = sql`reporting_views.view_order`;
 
-const approved = sql`${classificationStates.state} = 'approved'`;
+/**
+ * A computed column of a subquery, qualified with the subquery's alias.
+ * Drizzle writes such a column bare, which would turn ambiguous as soon as a
+ * joined table had a column of the same name.
+ */
+function subqueryColumn(subquery: { _: { alias: string } }, column: SQL.Aliased): SQL {
+  return sql`${sql.identifier(subquery._.alias)}.${sql.identifier(column.fieldAlias)}`;
+}
+
+const state = subqueryColumn(classificationStates, classificationStates.state);
+const approved = sql`${state} = 'approved'`;
 
 /** Sum of a `part_totals` column over the approved transactions, as bigint. */
 function approvedSum(column: SQL.Aliased): SQL<bigint> {
-  return sql`coalesce(sum(${column}) FILTER (WHERE ${approved}), 0)::text`.mapWith(BigInt);
+  const qualified = subqueryColumn(partTotals, column);
+  return sql`coalesce(sum(${qualified}) FILTER (WHERE ${approved}), 0)::text`.mapWith(BigInt);
 }
 
 function countWhere(condition: SQL): SQL<number> {
@@ -189,8 +200,8 @@ export async function monthTotals(
         FILTER (WHERE NOT ${approved}), 0)::text`.mapWith(BigInt),
       transactionCount: sql`count(*)`.mapWith(Number),
       approvedCount: countWhere(approved),
-      needsReviewCount: countWhere(sql`${classificationStates.state} = 'needs_review'`),
-      unclassifiedCount: countWhere(sql`${classificationStates.state} = 'unclassified'`),
+      needsReviewCount: countWhere(sql`${state} = 'needs_review'`),
+      unclassifiedCount: countWhere(sql`${state} = 'unclassified'`),
     })
     .from(transactions)
     .innerJoin(accounts, eq(accounts.id, transactions.accountId))

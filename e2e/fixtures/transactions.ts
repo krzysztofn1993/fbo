@@ -57,7 +57,8 @@ const fillers: FixtureTransaction[] = Array.from({ length: FILLER_COUNT }, (_, i
   };
 });
 
-// All booked in March 2026, after every filler, so they are on the first page.
+// All booked in March or April 2026, after every filler, so they are on the
+// first page.
 const cases: FixtureTransaction[] = [
   {
     description: "Wypłata z etykietą",
@@ -147,6 +148,76 @@ const cases: FixtureTransaction[] = [
       { category: "Kategoria B / Podkategoria 1", amountMinor: -3000n, approved: true },
       { category: "Kategoria B / Podkategoria 2", amountMinor: -2000n, approved: true },
     ],
+  },
+  // For the month overview: approved income, a refund, business tax and
+  // savings, business transactions in PLN, an unclassified transaction and the
+  // month boundary.
+  {
+    description: "Pensja",
+    account: "bank 1",
+    bookingDate: "2026-03-04",
+    amountMinor: 800000n,
+    parts: [{ category: "Kategoria C / Podkategoria 3", amountMinor: 800000n, approved: true }],
+  },
+  {
+    description: "Zwrot za zakupy",
+    account: "Dom",
+    bookingDate: "2026-03-09",
+    amountMinor: 1200n,
+    parts: [{ category: "Kategoria B / Podkategoria 2", amountMinor: 1200n, approved: true }],
+  },
+  {
+    description: "Podatek firmowy",
+    account: "bank 1",
+    bookingDate: "2026-03-11",
+    amountMinor: -30000n,
+    reportingScopeOverride: "business",
+    parts: [
+      {
+        category: "Kategoria B / Podkategoria 1",
+        amountMinor: -30000n,
+        reportingClass: "business_tax",
+        approved: true,
+      },
+    ],
+  },
+  {
+    description: "Lokata",
+    account: "Dom",
+    bookingDate: "2026-03-13",
+    amountMinor: -40000n,
+    parts: [
+      {
+        category: "Kategoria B / Podkategoria 2",
+        amountMinor: -40000n,
+        reportingClass: "savings_investment",
+        approved: true,
+      },
+    ],
+  },
+  {
+    description: "Przychód firmowy",
+    account: "bank 1",
+    bookingDate: "2026-03-14",
+    amountMinor: 100000n,
+    reportingScopeOverride: "business",
+    parts: [{ category: "Kategoria C / Podkategoria 3", amountMinor: 100000n, approved: true }],
+  },
+  {
+    description: "Bez kategorii",
+    account: "Dom",
+    bookingDate: "2026-03-16",
+    amountMinor: -600n,
+    parts: [],
+  },
+  // Booked in April, though the operation was in March.
+  {
+    description: "Na przełomie miesięcy",
+    account: "bank 1",
+    bookingDate: "2026-04-01",
+    operationDate: "2026-03-31",
+    amountMinor: -2000n,
+    parts: [{ category: "Kategoria B / Podkategoria 2", amountMinor: -2000n, approved: true }],
   },
 ];
 

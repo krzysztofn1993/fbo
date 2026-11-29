@@ -4,7 +4,9 @@ import { Suspense } from "react";
 import { logout } from "@/lib/auth/actions";
 import { verifySession } from "@/lib/auth/dal";
 
-export default function Home() {
+import { MonthOverview } from "./month-overview";
+
+export default function Home({ searchParams }: PageProps<"/">) {
   return (
     <main className="flex flex-1 flex-col items-center bg-zinc-50 px-4 py-16 font-sans dark:bg-black">
       <div className="flex w-full max-w-3xl flex-col gap-6">
@@ -12,6 +14,10 @@ export default function Home() {
         {/* Everything that depends on the session stays inside this boundary. */}
         <Suspense fallback="Ładowanie…">
           <SessionPanel />
+        </Suspense>
+        {/* The overview reads the query string, the clock and the data at request time. */}
+        <Suspense fallback="Ładowanie…">
+          <MonthOverview searchParams={searchParams} />
         </Suspense>
       </div>
     </main>

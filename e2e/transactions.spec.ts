@@ -143,7 +143,7 @@ test("the next page shows the remaining transactions and the previous one goes b
   await expect(page).toHaveURL("/transactions?page=2");
   await expect(page.getByText("Strona 2 z 2")).toBeVisible();
   const secondPage = expectedOrder.slice(PAGE_SIZE);
-  expect(secondPage).toHaveLength(5);
+  expect(secondPage).toHaveLength(fixtureTransactions.length - PAGE_SIZE);
   await expect(bodyRows(page)).toHaveCount(secondPage.length);
   await expect(bodyRows(page).getByRole("link")).toHaveText(descriptions(secondPage));
   await expect(page.getByRole("link", { name: "Następna" })).toHaveCount(0);

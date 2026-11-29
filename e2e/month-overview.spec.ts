@@ -304,6 +304,34 @@ test("invalid parameters fall back to the defaults", async ({ page }) => {
   await page.goto("/?month=2026-13&currency=XYZ&scope=foo");
 
   await expectDefaultSelection(page);
+
+  // Years outside 1900–2999, just beyond the range and at the ends of four digits.
+  for (const month of ["1899-12", "3000-01", "0000-05", "9999-12"]) {
+    await page.goto(`/?month=${month}`);
+    await expectDefaultSelection(page);
+  }
+});
+
+test("the first and the last accepted month show with links to their neighbours", async ({
+  page,
+}) => {
+  await signIn(page);
+
+  await page.goto("/?month=1900-01&currency=PLN&scope=all");
+  await expect(text(page, "styczeń 1900, PLN, Łącznie")).toBeVisible();
+  await expect(text(page, EMPTY_MESSAGE)).toBeVisible();
+  await expect(overview(page).getByRole("link", { name: "Poprzedni miesiąc" })).toHaveAttribute(
+    "href",
+    "/?month=1899-12&currency=PLN&scope=all",
+  );
+
+  await page.goto("/?month=2999-12&currency=PLN&scope=all");
+  await expect(text(page, "grudzień 2999, PLN, Łącznie")).toBeVisible();
+  await expect(text(page, EMPTY_MESSAGE)).toBeVisible();
+  await expect(overview(page).getByRole("link", { name: "Następny miesiąc" })).toHaveAttribute(
+    "href",
+    "/?month=3000-01&currency=PLN&scope=all",
+  );
 });
 
 test("an attention item links to the transaction list", async ({ page }) => {

@@ -1,0 +1,66 @@
+import { describe, expect, it } from "vitest";
+
+import { addMonths, currentMonth, monthBounds, MonthSchema } from "@/lib/reporting/month";
+
+describe("MonthSchema", () => {
+  it("accepts YYYY-MM with a month from 01 to 12", () => {
+    for (const value of ["2026-01", "2026-09", "2026-10", "2026-12"]) {
+      expect(MonthSchema.parse(value)).toBe(value);
+    }
+  });
+
+  it("rejects a month out of range, an unpadded month, text and an empty string", () => {
+    for (const value of ["2026-13", "2026-00", "2026-1", "abc", "", "2026-03-01", " 2026-03"]) {
+      expect(MonthSchema.safeParse(value).success).toBe(false);
+    }
+  });
+});
+
+describe("currentMonth", () => {
+  it("takes the month in Europe/Warsaw, not in UTC", () => {
+    // 00:30 on 1 December in Warsaw (UTC+1).
+    expect(currentMonth(new Date("2026-11-30T23:30:00Z"))).toBe("2026-12");
+    expect(currentMonth(new Date("2026-11-30T22:30:00Z"))).toBe("2026-11");
+  });
+
+  it("follows summer time at the end of March", () => {
+    // Warsaw is at UTC+2 on 31 March: 23:30 and then 00:30 on 1 April.
+    expect(currentMonth(new Date("2026-03-31T21:30:00Z"))).toBe("2026-03");
+    expect(currentMonth(new Date("2026-03-31T22:30:00Z"))).toBe("2026-04");
+  });
+
+  it("crosses into the new year in Warsaw before UTC does", () => {
+    expect(currentMonth(new Date("2026-12-31T23:30:00Z"))).toBe("2027-01");
+  });
+});
+
+describe("addMonths", () => {
+  it("moves within a year", () => {
+    expect(addMonths("2026-03", 1)).toBe("2026-04");
+    expect(addMonths("2026-03", -2)).toBe("2026-01");
+    expect(addMonths("2026-03", 0)).toBe("2026-03");
+  });
+
+  it("goes from December to January and back across the year", () => {
+    expect(addMonths("2026-12", 1)).toBe("2027-01");
+    expect(addMonths("2027-01", -1)).toBe("2026-12");
+    expect(addMonths("2026-11", 14)).toBe("2028-01");
+    expect(addMonths("2026-02", -26)).toBe("2023-12");
+  });
+
+  it("rejects an invalid month and a fractional step", () => {
+    expect(() => addMonths("2026-13", 1)).toThrow();
+    expect(() => addMonths("2026-03", 0.5)).toThrow(RangeError);
+  });
+});
+
+describe("monthBounds", () => {
+  it("gives the first day and the first day of the next month", () => {
+    expect(monthBounds("2026-02")).toEqual({ from: "2026-02-01", to: "2026-03-01" });
+    expect(monthBounds("2026-12")).toEqual({ from: "2026-12-01", to: "2027-01-01" });
+  });
+
+  it("rejects an invalid month", () => {
+    expect(() => monthBounds("2026-1")).toThrow();
+  });
+});

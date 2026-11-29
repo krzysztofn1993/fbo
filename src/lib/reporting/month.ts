@@ -3,14 +3,27 @@
 //
 // The current month is taken in Europe/Warsaw whatever the time zone of the
 // server, and the clock is a parameter, so callers decide when to read it.
+// Input is limited to the years 1900–2999, while the arithmetic works on any
+// four-digit year, so every accepted month has a month before and after it,
+// and its bounds are dates PostgreSQL accepts.
 // Loaded by plain `node` scripts, so it imports only packages and uses
 // erasable TypeScript only.
 
 import { z } from "zod";
 
-/** A month as `YYYY-MM`, the month from 01 to 12. */
-export const MonthSchema = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/);
+/** A month as `YYYY-MM`, the year from 1900 to 2999 and the month from 01 to 12. */
+export const MonthSchema = z.string().regex(/^(19\d{2}|2\d{3})-(0[1-9]|1[0-2])$/);
 export type Month = z.infer<typeof MonthSchema>;
+
+/** The shape the arithmetic works on: any four-digit year. */
+const MONTH_SHAPE = /^\d{4}-(0[1-9]|1[0-2])$/;
+
+function checkShape(month: string): Month {
+  if (!MONTH_SHAPE.test(month)) {
+    throw new RangeError(`Not a month as YYYY-MM: ${month}`);
+  }
+  return month;
+}
 
 const REPORTING_TIME_ZONE = "Europe/Warsaw";
 
@@ -20,14 +33,14 @@ const yearAndMonth = new Intl.DateTimeFormat("en-US", {
   month: "2-digit",
 });
 
-/** Year and month number (1–12) of a valid month; throws on anything else. */
+/** Year and month number (1–12) of a month; throws on anything else. */
 function split(month: Month): { year: number; month: number } {
-  const valid = MonthSchema.parse(month);
+  const valid = checkShape(month);
   return { year: Number(valid.slice(0, 4)), month: Number(valid.slice(5, 7)) };
 }
 
 function format(year: number, month: number): Month {
-  return MonthSchema.parse(`${String(year).padStart(4, "0")}-${String(month).padStart(2, "0")}`);
+  return checkShape(`${String(year).padStart(4, "0")}-${String(month).padStart(2, "0")}`);
 }
 
 /** The month that `now` falls in, in Europe/Warsaw. */

@@ -291,7 +291,7 @@ expense, business tax, savings and investment, expense without them, and net
 in minor units, then the approved and total transaction counts, the
 completeness in basis points, and the count and sum of the transactions not
 approved yet. It counts with the one month totals query that the month overview
-page is to use as well, and writes nothing; the amounts go only to the terminal.
+page uses as well, and writes nothing; the amounts go only to the terminal.
 `npm run -s report:months` drops npm's header, so the output is the CSV alone.
 
 ## Stack

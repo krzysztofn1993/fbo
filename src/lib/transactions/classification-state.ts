@@ -1,5 +1,8 @@
 // Classification state of a transaction, derived from its parts and never
 // stored: the one rule behind the migration report and the transaction list.
+// Its SQL twin, for queries that filter or aggregate by state, is
+// `classification-state-sql.ts`; `classification-state-sql.db.test.ts` checks
+// that both agree on the cases in `classification-state-cases.ts`.
 //
 // Loaded by plain `node` scripts, so it imports nothing but relative `.ts`
 // paths and uses erasable TypeScript only.

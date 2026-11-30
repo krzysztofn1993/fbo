@@ -4,10 +4,11 @@ import type { Page } from "@playwright/test";
 import { password, username } from "./fixtures/test-account";
 
 // The visual gate of the UI contract: the kitchen sink (every component and
-// state of the transaction list, made-up data), the transaction list, the
-// month overview and the accounts with the E2E data, on a desktop and on a
-// phone, plus hover and keyboard focus, and at the narrowest tablet width
-// (next to the sidebar) the month overview and the parts table of the details.
+// state of the views on the theme, made-up data), the transaction list, the
+// month overview, the accounts and the category tree with the E2E data, on a
+// desktop and on a phone, plus hover and keyboard focus (on the category tree
+// with a folded group), and at the narrowest tablet width (next to the
+// sidebar) the month overview and the parts table of the details.
 // Update a baseline (`npx playwright test e2e/visual.spec.ts
 // --update-snapshots`) only for an intended visual change, and say in the
 // commit what changed.
@@ -115,6 +116,14 @@ for (const [name, viewport] of [
       await expect(page.getByText("Dom", { exact: true }).filter({ visible: true })).toBeVisible();
       await expect(page).toHaveScreenshot(`accounts-${name}.png`, { fullPage: true });
     });
+
+    test("the category tree", async ({ page }) => {
+      await signIn(page);
+      await page.goto("/categories");
+      await settled(page, "Kategorie", "Kategorie");
+      await expect(page.getByRole("list", { name: "Drzewo kategorii" })).toBeVisible();
+      await expect(page).toHaveScreenshot(`categories-${name}.png`, { fullPage: true });
+    });
   });
 }
 
@@ -216,4 +225,29 @@ test("hover and keyboard focus are visible on the month overview", async ({ page
   await expect(
     page.getByRole("region", { name: "Przegląd miesiąca" }).locator("form"),
   ).toHaveScreenshot("month-overview-focus.png");
+});
+
+test("hover, keyboard focus and a folded group are visible on the category tree", async ({
+  page,
+}) => {
+  await signIn(page);
+  await page.goto("/categories");
+  await settled(page, "Kategorie", "Kategorie");
+  const tree = page.getByRole("list", { name: "Drzewo kategorii" });
+  const root = (name: string) =>
+    tree.getByRole("listitem").filter({ has: page.getByRole("heading", { level: 2, name }) });
+
+  await root("Kategoria C").getByRole("button").hover();
+  await expect(root("Kategoria C")).toHaveScreenshot("categories-hover.png");
+
+  // Folded from the keyboard, so that the button keeps a :focus-visible ring.
+  await page.mouse.move(0, 0);
+  const toggle = page.getByRole("button", { name: "Zwiń podkategorie: Kategoria B" });
+  await toggle.focus();
+  await page.keyboard.press("Shift+Tab");
+  await page.keyboard.press("Tab");
+  await expect(toggle).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("button", { name: "Rozwiń podkategorie: Kategoria B" })).toBeFocused();
+  await expect(root("Kategoria B")).toHaveScreenshot("categories-folded-focus.png");
 });

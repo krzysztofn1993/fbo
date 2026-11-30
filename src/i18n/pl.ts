@@ -87,3 +87,17 @@ export const monthMetricNames: Record<MonthMetric, string> = {
   expenseWithoutBusinessTaxAndSavings: "Wydatki bez podatków firmowych i oszczędności",
   net: "Wynik",
 };
+
+const polishPlural = new Intl.PluralRules("pl");
+
+/** "1 podkategoria", "2 podkategorie", "5 podkategorii", "22 podkategorie". */
+export function subcategoryCountName(count: number): string {
+  if (count === 0) {
+    return "Bez podkategorii";
+  }
+  const forms: Partial<Record<Intl.LDMLPluralRule, string>> = {
+    one: "podkategoria",
+    few: "podkategorie",
+  };
+  return `${count} ${forms[polishPlural.select(count)] ?? "podkategorii"}`;
+}

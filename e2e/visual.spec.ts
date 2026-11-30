@@ -4,10 +4,10 @@ import type { Page } from "@playwright/test";
 import { password, username } from "./fixtures/test-account";
 
 // The visual gate of the UI contract: the kitchen sink (every component and
-// state of the transaction list, made-up data), the transaction list and the
-// month overview with the E2E data, on a desktop and on a phone, plus hover
-// and keyboard focus, and at the narrowest tablet width (next to the sidebar)
-// the month overview and the parts table of the details.
+// state of the transaction list, made-up data), the transaction list, the
+// month overview and the accounts with the E2E data, on a desktop and on a
+// phone, plus hover and keyboard focus, and at the narrowest tablet width
+// (next to the sidebar) the month overview and the parts table of the details.
 // Update a baseline (`npx playwright test e2e/visual.spec.ts
 // --update-snapshots`) only for an intended visual change, and say in the
 // commit what changed.
@@ -106,6 +106,14 @@ for (const [name, viewport] of [
       await settled(page, "Pulpit miesiąca", "Pulpit");
       await expect(page.getByText("Pary możliwych duplikatów: 1")).toBeVisible();
       await expect(page).toHaveScreenshot(`month-overview-${name}.png`, { fullPage: true });
+    });
+
+    test("the accounts", async ({ page }) => {
+      await signIn(page);
+      await page.goto("/accounts");
+      await settled(page, "Konta", "Konta");
+      await expect(page.getByText("Dom", { exact: true }).filter({ visible: true })).toBeVisible();
+      await expect(page).toHaveScreenshot(`accounts-${name}.png`, { fullPage: true });
     });
   });
 }

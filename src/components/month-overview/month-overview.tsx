@@ -13,7 +13,6 @@ import {
   type LucideIcon,
   SearchCheck,
   TriangleAlert,
-  Wallet,
 } from "lucide-react";
 import Form from "next/form";
 import Link from "next/link";
@@ -25,13 +24,6 @@ import { Amount } from "@/components/amount";
 import { Alert, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import {
-  Empty,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from "@/components/ui/empty";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
@@ -351,22 +343,5 @@ export function MonthOverviewSkeleton() {
         <Skeleton className="h-48" />
       </div>
     </div>
-  );
-}
-
-/** Shown before the first migration from the old version: no account, so no currency. */
-export function NoAccounts() {
-  return (
-    <Empty className="border">
-      <EmptyHeader>
-        <EmptyMedia variant="icon">
-          <Wallet aria-hidden="true" />
-        </EmptyMedia>
-        <EmptyTitle>Nie ma jeszcze żadnych kont</EmptyTitle>
-        <EmptyDescription>
-          Przenieś je ze starej wersji poleceniem <code>npm run legacy:migrate</code>.
-        </EmptyDescription>
-      </EmptyHeader>
-    </Empty>
   );
 }

@@ -27,6 +27,8 @@ const badgeVariants = cva(
           "border-border bg-state-needs-review text-state-needs-review-foreground",
         approved: "border-border bg-state-approved text-state-approved-foreground",
         warning: "border-border bg-warning text-warning-foreground",
+        // The reporting scope of an account.
+        info: "border-border bg-info text-info-foreground",
       },
     },
     defaultVariants: {

@@ -18,6 +18,7 @@ const eslintConfig = defineConfig([
     // moves it onto the tokens; the shadcn components keep their own classes.
     files: [
       "src/app/(app)/layout.tsx",
+      "src/app/(app)/error.tsx",
       "src/app/(app)/kitchen-sink/**/*.tsx",
       "src/app/(app)/transactions/page.tsx",
       "src/components/**/*.tsx",

@@ -76,7 +76,7 @@ Run `npm run verify` before every commit; it must exit 0. GitHub Actions runs th
 - Component tests need jsdom and Testing Library; add them in the change that first needs them.
 - E2E tests live in `e2e/*.spec.ts` and run in Playwright with Chromium only, configured in `@playwright.config.ts`. They start `next start` on port 3100, so they need a prior `npm run build`, and pass the server a test-only account, a random session secret and a `DATABASE_URL` for the `fbo_e2e` database (override with `E2E_DATABASE_URL`). These five variables take precedence over a local `.env.local`, but any other variable set there still reaches the server, and outside CI a server already listening on port 3100 is reused. The global setup in `e2e/global-setup.ts` recreates `fbo_e2e` with the same name guard, applies the migrations and writes the made-up data from `e2e/fixtures/catalog.ts` and `e2e/fixtures/transactions.ts`, so E2E tests need the local database running.
 - `e2e/fixtures/` holds only test data; never put a real account or secret there.
-- `e2e/visual.spec.ts` compares screenshots with the baselines in `e2e/visual.spec.ts-snapshots/`. They were made with Playwright's Chromium on Linux, the same as CI.
+- `e2e/visual.spec.ts` compares screenshots with the baselines in `e2e/visual.spec.ts-snapshots/`. They were made with Playwright's Chromium on Linux, the same as CI. When a CI run fails, the workflow uploads the HTML report and `test-results/` (with the expected, actual and diff images) as the `playwright-report` artifact.
 - Report only tests that actually ran.
 
 ## Commits

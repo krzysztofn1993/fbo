@@ -1,0 +1,83 @@
+import { expect, test } from "@playwright/test";
+import type { Page } from "@playwright/test";
+
+import { password, username } from "./fixtures/test-account";
+
+// The visual gate of the UI contract: the kitchen sink (every component and
+// state of the transaction list, made-up data) and the transaction list with
+// the E2E data, on a desktop and on a phone, plus hover and keyboard focus.
+// Update a baseline (`npx playwright test e2e/visual.spec.ts
+// --update-snapshots`) only for an intended visual change, and say in the
+// commit what changed.
+
+const PHONE = { width: 390, height: 844 };
+
+async function signIn(page: Page): Promise<void> {
+  await page.goto("/login");
+  await page.getByLabel("Nazwa użytkownika").fill(username);
+  await page.getByLabel("Hasło").fill(password);
+  await page.getByRole("button", { name: "Zaloguj się" }).click();
+  await expect(page).toHaveURL("/");
+}
+
+/** Waits until the streamed parts of a page are in and the fonts are loaded. */
+async function settled(page: Page, heading: string, currentSection?: string): Promise<void> {
+  await expect(page.getByRole("heading", { level: 1, name: heading })).toBeVisible();
+  // The sidebar (wide screens only) streams the user and the current section.
+  if ((page.viewportSize()?.width ?? 0) >= 768) {
+    await expect(page.getByText(`Zalogowano jako ${username}`)).toBeVisible();
+    if (currentSection !== undefined) {
+      await expect(page.getByRole("link", { name: currentSection, exact: true })).toHaveAttribute(
+        "aria-current",
+        "page",
+      );
+    }
+  }
+  await page.evaluate(() => document.fonts.ready);
+}
+
+for (const [name, viewport] of [
+  ["desktop", undefined],
+  ["phone", PHONE],
+] as const) {
+  test.describe(name, () => {
+    if (viewport !== undefined) {
+      test.use({ viewport });
+    }
+
+    test("the kitchen sink shows every state", async ({ page }) => {
+      await signIn(page);
+      await page.goto("/kitchen-sink");
+      await settled(page, "Stany komponentów");
+      await expect(page).toHaveScreenshot(`kitchen-sink-${name}.png`, { fullPage: true });
+    });
+
+    test("the transaction list", async ({ page }) => {
+      await signIn(page);
+      await page.goto("/transactions?page=2");
+      await settled(page, "Transakcje", "Transakcje");
+      await expect(page.getByText("Strona 2 z 2")).toBeVisible();
+      await expect(page).toHaveScreenshot(`transactions-${name}.png`, { fullPage: true });
+    });
+  });
+}
+
+test("hover and keyboard focus are visible on the transaction list", async ({ page }) => {
+  await signIn(page);
+  await page.goto("/transactions?page=2");
+  await settled(page, "Transakcje", "Transakcje");
+  const table = page.getByRole("table");
+
+  await table.getByRole("link").first().hover();
+  await expect(table).toHaveScreenshot("transactions-hover.png");
+
+  // Focus from the keyboard, so that it is :focus-visible.
+  await page.mouse.move(0, 0);
+  await page.getByRole("link", { name: "Poprzednia" }).focus();
+  await page.keyboard.press("Shift+Tab");
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("link", { name: "Poprzednia" })).toBeFocused();
+  await expect(page.getByRole("navigation", { name: "Strony" })).toHaveScreenshot(
+    "transactions-focus.png",
+  );
+});

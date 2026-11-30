@@ -1,0 +1,236 @@
+// The list of transactions, one page of it: a table on wide screens and
+// labelled cards on a phone, with the page navigation under it. Takes the data
+// as props and reads nothing, so the kitchen sink can show it with made-up
+// rows.
+
+import { ChevronLeft, ChevronRight, Inbox } from "lucide-react";
+import Link from "next/link";
+
+import { cn } from "@/lib/utils";
+
+import { Amount } from "@/components/amount";
+import { DateText } from "@/components/date-text";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import {
+  Empty,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "@/components/ui/empty";
+import { Skeleton } from "@/components/ui/skeleton";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import type {
+  PartCategory,
+  TransactionList as TransactionPage,
+  TransactionListItem,
+} from "@/lib/transactions/queries";
+
+import { PossibleDuplicateBadge, StateBadge } from "./badges";
+
+/** One part: "root / subcategory" or the root name; several: "split (N)"; none: a dash. */
+function categoryLabel(parts: readonly PartCategory[]): string {
+  if (parts.length === 0) {
+    return "—";
+  }
+  if (parts.length > 1) {
+    return `Podzielona (${parts.length})`;
+  }
+  const [{ categoryName, parentCategoryName }] = parts;
+  return parentCategoryName === null ? categoryName : `${parentCategoryName} / ${categoryName}`;
+}
+
+/**
+ * The description, linking to the details. `stretched` makes the link cover
+ * its nearest positioned ancestor, so a whole card is one touch target.
+ */
+function DescriptionLink({
+  item,
+  stretched = false,
+}: {
+  item: TransactionListItem;
+  stretched?: boolean;
+}) {
+  return (
+    <Link
+      href={`/transactions/${item.id}`}
+      className={cn(
+        "fbo-label font-medium text-foreground underline-offset-4 hover:text-primary hover:underline",
+        stretched && "after:absolute after:inset-0",
+      )}
+    >
+      {item.description ?? "Bez opisu"}
+    </Link>
+  );
+}
+
+function TransactionTable({ items }: { items: readonly TransactionListItem[] }) {
+  return (
+    <Table className="hidden md:table">
+      <TableHeader>
+        <TableRow className="hover:bg-transparent">
+          <TableHead scope="col" className="text-right">
+            Data
+          </TableHead>
+          <TableHead scope="col">Opis</TableHead>
+          <TableHead scope="col">Konto</TableHead>
+          <TableHead scope="col">Kategoria</TableHead>
+          <TableHead scope="col" className="text-right">
+            Kwota
+          </TableHead>
+          <TableHead scope="col">Stan</TableHead>
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        {items.map((item) => (
+          <TableRow key={item.id}>
+            <TableCell className="text-right">
+              <DateText value={item.bookingDate} />
+            </TableCell>
+            <TableCell className="min-w-48">
+              <div className="flex flex-col items-start gap-1.5">
+                <DescriptionLink item={item} />
+                {item.hasPossibleDuplicate && <PossibleDuplicateBadge />}
+              </div>
+            </TableCell>
+            <TableCell className="text-muted-foreground">{item.accountName}</TableCell>
+            <TableCell>{categoryLabel(item.parts)}</TableCell>
+            <TableCell className="text-right">
+              <Amount amountMinor={item.amountMinor} currency={item.currency} />
+            </TableCell>
+            <TableCell>
+              <StateBadge state={item.state} />
+            </TableCell>
+          </TableRow>
+        ))}
+      </TableBody>
+    </Table>
+  );
+}
+
+function TransactionCards({ items }: { items: readonly TransactionListItem[] }) {
+  return (
+    <ul aria-label="Transakcje" className="divide-y md:hidden">
+      {items.map((item) => (
+        <li key={item.id} className="relative flex flex-col gap-3 px-4 py-4 hover:bg-muted/50">
+          <div className="flex items-baseline justify-between gap-4">
+            <DateText value={item.bookingDate} className="text-sm text-muted-foreground" />
+            <Amount amountMinor={item.amountMinor} currency={item.currency} />
+          </div>
+          <DescriptionLink item={item} stretched />
+          <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-sm">
+            <dt className="text-muted-foreground">Konto</dt>
+            <dd className="fbo-label">{item.accountName}</dd>
+            <dt className="text-muted-foreground">Kategoria</dt>
+            <dd className="fbo-label">{categoryLabel(item.parts)}</dd>
+            <dt className="text-muted-foreground">Stan</dt>
+            <dd>
+              <StateBadge state={item.state} />
+            </dd>
+          </dl>
+          {item.hasPossibleDuplicate && <PossibleDuplicateBadge />}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function PageLink({ page, direction }: { page: number | null; direction: "previous" | "next" }) {
+  const content =
+    direction === "previous" ? (
+      <>
+        <ChevronLeft aria-hidden="true" data-icon="inline-start" />
+        Poprzednia
+      </>
+    ) : (
+      <>
+        Następna
+        <ChevronRight aria-hidden="true" data-icon="inline-end" />
+      </>
+    );
+
+  // No page that way: a disabled button, not a link, so it cannot be followed.
+  if (page === null) {
+    return (
+      <Button variant="outline" disabled>
+        {content}
+      </Button>
+    );
+  }
+  return (
+    <Button variant="outline" asChild>
+      <Link href={`/transactions?page=${page}`}>{content}</Link>
+    </Button>
+  );
+}
+
+export function TransactionList({ items, total, page, pageCount }: TransactionPage) {
+  return (
+    <Card className="gap-0 py-0">
+      <TransactionTable items={items} />
+      <TransactionCards items={items} />
+      <div className="flex flex-col gap-3 border-t px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+        <p className="text-sm text-muted-foreground">Liczba transakcji: {total}</p>
+        {/* On a phone the counter takes its own row and the buttons half of the next each. */}
+        <nav aria-label="Strony" className="grid grid-cols-2 items-center gap-3 sm:flex">
+          <p className="col-span-2 text-center text-sm tabular-nums sm:order-2">
+            Strona {page} z {pageCount}
+          </p>
+          <div className="grid sm:order-1">
+            <PageLink direction="previous" page={page > 1 ? page - 1 : null} />
+          </div>
+          <div className="grid sm:order-3">
+            <PageLink direction="next" page={page < pageCount ? page + 1 : null} />
+          </div>
+        </nav>
+      </div>
+    </Card>
+  );
+}
+
+/** The shape of the list while it loads, so nothing jumps when it arrives. */
+export function TransactionListSkeleton() {
+  return (
+    <Card className="gap-0 py-0" aria-busy="true" aria-label="Ładowanie transakcji">
+      <div className="flex flex-col divide-y">
+        {Array.from({ length: 8 }, (_, index) => (
+          <div key={index} className="flex items-center gap-4 px-4 py-3">
+            <Skeleton className="h-5 w-24" />
+            <Skeleton className="h-5 flex-1" />
+            <Skeleton className="hidden h-5 w-32 md:block" />
+            <Skeleton className="h-5 w-24" />
+          </div>
+        ))}
+      </div>
+      <div className="flex items-center justify-between border-t px-4 py-3">
+        <Skeleton className="h-5 w-36" />
+        <Skeleton className="h-11 w-56 md:h-10" />
+      </div>
+    </Card>
+  );
+}
+
+/** Shown before the first migration from the old version. */
+export function NoTransactions() {
+  return (
+    <Empty className="border">
+      <EmptyHeader>
+        <EmptyMedia variant="icon">
+          <Inbox aria-hidden="true" />
+        </EmptyMedia>
+        <EmptyTitle>Nie ma jeszcze żadnych transakcji</EmptyTitle>
+        <EmptyDescription>
+          Przenieś je ze starej wersji poleceniem <code>npm run legacy:migrate</code>.
+        </EmptyDescription>
+      </EmptyHeader>
+    </Empty>
+  );
+}

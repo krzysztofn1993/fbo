@@ -72,6 +72,21 @@ function text(page: Page, value: string): Locator {
   return overview(page).getByText(value, { exact: true });
 }
 
+/**
+ * "12 z 14" approved, and the share as the completeness bar and the number
+ * next to it say it: "85,71%" as text, 85.71 of 100 as the bar's value.
+ */
+async function expectCompleteness(page: Page, approved: string, percent: string): Promise<void> {
+  await expect(text(page, `Zatwierdzone: ${approved}`)).toBeVisible();
+  await expect(text(page, percent)).toBeVisible();
+  const bar = overview(page).getByRole("progressbar", { name: "Kompletność klasyfikacji" });
+  await expect(bar).toHaveAttribute("aria-valuetext", percent);
+  await expect(bar).toHaveAttribute(
+    "aria-valuenow",
+    String(Number(percent.replace(",", ".").replace("%", ""))),
+  );
+}
+
 function zl(amount: string): string {
   return `${amount.replaceAll(" ", NBSP)}${NBSP}zł`;
 }
@@ -106,7 +121,7 @@ async function expectDefaultSelection(page: Page): Promise<void> {
   await expect(viewField(page)).toHaveValue("all");
   // No fixture is booked in the current month.
   await expect(text(page, EMPTY_MESSAGE)).toBeVisible();
-  await expect(text(page, "Zatwierdzone: 0 z 0 (100,00%)")).toBeVisible();
+  await expectCompleteness(page, "0 z 0", "100,00%");
 }
 
 test("the overview needs a session", async ({ page }) => {
@@ -120,9 +135,11 @@ test("without parameters the overview shows the current month in PLN for all vie
   await signIn(page);
 
   await expect(page.getByText(`Zalogowano jako ${username}`)).toBeVisible();
-  await expect(
-    overview(page).getByRole("heading", { level: 2, name: "Przegląd miesiąca" }),
-  ).toBeVisible();
+  // The page title is the only heading that names the page; the overview
+  // region has no second one under it.
+  await expect(overview(page)).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Pulpit miesiąca");
+  await expect(page.getByRole("heading", { name: "Przegląd miesiąca" })).toHaveCount(0);
   await expectDefaultSelection(page);
   await expectMetrics(page, {
     Przychody: zl("0,00"),
@@ -150,7 +167,7 @@ test("March 2026 in PLN for all views counts approved transactions only", async 
     "Wydatki bez podatków firmowych i oszczędności": zl("1 966,56"),
     Wynik: zl("6 333,44"),
   });
-  await expect(text(page, "Zatwierdzone: 12 z 14 (85,71%)")).toBeVisible();
+  await expectCompleteness(page, "12 z 14", "85,71%");
   await expect(text(page, "Do przeglądu: 1")).toBeVisible();
   await expect(text(page, "Niesklasyfikowane: 1")).toBeVisible();
   await expect(text(page, EMPTY_MESSAGE)).toHaveCount(0);
@@ -175,7 +192,7 @@ test("March 2026 in PLN for the personal view", async ({ page }) => {
     "Wydatki bez podatków firmowych i oszczędności": zl("1 966,56"),
     Wynik: zl("5 633,44"),
   });
-  await expect(text(page, "Zatwierdzone: 10 z 12 (83,33%)")).toBeVisible();
+  await expectCompleteness(page, "10 z 12", "83,33%");
   await expect(text(page, "Do przeglądu: 1")).toBeVisible();
   await expect(text(page, "Niesklasyfikowane: 1")).toBeVisible();
   await expect(
@@ -198,7 +215,7 @@ test("March 2026 in PLN for the business view", async ({ page }) => {
     "Wydatki bez podatków firmowych i oszczędności": zl("0,00"),
     Wynik: zl("700,00"),
   });
-  await expect(text(page, "Zatwierdzone: 2 z 2 (100,00%)")).toBeVisible();
+  await expectCompleteness(page, "2 z 2", "100,00%");
   await expect(text(page, "Do przeglądu: 0")).toBeVisible();
   await expect(text(page, "Niesklasyfikowane: 0")).toBeVisible();
   await expect(text(page, "Nic nie wymaga uwagi.")).toBeVisible();
@@ -226,7 +243,7 @@ test("March 2026 in EUR: the override moves the only transaction to the personal
     await page.goto(`/?month=2026-03&currency=EUR&scope=${scope}`);
     await expect(text(page, `marzec 2026, EUR, ${name}`)).toBeVisible();
     await expectMetrics(page, eurExpense);
-    await expect(text(page, "Zatwierdzone: 1 z 1 (100,00%)")).toBeVisible();
+    await expectCompleteness(page, "1 z 1", "100,00%");
     await expect(text(page, EMPTY_MESSAGE)).toHaveCount(0);
   }
 
@@ -242,7 +259,7 @@ test("March 2026 in EUR: the override moves the only transaction to the personal
     "Wydatki bez podatków firmowych i oszczędności": eur("0,00"),
     Wynik: eur("0,00"),
   });
-  await expect(text(page, "Zatwierdzone: 0 z 0 (100,00%)")).toBeVisible();
+  await expectCompleteness(page, "0 z 0", "100,00%");
   await expect(text(page, "Nic nie wymaga uwagi.")).toBeVisible();
 });
 
@@ -262,7 +279,7 @@ test("April 2026 counts the transaction booked on 1 April with its operation in 
     "Wydatki bez podatków firmowych i oszczędności": zl("20,00"),
     Wynik: zl("-20,00"),
   });
-  await expect(text(page, "Zatwierdzone: 1 z 1 (100,00%)")).toBeVisible();
+  await expectCompleteness(page, "1 z 1", "100,00%");
   await expect(text(page, "Nic nie wymaga uwagi.")).toBeVisible();
 });
 
@@ -277,7 +294,7 @@ test("the form shows the chosen month, currency and view", async ({ page }) => {
   await expect(page).toHaveURL("/?month=2026-03&currency=EUR&scope=business");
   await expect(text(page, "marzec 2026, EUR, Firmowe")).toBeVisible();
   await expect(text(page, EMPTY_MESSAGE)).toBeVisible();
-  await expect(text(page, "Zatwierdzone: 0 z 0 (100,00%)")).toBeVisible();
+  await expectCompleteness(page, "0 z 0", "100,00%");
   await expect(monthField(page)).toHaveValue("2026-03");
   await expect(currencyField(page)).toHaveValue("EUR");
   await expect(viewField(page)).toHaveValue("business");

@@ -8,5 +8,5 @@ import { createCn } from "cn/config";
  * and is dropped next to `text-muted-foreground`.
  */
 export const cn = createCn({
-  extend: { classGroups: { "font-size": [{ text: ["page-title"] }] } },
+  extend: { classGroups: { "font-size": [{ text: ["page-title", "amount-lead"] }] } },
 });

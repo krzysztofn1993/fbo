@@ -277,12 +277,22 @@ the bank row's booking date. It prints counts only, no descriptions or amounts.
 | `npm run db:migrate`         | Apply pending migrations to `DATABASE_URL`                            |
 | `npm run db:generate`        | Write a migration for changes in the schema                           |
 | `npm run legacy:migrate`     | Move accounts, categories and transactions from the old version, once |
+| `npm run report:months`      | Print the month totals of `DATABASE_URL` as CSV                       |
 | `npm run auth:hash-password` | Print the `ADMIN_PASSWORD_HASH` line                                  |
 
 `npm run test:e2e` starts the production build on port 3100 with a test-only
 account and the `fbo_e2e` database filled with made-up accounts, categories
 and transactions, so run `npm run build` first and keep PostgreSQL running.
 The first run needs the browser: `npx playwright install chromium`.
+
+`npm run report:months` prints CSV with one line per reporting view (all,
+personal, business), month and currency that has transactions: income,
+expense, business tax, savings and investment, expense without them, and net
+in minor units, then the approved and total transaction counts, the
+completeness in basis points, and the count and sum of the transactions not
+approved yet. It counts with the one month totals query that the month overview
+page uses as well, and writes nothing; the amounts go only to the terminal.
+`npm run -s report:months` drops npm's header, so the output is the CSV alone.
 
 ## Stack
 

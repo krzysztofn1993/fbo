@@ -11,9 +11,16 @@ import type {
   reportingClass,
   reportingScope,
 } from "@/lib/db/schema";
+import type { MonthTotals, ReportingView } from "@/lib/reporting/month-totals";
 import type { ClassificationState } from "@/lib/transactions/classification-state";
 
 type EnumValue<E extends { enumValues: readonly string[] }> = E["enumValues"][number];
+
+/** The amount fields of the month totals that the overview shows. */
+type MonthMetric = Exclude<
+  { [K in keyof MonthTotals]: MonthTotals[K] extends bigint ? K : never }[keyof MonthTotals],
+  "pendingAmountMinor"
+>;
 
 export const accountTypeNames: Record<EnumValue<typeof accountType>, string> = {
   bank: "Konto bankowe",
@@ -59,4 +66,21 @@ export const legacySourceKindNames: Record<EnumValue<typeof legacySourceKind>, s
   bank_file: "Plik z banku",
   bank_api: "Połączenie z bankiem",
   manual: "Ręcznie",
+};
+
+export const reportingViewNames: Record<ReportingView, string> = {
+  all: "Łącznie",
+  personal: "Prywatne",
+  business: "Firmowe",
+};
+
+/** In the order the overview lists them. */
+export const monthMetricNames: Record<MonthMetric, string> = {
+  income: "Przychody",
+  expense: "Wydatki",
+  businessTax: "Podatki firmowe",
+  savingsInvestment: "Oszczędności i inwestycje",
+  expenseWithoutBusinessTax: "Wydatki bez podatków firmowych",
+  expenseWithoutBusinessTaxAndSavings: "Wydatki bez podatków firmowych i oszczędności",
+  net: "Wynik",
 };

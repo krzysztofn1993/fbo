@@ -6,7 +6,7 @@
 import { ChevronLeft, ChevronRight, Inbox } from "lucide-react";
 import Link from "next/link";
 
-import { cn } from "cn";
+import { cn } from "@/lib/utils";
 
 import { Amount } from "@/components/amount";
 import { DateText } from "@/components/date-text";

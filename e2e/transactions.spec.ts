@@ -281,17 +281,24 @@ test("a possible duplicate is marked on the list and links to the other transact
   await expect(page).toHaveURL(bankUrl);
 });
 
-test("an unknown or malformed transaction ID shows the Polish not-found screen", async ({
+test("an unknown or malformed transaction ID shows the not-found screen of the details", async ({
   page,
 }) => {
   await signIn(page);
 
   for (const id of ["01900000-0000-7000-8000-000000000000", "abc"]) {
     await page.goto(`/transactions/${id}`);
-    await expect(page.getByRole("heading", { level: 1, name: "Nie znaleziono" })).toBeVisible();
-    await page.getByRole("link", { name: "Wróć na pulpit" }).click();
-    await expect(page).toHaveURL("/");
+    await expect(
+      page.getByRole("heading", { level: 1, name: "Nie znaleziono transakcji" }),
+    ).toBeVisible();
+    await expect(page.getByText("Nie ma takiej transakcji")).toBeVisible();
+    await page.getByRole("link", { name: "← Transakcje" }).click();
+    await expect(page).toHaveURL("/transactions");
   }
+
+  await page.goto("/transactions/abc");
+  await page.getByRole("link", { name: "Wróć do listy transakcji" }).click();
+  await expect(page).toHaveURL("/transactions");
 });
 
 test("the home page links to the transactions", async ({ page }) => {

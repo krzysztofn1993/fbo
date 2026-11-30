@@ -17,7 +17,6 @@ import { PossibleDuplicateBadge, StateBadge } from "@/components/transactions/ba
 import {
   TransactionDetailsSkeleton,
   TransactionDetailsView,
-  TransactionNotFound,
 } from "@/components/transactions/transaction-details";
 import {
   NoTransactions,
@@ -221,10 +220,6 @@ export default function KitchenSinkPage() {
 
       <Section title="Szczegóły transakcji — bez części">
         <TransactionDetailsView transaction={sampleBareTransactionDetails} />
-      </Section>
-
-      <Section title="Nie znaleziono transakcji">
-        <TransactionNotFound />
       </Section>
 
       <Section title="Ładowanie szczegółów">

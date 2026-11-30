@@ -34,10 +34,11 @@ const eslintConfig = defineConfig([
   ...nextVitals,
   ...nextTs,
   {
-    // The views already built on the theme. Add a view here when its UI change
-    // moves it onto the tokens; the shadcn components keep their own classes.
+    // The views, all built on the theme. Add every new view here; the shadcn
+    // components keep their own classes.
     files: [
       "src/app/(app)/layout.tsx",
+      "src/app/(app)/categories/**/*.{ts,tsx}",
       "src/app/(app)/error.tsx",
       "src/app/(app)/page.tsx",
       "src/app/(app)/month-overview.tsx",

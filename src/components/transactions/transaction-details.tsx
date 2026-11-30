@@ -78,8 +78,10 @@ function Summary({ transaction }: { transaction: TransactionDetails }) {
   return (
     <Card>
       <CardContent className="flex flex-col gap-5">
-        {/* What the transaction is: description and amount, with its state at the right. */}
-        <dl className="grid gap-x-8 gap-y-4 md:grid-cols-[minmax(0,1fr)_auto]">
+        {/* What the transaction is: description and amount, with its state at the right
+            from lg. Below lg the state goes under the amount: next to the sidebar a
+            tablet has too little width, and the badges squeezed the description. */}
+        <dl className="grid gap-x-8 gap-y-4 lg:grid-cols-[minmax(0,1fr)_auto]">
           <Field name="Opis">
             <span
               className={cn(
@@ -97,8 +99,8 @@ function Summary({ transaction }: { transaction: TransactionDetails }) {
               className="text-2xl font-medium md:text-3xl"
             />
           </Field>
-          <Field name="Stan" className="md:col-start-2 md:row-span-2 md:row-start-1 md:items-end">
-            <span className="flex flex-wrap gap-2 md:justify-end">
+          <Field name="Stan" className="lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:items-end">
+            <span className="flex flex-wrap gap-2 lg:justify-end">
               <StateBadge state={transaction.state} />
               {transaction.possibleDuplicates.length > 0 && <PossibleDuplicateBadge />}
             </span>
@@ -312,7 +314,7 @@ export function TransactionDetailsSkeleton() {
     >
       <Card>
         <CardContent className="flex flex-col gap-5">
-          <div className="flex flex-col gap-4 md:flex-row md:justify-between">
+          <div className="flex flex-col gap-4 lg:flex-row lg:justify-between">
             <div className="flex flex-col gap-3">
               <Skeleton className="h-4 w-12" />
               <Skeleton className="h-6 w-64" />

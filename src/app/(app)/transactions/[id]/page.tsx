@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { type ReactNode, Suspense } from "react";
 
 import { PageHeader } from "@/components/app-shell/page-header";
+import { DateText } from "@/components/date-text";
 import { Skeleton } from "@/components/ui/skeleton";
 import { verifySession } from "@/lib/auth/dal";
 import { getDb } from "@/lib/db/client";
@@ -70,10 +71,14 @@ async function TransactionDetails({ params }: { params: Params }) {
           <span className="font-mono">{formatAmount(transaction.amountMinor, transaction.currency)}</span>
         </Field>
         <Field name="Data księgowania">
-          <span className="font-mono">{transaction.bookingDate}</span>
+          <DateText value={transaction.bookingDate} />
         </Field>
         <Field name="Data operacji">
-          <span className="font-mono">{transaction.operationDate ?? "—"}</span>
+          {transaction.operationDate === null ? (
+            "—"
+          ) : (
+            <DateText value={transaction.operationDate} />
+          )}
         </Field>
         <Field name="Konto">
           {transaction.accountName} ({reportingScopeNames[transaction.accountReportingScope]})
@@ -147,7 +152,7 @@ async function TransactionDetails({ params }: { params: Params }) {
                   {other.description ?? "Bez opisu"}
                 </Link>
                 <p className="flex flex-wrap gap-x-4 gap-y-1 text-zinc-700 dark:text-zinc-300">
-                  <span className="font-mono">{other.bookingDate}</span>
+                  <DateText value={other.bookingDate} />
                   <span className="font-mono">{formatAmount(other.amountMinor, other.currency)}</span>
                   <span>
                     {other.sourceKind === null ? "—" : legacySourceKindNames[other.sourceKind]}

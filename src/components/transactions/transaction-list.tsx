@@ -9,6 +9,7 @@ import Link from "next/link";
 import { cn } from "cn";
 
 import { Amount } from "@/components/amount";
+import { DateText } from "@/components/date-text";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import {
@@ -91,7 +92,9 @@ function TransactionTable({ items }: { items: readonly TransactionListItem[] }) 
       <TableBody>
         {items.map((item) => (
           <TableRow key={item.id}>
-            <TableCell className="fbo-number">{item.bookingDate}</TableCell>
+            <TableCell className="text-right">
+              <DateText value={item.bookingDate} />
+            </TableCell>
             <TableCell className="min-w-48">
               <div className="flex flex-col items-start gap-1.5">
                 <DescriptionLink item={item} />
@@ -119,7 +122,7 @@ function TransactionCards({ items }: { items: readonly TransactionListItem[] }) 
       {items.map((item) => (
         <li key={item.id} className="relative flex flex-col gap-3 px-4 py-4 hover:bg-muted/50">
           <div className="flex items-baseline justify-between gap-4">
-            <span className="fbo-number text-sm text-muted-foreground">{item.bookingDate}</span>
+            <DateText value={item.bookingDate} className="text-sm text-muted-foreground" />
             <Amount amountMinor={item.amountMinor} currency={item.currency} />
           </div>
           <DescriptionLink item={item} stretched />

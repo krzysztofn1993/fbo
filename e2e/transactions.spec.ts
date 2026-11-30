@@ -31,6 +31,12 @@ const expectedOrder = fixtureTransactions
   )
   .map(({ transaction }) => transaction);
 
+/** How the UI shows an ISO date: `2026-03-10` → "10.03.2026". */
+function shownDate(isoDate: string): string {
+  const [year, month, day] = isoDate.split("-");
+  return `${day}.${month}.${year}`;
+}
+
 function descriptions(list: typeof fixtureTransactions): string[] {
   return list.map((transaction) => transaction.description ?? "Bez opisu");
 }
@@ -86,19 +92,24 @@ test("the first page lists 50 transactions, newest first, with Polish states and
   await expect(bodyRows(page)).toHaveCount(PAGE_SIZE);
   await expect(bodyRows(page).getByRole("link")).toHaveText(descriptions(firstPage));
   await expect(bodyRows(page).locator("td:first-child")).toHaveText(
-    firstPage.map((transaction) => transaction.bookingDate),
+    firstPage.map((transaction) => shownDate(transaction.bookingDate)),
   );
 
   await expect(rowOf(page, "Wypłata z etykietą").getByRole("cell")).toHaveText([
-    "2026-03-10",
+    "10.03.2026",
     "Wypłata z etykietą",
     "bank 1",
     "Kategoria A",
     `-1${NBSP}234,56${NBSP}zł`,
     "Zatwierdzona",
   ]);
+  // Shown in the Polish order, kept ISO as the machine-readable value.
+  await expect(rowOf(page, "Wypłata z etykietą").locator("time")).toHaveAttribute(
+    "datetime",
+    "2026-03-10",
+  );
   await expect(rowOf(page, "Do sprawdzenia").getByRole("cell")).toHaveText([
-    "2026-03-06",
+    "06.03.2026",
     "Do sprawdzenia",
     "Dom",
     "Kategoria C / Podkategoria 3",
@@ -106,7 +117,7 @@ test("the first page lists 50 transactions, newest first, with Polish states and
     "Do przeglądu",
   ]);
   await expect(rowOf(page, "Bez opisu").getByRole("cell")).toHaveText([
-    "2026-03-12",
+    "12.03.2026",
     "Bez opisu",
     "Cyfrowe konto",
     "—",
@@ -114,7 +125,7 @@ test("the first page lists 50 transactions, newest first, with Polish states and
     "Niesklasyfikowana",
   ]);
   await expect(rowOf(page, "Wydatek w euro").getByRole("cell")).toHaveText([
-    "2026-03-05",
+    "05.03.2026",
     "Wydatek w euro",
     "Ćwiczebne konto",
     "Kategoria B / Podkategoria 2",
@@ -173,8 +184,12 @@ test("the details show the fields and the parts of a transaction", async ({ page
   await expect(page).toHaveURL(/\/transactions\/[0-9a-f-]{36}$/);
   await expect(page.getByRole("heading", { level: 1, name: "Transakcja" })).toBeVisible();
   await expect(field(page, "Kwota")).toHaveText(`-500,00${NBSP}zł`);
-  await expect(field(page, "Data księgowania")).toHaveText("2026-03-08");
-  await expect(field(page, "Data operacji")).toHaveText("2026-03-07");
+  await expect(field(page, "Data księgowania")).toHaveText("08.03.2026");
+  await expect(field(page, "Data księgowania").locator("time")).toHaveAttribute(
+    "datetime",
+    "2026-03-08",
+  );
+  await expect(field(page, "Data operacji")).toHaveText("07.03.2026");
   await expect(field(page, "Konto")).toHaveText("bank 1 (Prywatne)");
   await expect(field(page, "Zakres transakcji")).toHaveCount(0);
   await expect(field(page, "Źródło")).toHaveText("Połączenie z bankiem");
@@ -248,7 +263,7 @@ test("a possible duplicate is marked on the list and links to the other transact
   await page.getByRole("link", { name: "Duplikat z banku", exact: true }).click();
   const fromBank = page.getByRole("region", { name: "Możliwy duplikat" });
   await expect(fromBank.getByRole("listitem")).toHaveCount(1);
-  await expect(fromBank.getByRole("listitem")).toContainText("2026-03-02");
+  await expect(fromBank.getByRole("listitem")).toContainText("02.03.2026");
   await expect(fromBank.getByRole("listitem")).toContainText(`-77,00${NBSP}zł`);
   await expect(fromBank.getByRole("listitem")).toContainText("Arkusz");
   const bankUrl = page.url();

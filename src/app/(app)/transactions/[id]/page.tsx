@@ -2,6 +2,9 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { type ReactNode, Suspense } from "react";
 
+import { PageHeader } from "@/components/app-shell/page-header";
+import { DateText } from "@/components/date-text";
+import { Skeleton } from "@/components/ui/skeleton";
 import { verifySession } from "@/lib/auth/dal";
 import { getDb } from "@/lib/db/client";
 import { TransactionIdSchema } from "@/lib/ids";
@@ -21,23 +24,13 @@ type Params = PageProps<"/transactions/[id]">["params"];
 
 export default function TransactionPage({ params }: PageProps<"/transactions/[id]">) {
   return (
-    <main className="flex flex-1 flex-col items-center bg-zinc-50 px-4 py-16 font-sans dark:bg-black">
-      <div className="flex w-full max-w-3xl flex-col gap-6">
-        <Link
-          href="/transactions"
-          className="text-sm text-zinc-600 underline-offset-4 hover:underline dark:text-zinc-400"
-        >
-          ← Transakcje
-        </Link>
-        <h1 className="text-3xl font-semibold tracking-tight text-black dark:text-zinc-50">
-          Transakcja
-        </h1>
-        {/* The session, the ID and the data are read at request time, inside this boundary. */}
-        <Suspense fallback="Ładowanie…">
-          <TransactionDetails params={params} />
-        </Suspense>
-      </div>
-    </main>
+    <>
+      <PageHeader title="Transakcja" back={{ href: "/transactions", label: "← Transakcje" }} />
+      {/* The session, the ID and the data are read at request time, inside this boundary. */}
+      <Suspense fallback={<Skeleton className="h-64 w-full" />}>
+        <TransactionDetails params={params} />
+      </Suspense>
+    </>
   );
 }
 
@@ -78,10 +71,14 @@ async function TransactionDetails({ params }: { params: Params }) {
           <span className="font-mono">{formatAmount(transaction.amountMinor, transaction.currency)}</span>
         </Field>
         <Field name="Data księgowania">
-          <span className="font-mono">{transaction.bookingDate}</span>
+          <DateText value={transaction.bookingDate} />
         </Field>
         <Field name="Data operacji">
-          <span className="font-mono">{transaction.operationDate ?? "—"}</span>
+          {transaction.operationDate === null ? (
+            "—"
+          ) : (
+            <DateText value={transaction.operationDate} />
+          )}
         </Field>
         <Field name="Konto">
           {transaction.accountName} ({reportingScopeNames[transaction.accountReportingScope]})
@@ -155,7 +152,7 @@ async function TransactionDetails({ params }: { params: Params }) {
                   {other.description ?? "Bez opisu"}
                 </Link>
                 <p className="flex flex-wrap gap-x-4 gap-y-1 text-zinc-700 dark:text-zinc-300">
-                  <span className="font-mono">{other.bookingDate}</span>
+                  <DateText value={other.bookingDate} />
                   <span className="font-mono">{formatAmount(other.amountMinor, other.currency)}</span>
                   <span>
                     {other.sourceKind === null ? "—" : legacySourceKindNames[other.sourceKind]}

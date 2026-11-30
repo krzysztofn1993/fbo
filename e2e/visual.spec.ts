@@ -8,7 +8,9 @@ import { password, username } from "./fixtures/test-account";
 // month overview, the accounts and the category tree with the E2E data, on a
 // desktop and on a phone, plus hover and keyboard focus (on the category tree
 // with a folded group), and at the narrowest tablet width (next to the
-// sidebar) the month overview and the parts table of the details.
+// sidebar) the month overview and the parts table of the details. The
+// full-page captures longer than the screen (desktop and tablet) also show the
+// sidebar background down to the bottom of the page.
 // Update a baseline (`npx playwright test e2e/visual.spec.ts
 // --update-snapshots`) only for an intended visual change, and say in the
 // commit what changed.
@@ -194,11 +196,16 @@ test.describe("tablet", () => {
   test.use({ viewport: TABLET });
 
   // The amount cards next to the sidebar: every amount keeps its full width.
+  // The page is longer than the screen, so the capture also shows the sidebar
+  // background reaching the bottom of the page.
   test("the month overview", async ({ page }) => {
     await signIn(page);
     await page.goto("/?month=2026-03&currency=PLN&scope=all");
     await settled(page, "Pulpit miesiąca", "Pulpit");
     await expect(page.getByText("Pary możliwych duplikatów: 1")).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBeGreaterThan(
+      TABLET.height,
+    );
     await expect(page).toHaveScreenshot("month-overview-tablet.png", { fullPage: true });
   });
 

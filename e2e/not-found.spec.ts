@@ -15,11 +15,27 @@ async function signIn(page: Page): Promise<void> {
   await expect(page).toHaveURL("/");
 }
 
+// The HTML the server sent, without its scripts: what the browser shows
+// before any JavaScript runs (the RSC payload in the scripts also carries the
+// text, so it must not count).
+function markup(html: string): string {
+  return html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/g, "");
+}
+
 test("an unknown address shows the 404 page inside the app shell", async ({ page }) => {
   await signIn(page);
 
+  // The catch-all route renders the not-found content itself, so the server
+  // sends the shell and the text as HTML, and the response answers 200.
+  const html = await page.request.get("/nieistniejaca/sciezka");
+  expect(html.status()).toBe(200);
+  const sent = markup(await html.text());
+  expect(sent).toContain('<nav aria-label="Sekcje">');
+  expect(sent).toMatch(/<h1\b[^>]*>Nie znaleziono<\/h1>/);
+  expect(sent).toContain("Wróć na pulpit");
+
   const response = await page.goto("/nieistniejaca/sciezka");
-  expect(response?.status()).toBe(404);
+  expect(response?.status()).toBe(200);
   await expect(page.getByRole("heading", { level: 1, name: "Nie znaleziono" })).toBeVisible();
   await expect(page.getByRole("navigation", { name: "Sekcje" })).toBeVisible();
   await expect(page.getByText(`Zalogowano jako ${username}`)).toBeVisible();

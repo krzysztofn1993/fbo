@@ -8,6 +8,7 @@ import { RotateCw, Search } from "lucide-react";
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
 
+import { LoginFormPreview } from "@/app/login/login-form";
 import { Amount } from "@/components/amount";
 import { PageHeader } from "@/components/app-shell/page-header";
 import { DatabaseNotConfigured } from "@/components/database-not-configured";
@@ -19,6 +20,7 @@ import {
   TransactionListSkeleton,
 } from "@/components/transactions/transaction-list";
 import { Button } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
 import { TransactionIdSchema } from "@/lib/ids";
 import type { TransactionListItem } from "@/lib/transactions/queries";
 
@@ -173,6 +175,29 @@ export default function KitchenSinkPage() {
 
       <Section title="Ładowanie">
         <TransactionListSkeleton />
+      </Section>
+
+      <Section title="Logowanie">
+        <div className="grid items-start gap-6 lg:grid-cols-3">
+          <Card>
+            <CardContent>
+              <LoginFormPreview state={{}} pending={false} />
+            </CardContent>
+          </Card>
+          <Card>
+            <CardContent>
+              <LoginFormPreview
+                state={{ error: "Nieprawidłowa nazwa użytkownika lub hasło.", username: "osoba-a" }}
+                pending={false}
+              />
+            </CardContent>
+          </Card>
+          <Card>
+            <CardContent>
+              <LoginFormPreview state={{ username: "osoba-a" }} pending />
+            </CardContent>
+          </Card>
+        </div>
       </Section>
     </>
   );

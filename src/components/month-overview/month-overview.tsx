@@ -1,0 +1,368 @@
+// The month overview of the home page: the selection form, the month totals as
+// cards, how complete the classification is, and what needs attention. Takes
+// the data as props and reads nothing, so the kitchen sink can show it with
+// made-up numbers.
+
+import {
+  ChevronLeft,
+  ChevronRight,
+  CircleCheck,
+  CircleHelp,
+  Info,
+  ListTodo,
+  type LucideIcon,
+  SearchCheck,
+  TriangleAlert,
+  Wallet,
+} from "lucide-react";
+import Form from "next/form";
+import Link from "next/link";
+import type { ReactNode } from "react";
+
+import { cn } from "@/lib/utils";
+
+import { Amount } from "@/components/amount";
+import { Alert, AlertTitle } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Empty,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "@/components/ui/empty";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { Progress } from "@/components/ui/progress";
+import { Skeleton } from "@/components/ui/skeleton";
+import { monthMetricNames, reportingViewNames } from "@/i18n/pl";
+import { addMonths, type Month } from "@/lib/reporting/month";
+import {
+  type MonthTotals,
+  REPORTING_VIEWS,
+  type ReportingView,
+} from "@/lib/reporting/month-totals";
+
+type Metric = keyof typeof monthMetricNames;
+
+// The three amounts that answer "how did the month go", in large type; the
+// parts of the expenses follow in smaller cards, in the order of the names.
+const LEAD_METRICS = ["income", "expense", "net"] as const satisfies readonly Metric[];
+const DETAIL_METRICS = (Object.keys(monthMetricNames) as Metric[]).filter(
+  (metric) => !(LEAD_METRICS as readonly Metric[]).includes(metric),
+);
+
+// The day is fixed and the time zone is UTC, so the name is the one of `month`.
+const monthNameFormat = new Intl.DateTimeFormat("pl-PL", {
+  month: "long",
+  year: "numeric",
+  timeZone: "UTC",
+});
+
+/** "marzec 2026" for `2026-03`. */
+function monthName(month: Month): string {
+  return monthNameFormat.format(new Date(`${month}-01T00:00:00Z`));
+}
+
+/** The query of a selection, in the order of the form fields. */
+function selectionQuery(month: Month, currency: string, view: ReportingView): string {
+  return new URLSearchParams({ month, currency, scope: view }).toString();
+}
+
+/** Basis points as a Polish percentage with two decimals, e.g. 8571 → "85,71%". */
+function formatBps(bps: number): string {
+  return `${Math.floor(bps / 100)},${String(bps % 100).padStart(2, "0")}%`;
+}
+
+export type MonthOverviewData = {
+  month: Month;
+  currency: string;
+  view: ReportingView;
+  /** The currencies of the accounts, offered in the form; `currency` is one of them. */
+  currencies: readonly string[];
+  totals: MonthTotals;
+  duplicatePairs: number;
+};
+
+function Field({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <Label className="flex-col items-stretch gap-2 leading-snug">
+      <span className="text-muted-foreground">{label}</span>
+      {children}
+    </Label>
+  );
+}
+
+function SelectionForm({ month, currency, view, currencies }: MonthOverviewData) {
+  return (
+    <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
+      {/* Keyed by the selection: a page kept hidden after navigation must not keep stale values. */}
+      <Form
+        key={selectionQuery(month, currency, view)}
+        action="/"
+        className="grid grid-cols-2 gap-3 sm:flex sm:flex-wrap sm:items-end"
+      >
+        <div className="col-span-2 sm:w-48">
+          <Field label="Miesiąc">
+            <Input type="month" name="month" defaultValue={month} required />
+          </Field>
+        </div>
+        <Field label="Waluta">
+          <NativeSelect name="currency" defaultValue={currency} className="w-full sm:w-28">
+            {currencies.map((code) => (
+              <NativeSelectOption key={code} value={code}>
+                {code}
+              </NativeSelectOption>
+            ))}
+          </NativeSelect>
+        </Field>
+        <Field label="Ujęcie">
+          <NativeSelect name="scope" defaultValue={view} className="w-full sm:w-36">
+            {REPORTING_VIEWS.map((option) => (
+              <NativeSelectOption key={option} value={option}>
+                {reportingViewNames[option]}
+              </NativeSelectOption>
+            ))}
+          </NativeSelect>
+        </Field>
+        <Button type="submit" className="col-span-2">
+          Pokaż
+        </Button>
+      </Form>
+
+      <nav aria-label="Miesiące" className="grid grid-cols-2 gap-3 sm:flex">
+        <Button variant="outline" asChild>
+          <Link href={`/?${selectionQuery(addMonths(month, -1), currency, view)}`}>
+            <ChevronLeft aria-hidden="true" data-icon="inline-start" />
+            Poprzedni miesiąc
+          </Link>
+        </Button>
+        <Button variant="outline" asChild>
+          <Link href={`/?${selectionQuery(addMonths(month, 1), currency, view)}`}>
+            Następny miesiąc
+            <ChevronRight aria-hidden="true" data-icon="inline-end" />
+          </Link>
+        </Button>
+      </nav>
+    </div>
+  );
+}
+
+/**
+ * One amount as a flat card: the label at the top, the amount at the bottom,
+ * so the amounts of a row share a baseline. Totals are shown in the text
+ * colour, as their label says what they count; only the result keeps the
+ * colour of its sign.
+ */
+function MetricCard({
+  metric,
+  totals,
+  lead = false,
+}: {
+  metric: Metric;
+  totals: MonthTotals;
+  lead?: boolean;
+}) {
+  return (
+    <Card size={lead ? "default" : "sm"} className="justify-between px-(--card-spacing)">
+      <dt className="fbo-label font-medium text-muted-foreground">{monthMetricNames[metric]}</dt>
+      <dd>
+        <Amount
+          amountMinor={totals[metric]}
+          currency={totals.currency}
+          className={cn(
+            "font-semibold",
+            lead ? "text-amount-lead" : "text-lg",
+            metric !== "net" && "text-foreground",
+          )}
+        />
+      </dd>
+    </Card>
+  );
+}
+
+function SectionTitle({ children }: { children: ReactNode }) {
+  return (
+    <CardTitle>
+      <h2>{children}</h2>
+    </CardTitle>
+  );
+}
+
+function Completeness({ totals }: { totals: MonthTotals }) {
+  const percent = formatBps(totals.approvedBps);
+  return (
+    <Card>
+      <CardHeader>
+        <SectionTitle>Kompletność klasyfikacji</SectionTitle>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-3">
+        <div className="flex items-baseline justify-between gap-4">
+          <p>
+            Zatwierdzone: <span className="tabular-nums">{totals.approvedCount}</span> z{" "}
+            <span className="tabular-nums">{totals.transactionCount}</span>
+          </p>
+          <p className="fbo-number text-amount-lead font-semibold">
+            {percent}
+          </p>
+        </div>
+        <Progress
+          value={totals.approvedBps / 100}
+          aria-label="Kompletność klasyfikacji"
+          aria-valuetext={percent}
+          className="h-2 bg-secondary"
+        />
+        <ul className="flex flex-wrap gap-x-6 gap-y-2 text-muted-foreground">
+          <li className="flex items-center gap-2">
+            <SearchCheck aria-hidden="true" className="size-4" />
+            <span>Do przeglądu: {totals.needsReviewCount}</span>
+          </li>
+          <li className="flex items-center gap-2">
+            <CircleHelp aria-hidden="true" className="size-4" />
+            <span>Niesklasyfikowane: {totals.unclassifiedCount}</span>
+          </li>
+        </ul>
+      </CardContent>
+    </Card>
+  );
+}
+
+function AttentionItem({ icon: Icon, children }: { icon: LucideIcon; children: ReactNode }) {
+  return (
+    <li className="flex flex-wrap items-center gap-3 py-3 first:pt-0 last:pb-0">
+      <span className="flex size-9 shrink-0 items-center justify-center rounded-md bg-warning text-warning-foreground">
+        <Icon aria-hidden="true" className="size-4" />
+      </span>
+      <span className="min-w-0 flex-1 basis-48">{children}</span>
+      <Button variant="outline" asChild>
+        <Link href="/transactions">Lista transakcji</Link>
+      </Button>
+    </li>
+  );
+}
+
+function Attention({ totals, duplicatePairs }: { totals: MonthTotals; duplicatePairs: number }) {
+  const pending = totals.needsReviewCount + totals.unclassifiedCount;
+  return (
+    <Card>
+      <CardHeader>
+        <SectionTitle>Wymaga uwagi</SectionTitle>
+      </CardHeader>
+      <CardContent>
+        {pending === 0 && duplicatePairs === 0 ? (
+          <p className="flex items-center gap-2 text-muted-foreground">
+            <CircleCheck aria-hidden="true" className="size-4" />
+            <span>Nic nie wymaga uwagi.</span>
+          </p>
+        ) : (
+          <ul className="flex flex-col divide-y">
+            {pending > 0 && (
+              <AttentionItem icon={ListTodo}>
+                Transakcje czekające na klasyfikację lub zatwierdzenie: {pending}
+              </AttentionItem>
+            )}
+            {duplicatePairs > 0 && (
+              <AttentionItem icon={TriangleAlert}>
+                Pary możliwych duplikatów: {duplicatePairs}
+              </AttentionItem>
+            )}
+          </ul>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+export function MonthOverviewView(data: MonthOverviewData) {
+  const { month, currency, view, totals, duplicatePairs } = data;
+  return (
+    <div className="flex flex-col gap-6">
+      <SelectionForm {...data} />
+
+      <div className="flex flex-col gap-4">
+        <h2 className="font-heading text-lg font-medium first-letter:uppercase">
+          {monthName(month)}, {currency}, {reportingViewNames[view]}
+        </h2>
+
+        {totals.transactionCount === 0 && (
+          <Alert role="status">
+            <Info aria-hidden="true" />
+            <AlertTitle>W tym miesiącu nie ma transakcji w tej walucie i ujęciu.</AlertTitle>
+          </Alert>
+        )}
+
+        <dl className="grid gap-4 sm:grid-cols-3">
+          {LEAD_METRICS.map((metric) => (
+            <MetricCard key={metric} metric={metric} totals={totals} lead />
+          ))}
+        </dl>
+        <dl className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          {DETAIL_METRICS.map((metric) => (
+            <MetricCard key={metric} metric={metric} totals={totals} />
+          ))}
+        </dl>
+      </div>
+
+      <div className="grid gap-4 lg:grid-cols-2">
+        <Completeness totals={totals} />
+        <Attention totals={totals} duplicatePairs={duplicatePairs} />
+      </div>
+    </div>
+  );
+}
+
+/** The shape of the overview while it loads, so nothing jumps when it arrives. */
+export function MonthOverviewSkeleton() {
+  return (
+    <div aria-busy="true" aria-label="Ładowanie pulpitu" className="flex flex-col gap-6">
+      <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
+        <div className="grid grid-cols-2 gap-3 sm:flex sm:items-end">
+          <Skeleton className="col-span-2 h-11 sm:w-48 md:h-10" />
+          <Skeleton className="h-11 sm:w-28 md:h-10" />
+          <Skeleton className="h-11 sm:w-36 md:h-10" />
+          <Skeleton className="col-span-2 h-11 sm:w-20 md:h-10" />
+        </div>
+        <div className="grid grid-cols-2 gap-3 sm:flex">
+          <Skeleton className="h-11 sm:w-48 md:h-10" />
+          <Skeleton className="h-11 sm:w-48 md:h-10" />
+        </div>
+      </div>
+      <div className="flex flex-col gap-4">
+        <Skeleton className="h-7 w-64" />
+        <div className="grid gap-4 sm:grid-cols-3">
+          {Array.from({ length: 3 }, (_, index) => (
+            <Skeleton key={index} className="h-28" />
+          ))}
+        </div>
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          {Array.from({ length: 4 }, (_, index) => (
+            <Skeleton key={index} className="h-24" />
+          ))}
+        </div>
+      </div>
+      <div className="grid gap-4 lg:grid-cols-2">
+        <Skeleton className="h-48" />
+        <Skeleton className="h-48" />
+      </div>
+    </div>
+  );
+}
+
+/** Shown before the first migration from the old version: no account, so no currency. */
+export function NoAccounts() {
+  return (
+    <Empty className="border">
+      <EmptyHeader>
+        <EmptyMedia variant="icon">
+          <Wallet aria-hidden="true" />
+        </EmptyMedia>
+        <EmptyTitle>Nie ma jeszcze żadnych kont</EmptyTitle>
+        <EmptyDescription>
+          Przenieś je ze starej wersji poleceniem <code>npm run legacy:migrate</code>.
+        </EmptyDescription>
+      </EmptyHeader>
+    </Empty>
+  );
+}

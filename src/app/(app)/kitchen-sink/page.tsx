@@ -12,6 +12,11 @@ import { LoginFormPreview } from "@/app/login/login-form";
 import { Amount } from "@/components/amount";
 import { PageHeader } from "@/components/app-shell/page-header";
 import { DatabaseNotConfigured } from "@/components/database-not-configured";
+import {
+  MonthOverviewSkeleton,
+  MonthOverviewView,
+  NoAccounts,
+} from "@/components/month-overview/month-overview";
 import { PageError } from "@/components/page-error";
 import { PossibleDuplicateBadge, StateBadge } from "@/components/transactions/badges";
 import {
@@ -26,6 +31,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { TransactionIdSchema } from "@/lib/ids";
+import { emptyMonthTotals, type MonthTotals } from "@/lib/reporting/month-totals";
 import type { TransactionListItem } from "@/lib/transactions/queries";
 
 import {
@@ -99,6 +105,28 @@ const sampleItems: TransactionListItem[] = [
   },
 ];
 
+// Made-up month totals with work left and a negative result.
+const sampleMonthTotals: MonthTotals = {
+  view: "all",
+  month: "2026-03",
+  currency: "PLN",
+  income: 480000n,
+  expense: 512345n,
+  businessTax: 50000n,
+  savingsInvestment: 100000n,
+  expenseWithoutBusinessTax: 462345n,
+  expenseWithoutBusinessTaxAndSavings: 362345n,
+  net: -32345n,
+  pendingAmountMinor: -61000n,
+  transactionCount: 13,
+  approvedCount: 8,
+  needsReviewCount: 3,
+  unclassifiedCount: 2,
+  approvedBps: 6153,
+};
+
+const sampleCurrencies = ["EUR", "PLN", "USD"];
+
 export default function KitchenSinkPage() {
   return (
     <>
@@ -154,6 +182,36 @@ export default function KitchenSinkPage() {
           <Amount amountMinor={-123456n} currency="PLN" />
           <Amount amountMinor={0n} currency="EUR" />
         </div>
+      </Section>
+
+      <Section title="Pulpit miesiąca">
+        <MonthOverviewView
+          month="2026-03"
+          currency="PLN"
+          view="all"
+          currencies={sampleCurrencies}
+          totals={sampleMonthTotals}
+          duplicatePairs={1}
+        />
+      </Section>
+
+      <Section title="Pulpit miesiąca — miesiąc bez transakcji">
+        <MonthOverviewView
+          month="2026-04"
+          currency="EUR"
+          view="business"
+          currencies={sampleCurrencies}
+          totals={emptyMonthTotals("business", "2026-04", "EUR")}
+          duplicatePairs={0}
+        />
+      </Section>
+
+      <Section title="Pulpit miesiąca — brak kont">
+        <NoAccounts />
+      </Section>
+
+      <Section title="Pulpit miesiąca — ładowanie">
+        <MonthOverviewSkeleton />
       </Section>
 
       <Section title="Lista transakcji">

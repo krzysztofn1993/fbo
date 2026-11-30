@@ -98,8 +98,8 @@ function TransactionTable({ items }: { items: readonly TransactionListItem[] }) 
                 {item.hasPossibleDuplicate && <PossibleDuplicateBadge />}
               </div>
             </TableCell>
-            <TableCell className="fbo-label text-muted-foreground">{item.accountName}</TableCell>
-            <TableCell className="fbo-label">{categoryLabel(item.parts)}</TableCell>
+            <TableCell className="text-muted-foreground">{item.accountName}</TableCell>
+            <TableCell>{categoryLabel(item.parts)}</TableCell>
             <TableCell className="text-right">
               <Amount amountMinor={item.amountMinor} currency={item.currency} />
             </TableCell>
@@ -176,12 +176,17 @@ export function TransactionList({ items, total, page, pageCount }: TransactionPa
       <TransactionCards items={items} />
       <div className="flex flex-col gap-3 border-t px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
         <p className="text-sm text-muted-foreground">Liczba transakcji: {total}</p>
-        <nav aria-label="Strony" className="flex items-center justify-between gap-3">
-          <PageLink direction="previous" page={page > 1 ? page - 1 : null} />
-          <p className="fbo-number text-sm">
+        {/* On a phone the counter takes its own row and the buttons half of the next each. */}
+        <nav aria-label="Strony" className="grid grid-cols-2 items-center gap-3 sm:flex">
+          <p className="col-span-2 text-center text-sm tabular-nums sm:order-2">
             Strona {page} z {pageCount}
           </p>
-          <PageLink direction="next" page={page < pageCount ? page + 1 : null} />
+          <div className="grid sm:order-1">
+            <PageLink direction="previous" page={page > 1 ? page - 1 : null} />
+          </div>
+          <div className="grid sm:order-3">
+            <PageLink direction="next" page={page < pageCount ? page + 1 : null} />
+          </div>
         </nav>
       </div>
     </Card>

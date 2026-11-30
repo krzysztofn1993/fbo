@@ -237,11 +237,14 @@
   overflow-wrap: anywhere;
 }
 
+/* Changed from the theme's `overflow-wrap: anywhere`, which let a table
+   column shrink a badge until its name broke mid-word ("Zatwierd zona"); a
+   badge now wraps between words only. */
 [data-slot="badge"] {
   max-width: 100%;
   height: auto;
   white-space: normal;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 .fbo-heading {

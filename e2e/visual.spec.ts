@@ -59,6 +59,20 @@ for (const [name, viewport] of [
       await expect(page.getByText("Strona 2 z 2")).toBeVisible();
       await expect(page).toHaveScreenshot(`transactions-${name}.png`, { fullPage: true });
     });
+
+    test("the sign-in page", async ({ page }) => {
+      await page.goto("/login");
+      await expect(page.getByRole("heading", { level: 1, name: "Logowanie" })).toBeVisible();
+      await page.evaluate(() => document.fonts.ready);
+      await expect(page).toHaveScreenshot(`login-${name}.png`, { fullPage: true });
+    });
+
+    test("the 404 page inside the app shell", async ({ page }) => {
+      await signIn(page);
+      await page.goto("/nieistniejaca-sciezka");
+      await settled(page, "Nie znaleziono");
+      await expect(page).toHaveScreenshot(`not-found-${name}.png`, { fullPage: true });
+    });
   });
 }
 
@@ -80,4 +94,20 @@ test("hover and keyboard focus are visible on the transaction list", async ({ pa
   await expect(page.getByRole("navigation", { name: "Strony" })).toHaveScreenshot(
     "transactions-focus.png",
   );
+});
+
+test("keyboard focus is visible on the sign-in form", async ({ page }) => {
+  await page.goto("/login");
+  await expect(page.getByRole("heading", { level: 1, name: "Logowanie" })).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+  const card = page.locator("[data-slot=card]");
+
+  await page.keyboard.press("Tab");
+  await expect(page.getByLabel("Nazwa użytkownika")).toBeFocused();
+  await expect(card).toHaveScreenshot("login-focus-field.png");
+
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("button", { name: "Zaloguj się" })).toBeFocused();
+  await expect(card).toHaveScreenshot("login-focus-button.png");
 });

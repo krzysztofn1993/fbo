@@ -84,6 +84,34 @@ test("the categories page shows the tree in position order with kinds and the la
   await expect(rootC.getByRole("listitem")).toHaveText([/^Podkategoria 3\s*Przychód$/]);
 });
 
+test("a root category folds its subcategories away and unfolds them again", async ({ page }) => {
+  await signIn(page);
+  await page.goto("/categories");
+
+  const tree = page.getByRole("list", { name: "Drzewo kategorii" });
+  const root = (name: string) =>
+    tree.getByRole("listitem").filter({ has: page.getByRole("heading", { level: 2, name }) });
+  const rootB = root("Kategoria B");
+  await expect(rootB).toContainText("2 podkategorie");
+  // A root without subcategories has nothing to fold.
+  await expect(root("Kategoria A")).toContainText("Bez podkategorii");
+  await expect(root("Kategoria A").getByRole("button")).toHaveCount(0);
+
+  const fold = page.getByRole("button", { name: "Zwiń podkategorie: Kategoria B" });
+  await expect(fold).toHaveAttribute("aria-expanded", "true");
+  await fold.click();
+
+  const unfold = page.getByRole("button", { name: "Rozwiń podkategorie: Kategoria B" });
+  await expect(unfold).toHaveAttribute("aria-expanded", "false");
+  await expect(rootB.getByRole("listitem")).toHaveCount(0);
+  // The other groups stay as they were.
+  await expect(page.getByText("Podkategoria 3")).toBeVisible();
+
+  await unfold.click();
+  await expect(fold).toHaveAttribute("aria-expanded", "true");
+  await expect(rootB.getByRole("listitem")).toHaveCount(2);
+});
+
 test("the home page links to the accounts and the categories", async ({ page }) => {
   await signIn(page);
 

@@ -12,6 +12,11 @@ import { LoginFormPreview } from "@/app/login/login-form";
 import { AccountList, AccountListSkeleton } from "@/components/accounts/account-list";
 import { Amount } from "@/components/amount";
 import { PageHeader } from "@/components/app-shell/page-header";
+import {
+  CategoryTree,
+  CategoryTreeSkeleton,
+  NoCategories,
+} from "@/components/categories/category-tree";
 import { DatabaseNotConfigured } from "@/components/database-not-configured";
 import { MonthOverviewSkeleton, MonthOverviewView } from "@/components/month-overview/month-overview";
 import { NoAccounts } from "@/components/no-accounts";
@@ -28,8 +33,8 @@ import {
 } from "@/components/transactions/transaction-list";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import type { AccountListItem } from "@/lib/catalog/queries";
-import { AccountIdSchema, TransactionIdSchema } from "@/lib/ids";
+import type { AccountListItem, RootCategoryNode } from "@/lib/catalog/queries";
+import { AccountIdSchema, CategoryIdSchema, TransactionIdSchema } from "@/lib/ids";
 import { emptyMonthTotals, type MonthTotals } from "@/lib/reporting/month-totals";
 import type { TransactionListItem } from "@/lib/transactions/queries";
 
@@ -149,12 +154,43 @@ const sampleAccounts: AccountListItem[] = [
   { id: accountId(4), name: "Dom", type: "cash", currency: "PLN", reportingScope: "personal" },
 ];
 
+const categoryId = (n: number) =>
+  CategoryIdSchema.parse(`01900000-0000-7000-8000-0000000001${String(n).padStart(2, "0")}`);
+
+// Made-up categories: every kind, a labeled root, a root without
+// subcategories and a long name that has to wrap.
+const sampleTree: RootCategoryNode[] = [
+  {
+    id: categoryId(1),
+    name: "Kategoria A",
+    kind: "expense",
+    type: "standard",
+    children: [
+      { id: categoryId(2), name: "Podkategoria 1", kind: "expense", type: "standard" },
+      {
+        id: categoryId(3),
+        name: "Podkategoria z bardzo długą nazwą, która musi się zawinąć w wąskiej kolumnie",
+        kind: "transfer",
+        type: "standard",
+      },
+    ],
+  },
+  { id: categoryId(4), name: "Kategoria B", kind: "mixed", type: "labeled", children: [] },
+  {
+    id: categoryId(5),
+    name: "Kategoria C",
+    kind: "income",
+    type: "standard",
+    children: [{ id: categoryId(6), name: "Podkategoria 2", kind: "income", type: "standard" }],
+  },
+];
+
 export default function KitchenSinkPage() {
   return (
     <>
       <PageHeader
         title="Stany komponentów"
-        description="Wspólne komponenty i lista transakcji we wszystkich stanach, na wymyślonych danych."
+        description="Wspólne komponenty i wszystkie widoki na motywie we wszystkich stanach, na wymyślonych danych."
         actions={
           <>
             <Button variant="outline">Działanie drugorzędne</Button>
@@ -312,6 +348,18 @@ export default function KitchenSinkPage() {
 
       <Section title="Ładowanie kont">
         <AccountListSkeleton />
+      </Section>
+
+      <Section title="Drzewo kategorii">
+        <CategoryTree tree={sampleTree} />
+      </Section>
+
+      <Section title="Brak kategorii">
+        <NoCategories />
+      </Section>
+
+      <Section title="Ładowanie kategorii">
+        <CategoryTreeSkeleton />
       </Section>
     </>
   );

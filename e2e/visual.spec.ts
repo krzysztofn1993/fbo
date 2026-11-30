@@ -5,7 +5,8 @@ import { password, username } from "./fixtures/test-account";
 
 // The visual gate of the UI contract: the kitchen sink (every component and
 // state of the transaction list, made-up data) and the transaction list with
-// the E2E data, on a desktop and on a phone, plus hover and keyboard focus.
+// the E2E data, on a desktop and on a phone, plus hover and keyboard focus,
+// and the parts table of the details at the narrowest tablet width.
 // Update a baseline (`npx playwright test e2e/visual.spec.ts
 // --update-snapshots`) only for an intended visual change, and say in the
 // commit what changed.
@@ -144,4 +145,19 @@ test("hover and keyboard focus are visible on the link to a possible duplicate",
   await page.keyboard.press("Tab");
   await expect(link).toBeFocused();
   await expect(duplicates).toHaveScreenshot("transaction-details-focus.png");
+});
+
+test.describe("tablet", () => {
+  // The narrowest width with the sidebar and the parts table: long category
+  // paths and labels (made up in the kitchen sink) must wrap between words.
+  test.use({ viewport: { width: 768, height: 1024 } });
+
+  test("the parts of a transaction keep whole words at tablet width", async ({ page }) => {
+    await signIn(page);
+    await page.goto("/kitchen-sink");
+    await settled(page, "Stany komponentów");
+    const details = page.getByRole("region", { name: "Szczegóły transakcji", exact: true });
+    await expect(details.getByRole("table")).toBeVisible();
+    await expect(details).toHaveScreenshot("transaction-details-tablet.png");
+  });
 });

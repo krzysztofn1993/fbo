@@ -1,10 +1,11 @@
 // The details of one transaction: a summary card, its parts (a table on wide
 // screens, labelled rows on a phone) and the transactions it may duplicate.
 // Takes the data as props and reads nothing, so the kitchen sink can show it
-// with made-up data. Approval (S-05) and split editing (S-06) will add their
-// actions to these cards (a `CardAction` in the card header), not a new page.
+// with made-up data. Approval (S-05) and split editing (S-06) belong to the
+// parts card: a `CardAction` in its header that opens their form, or a form
+// section inside that card, not a new page. The summary has no header for them.
 
-import { ListTree, SearchX } from "lucide-react";
+import { ChevronRight, ListTree, SearchX } from "lucide-react";
 import Link from "next/link";
 import { type ReactNode, useId } from "react";
 
@@ -139,8 +140,13 @@ function ApprovedText({ approved }: { approved: boolean }) {
 }
 
 function PartsTable({ parts, currency }: { parts: readonly TransactionPartDetails[]; currency: string }) {
+  // Hidden by a wrapper, not on the table: Table renders a scroll container,
+  // which would stay in the card on a phone and add a second card gap.
+  // Category and label wrap between words only, as on the transaction list; the
+  // category keeps a minimum width, and a narrow tablet scrolls the table.
   return (
-    <Table className="hidden md:table">
+    <div className="hidden md:block">
+      <Table>
       <TableHeader>
         <TableRow className="hover:bg-transparent">
           <TableHead scope="col" className="pl-5">
@@ -159,11 +165,11 @@ function PartsTable({ parts, currency }: { parts: readonly TransactionPartDetail
       <TableBody>
         {parts.map((part) => (
           <TableRow key={part.id}>
-            <TableCell className="fbo-label pl-5">{categoryPath(part)}</TableCell>
+            <TableCell className="min-w-48 pl-5">{categoryPath(part)}</TableCell>
             <TableCell className="text-right">
               <Amount amountMinor={part.amountMinor} currency={currency} />
             </TableCell>
-            <TableCell className="fbo-label">{part.label ?? "—"}</TableCell>
+            <TableCell>{part.label ?? "—"}</TableCell>
             <TableCell>{reportingClassNames[part.reportingClass]}</TableCell>
             <TableCell className="pr-5">
               <ApprovedText approved={part.approved} />
@@ -171,13 +177,14 @@ function PartsTable({ parts, currency }: { parts: readonly TransactionPartDetail
           </TableRow>
         ))}
       </TableBody>
-    </Table>
+      </Table>
+    </div>
   );
 }
 
 function PartRows({ parts, currency }: { parts: readonly TransactionPartDetails[]; currency: string }) {
   return (
-    <ul aria-label="Części" className="divide-y border-t md:hidden">
+    <ul className="divide-y border-t md:hidden">
       {parts.map((part) => (
         <li key={part.id} className="flex flex-col gap-3 px-5 py-4">
           <div className="flex items-baseline justify-between gap-4">
@@ -238,19 +245,23 @@ function Parts({ transaction }: { transaction: TransactionDetails }) {
 
 function Duplicate({ other }: { other: PossibleDuplicate }) {
   return (
-    <li className="relative flex flex-col gap-1.5 px-5 py-4 hover:bg-muted/50">
-      {/* Stretched over the row, so the whole row is one target. */}
-      <Link
-        href={`/transactions/${other.id}`}
-        className="fbo-label w-fit font-medium text-foreground underline-offset-4 after:absolute after:inset-0 hover:text-primary hover:underline"
-      >
-        {other.description ?? "Bez opisu"}
-      </Link>
-      <p className="flex flex-wrap items-baseline gap-x-4 gap-y-1 text-sm text-muted-foreground">
-        <DateText value={other.bookingDate} />
-        <Amount amountMinor={other.amountMinor} currency={other.currency} />
-        <span>{sourceName(other.sourceKind)}</span>
-      </p>
+    <li className="relative flex items-center gap-4 px-5 py-4 hover:bg-muted/50">
+      <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+        {/* Stretched over the row, so the whole row is one target. */}
+        <Link
+          href={`/transactions/${other.id}`}
+          className="fbo-label w-fit font-medium text-foreground underline-offset-4 after:absolute after:inset-0 hover:text-primary hover:underline"
+        >
+          {other.description ?? "Bez opisu"}
+        </Link>
+        <p className="flex flex-wrap items-baseline gap-x-4 gap-y-1 text-sm text-muted-foreground">
+          <DateText value={other.bookingDate} />
+          <Amount amountMinor={other.amountMinor} currency={other.currency} />
+          <span>{sourceName(other.sourceKind)}</span>
+        </p>
+      </div>
+      {/* The cue that the row opens something, also on a phone, which has no hover. */}
+      <ChevronRight aria-hidden="true" className="size-5 shrink-0 text-muted-foreground" />
     </li>
   );
 }
@@ -293,7 +304,12 @@ export function TransactionDetailsView({ transaction }: { transaction: Transacti
 /** The shape of the details while they load, so nothing jumps when they arrive. */
 export function TransactionDetailsSkeleton() {
   return (
-    <div className="flex flex-col gap-6" aria-busy="true" aria-label="Ładowanie szczegółów transakcji">
+    <div
+      role="status"
+      className="flex flex-col gap-6"
+      aria-busy="true"
+      aria-label="Ładowanie szczegółów transakcji"
+    >
       <Card>
         <CardContent className="flex flex-col gap-5">
           <div className="flex flex-col gap-4 md:flex-row md:justify-between">

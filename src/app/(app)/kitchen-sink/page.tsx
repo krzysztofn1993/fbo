@@ -30,6 +30,7 @@ import { TransactionIdSchema } from "@/lib/ids";
 import type { TransactionListItem } from "@/lib/transactions/queries";
 
 import {
+  sampleApprovedTransactionDetails,
   sampleBareTransactionDetails,
   sampleTransactionDetails,
 } from "./transaction-details-samples";
@@ -212,6 +213,10 @@ export default function KitchenSinkPage() {
 
       <Section title="Szczegóły transakcji">
         <TransactionDetailsView transaction={sampleTransactionDetails} />
+      </Section>
+
+      <Section title="Szczegóły transakcji — zatwierdzona">
+        <TransactionDetailsView transaction={sampleApprovedTransactionDetails} />
       </Section>
 
       <Section title="Szczegóły transakcji — bez części">

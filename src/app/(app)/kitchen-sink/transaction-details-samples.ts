@@ -1,7 +1,8 @@
 // Made-up transactions for the details view in the kitchen sink: one with
-// everything filled in (split parts, a label, a scope override, two possible
-// duplicates) and one with nothing (no parts, description, operation date or
-// source trace), in another currency.
+// everything filled in and waiting for review (split parts, a long category
+// path and label, a scope override, two possible duplicates), one approved, and
+// one with nothing (no parts, description, operation date or source trace), in
+// another currency.
 
 import { TransactionIdSchema, TransactionPartIdSchema } from "@/lib/ids";
 import type { TransactionDetails } from "@/lib/transactions/queries";
@@ -26,10 +27,10 @@ export const sampleTransactionDetails: TransactionDetails = {
   parts: [
     {
       id: partId(1),
-      categoryName: "Podkategoria 1",
-      parentCategoryName: "Kategoria B",
+      categoryName: "Ubezpieczenie odpowiedzialności cywilnej",
+      parentCategoryName: "Ubezpieczenia i zabezpieczenia długoterminowe",
       amountMinor: -150000n,
-      label: "etykieta 1",
+      label: "Przedpłata ubezpieczeniowa za cały rok z góry",
       reportingClass: "business_expense",
       approved: true,
     },
@@ -71,6 +72,33 @@ export const sampleTransactionDetails: TransactionDetails = {
     },
   ],
   hasPossibleDuplicate: true,
+};
+
+export const sampleApprovedTransactionDetails: TransactionDetails = {
+  id: transactionId(5),
+  bookingDate: "2026-03-10",
+  operationDate: "2026-03-10",
+  description: "Wynagrodzenie za marzec",
+  amountMinor: 900000n,
+  accountName: "Konto osoby A",
+  accountReportingScope: "personal",
+  reportingScopeOverride: null,
+  currency: "PLN",
+  state: "approved",
+  sourceKind: "legacy_excel",
+  parts: [
+    {
+      id: partId(4),
+      categoryName: "Kategoria D",
+      parentCategoryName: null,
+      amountMinor: 900000n,
+      label: null,
+      reportingClass: "standard",
+      approved: true,
+    },
+  ],
+  possibleDuplicates: [],
+  hasPossibleDuplicate: false,
 };
 
 export const sampleBareTransactionDetails: TransactionDetails = {

@@ -61,6 +61,9 @@ export const classificationStateNames: Record<ClassificationState, string> = {
   approved: "Zatwierdzona",
 };
 
+/** The badge of a transaction that may be a duplicate of another one. */
+export const possibleDuplicateName = "Możliwy duplikat";
+
 export const legacySourceKindNames: Record<EnumValue<typeof legacySourceKind>, string> = {
   legacy_excel: "Arkusz",
   bank_file: "Plik z banku",

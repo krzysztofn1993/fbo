@@ -256,9 +256,13 @@ test("a possible duplicate is marked on the list and links to the other transact
   await page.goto("/transactions");
 
   for (const description of ["Duplikat z banku", "Duplikat z arkusza"]) {
-    await expect(rowOf(page, description).getByText("możliwy duplikat")).toBeVisible();
+    await expect(
+      rowOf(page, description).getByText("Możliwy duplikat", { exact: true }),
+    ).toBeVisible();
   }
-  await expect(page.getByRole("table").getByText("możliwy duplikat")).toHaveCount(2);
+  await expect(
+    page.getByRole("table").getByText("Możliwy duplikat", { exact: true }),
+  ).toHaveCount(2);
 
   await page.getByRole("link", { name: "Duplikat z banku", exact: true }).click();
   const fromBank = page.getByRole("region", { name: "Możliwy duplikat" });

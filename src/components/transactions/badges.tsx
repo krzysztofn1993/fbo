@@ -1,7 +1,7 @@
 import { Check, CircleHelp, type LucideIcon, SearchCheck, TriangleAlert } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
-import { classificationStateNames } from "@/i18n/pl";
+import { classificationStateNames, possibleDuplicateName } from "@/i18n/pl";
 import type { ClassificationState } from "@/lib/transactions/classification-state";
 
 const stateBadges: Record<
@@ -29,7 +29,7 @@ export function PossibleDuplicateBadge() {
   return (
     <Badge variant="warning">
       <TriangleAlert aria-hidden="true" />
-      możliwy duplikat
+      {possibleDuplicateName}
     </Badge>
   );
 }

@@ -2,6 +2,8 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { z } from "zod";
 
+import { PageHeader } from "@/components/app-shell/page-header";
+import { Skeleton } from "@/components/ui/skeleton";
 import { verifySession } from "@/lib/auth/dal";
 import { getDb } from "@/lib/db/client";
 import { formatAmount } from "@/lib/money/format";
@@ -21,23 +23,13 @@ type SearchParams = PageProps<"/transactions">["searchParams"];
 
 export default function TransactionsPage({ searchParams }: PageProps<"/transactions">) {
   return (
-    <main className="flex flex-1 flex-col items-center bg-zinc-50 px-4 py-16 font-sans dark:bg-black">
-      <div className="flex w-full max-w-5xl flex-col gap-6">
-        <Link
-          href="/"
-          className="text-sm text-zinc-600 underline-offset-4 hover:underline dark:text-zinc-400"
-        >
-          ← Strona główna
-        </Link>
-        <h1 className="text-3xl font-semibold tracking-tight text-black dark:text-zinc-50">
-          Transakcje
-        </h1>
-        {/* The session, the query string and the data are read at request time, inside this boundary. */}
-        <Suspense fallback="Ładowanie…">
-          <TransactionTable searchParams={searchParams} />
-        </Suspense>
-      </div>
-    </main>
+    <>
+      <PageHeader title="Transakcje" />
+      {/* The session, the query string and the data are read at request time, inside this boundary. */}
+      <Suspense fallback={<Skeleton className="h-96 w-full" />}>
+        <TransactionTable searchParams={searchParams} />
+      </Suspense>
+    </>
   );
 }
 

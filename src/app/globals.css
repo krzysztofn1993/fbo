@@ -202,6 +202,12 @@
   --radius-xl: calc(var(--radius) * 1.4);
 }
 
+/* Type scale of the theme that Tailwind lacks: the page title is 26/32 px. */
+@theme {
+  --text-page-title: 1.625rem;
+  --text-page-title--line-height: 2rem;
+}
+
 @layer base {
   * {
     @apply border-border;

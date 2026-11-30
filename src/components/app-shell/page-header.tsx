@@ -1,0 +1,36 @@
+import Link from "next/link";
+import type { ReactNode } from "react";
+
+type PageHeaderProps = {
+  /** The page title, the only <h1> of the page. */
+  title: string;
+  /** One line under the title: what the page is for. */
+  description?: ReactNode;
+  /** A link one level up, for pages below a section (e.g. one transaction). */
+  back?: { href: string; label: string };
+  /** Page-level actions, at the right on wide screens. */
+  actions?: ReactNode;
+};
+
+/** The top of every page in the app shell: the title in the heading font. */
+export function PageHeader({ title, description, back, actions }: PageHeaderProps) {
+  return (
+    <header className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
+      <div className="flex min-w-0 flex-col gap-2">
+        {back !== undefined && (
+          <Link
+            href={back.href}
+            className="w-fit text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+          >
+            {back.label}
+          </Link>
+        )}
+        <h1 className="font-heading text-page-title font-semibold">{title}</h1>
+        {description !== undefined && (
+          <p className="text-sm text-muted-foreground">{description}</p>
+        )}
+      </div>
+      {actions !== undefined && <div className="flex flex-wrap gap-3">{actions}</div>}
+    </header>
+  );
+}

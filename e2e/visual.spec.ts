@@ -126,7 +126,7 @@ for (const [name, viewport] of [
       // A fixed month: the default one follows the clock.
       await page.goto("/?month=2026-03&currency=PLN&scope=all");
       await settled(page, "Pulpit miesiąca", "Pulpit");
-      await expect(page.getByText("Pary możliwych duplikatów: 1")).toBeVisible();
+      await expect(page.getByText("Transakcje z możliwym duplikatem: 2")).toBeVisible();
       await expect(page).toHaveScreenshot(`month-overview-${name}.png`, { fullPage: true });
     });
 
@@ -215,7 +215,7 @@ test.describe("tablet", () => {
     await signIn(page);
     await page.goto("/?month=2026-03&currency=PLN&scope=all");
     await settled(page, "Pulpit miesiąca", "Pulpit");
-    await expect(page.getByText("Pary możliwych duplikatów: 1")).toBeVisible();
+    await expect(page.getByText("Transakcje z możliwym duplikatem: 2")).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBeGreaterThan(
       TABLET.height,
     );

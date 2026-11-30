@@ -171,10 +171,9 @@ test("March 2026 in PLN for all views counts approved transactions only", async 
   await expect(text(page, "Do przeglądu: 1")).toBeVisible();
   await expect(text(page, "Niesklasyfikowane: 1")).toBeVisible();
   await expect(text(page, EMPTY_MESSAGE)).toHaveCount(0);
-  await expect(
-    text(page, "Transakcje czekające na klasyfikację lub zatwierdzenie: 2"),
-  ).toBeVisible();
-  await expect(text(page, "Pary możliwych duplikatów: 1")).toBeVisible();
+  await expect(text(page, "Transakcje do przeglądu: 1")).toBeVisible();
+  await expect(text(page, "Transakcje niesklasyfikowane: 1")).toBeVisible();
+  await expect(text(page, "Transakcje z możliwym duplikatem: 2")).toBeVisible();
   await expect(text(page, "Nic nie wymaga uwagi.")).toHaveCount(0);
 });
 
@@ -195,10 +194,9 @@ test("March 2026 in PLN for the personal view", async ({ page }) => {
   await expectCompleteness(page, "10 z 12", "83,33%");
   await expect(text(page, "Do przeglądu: 1")).toBeVisible();
   await expect(text(page, "Niesklasyfikowane: 1")).toBeVisible();
-  await expect(
-    text(page, "Transakcje czekające na klasyfikację lub zatwierdzenie: 2"),
-  ).toBeVisible();
-  await expect(text(page, "Pary możliwych duplikatów: 1")).toBeVisible();
+  await expect(text(page, "Transakcje do przeglądu: 1")).toBeVisible();
+  await expect(text(page, "Transakcje niesklasyfikowane: 1")).toBeVisible();
+  await expect(text(page, "Transakcje z możliwym duplikatem: 2")).toBeVisible();
 });
 
 test("March 2026 in PLN for the business view", async ({ page }) => {
@@ -219,7 +217,7 @@ test("March 2026 in PLN for the business view", async ({ page }) => {
   await expect(text(page, "Do przeglądu: 0")).toBeVisible();
   await expect(text(page, "Niesklasyfikowane: 0")).toBeVisible();
   await expect(text(page, "Nic nie wymaga uwagi.")).toBeVisible();
-  await expect(overview(page).getByRole("link", { name: "Lista transakcji" })).toHaveCount(0);
+  await expect(overview(page).getByRole("link", { name: /^Pokaż / })).toHaveCount(0);
 });
 
 test("March 2026 in EUR: the override moves the only transaction to the personal view", async ({
@@ -351,13 +349,45 @@ test("the first and the last accepted month show with links to their neighbours"
   );
 });
 
-test("an attention item links to the transaction list", async ({ page }) => {
-  await signIn(page);
-  await page.goto("/?month=2026-03&currency=PLN&scope=all");
+// Each attention item leads to the list filtered to the month, currency and
+// view of the overview; the list counts as many transactions as the item.
+const ATTENTION_LINKS = [
+  {
+    item: "Transakcje do przeglądu",
+    link: "Pokaż do przeglądu",
+    filter: "state=needs_review",
+    rows: ["Do sprawdzenia"],
+  },
+  {
+    item: "Transakcje niesklasyfikowane",
+    link: "Pokaż niesklasyfikowane",
+    filter: "state=unclassified",
+    rows: ["Bez kategorii"],
+  },
+  {
+    item: "Transakcje z możliwym duplikatem",
+    link: "Pokaż możliwe duplikaty",
+    filter: "duplicates=only",
+    rows: ["Duplikat z banku", "Duplikat z arkusza"],
+  },
+] as const;
 
-  const links = overview(page).getByRole("link", { name: "Lista transakcji" });
-  await expect(links).toHaveCount(2);
-  await links.first().click();
-  await expect(page).toHaveURL("/transactions");
-  await expect(page.getByRole("heading", { level: 1, name: "Transakcje" })).toBeVisible();
-});
+for (const { item, link, filter, rows } of ATTENTION_LINKS) {
+  test(`"${link}" lists the transactions the item counts`, async ({ page }) => {
+    await signIn(page);
+    await page.goto("/?month=2026-03&currency=PLN&scope=all");
+
+    // The item, its link and the list all count the same transactions.
+    await expect(text(page, `${item}: ${rows.length}`)).toBeVisible();
+
+    await overview(page).getByRole("link", { name: link, exact: true }).click();
+    await expect(page).toHaveURL(
+      `/transactions?from=2026-03-01&to=2026-03-31&currency=PLN&scope=all&${filter}`,
+    );
+    await expect(page.getByRole("heading", { level: 1, name: "Transakcje" })).toBeVisible();
+    await expect(page.getByText(`Liczba transakcji: ${rows.length}`)).toBeVisible();
+    await expect(page.getByRole("table").locator("tbody tr").getByRole("link")).toHaveText([
+      ...rows,
+    ]);
+  });
+}

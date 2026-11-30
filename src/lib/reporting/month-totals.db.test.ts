@@ -11,14 +11,16 @@ import {
 } from "@/lib/db/schema";
 import { testDatabaseUrl, truncateTables } from "@/lib/db/test-database";
 import type { AccountId, CategoryId, TransactionId } from "@/lib/ids";
+import { type Month, monthLastDay } from "@/lib/reporting/month";
 import {
-  countPossibleDuplicatePairs,
+  countTransactionsWithPossibleDuplicate,
   emptyMonthTotals,
   listReportingCurrencies,
   type MonthTotals,
   monthTotals,
   type ReportingView,
 } from "@/lib/reporting/month-totals";
+import { listTransactions } from "@/lib/transactions/queries";
 
 const pool = new pg.Pool({ connectionString: testDatabaseUrl(), max: 1 });
 const db = drizzle({ client: pool });
@@ -448,15 +450,42 @@ describe("monthTotals", () => {
   });
 });
 
-describe("countPossibleDuplicatePairs", () => {
-  it("counts a pair across a month boundary in both months", async () => {
+describe("countTransactionsWithPossibleDuplicate", () => {
+  /** The count, checked against the total of the list filtered the same way. */
+  async function count(
+    month: Month,
+    view: ReportingView = "personal",
+    currency = "PLN",
+  ): Promise<number> {
+    const counted = await countTransactionsWithPossibleDuplicate(db, { month, currency, view });
+    const { total } = await listTransactions(
+      db,
+      { from: `${month}-01`, to: monthLastDay(month), currency, scope: view, duplicates: true },
+      1,
+    );
+    expect(counted, `${month} ${view} ${currency}`).toBe(total);
+    return counted;
+  }
+
+  it("counts both transactions of a pair within the month", async () => {
+    const account = await insertAccount();
+    await insertPair(
+      await insertTransaction(account, -500n, [], { bookingDate: "2026-03-02" }),
+      await insertTransaction(account, -500n, [], { bookingDate: "2026-03-03" }),
+    );
+    // Not in a pair.
+    await insertTransaction(account, -500n, [], { bookingDate: "2026-03-04" });
+
+    expect(await count("2026-03")).toBe(2);
+    expect(await count("2026-03", "all")).toBe(2);
+  });
+
+  it("counts a pair across a month boundary once in each month", async () => {
     const account = await insertAccount();
     const first = await insertTransaction(account, -500n, [], { bookingDate: "2026-03-31" });
     const second = await insertTransaction(account, -500n, [], { bookingDate: "2026-04-01" });
     await insertPair(first, second);
 
-    const count = (month: string, view: ReportingView = "personal", currency = "PLN") =>
-      countPossibleDuplicatePairs(db, { month, currency, view });
     expect(await count("2026-03")).toBe(1);
     expect(await count("2026-04")).toBe(1);
     expect(await count("2026-03", "all")).toBe(1);
@@ -465,10 +494,24 @@ describe("countPossibleDuplicatePairs", () => {
     expect(await count("2026-03", "personal", "EUR")).toBe(0);
   });
 
-  it("counts a pair across two views in both, and once in all", async () => {
+  it("counts a transaction in two pairs once", async () => {
+    const account = await insertAccount();
+    const shared = await insertTransaction(account, -500n);
+    const before = await insertTransaction(account, -500n, [], { bookingDate: "2026-02-27" });
+    const after = await insertTransaction(account, -500n, [], { bookingDate: "2026-04-02" });
+    await insertPair(shared, before);
+    await insertPair(after, shared);
+
+    expect(await count("2026-03")).toBe(1);
+    expect(await count("2026-02")).toBe(1);
+    expect(await count("2026-04")).toBe(1);
+  });
+
+  it("places each transaction in its own view and currency, as the list does", async () => {
     const personal = await insertAccount({ name: "bank 1", reportingScope: "personal" });
     const business = await insertAccount({ name: "bank 2", reportingScope: "business" });
     const excluded = await insertAccount({ name: "bank 3", reportingScope: "excluded" });
+    const personalEur = await insertAccount({ name: "bank 4", currency: "EUR" });
     // Across views: the second one moved to business by its override.
     await insertPair(
       await insertTransaction(personal, -700n),
@@ -484,12 +527,17 @@ describe("countPossibleDuplicatePairs", () => {
       await insertTransaction(excluded, -900n),
       await insertTransaction(business, -900n, [], { reportingScopeOverride: "excluded" }),
     );
+    // Across currencies.
+    await insertPair(
+      await insertTransaction(personal, -400n),
+      await insertTransaction(personalEur, -400n),
+    );
 
-    const count = (view: ReportingView) =>
-      countPossibleDuplicatePairs(db, { month: "2026-03", currency: "PLN", view });
-    expect(await count("personal")).toBe(2);
-    expect(await count("business")).toBe(1);
-    expect(await count("all")).toBe(2);
+    expect(await count("2026-03", "personal")).toBe(4);
+    expect(await count("2026-03", "business")).toBe(1);
+    expect(await count("2026-03", "all")).toBe(5);
+    expect(await count("2026-03", "personal", "EUR")).toBe(1);
+    expect(await count("2026-03", "business", "EUR")).toBe(0);
   });
 });
 

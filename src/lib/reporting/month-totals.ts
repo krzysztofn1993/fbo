@@ -23,14 +23,13 @@
 // a single amount. Takes the database handle as a parameter; imports only
 // packages and relative `.ts` paths.
 
-import { and, asc, eq, exists, gte, lt, or, type SQL, sql } from "drizzle-orm";
+import { and, asc, eq, gte, lt, type SQL, sql } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { QueryBuilder } from "drizzle-orm/pg-core";
 
 import {
   accounts,
   categories,
-  possibleDuplicates,
   transactionParts,
   transactions,
 } from "../db/schema.ts";
@@ -39,6 +38,7 @@ import {
   classificationStateColumn,
   classificationStates,
 } from "../transactions/classification-state-sql.ts";
+import { hasPossibleDuplicate } from "../transactions/possible-duplicate-sql.ts";
 import { type Month, monthBounds } from "./month.ts";
 import { inView } from "./view-sql.ts";
 
@@ -214,33 +214,29 @@ export async function monthTotals(
 }
 
 /**
- * The possible duplicate pairs with at least one transaction in the
- * selection, each pair once; their classification state plays no part.
+ * The transactions of the selection in a possible duplicate pair, each once
+ * however many pairs it is in; their classification state plays no part. A
+ * pair within the selection counts twice, a pair across a month or view
+ * boundary once on each side. The condition is the one of the "only possible
+ * duplicates" filter of the transaction list, so the list filtered by the
+ * same month, currency and view shows this many transactions.
  */
-export async function countPossibleDuplicatePairs(
+export async function countTransactionsWithPossibleDuplicate(
   db: NodePgDatabase,
   selection: Selection,
 ): Promise<number> {
-  const inSelection = new QueryBuilder()
-    .select({ one: sql`1` })
+  const [row] = await db
+    .select({ count: sql`count(*)`.mapWith(Number) })
     .from(transactions)
     .innerJoin(accounts, eq(accounts.id, transactions.accountId))
     .where(
       and(
-        or(
-          eq(transactions.id, possibleDuplicates.firstTransactionId),
-          eq(transactions.id, possibleDuplicates.secondTransactionId),
-        ),
         ...monthAndCurrency(selection),
         inView(sql`${selection.view}::text`),
+        hasPossibleDuplicate,
       ),
     );
-
-  const [row] = await db
-    .select({ pairs: sql`count(*)`.mapWith(Number) })
-    .from(possibleDuplicates)
-    .where(exists(inSelection));
-  return row.pairs;
+  return row.count;
 }
 
 /**

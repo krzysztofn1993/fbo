@@ -391,11 +391,11 @@ export default function KitchenSinkPage() {
       </Section>
 
       <Section title="Szczegóły transakcji">
-        <TransactionDetailsView transaction={sampleTransactionDetails} />
+        <TransactionDetailsView transaction={sampleTransactionDetails} sourceTraceOpen />
       </Section>
 
       <Section title="Szczegóły transakcji — zatwierdzona">
-        <TransactionDetailsView transaction={sampleApprovedTransactionDetails} />
+        <TransactionDetailsView transaction={sampleApprovedTransactionDetails} sourceTraceOpen />
       </Section>
 
       <Section title="Szczegóły transakcji — bez części">

@@ -16,6 +16,22 @@ export type FixturePart = {
   approved: boolean;
 };
 
+/** The readable trace of a migrated transaction; needs a `sourceKind`. */
+export type FixtureSource = {
+  fileName?: string;
+  sheet?: string;
+  cell?: string;
+  recordIndex?: number;
+  rawValue?: string;
+  importerType?: string;
+  importerVersion?: string;
+  bankName?: string;
+  bankProvider?: string;
+  bankCountry?: string;
+  /** An ISO timestamp with its offset. */
+  syncStartedAt?: string;
+};
+
 export type FixtureTransaction = {
   /** Unique among the fixtures, so tests can find each one; null for none. */
   description: string | null;
@@ -26,6 +42,8 @@ export type FixtureTransaction = {
   amountMinor: bigint;
   reportingScopeOverride?: "personal" | "business" | "excluded";
   sourceKind?: "legacy_excel" | "bank_file" | "bank_api" | "manual";
+  /** Without it, a transaction with a `sourceKind` has a trace with no fields. */
+  source?: FixtureSource;
   parts: FixturePart[];
 };
 
@@ -66,6 +84,15 @@ const cases: FixtureTransaction[] = [
     bookingDate: "2026-03-10",
     amountMinor: -123456n,
     sourceKind: "legacy_excel",
+    source: {
+      fileName: "plik 1.xlsx",
+      sheet: "Arkusz 1",
+      cell: "B3",
+      recordIndex: 2,
+      rawValue: "wartość 1",
+      importerType: "importer 1",
+      importerVersion: "1.0",
+    },
     parts: [{ category: "Kategoria A", amountMinor: -123456n, label: "etykieta 1", approved: true }],
   },
   {
@@ -75,6 +102,12 @@ const cases: FixtureTransaction[] = [
     operationDate: "2026-03-07",
     amountMinor: -50000n,
     sourceKind: "bank_api",
+    source: {
+      bankName: "bank 1",
+      bankProvider: "provider 1",
+      bankCountry: "PL",
+      syncStartedAt: "2026-03-08T09:00:00Z",
+    },
     parts: [
       {
         category: "Kategoria B / Podkategoria 1",
@@ -113,6 +146,13 @@ const cases: FixtureTransaction[] = [
     bookingDate: "2026-03-03",
     amountMinor: -7700n,
     sourceKind: "bank_api",
+    source: {
+      bankName: "bank 1",
+      bankProvider: "provider 1",
+      bankCountry: "PL",
+      // Late evening in UTC, already the next day in Poland.
+      syncStartedAt: "2026-03-03T23:30:00Z",
+    },
     parts: [{ category: "Kategoria B / Podkategoria 1", amountMinor: -7700n, approved: true }],
   },
   {
@@ -121,6 +161,15 @@ const cases: FixtureTransaction[] = [
     bookingDate: "2026-03-02",
     amountMinor: -7700n,
     sourceKind: "legacy_excel",
+    source: {
+      fileName: "plik 1.xlsx",
+      sheet: "Arkusz 1",
+      cell: "B5",
+      recordIndex: 4,
+      rawValue: "wartość 2",
+      importerType: "importer 1",
+      importerVersion: "1.0",
+    },
     parts: [{ category: "Kategoria B / Podkategoria 1", amountMinor: -7700n, approved: true }],
   },
   // Same booking date: the one inserted later is later in the source and is

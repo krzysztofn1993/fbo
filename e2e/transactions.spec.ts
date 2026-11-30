@@ -284,6 +284,56 @@ test("a possible duplicate is marked on the list and links to the other transact
   await expect(page).toHaveURL(bankUrl);
 });
 
+test("the technical details fold away the source trace of a migrated transaction", async ({
+  page,
+}) => {
+  await signIn(page);
+  const technical = page.getByRole("button", { name: "Szczegóły techniczne" });
+
+  await page.goto("/transactions");
+  await page.getByRole("link", { name: "Duplikat z arkusza", exact: true }).click();
+  await expect(field(page, "Opis")).toHaveText("Duplikat z arkusza");
+  await expect(technical).toHaveAttribute("aria-expanded", "false");
+  await expect(page.getByRole("heading", { name: "Ślad źródła" })).toHaveCount(0);
+  await expect(field(page, "Plik")).toHaveCount(0);
+  await technical.click();
+  await expect(technical).toHaveAttribute("aria-expanded", "true");
+  await expect(page.getByRole("heading", { name: "Ślad źródła" })).toBeVisible();
+  await expect(field(page, "Plik")).toHaveText("plik 1.xlsx");
+  await expect(field(page, "Arkusz")).toHaveText("Arkusz 1");
+  await expect(field(page, "Komórka")).toHaveText("B5");
+  await expect(field(page, "Wiersz w pliku")).toHaveText("4");
+  await expect(field(page, "Wartość w pliku")).toHaveText("wartość 2");
+  await expect(field(page, "Import")).toHaveText("importer 1 1.0");
+  await expect(field(page, "Bank")).toHaveCount(0);
+
+  await page.goto("/transactions");
+  await page.getByRole("link", { name: "Duplikat z banku", exact: true }).click();
+  await expect(field(page, "Opis")).toHaveText("Duplikat z banku");
+  await technical.click();
+  await expect(field(page, "Bank")).toHaveText("bank 1");
+  await expect(field(page, "Dostawca")).toHaveText("provider 1");
+  await expect(field(page, "Kraj")).toHaveText("PL");
+  // Started at 23:30 UTC on 3 March, which is already 4 March in Poland.
+  await expect(field(page, "Pobrano")).toHaveText("04.03.2026");
+  await expect(field(page, "Pobrano").locator("time")).toHaveAttribute("datetime", "2026-03-04");
+  await expect(field(page, "Plik")).toHaveCount(0);
+
+  await page.goto("/transactions");
+  await page.getByRole("link", { name: "Do sprawdzenia", exact: true }).click();
+  await expect(field(page, "Źródło")).toHaveText("Ręcznie");
+  await technical.click();
+  await expect(
+    page.getByText("Stara wersja nie zapisała dalszych danych o źródle.", { exact: true }),
+  ).toBeVisible();
+
+  await page.goto("/transactions");
+  await page.getByRole("link", { name: "Bez kategorii", exact: true }).click();
+  await expect(field(page, "Opis")).toHaveText("Bez kategorii");
+  await expect(field(page, "Źródło")).toHaveText("—");
+  await expect(technical).toHaveCount(0);
+});
+
 test("an unknown or malformed transaction ID shows the not-found screen of the details", async ({
   page,
 }) => {

@@ -5,7 +5,7 @@
 // parts card: a `CardAction` in its header that opens their form, or a form
 // section inside that card, not a new page. The summary has no header for them.
 
-import { ChevronRight, ListTree, SearchX } from "lucide-react";
+import { ChevronRight, ListTree } from "lucide-react";
 import Link from "next/link";
 import { type ReactNode, useId } from "react";
 
@@ -13,11 +13,9 @@ import { cn } from "@/lib/utils";
 
 import { Amount } from "@/components/amount";
 import { DateText } from "@/components/date-text";
-import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   Empty,
-  EmptyContent,
   EmptyDescription,
   EmptyHeader,
   EmptyMedia,
@@ -344,25 +342,5 @@ export function TransactionDetailsSkeleton() {
         </CardContent>
       </Card>
     </div>
-  );
-}
-
-/** Shown when there is no transaction with the ID in the link. */
-export function TransactionNotFound() {
-  return (
-    <Empty className="border">
-      <EmptyHeader>
-        <EmptyMedia variant="icon">
-          <SearchX aria-hidden="true" />
-        </EmptyMedia>
-        <EmptyTitle>Nie ma takiej transakcji</EmptyTitle>
-        <EmptyDescription>Link może być niepełny albo transakcja już nie istnieje.</EmptyDescription>
-      </EmptyHeader>
-      <EmptyContent>
-        <Button variant="outline" asChild>
-          <Link href="/transactions">Wróć do listy transakcji</Link>
-        </Button>
-      </EmptyContent>
-    </Empty>
   );
 }

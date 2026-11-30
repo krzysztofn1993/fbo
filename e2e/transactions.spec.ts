@@ -291,14 +291,10 @@ test("an unknown or malformed transaction ID shows the not-found screen of the d
     await expect(
       page.getByRole("heading", { level: 1, name: "Nie znaleziono transakcji" }),
     ).toBeVisible();
-    await expect(page.getByText("Nie ma takiej transakcji")).toBeVisible();
-    await page.getByRole("link", { name: "← Transakcje" }).click();
+    await expect(page.getByText("Nie ma takiej transakcji.")).toBeVisible();
+    await page.getByRole("link", { name: "Wróć do listy transakcji" }).click();
     await expect(page).toHaveURL("/transactions");
   }
-
-  await page.goto("/transactions/abc");
-  await page.getByRole("link", { name: "Wróć do listy transakcji" }).click();
-  await expect(page).toHaveURL("/transactions");
 });
 
 test("the home page links to the transactions", async ({ page }) => {

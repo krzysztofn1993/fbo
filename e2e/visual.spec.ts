@@ -88,6 +88,13 @@ for (const [name, viewport] of [
       await openDetails(page, "Duplikat z banku");
       await expect(page).toHaveScreenshot(`transaction-details-${name}.png`, { fullPage: true });
     });
+
+    test("the 404 of a transaction that does not exist", async ({ page }) => {
+      await signIn(page);
+      await page.goto("/transactions/abc");
+      await settled(page, "Nie znaleziono transakcji", "Transakcje");
+      await expect(page).toHaveScreenshot(`transaction-not-found-${name}.png`, { fullPage: true });
+    });
   });
 }
 

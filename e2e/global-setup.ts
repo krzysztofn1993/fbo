@@ -90,9 +90,25 @@ export default async function globalSetup(): Promise<void> {
         });
       }
       if (fixture.sourceKind !== undefined) {
-        await db
-          .insert(legacyTransactionSources)
-          .values({ transactionId: row.id, sourceKind: fixture.sourceKind });
+        const source = fixture.source ?? {};
+        await db.insert(legacyTransactionSources).values({
+          transactionId: row.id,
+          sourceKind: fixture.sourceKind,
+          sourceFileName: source.fileName,
+          sourceSheet: source.sheet,
+          sourceCell: source.cell,
+          sourceRecordIndex: source.recordIndex,
+          rawSourceValue: source.rawValue,
+          importerType: source.importerType,
+          importerVersion: source.importerVersion,
+          bankName: source.bankName,
+          bankProvider: source.bankProvider,
+          bankCountry: source.bankCountry,
+          bankSyncStartedAt:
+            source.syncStartedAt === undefined ? undefined : new Date(source.syncStartedAt),
+        });
+      } else if (fixture.source !== undefined) {
+        throw new Error(`A fixture with a source trace needs a source kind: ${fixture.description}`);
       }
     }
 

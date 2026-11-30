@@ -76,11 +76,37 @@ export type PossibleDuplicate = Pick<
   sourceKind: LegacySourceKind | null;
 };
 
+type LegacyTransactionSource = typeof legacyTransactionSources.$inferSelect;
+
+/**
+ * Where a migrated transaction can be found in its source: the file, sheet,
+ * cell and raw value of a spreadsheet row, the import that read it, or the bank
+ * and the start of the sync that fetched it. Any field may be missing. Leaves
+ * out the hashes, the size and type of the file, the old IDs and the provider
+ * metadata.
+ */
+export type SourceTrace = Pick<
+  LegacyTransactionSource,
+  | "sourceFileName"
+  | "sourceSheet"
+  | "sourceCell"
+  | "sourceRecordIndex"
+  | "rawSourceValue"
+  | "importerType"
+  | "importerVersion"
+  | "bankName"
+  | "bankProvider"
+  | "bankCountry"
+  | "bankSyncStartedAt"
+>;
+
 export type TransactionDetails = Omit<TransactionListItem, "parts"> &
   Pick<Transaction, "operationDate" | "reportingScopeOverride"> & {
     accountReportingScope: Account["reportingScope"];
     /** Null for a transaction without a trace of the old version. */
     sourceKind: LegacySourceKind | null;
+    /** Null exactly when `sourceKind` is null. */
+    sourceTrace: SourceTrace | null;
     /** In the order of the part IDs. */
     parts: TransactionPartDetails[];
     /** By booking date, then by ID. */
@@ -303,6 +329,17 @@ export async function getTransaction(
       currency: accounts.currency,
       accountReportingScope: accounts.reportingScope,
       sourceKind: legacyTransactionSources.sourceKind,
+      sourceFileName: legacyTransactionSources.sourceFileName,
+      sourceSheet: legacyTransactionSources.sourceSheet,
+      sourceCell: legacyTransactionSources.sourceCell,
+      sourceRecordIndex: legacyTransactionSources.sourceRecordIndex,
+      rawSourceValue: legacyTransactionSources.rawSourceValue,
+      importerType: legacyTransactionSources.importerType,
+      importerVersion: legacyTransactionSources.importerVersion,
+      bankName: legacyTransactionSources.bankName,
+      bankProvider: legacyTransactionSources.bankProvider,
+      bankCountry: legacyTransactionSources.bankCountry,
+      bankSyncStartedAt: legacyTransactionSources.bankSyncStartedAt,
       state: classificationStateColumn,
     })
     .from(transactions)
@@ -339,8 +376,38 @@ export async function getTransaction(
           .where(inArray(transactions.id, otherIds))
           .orderBy(asc(transactions.bookingDate), asc(transactions.id));
 
+  const {
+    sourceFileName,
+    sourceSheet,
+    sourceCell,
+    sourceRecordIndex,
+    rawSourceValue,
+    importerType,
+    importerVersion,
+    bankName,
+    bankProvider,
+    bankCountry,
+    bankSyncStartedAt,
+    ...transaction
+  } = row;
   return {
-    ...row,
+    ...transaction,
+    sourceTrace:
+      row.sourceKind === null
+        ? null
+        : {
+            sourceFileName,
+            sourceSheet,
+            sourceCell,
+            sourceRecordIndex,
+            rawSourceValue,
+            importerType,
+            importerVersion,
+            bankName,
+            bankProvider,
+            bankCountry,
+            bankSyncStartedAt,
+          },
     parts: parts.map(
       (part): TransactionPartDetails => ({
         id: part.id,

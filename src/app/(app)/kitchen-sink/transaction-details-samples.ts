@@ -1,8 +1,9 @@
 // Made-up transactions for the details view in the kitchen sink: one with
 // everything filled in and waiting for review (split parts, a long category
-// path and label, a scope override, two possible duplicates), one approved, and
-// one with nothing (no parts, description, operation date or source trace), in
-// another currency.
+// path and label, a scope override, two possible duplicates, the trace of a
+// bank sync), one approved with the trace of a spreadsheet row (a long file
+// name and raw value), and one with nothing (no parts, description, operation
+// date or source trace), in another currency.
 
 import { TransactionIdSchema, TransactionPartIdSchema } from "@/lib/ids";
 import type { TransactionDetails } from "@/lib/transactions/queries";
@@ -24,6 +25,19 @@ export const sampleTransactionDetails: TransactionDetails = {
   currency: "PLN",
   state: "needs_review",
   sourceKind: "bank_api",
+  sourceTrace: {
+    sourceFileName: null,
+    sourceSheet: null,
+    sourceCell: null,
+    sourceRecordIndex: null,
+    rawSourceValue: null,
+    importerType: null,
+    importerVersion: null,
+    bankName: "bank 1",
+    bankProvider: "provider 1",
+    bankCountry: "PL",
+    bankSyncStartedAt: new Date("2026-03-06T23:15:00Z"),
+  },
   parts: [
     {
       id: partId(1),
@@ -86,6 +100,20 @@ export const sampleApprovedTransactionDetails: TransactionDetails = {
   currency: "PLN",
   state: "approved",
   sourceKind: "legacy_excel",
+  sourceTrace: {
+    sourceFileName: "plik_1_zestawienie_wydatkow_domowych_za_caly_rok_2026_wersja_ostateczna.xlsx",
+    sourceSheet: "Arkusz 1",
+    sourceCell: "B12",
+    sourceRecordIndex: 11,
+    rawSourceValue:
+      "Wynagrodzenie za marzec;9000,00;10.03.2026;przelew_przychodzacy_na_konto_osoby_A_bez_spacji",
+    importerType: "importer 1",
+    importerVersion: "1.0",
+    bankName: null,
+    bankProvider: null,
+    bankCountry: null,
+    bankSyncStartedAt: null,
+  },
   parts: [
     {
       id: partId(4),
@@ -113,6 +141,7 @@ export const sampleBareTransactionDetails: TransactionDetails = {
   currency: "EUR",
   state: "unclassified",
   sourceKind: null,
+  sourceTrace: null,
   parts: [],
   possibleDuplicates: [],
   hasPossibleDuplicate: false,

@@ -14,6 +14,7 @@ import type {
 import type { MonthTotals, ReportingView } from "@/lib/reporting/month-totals";
 import type { ClassificationState } from "@/lib/transactions/classification-state";
 import type { Direction } from "@/lib/transactions/filters";
+import type { SourceTrace } from "@/lib/transactions/queries";
 
 type EnumValue<E extends { enumValues: readonly string[] }> = E["enumValues"][number];
 
@@ -84,6 +85,24 @@ export const legacySourceKindNames: Record<EnumValue<typeof legacySourceKind>, s
   bank_api: "Połączenie z bankiem",
   manual: "Ręcznie",
 };
+
+/**
+ * The fields of the source trace in the details of a transaction. The importer
+ * type and version are shown as one field, named by `importerType`.
+ */
+export const sourceTraceFieldNames: Record<Exclude<keyof SourceTrace, "importerVersion">, string> =
+  {
+    sourceFileName: "Plik",
+    sourceSheet: "Arkusz",
+    sourceCell: "Komórka",
+    sourceRecordIndex: "Wiersz w pliku",
+    rawSourceValue: "Wartość w pliku",
+    importerType: "Import",
+    bankName: "Bank",
+    bankProvider: "Dostawca",
+    bankCountry: "Kraj",
+    bankSyncStartedAt: "Pobrano",
+  };
 
 export const reportingViewNames: Record<ReportingView, string> = {
   all: "Łącznie",

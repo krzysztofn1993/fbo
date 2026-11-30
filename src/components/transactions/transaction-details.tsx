@@ -1,11 +1,13 @@
-// The details of one transaction: a summary card, its parts (a table on wide
-// screens, labelled rows on a phone) and the transactions it may duplicate.
+// The details of one transaction: a summary card with the source trace of a
+// migrated transaction folded under "Szczegóły techniczne", its parts (a table
+// on wide screens, labelled rows on a phone) and the transactions it may
+// duplicate.
 // Takes the data as props and reads nothing, so the kitchen sink can show it
 // with made-up data. Approval (S-05) and split editing (S-06) belong to the
 // parts card: a `CardAction` in its header that opens their form, or a form
 // section inside that card, not a new page. The summary has no header for them.
 
-import { ChevronRight, ListTree } from "lucide-react";
+import { ChevronDown, ChevronRight, ListTree } from "lucide-react";
 import Link from "next/link";
 import { type ReactNode, useId } from "react";
 
@@ -13,7 +15,9 @@ import { cn } from "@/lib/utils";
 
 import { Amount } from "@/components/amount";
 import { DateText } from "@/components/date-text";
+import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import {
   Empty,
   EmptyDescription,
@@ -36,10 +40,13 @@ import {
   possibleDuplicateName,
   reportingClassNames,
   reportingScopeNames,
+  sourceTraceFieldNames,
 } from "@/i18n/pl";
+import { dayInWarsaw } from "@/lib/dates/day";
 import type {
   PartCategory,
   PossibleDuplicate,
+  SourceTrace,
   TransactionDetails,
   TransactionPartDetails,
 } from "@/lib/transactions/queries";
@@ -72,7 +79,87 @@ function Field({
   );
 }
 
-function Summary({ transaction }: { transaction: TransactionDetails }) {
+/** Null for an empty or blank text, so a field without content is left out. */
+function nonBlank(text: string | null): string | null {
+  return text === null || text.trim() === "" ? null : text;
+}
+
+/** The fields of the trace that have a value, in the order shown. */
+function traceFields(trace: SourceTrace): { name: string; value: ReactNode }[] {
+  const importer = [trace.importerType, trace.importerVersion]
+    .map(nonBlank)
+    .filter((part) => part !== null)
+    .join(" ");
+  const fields: [keyof typeof sourceTraceFieldNames, ReactNode][] = [
+    ["sourceFileName", nonBlank(trace.sourceFileName)],
+    ["sourceSheet", nonBlank(trace.sourceSheet)],
+    ["sourceCell", nonBlank(trace.sourceCell)],
+    ["sourceRecordIndex", trace.sourceRecordIndex],
+    ["rawSourceValue", nonBlank(trace.rawSourceValue)],
+    ["importerType", importer === "" ? null : importer],
+    ["bankName", nonBlank(trace.bankName)],
+    ["bankProvider", nonBlank(trace.bankProvider)],
+    ["bankCountry", nonBlank(trace.bankCountry)],
+    [
+      "bankSyncStartedAt",
+      trace.bankSyncStartedAt === null ? null : (
+        <DateText value={dayInWarsaw(trace.bankSyncStartedAt)} />
+      ),
+    ],
+  ];
+  return fields
+    .filter(([, value]) => value !== null)
+    .map(([key, value]) => ({ name: sourceTraceFieldNames[key], value }));
+}
+
+/**
+ * Where a migrated transaction can be found in its source, folded away by
+ * default: it is for tracing a transaction back, not for everyday reading.
+ */
+function SourceTraceSection({ trace, open }: { trace: SourceTrace; open: boolean }) {
+  const headingId = useId();
+  const fields = traceFields(trace);
+  return (
+    <Collapsible defaultOpen={open} className="flex flex-col gap-4">
+      <CollapsibleTrigger asChild>
+        <Button type="button" variant="ghost" className="self-start px-2">
+          <ChevronDown
+            aria-hidden="true"
+            data-icon="inline-start"
+            className="transition-transform group-data-[state=open]/button:rotate-180"
+          />
+          Szczegóły techniczne
+        </Button>
+      </CollapsibleTrigger>
+      <CollapsibleContent className="flex flex-col gap-4">
+        <h2 id={headingId} className="font-heading text-base font-medium">
+          Ślad źródła
+        </h2>
+        {fields.length === 0 ? (
+          <p className="text-sm text-muted-foreground">
+            Stara wersja nie zapisała dalszych danych o źródle.
+          </p>
+        ) : (
+          <dl aria-labelledby={headingId} className="grid grid-cols-1 gap-x-6 gap-y-4 text-sm sm:grid-cols-2">
+            {fields.map((field) => (
+              <Field key={field.name} name={field.name}>
+                {field.value}
+              </Field>
+            ))}
+          </dl>
+        )}
+      </CollapsibleContent>
+    </Collapsible>
+  );
+}
+
+function Summary({
+  transaction,
+  sourceTraceOpen,
+}: {
+  transaction: TransactionDetails;
+  sourceTraceOpen: boolean;
+}) {
   return (
     <Card>
       <CardContent className="flex flex-col gap-5">
@@ -130,6 +217,9 @@ function Summary({ transaction }: { transaction: TransactionDetails }) {
           )}
           <Field name="Źródło">{sourceName(transaction.sourceKind)}</Field>
         </dl>
+        {transaction.sourceTrace !== null && (
+          <SourceTraceSection trace={transaction.sourceTrace} open={sourceTraceOpen} />
+        )}
       </CardContent>
     </Card>
   );
@@ -289,10 +379,17 @@ function Duplicates({ duplicates }: { duplicates: readonly PossibleDuplicate[] }
   );
 }
 
-export function TransactionDetailsView({ transaction }: { transaction: TransactionDetails }) {
+export function TransactionDetailsView({
+  transaction,
+  sourceTraceOpen = false,
+}: {
+  transaction: TransactionDetails;
+  /** Whether the source trace starts unfolded; folded by default. */
+  sourceTraceOpen?: boolean;
+}) {
   return (
     <div className="flex flex-col gap-6">
-      <Summary transaction={transaction} />
+      <Summary transaction={transaction} sourceTraceOpen={sourceTraceOpen} />
       <Parts transaction={transaction} />
       {transaction.possibleDuplicates.length > 0 && (
         <Duplicates duplicates={transaction.possibleDuplicates} />

@@ -635,6 +635,19 @@ describe("getTransaction", () => {
       currency: "PLN",
       accountReportingScope: "business",
       sourceKind: "bank_api",
+      sourceTrace: {
+        sourceFileName: null,
+        sourceSheet: null,
+        sourceCell: null,
+        sourceRecordIndex: null,
+        rawSourceValue: null,
+        importerType: null,
+        importerVersion: null,
+        bankName: null,
+        bankProvider: null,
+        bankCountry: null,
+        bankSyncStartedAt: null,
+      },
       state: "needs_review",
       parts: [
         {
@@ -674,9 +687,88 @@ describe("getTransaction", () => {
       description: null,
       reportingScopeOverride: null,
       sourceKind: null,
+      sourceTrace: null,
       state: "unclassified",
       parts: [],
     });
+  });
+
+  it("returns the readable trace of a sheet row and of a bank row, and none without one", async () => {
+    const account = await insertAccount();
+    const category = await insertCategory({ name: "Kategoria A", kind: "expense", position: 0 });
+    const sheet = await insertTransaction(account, category, {
+      bookingDate: "2026-07-04",
+      amountMinor: -100n,
+    });
+    const bank = await insertTransaction(account, category, {
+      bookingDate: "2026-07-05",
+      amountMinor: -200n,
+    });
+    const none = await insertTransaction(account, category, {
+      bookingDate: "2026-07-06",
+      amountMinor: -300n,
+    });
+    await db.insert(legacyTransactionSources).values([
+      {
+        transactionId: sheet,
+        sourceKind: "legacy_excel",
+        importerType: "importer 1",
+        importerVersion: "1.0",
+        sourceFileName: "plik 1.xlsx",
+        sourceFileSha256: "sha-1",
+        sourceFileMimeType: "application/vnd.ms-excel",
+        sourceFileSizeBytes: 2048n,
+        sourceSheet: "Arkusz 1",
+        sourceCell: "B7",
+        sourceRecordIndex: 6,
+        rawSourceValue: "wartość 1",
+        rawRecordHash: "hash-1",
+        normalizedRecordHash: "hash-2",
+      },
+      {
+        transactionId: bank,
+        sourceKind: "bank_api",
+        bankRecordIdHash: "hash-3",
+        bankProvider: "provider 1",
+        bankName: "bank 1",
+        bankCountry: "PL",
+        bankSyncStartedAt: new Date("2026-07-05T22:30:00Z"),
+        providerSourceMetadata: { key: "value 1" },
+      },
+    ]);
+
+    const empty = {
+      sourceFileName: null,
+      sourceSheet: null,
+      sourceCell: null,
+      sourceRecordIndex: null,
+      rawSourceValue: null,
+      importerType: null,
+      importerVersion: null,
+      bankName: null,
+      bankProvider: null,
+      bankCountry: null,
+      bankSyncStartedAt: null,
+    };
+    // Only the readable fields: no hashes, file size or type, old IDs or metadata.
+    expect((await getTransaction(db, sheet))?.sourceTrace).toEqual({
+      ...empty,
+      sourceFileName: "plik 1.xlsx",
+      sourceSheet: "Arkusz 1",
+      sourceCell: "B7",
+      sourceRecordIndex: 6,
+      rawSourceValue: "wartość 1",
+      importerType: "importer 1",
+      importerVersion: "1.0",
+    });
+    expect((await getTransaction(db, bank))?.sourceTrace).toEqual({
+      ...empty,
+      bankName: "bank 1",
+      bankProvider: "provider 1",
+      bankCountry: "PL",
+      bankSyncStartedAt: new Date("2026-07-05T22:30:00Z"),
+    });
+    expect(await getTransaction(db, none)).toMatchObject({ sourceKind: null, sourceTrace: null });
   });
 
   it("returns the other transaction of every pair, from either column", async () => {

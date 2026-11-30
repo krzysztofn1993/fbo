@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 
-import { addMonths, currentMonth, monthBounds, MonthSchema } from "@/lib/reporting/month";
+import {
+  addMonths,
+  currentMonth,
+  monthBounds,
+  monthLastDay,
+  MonthSchema,
+} from "@/lib/reporting/month";
 
 describe("MonthSchema", () => {
   it("accepts YYYY-MM with a month from 01 to 12", () => {
@@ -84,5 +90,24 @@ describe("monthBounds", () => {
 
   it("rejects an invalid month", () => {
     expect(() => monthBounds("2026-1")).toThrow();
+  });
+});
+
+describe("monthLastDay", () => {
+  it("gives the last day of a month of 31 and of 30 days", () => {
+    expect(monthLastDay("2026-01")).toBe("2026-01-31");
+    expect(monthLastDay("2026-04")).toBe("2026-04-30");
+    expect(monthLastDay("2026-12")).toBe("2026-12-31");
+  });
+
+  it("gives 28 February in a common year and 29 in a leap year", () => {
+    expect(monthLastDay("2026-02")).toBe("2026-02-28");
+    expect(monthLastDay("2024-02")).toBe("2024-02-29");
+    expect(monthLastDay("2000-02")).toBe("2000-02-29");
+    expect(monthLastDay("1900-02")).toBe("1900-02-28");
+  });
+
+  it("rejects an invalid month", () => {
+    expect(() => monthLastDay("2026-13")).toThrow();
   });
 });

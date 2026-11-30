@@ -1,3 +1,4 @@
+import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import pg from "pg";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
@@ -12,6 +13,8 @@ import {
 } from "@/lib/db/schema";
 import { testDatabaseUrl, truncateTables } from "@/lib/db/test-database";
 import { type AccountId, type CategoryId, type TransactionId, TransactionIdSchema } from "@/lib/ids";
+import { CLASSIFICATION_STATE_CASES } from "@/lib/transactions/classification-state-cases";
+import type { TransactionFilters } from "@/lib/transactions/filters";
 import {
   getTransaction,
   listTransactions,
@@ -111,7 +114,7 @@ describe("listTransactions", () => {
     });
     expect(secondOfDay > firstOfDay).toBe(true);
 
-    const list = await listTransactions(db, 1);
+    const list = await listTransactions(db, {}, 1);
     expect(list.items.map((item) => item.id)).toEqual([newer, secondOfDay, firstOfDay, older]);
     expect(list).toMatchObject({ total: 4, page: 1, pageCount: 1 });
   });
@@ -135,7 +138,7 @@ describe("listTransactions", () => {
       ],
     );
 
-    const { items } = await listTransactions(db, 1);
+    const { items } = await listTransactions(db, {}, 1);
     expect(items).toEqual([
       {
         id,
@@ -159,7 +162,7 @@ describe("listTransactions", () => {
     const category = await insertCategory({ name: "Kategoria A", kind: "expense", position: 0 });
     await insertMany(account, category, TRANSACTIONS_PAGE_SIZE);
 
-    const list = await listTransactions(db, 1);
+    const list = await listTransactions(db, {}, 1);
     expect(list.items).toHaveLength(TRANSACTIONS_PAGE_SIZE);
     expect(list).toMatchObject({ total: TRANSACTIONS_PAGE_SIZE, page: 1, pageCount: 1 });
   });
@@ -169,11 +172,11 @@ describe("listTransactions", () => {
     const category = await insertCategory({ name: "Kategoria A", kind: "expense", position: 0 });
     const ids = await insertMany(account, category, TRANSACTIONS_PAGE_SIZE + 1);
 
-    const first = await listTransactions(db, 1);
+    const first = await listTransactions(db, {}, 1);
     expect(first.items.map((item) => item.id)).toEqual(ids.slice(0, TRANSACTIONS_PAGE_SIZE));
     expect(first).toMatchObject({ total: TRANSACTIONS_PAGE_SIZE + 1, page: 1, pageCount: 2 });
 
-    const second = await listTransactions(db, 2);
+    const second = await listTransactions(db, {}, 2);
     expect(second.items.map((item) => item.id)).toEqual([ids[TRANSACTIONS_PAGE_SIZE]]);
     expect(second).toMatchObject({ page: 2, pageCount: 2 });
   });
@@ -183,15 +186,20 @@ describe("listTransactions", () => {
     const category = await insertCategory({ name: "Kategoria A", kind: "expense", position: 0 });
     const ids = await insertMany(account, category, TRANSACTIONS_PAGE_SIZE + 1);
 
-    expect(await listTransactions(db, 0)).toMatchObject({ page: 1, pageCount: 2 });
-    expect(await listTransactions(db, -3)).toMatchObject({ page: 1 });
-    const beyond = await listTransactions(db, 99);
+    expect(await listTransactions(db, {}, 0)).toMatchObject({ page: 1, pageCount: 2 });
+    expect(await listTransactions(db, {}, -3)).toMatchObject({ page: 1 });
+    const beyond = await listTransactions(db, {}, 99);
     expect(beyond).toMatchObject({ page: 2, pageCount: 2 });
     expect(beyond.items.map((item) => item.id)).toEqual([ids[TRANSACTIONS_PAGE_SIZE]]);
   });
 
   it("shows one empty page when there are no transactions", async () => {
-    expect(await listTransactions(db, 3)).toEqual({ items: [], total: 0, page: 1, pageCount: 1 });
+    expect(await listTransactions(db, {}, 3)).toEqual({
+      items: [],
+      total: 0,
+      page: 1,
+      pageCount: 1,
+    });
   });
 
   it("derives each classification state from the parts", async () => {
@@ -223,7 +231,7 @@ describe("listTransactions", () => {
       [{ amountMinor: -500n, approved: true }],
     );
 
-    const { items } = await listTransactions(db, 1);
+    const { items } = await listTransactions(db, {}, 1);
     expect(items.map((item) => [item.id, item.state, item.parts.length])).toEqual([
       [unclassified, "unclassified", 0],
       [notApproved, "needs_review", 2],
@@ -251,12 +259,335 @@ describe("listTransactions", () => {
       .insert(possibleDuplicates)
       .values({ firstTransactionId: first, secondTransactionId: second, dayDifference: 1 });
 
-    const { items } = await listTransactions(db, 1);
+    const { items } = await listTransactions(db, {}, 1);
     expect(items.map((item) => [item.id, item.hasPossibleDuplicate])).toEqual([
       [first, true],
       [second, true],
       [alone, false],
     ]);
+  });
+});
+
+describe("listTransactions with filters", () => {
+  /** The IDs of the first page with the filters, in list order. */
+  async function listed(filters: TransactionFilters): Promise<TransactionId[]> {
+    const list = await listTransactions(db, filters, 1);
+    expect(list.total).toBe(list.items.length);
+    return list.items.map((item) => item.id);
+  }
+
+  /** A transaction of -1 on the date unless `values` say otherwise. */
+  function insertOn(
+    accountId: AccountId,
+    categoryId: CategoryId,
+    bookingDate: string,
+    values: Partial<NewTransaction> = {},
+    parts: NewPart[] = [],
+  ): Promise<TransactionId> {
+    return insertTransaction(
+      accountId,
+      categoryId,
+      { bookingDate, amountMinor: -1n, ...values },
+      parts,
+    );
+  }
+
+  async function insertRoot(name = "Kategoria A", position = 0): Promise<CategoryId> {
+    return insertCategory({ name, kind: "expense", position });
+  }
+
+  it("keeps booking dates from and to, both inclusive", async () => {
+    const account = await insertAccount();
+    const category = await insertRoot();
+    const dates = ["2026-02-28", "2026-03-01", "2026-03-15", "2026-03-31", "2026-04-01"];
+    const ids: Record<string, TransactionId> = {};
+    for (const date of dates) {
+      ids[date] = await insertOn(account, category, date);
+    }
+
+    expect(await listed({ from: "2026-03-01", to: "2026-03-31" })).toEqual([
+      ids["2026-03-31"],
+      ids["2026-03-15"],
+      ids["2026-03-01"],
+    ]);
+    expect(await listed({ from: "2026-03-31" })).toEqual([ids["2026-04-01"], ids["2026-03-31"]]);
+    expect(await listed({ to: "2026-03-01" })).toEqual([ids["2026-03-01"], ids["2026-02-28"]]);
+    expect(await listed({ from: "2026-03-15", to: "2026-03-15" })).toEqual([ids["2026-03-15"]]);
+    expect(await listed({ from: "2026-04-01", to: "2026-03-01" })).toEqual([]);
+  });
+
+  it("keeps the transactions of one account", async () => {
+    const first = await insertAccount({ name: "konto 1" });
+    const second = await insertAccount({ name: "konto 2" });
+    const category = await insertRoot();
+    const onFirst = await insertOn(first, category, "2026-03-02");
+    const onSecond = await insertOn(second, category, "2026-03-01");
+
+    expect(await listed({ account: first })).toEqual([onFirst]);
+    expect(await listed({ account: second })).toEqual([onSecond]);
+  });
+
+  it("matches a root category through its subcategories, and a subcategory alone", async () => {
+    const account = await insertAccount();
+    const root = await insertRoot();
+    const child = await insertCategory({
+      parentId: root,
+      name: "Podkategoria 1",
+      kind: "expense",
+      position: 0,
+    });
+    const sibling = await insertCategory({
+      parentId: root,
+      name: "Podkategoria 2",
+      kind: "expense",
+      position: 1,
+    });
+    const other = await insertRoot("Kategoria B", 1);
+    const part = [{ amountMinor: -1n }];
+    const inRoot = await insertOn(account, root, "2026-03-04", {}, part);
+    const inChild = await insertOn(account, child, "2026-03-03", {}, part);
+    const inSibling = await insertOn(account, sibling, "2026-03-02", {}, part);
+    await insertOn(account, other, "2026-03-01", {}, part);
+    await insertOn(account, root, "2026-02-01");
+
+    expect(await listed({ category: root })).toEqual([inRoot, inChild, inSibling]);
+    expect(await listed({ category: child })).toEqual([inChild]);
+  });
+
+  it("matches a split transaction through any one of its parts, once", async () => {
+    const account = await insertAccount();
+    const first = await insertRoot();
+    const second = await insertRoot("Kategoria B", 1);
+    const split = await insertOn(account, first, "2026-03-01", { amountMinor: -300n }, [
+      { amountMinor: -100n },
+      { amountMinor: -100n },
+      { categoryId: second, amountMinor: -100n, reportingClass: "business_tax" },
+    ]);
+
+    expect(await listed({ category: first })).toEqual([split]);
+    expect(await listed({ category: second })).toEqual([split]);
+    expect(await listed({ reportingClass: "business_tax" })).toEqual([split]);
+    expect(await listed({ reportingClass: "standard" })).toEqual([split]);
+  });
+
+  it("keeps a transaction with a part of the class, never one without parts", async () => {
+    const account = await insertAccount();
+    const category = await insertRoot();
+    const savings = await insertOn(account, category, "2026-03-03", {}, [
+      { amountMinor: -1n, reportingClass: "savings_investment" },
+    ]);
+    const standard = await insertOn(account, category, "2026-03-02", {}, [{ amountMinor: -1n }]);
+    await insertOn(account, category, "2026-03-01");
+
+    expect(await listed({ reportingClass: "savings_investment" })).toEqual([savings]);
+    expect(await listed({ reportingClass: "standard" })).toEqual([standard]);
+    expect(await listed({ reportingClass: "business_expense" })).toEqual([]);
+  });
+
+  it("tells income from expense by the sign; a zero amount shows only without it", async () => {
+    const account = await insertAccount();
+    const category = await insertRoot();
+    const income = await insertOn(account, category, "2026-03-03", { amountMinor: 500n });
+    const zero = await insertOn(account, category, "2026-03-02", { amountMinor: 0n });
+    const expense = await insertOn(account, category, "2026-03-01", { amountMinor: -500n });
+
+    expect(await listed({ direction: "income" })).toEqual([income]);
+    expect(await listed({ direction: "expense" })).toEqual([expense]);
+    expect(await listed({})).toEqual([income, zero, expense]);
+  });
+
+  it("finds the description regardless of case and diacritics", async () => {
+    const account = await insertAccount();
+    const category = await insertRoot();
+    const shop = await insertOn(account, category, "2026-03-03", {
+      description: "Sklep Żabka 12",
+    });
+    const lowercase = await insertOn(account, category, "2026-03-02", {
+      description: "zakupy w żabce, łódź",
+    });
+    await insertOn(account, category, "2026-03-01");
+
+    expect(await listed({ q: "zabka" })).toEqual([shop]);
+    expect(await listed({ q: "ŻAB" })).toEqual([shop, lowercase]);
+    expect(await listed({ q: "LODZ" })).toEqual([lowercase]);
+    expect(await listed({ q: "sklep żabka 1" })).toEqual([shop]);
+    expect(await listed({ q: "brak" })).toEqual([]);
+  });
+
+  it("searches for %, _ and the backslash literally", async () => {
+    const account = await insertAccount();
+    const category = await insertRoot();
+    const percent = await insertOn(account, category, "2026-03-04", {
+      description: "rabat 50% opis",
+    });
+    const underscore = await insertOn(account, category, "2026-03-03", { description: "kod_1" });
+    const backslash = await insertOn(account, category, "2026-03-02", {
+      description: "folder\\plik",
+    });
+    await insertOn(account, category, "2026-03-01", {
+      description: "rabat 500 kodx1 folderplik",
+    });
+
+    expect(await listed({ q: "50%" })).toEqual([percent]);
+    expect(await listed({ q: "%" })).toEqual([percent]);
+    expect(await listed({ q: "kod_1" })).toEqual([underscore]);
+    expect(await listed({ q: "_" })).toEqual([underscore]);
+    expect(await listed({ q: "r\\p" })).toEqual([backslash]);
+  });
+
+  it("keeps the transactions of the account currency", async () => {
+    const pln = await insertAccount({ name: "konto 1", currency: "PLN" });
+    const eur = await insertAccount({ name: "konto 2", currency: "EUR" });
+    const category = await insertRoot();
+    const inPln = await insertOn(pln, category, "2026-03-02");
+    const inEur = await insertOn(eur, category, "2026-03-01");
+
+    expect(await listed({ currency: "PLN" })).toEqual([inPln]);
+    expect(await listed({ currency: "EUR" })).toEqual([inEur]);
+    expect(await listed({ currency: "USD" })).toEqual([]);
+  });
+
+  it("places a transaction in a view by its override, else by its account", async () => {
+    const personal = await insertAccount({ name: "konto 1", reportingScope: "personal" });
+    const business = await insertAccount({ name: "konto 2", reportingScope: "business" });
+    const excluded = await insertAccount({ name: "konto 3", reportingScope: "excluded" });
+    const category = await insertRoot();
+    const onPersonal = await insertOn(personal, category, "2026-03-05");
+    const onBusiness = await insertOn(business, category, "2026-03-04");
+    const onExcluded = await insertOn(excluded, category, "2026-03-03");
+    const movedToBusiness = await insertOn(personal, category, "2026-03-02", {
+      reportingScopeOverride: "business",
+    });
+    const movedOut = await insertOn(business, category, "2026-03-01", {
+      reportingScopeOverride: "excluded",
+    });
+
+    expect(await listed({ scope: "personal" })).toEqual([onPersonal]);
+    expect(await listed({ scope: "business" })).toEqual([onBusiness, movedToBusiness]);
+    expect(await listed({ scope: "all" })).toEqual([onPersonal, onBusiness, movedToBusiness]);
+    expect(await listed({})).toEqual([
+      onPersonal,
+      onBusiness,
+      onExcluded,
+      movedToBusiness,
+      movedOut,
+    ]);
+  });
+
+  it("keeps the transactions in a possible duplicate pair, on either side", async () => {
+    const account = await insertAccount();
+    const category = await insertRoot();
+    const first = await insertOn(account, category, "2026-03-03");
+    const second = await insertOn(account, category, "2026-03-02");
+    await insertOn(account, category, "2026-03-01");
+    await db
+      .insert(possibleDuplicates)
+      .values({ firstTransactionId: first, secondTransactionId: second, dayDifference: 1 });
+
+    expect(await listed({ duplicates: true })).toEqual([first, second]);
+  });
+
+  it("shows and filters by the state of the shared state cases", async () => {
+    const account = await insertAccount();
+    const category = await insertRoot();
+    const expected = new Map<TransactionId, string>();
+    for (const [index, stateCase] of CLASSIFICATION_STATE_CASES.entries()) {
+      const date = `2026-03-${String(index + 1).padStart(2, "0")}`;
+      const id = await insertOn(
+        account,
+        category,
+        date,
+        { amountMinor: stateCase.amountMinor },
+        stateCase.parts,
+      );
+      expected.set(id, stateCase.expected);
+    }
+
+    const { items } = await listTransactions(db, {}, 1);
+    expect(items).toHaveLength(CLASSIFICATION_STATE_CASES.length);
+    for (const item of items) {
+      expect(item.state).toBe(expected.get(item.id));
+    }
+    for (const state of ["unclassified", "needs_review", "approved"] as const) {
+      const ids = [...expected].filter(([, value]) => value === state).map(([id]) => id);
+      expect(new Set(await listed({ state }))).toEqual(new Set(ids));
+    }
+  });
+
+  it("requires every filter given at once", async () => {
+    const pln = await insertAccount({ name: "konto 1", currency: "PLN" });
+    const eur = await insertAccount({ name: "konto 2", currency: "EUR" });
+    const category = await insertRoot();
+    const values = { amountMinor: -200n, description: "opis 1" };
+    const open = [{ amountMinor: -200n, approved: false }];
+    const match = await insertOn(pln, category, "2026-03-10", values, open);
+    // Each of these fails exactly one of the filters.
+    await insertOn(eur, category, "2026-03-10", values, open);
+    await insertOn(pln, category, "2026-04-10", values, open);
+    await insertOn(pln, category, "2026-03-10", { ...values, amountMinor: 200n }, [
+      { amountMinor: 200n, approved: false },
+    ]);
+    await insertOn(pln, category, "2026-03-10", { ...values, description: "opis 2" }, open);
+    await insertOn(pln, category, "2026-03-10", values, [{ amountMinor: -200n, approved: true }]);
+
+    expect(
+      await listed({
+        q: "opis 1",
+        from: "2026-03-01",
+        to: "2026-03-31",
+        category,
+        direction: "expense",
+        currency: "PLN",
+        scope: "all",
+        state: "needs_review",
+      }),
+    ).toEqual([match]);
+  });
+
+  it("counts and pages only the matching transactions, clamping the page", async () => {
+    const account = await insertAccount();
+    const category = await insertRoot();
+    const ids = await insertMany(account, category, TRANSACTIONS_PAGE_SIZE + 2);
+    // Every other transaction becomes income and no longer matches.
+    for (const id of ids.filter((_, index) => index % 2 === 1)) {
+      await db.update(transactions).set({ amountMinor: 100n }).where(eq(transactions.id, id));
+    }
+    const expenses = ids.filter((_, index) => index % 2 === 0);
+
+    const all = await listTransactions(db, {}, 1);
+    expect(all).toMatchObject({ total: TRANSACTIONS_PAGE_SIZE + 2, pageCount: 2 });
+
+    const filtered = await listTransactions(db, { direction: "expense" }, 1);
+    expect(filtered).toMatchObject({ total: expenses.length, page: 1, pageCount: 1 });
+    expect(filtered.items.map((item) => item.id)).toEqual(expenses);
+
+    const beyond = await listTransactions(db, { direction: "expense" }, 2);
+    expect(beyond).toMatchObject({ total: expenses.length, page: 1, pageCount: 1 });
+    expect(beyond.items.map((item) => item.id)).toEqual(expenses);
+  });
+
+  it("spreads many matching transactions over pages", async () => {
+    const account = await insertAccount();
+    const category = await insertRoot();
+    const ids = await insertMany(account, category, TRANSACTIONS_PAGE_SIZE + 1);
+    await insertOn(account, category, "2026-02-01", { amountMinor: 1n });
+
+    const second = await listTransactions(db, { direction: "expense" }, 2);
+    expect(second).toMatchObject({ total: TRANSACTIONS_PAGE_SIZE + 1, page: 2, pageCount: 2 });
+    expect(second.items.map((item) => item.id)).toEqual([ids[TRANSACTIONS_PAGE_SIZE]]);
+  });
+
+  it("shows one empty page when nothing matches", async () => {
+    const account = await insertAccount();
+    const category = await insertRoot();
+    await insertMany(account, category, 3);
+
+    expect(await listTransactions(db, { direction: "income" }, 2)).toEqual({
+      items: [],
+      total: 0,
+      page: 1,
+      pageCount: 1,
+    });
   });
 });
 

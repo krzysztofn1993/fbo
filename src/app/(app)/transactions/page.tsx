@@ -47,7 +47,7 @@ async function Transactions({ searchParams }: { searchParams: SearchParams }) {
   }
 
   const requested = PageParamSchema.parse((await searchParams).page);
-  const list = await listTransactions(result.db, requested);
+  const list = await listTransactions(result.db, {}, requested);
   if (list.total === 0) {
     return <NoTransactions />;
   }

@@ -9,14 +9,12 @@ import type { Metadata } from "next";
 import type { ReactNode } from "react";
 
 import { LoginFormPreview } from "@/app/login/login-form";
+import { AccountList, AccountListSkeleton } from "@/components/accounts/account-list";
 import { Amount } from "@/components/amount";
 import { PageHeader } from "@/components/app-shell/page-header";
 import { DatabaseNotConfigured } from "@/components/database-not-configured";
-import {
-  MonthOverviewSkeleton,
-  MonthOverviewView,
-  NoAccounts,
-} from "@/components/month-overview/month-overview";
+import { MonthOverviewSkeleton, MonthOverviewView } from "@/components/month-overview/month-overview";
+import { NoAccounts } from "@/components/no-accounts";
 import { PageError } from "@/components/page-error";
 import { PossibleDuplicateBadge, StateBadge } from "@/components/transactions/badges";
 import {
@@ -30,7 +28,8 @@ import {
 } from "@/components/transactions/transaction-list";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import { TransactionIdSchema } from "@/lib/ids";
+import type { AccountListItem } from "@/lib/catalog/queries";
+import { AccountIdSchema, TransactionIdSchema } from "@/lib/ids";
 import { emptyMonthTotals, type MonthTotals } from "@/lib/reporting/month-totals";
 import type { TransactionListItem } from "@/lib/transactions/queries";
 
@@ -127,6 +126,29 @@ const sampleMonthTotals: MonthTotals = {
 
 const sampleCurrencies = ["EUR", "PLN", "USD"];
 
+const accountId = (n: number) => AccountIdSchema.parse(`01900000-0000-7000-8000-00000000010${n}`);
+
+// Made-up accounts covering every reporting scope, several types, another
+// currency and a name long enough to wrap.
+const sampleAccounts: AccountListItem[] = [
+  { id: accountId(1), name: "bank 1", type: "bank", currency: "PLN", reportingScope: "personal" },
+  {
+    id: accountId(2),
+    name: "Ćwiczebne konto firmowe osoby A z bardzo długą nazwą, która musi się zawinąć",
+    type: "investment",
+    currency: "EUR",
+    reportingScope: "business",
+  },
+  {
+    id: accountId(3),
+    name: "Cyfrowe konto",
+    type: "liability",
+    currency: "PLN",
+    reportingScope: "excluded",
+  },
+  { id: accountId(4), name: "Dom", type: "cash", currency: "PLN", reportingScope: "personal" },
+];
+
 export default function KitchenSinkPage() {
   return (
     <>
@@ -206,7 +228,7 @@ export default function KitchenSinkPage() {
         />
       </Section>
 
-      <Section title="Pulpit miesiąca — brak kont">
+      <Section title="Brak kont — pulpit miesiąca i konta">
         <NoAccounts />
       </Section>
 
@@ -282,6 +304,14 @@ export default function KitchenSinkPage() {
 
       <Section title="Ładowanie szczegółów">
         <TransactionDetailsSkeleton />
+      </Section>
+
+      <Section title="Lista kont">
+        <AccountList accounts={sampleAccounts} />
+      </Section>
+
+      <Section title="Ładowanie kont">
+        <AccountListSkeleton />
       </Section>
     </>
   );

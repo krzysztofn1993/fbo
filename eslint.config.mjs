@@ -9,8 +9,10 @@ import nextTs from "eslint-config-next/typescript";
 // - a palette colour after any utility (bg-zinc-50, border-t-zinc-500,
 //   ring-offset-white);
 // - an arbitrary value (w-[248px], w-[60%], text-[color:#fff],
-//   shadow-[0_0_0_1px_red], bg-[var(--x)], bg-black/[.08]), except a grid
-//   template (grid-cols-[auto_1fr]), which is layout, not a size;
+//   shadow-[0_0_0_1px_red], bg-[var(--x)], bg-black/[.08]), also in the
+//   Tailwind 4 short form for a CSS variable (px-(--card-spacing),
+//   bg-(color:--x), bg-primary/(--alpha)), except a grid template
+//   (grid-cols-[auto_1fr]), which is layout, not a size;
 // - an arbitrary property ([color:red]).
 // Arbitrary variants (data-[state=open]:, has-[>svg]/alert:, [&_svg]:) are
 // selectors and stay allowed. esquery ends a regex at the first slash, hence
@@ -20,7 +22,7 @@ const PALETTE =
   "slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose|white|black";
 const LITERAL_STYLE = `/${[
   `[a-z]-(${PALETTE})(?![a-z])`,
-  "(?<!grid-(cols|rows))(-|\\x2f)\\[[^\\]]*\\](?!:|\\x2f[a-z-]+:)",
+  "(?<!grid-(cols|rows))(-|\\x2f)(\\[[^\\]]*\\]|\\(([a-z-]+:)?--[^)]*\\))(?!:|\\x2f[a-z-]+:)",
   "(^|[\\s:!])\\[[a-z-]+:[^\\]]*\\](?!:|\\x2f[a-z-]+:)",
 ].join("|")}/i`;
 const LITERAL_STYLE_MESSAGE =

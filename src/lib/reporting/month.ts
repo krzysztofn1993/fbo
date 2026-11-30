@@ -70,3 +70,20 @@ export function monthBounds(month: Month): { from: string; to: string } {
   split(month);
   return { from: `${month}-01`, to: `${addMonths(month, 1)}-01` };
 }
+
+/** Whether `year` of the Gregorian calendar has 29 February. */
+function isLeapYear(year: number): boolean {
+  return (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
+}
+
+const DAYS_IN_MONTH = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+
+/**
+ * The last day of `month` as `YYYY-MM-DD`, for bounds that include it, such
+ * as the "to" date of the transaction list.
+ */
+export function monthLastDay(month: Month): string {
+  const { year, month: number } = split(month);
+  const days = number === 2 && isLeapYear(year) ? 29 : DAYS_IN_MONTH[number - 1];
+  return `${month}-${String(days).padStart(2, "0")}`;
+}

@@ -1,17 +1,18 @@
 // Reads the transaction list and the details of one transaction in the shape
-// the pages show them.
+// the pages show them, the list narrowed by the filters of `filters.ts`.
 //
 // Takes the database handle as a parameter and knows nothing about Next, so
 // the database tests can load it. Enum values stay the English identifiers and
 // amounts stay bigint in minor units; the pages translate and format them. The
 // list and the details derive the classification state from the parts by the
-// TypeScript rule in `classification-state.ts`, never read from a column; its
-// SQL counterpart, with a parity test, is in `classification-state-sql.ts`.
-// Imports only packages and relative `.ts` paths.
+// SQL rule in `classification-state-sql.ts`, never read from a column, so the
+// state shown, the state filter and the count agree; its TypeScript twin, with
+// a parity test, is in `classification-state.ts`. Imports only packages and
+// relative `.ts` paths.
 
-import { asc, count, eq, inArray, or, sql } from "drizzle-orm";
+import { and, asc, count, eq, exists, gte, inArray, lte, or, type SQL, sql } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
-import { alias } from "drizzle-orm/pg-core";
+import { alias, QueryBuilder } from "drizzle-orm/pg-core";
 
 import {
   accounts,
@@ -21,8 +22,15 @@ import {
   transactionParts,
   transactions,
 } from "../db/schema.ts";
-import type { TransactionId } from "../ids.ts";
-import { type ClassificationState, classificationState } from "./classification-state.ts";
+import type { CategoryId, TransactionId } from "../ids.ts";
+import { inView } from "../reporting/view-sql.ts";
+import type { ClassificationState } from "./classification-state.ts";
+import {
+  classificationStateColumn,
+  classificationStates,
+} from "./classification-state-sql.ts";
+import type { ReportingClass, TransactionFilters } from "./filters.ts";
+import { hasPossibleDuplicate } from "./possible-duplicate-sql.ts";
 
 type Account = typeof accounts.$inferSelect;
 type Transaction = typeof transactions.$inferSelect;
@@ -127,16 +135,102 @@ function clamp(value: number, min: number, max: number): number {
   return Math.min(Math.max(value, min), max);
 }
 
+/** The parts of the transaction of the enclosing query. */
+const ownPart = eq(transactionParts.transactionId, transactions.id);
+
+/** A part in the category or in one of its subcategories; one part is enough. */
+function hasPartInCategory(category: CategoryId): SQL {
+  return exists(
+    new QueryBuilder()
+      .select({ one: sql`1` })
+      .from(transactionParts)
+      .innerJoin(categories, eq(categories.id, transactionParts.categoryId))
+      .where(
+        and(ownPart, sql`(${categories.id} = ${category} OR ${categories.parentId} = ${category})`),
+      ),
+  );
+}
+
+/** A part with the reporting class; a transaction without parts never has one. */
+function hasPartOfClass(reportingClass: ReportingClass): SQL {
+  return exists(
+    new QueryBuilder()
+      .select({ one: sql`1` })
+      .from(transactionParts)
+      .where(and(ownPart, eq(transactionParts.reportingClass, reportingClass))),
+  );
+}
+
+/** `ILIKE` reads `\`, `%` and `_` as pattern characters; this makes them literal. */
+function escapeLike(text: string): string {
+  return text.replace(/[\\%_]/g, "\\$&");
+}
+
 /**
- * One page of transactions, newest booking date first and, within a date, the
- * later in the source first (IDs are UUIDv7 given in source order). A page
- * outside `1…pageCount` gives the nearest one.
+ * The conditions of the filters, all of which must hold. The query must join
+ * `accounts` and `classificationStates`.
+ */
+function filterConditions(filters: TransactionFilters): SQL | undefined {
+  const conditions: SQL[] = [];
+  if (filters.q !== undefined) {
+    // Both sides without diacritics; ILIKE ignores case. A missing description never matches.
+    conditions.push(
+      sql`unaccent(${transactions.description})
+        ILIKE ('%' || unaccent(${escapeLike(filters.q)}::text) || '%') ESCAPE '\\'`,
+    );
+  }
+  if (filters.from !== undefined) {
+    conditions.push(gte(transactions.bookingDate, filters.from));
+  }
+  if (filters.to !== undefined) {
+    conditions.push(lte(transactions.bookingDate, filters.to));
+  }
+  if (filters.account !== undefined) {
+    conditions.push(eq(transactions.accountId, filters.account));
+  }
+  if (filters.category !== undefined) {
+    conditions.push(hasPartInCategory(filters.category));
+  }
+  if (filters.direction === "income") {
+    conditions.push(sql`${transactions.amountMinor} > 0`);
+  } else if (filters.direction === "expense") {
+    conditions.push(sql`${transactions.amountMinor} < 0`);
+  }
+  if (filters.reportingClass !== undefined) {
+    conditions.push(hasPartOfClass(filters.reportingClass));
+  }
+  if (filters.currency !== undefined) {
+    conditions.push(eq(accounts.currency, filters.currency));
+  }
+  if (filters.scope !== undefined) {
+    conditions.push(inView(sql`${filters.scope}::text`));
+  }
+  if (filters.duplicates === true) {
+    conditions.push(hasPossibleDuplicate);
+  }
+  if (filters.state !== undefined) {
+    conditions.push(sql`${classificationStateColumn} = ${filters.state}`);
+  }
+  return and(...conditions);
+}
+
+/**
+ * One page of the transactions that match the filters, newest booking date
+ * first and, within a date, the later in the source first (IDs are UUIDv7
+ * given in source order). A page outside `1…pageCount` gives the nearest one.
  */
 export async function listTransactions(
   db: NodePgDatabase,
+  filters: TransactionFilters,
   page: number,
 ): Promise<TransactionList> {
-  const [{ total }] = await db.select({ total: count() }).from(transactions);
+  const where = filterConditions(filters);
+  const [{ total }] = await db
+    .select({ total: count() })
+    .from(transactions)
+    .innerJoin(accounts, eq(accounts.id, transactions.accountId))
+    .innerJoin(classificationStates, eq(classificationStates.transactionId, transactions.id))
+    .where(where);
   const pageCount = Math.max(1, Math.ceil(total / TRANSACTIONS_PAGE_SIZE));
   const shown = clamp(Number.isInteger(page) ? page : 1, 1, pageCount);
 
@@ -148,9 +242,12 @@ export async function listTransactions(
       accountName: accounts.name,
       currency: accounts.currency,
       amountMinor: transactions.amountMinor,
+      state: classificationStateColumn,
     })
     .from(transactions)
     .innerJoin(accounts, eq(accounts.id, transactions.accountId))
+    .innerJoin(classificationStates, eq(classificationStates.transactionId, transactions.id))
+    .where(where)
     // NULLS LAST matches transactions_booking_date_id_idx, so the index serves the sort.
     .orderBy(
       sql`${transactions.bookingDate} DESC NULLS LAST`,
@@ -178,7 +275,6 @@ export async function listTransactions(
     const own = partsByTransaction.get(row.id) ?? [];
     return {
       ...row,
-      state: classificationState(row.amountMinor, own),
       parts: own.map(({ categoryName, parentCategoryName }) => ({
         categoryName,
         parentCategoryName,
@@ -207,9 +303,11 @@ export async function getTransaction(
       currency: accounts.currency,
       accountReportingScope: accounts.reportingScope,
       sourceKind: legacyTransactionSources.sourceKind,
+      state: classificationStateColumn,
     })
     .from(transactions)
     .innerJoin(accounts, eq(accounts.id, transactions.accountId))
+    .innerJoin(classificationStates, eq(classificationStates.transactionId, transactions.id))
     .leftJoin(legacyTransactionSources, eq(legacyTransactionSources.transactionId, transactions.id))
     .where(eq(transactions.id, id));
   if (row === undefined) {
@@ -243,7 +341,6 @@ export async function getTransaction(
 
   return {
     ...row,
-    state: classificationState(row.amountMinor, parts),
     parts: parts.map(
       (part): TransactionPartDetails => ({
         id: part.id,

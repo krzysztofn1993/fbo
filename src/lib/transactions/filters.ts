@@ -1,0 +1,138 @@
+// The filters of the transaction list in one place: their type, how they are
+// read from the query string, and the canonical address of a filtered list.
+// Every link to the list (pages, state buttons, the month overview) is built
+// by `transactionsHref`, so the same filters always give the same address.
+//
+// Each parameter is one value: a repeated key (an array), an empty or a
+// malformed value is no filter. Imports only packages and relative `.ts`
+// paths.
+
+import { z } from "zod";
+
+import { reportingClass } from "../db/schema.ts";
+import { type AccountId, AccountIdSchema, type CategoryId, CategoryIdSchema } from "../ids.ts";
+import { MonthSchema } from "../reporting/month.ts";
+import { REPORTING_VIEWS, type ReportingView } from "../reporting/month-totals.ts";
+import { CLASSIFICATION_STATES, type ClassificationState } from "./classification-state.ts";
+
+export type ReportingClass = (typeof reportingClass.enumValues)[number];
+
+export const DIRECTIONS = ["income", "expense"] as const;
+export type Direction = (typeof DIRECTIONS)[number];
+
+export type TransactionFilters = {
+  /** Text searched in the description, trimmed, never empty. */
+  q?: string;
+  /** Booking date from, inclusive, as `YYYY-MM-DD`. */
+  from?: string;
+  /** Booking date to, inclusive, as `YYYY-MM-DD`. */
+  to?: string;
+  account?: AccountId;
+  /** A category; a root category also matches its subcategories. */
+  category?: CategoryId;
+  /** `income` is a positive amount, `expense` a negative one. */
+  direction?: Direction;
+  reportingClass?: ReportingClass;
+  /** The currency of the account. */
+  currency?: string;
+  scope?: ReportingView;
+  /** Only transactions in a possible duplicate pair. */
+  duplicates?: true;
+  state?: ClassificationState;
+};
+
+/** The query string values the page receives from Next. */
+export type SearchParamValues = Record<string, string | string[] | undefined>;
+
+/** A real date as `YYYY-MM-DD`, in the years the month rules accept (1900–2999). */
+const DateParamSchema = z.iso
+  .date()
+  .refine((value) => MonthSchema.safeParse(value.slice(0, 7)).success);
+
+/** A value that fails its schema, an array or a missing value is no filter. */
+function optional<T extends z.ZodType>(schema: T) {
+  return schema.optional().catch(undefined);
+}
+
+// Keys are the URL parameters, in the order of the canonical address.
+const ParamsSchema = z.object({
+  q: optional(z.string().trim().min(1)),
+  from: optional(DateParamSchema),
+  to: optional(DateParamSchema),
+  account: optional(AccountIdSchema),
+  category: optional(CategoryIdSchema),
+  direction: optional(z.enum(DIRECTIONS)),
+  class: optional(z.enum(reportingClass.enumValues)),
+  currency: optional(z.string().regex(/^[A-Z]{3}$/)),
+  scope: optional(z.enum(REPORTING_VIEWS)),
+  duplicates: optional(z.literal("only")),
+  state: optional(z.enum(CLASSIFICATION_STATES)),
+});
+
+/** The filters in the query string; anything not understood is left out. */
+export function parseTransactionFilters(params: SearchParamValues): TransactionFilters {
+  const parsed = ParamsSchema.parse({
+    q: params.q,
+    from: params.from,
+    to: params.to,
+    account: params.account,
+    category: params.category,
+    direction: params.direction,
+    class: params.class,
+    currency: params.currency,
+    scope: params.scope,
+    duplicates: params.duplicates,
+    state: params.state,
+  });
+  const filters: TransactionFilters = {
+    q: parsed.q,
+    from: parsed.from,
+    to: parsed.to,
+    account: parsed.account,
+    category: parsed.category,
+    direction: parsed.direction,
+    reportingClass: parsed.class,
+    currency: parsed.currency,
+    scope: parsed.scope,
+    duplicates: parsed.duplicates === "only" ? true : undefined,
+    state: parsed.state,
+  };
+  // Only the filters that are set, so equal filters compare equal.
+  return Object.fromEntries(
+    Object.entries(filters).filter(([, value]) => value !== undefined),
+  ) as TransactionFilters;
+}
+
+/** Whether any filter is set. */
+export function hasFilters(filters: TransactionFilters): boolean {
+  return Object.values(filters).some((value) => value !== undefined);
+}
+
+/**
+ * The address of the list with these filters and page: only the filters that
+ * are set, always in the same order, and `page` only beyond the first page.
+ */
+export function transactionsHref(filters: TransactionFilters, page?: number): string {
+  const entries: [string, string | undefined][] = [
+    ["q", filters.q],
+    ["from", filters.from],
+    ["to", filters.to],
+    ["account", filters.account],
+    ["category", filters.category],
+    ["direction", filters.direction],
+    ["class", filters.reportingClass],
+    ["currency", filters.currency],
+    ["scope", filters.scope],
+    ["duplicates", filters.duplicates === true ? "only" : undefined],
+    ["state", filters.state],
+    ["page", page !== undefined && Number.isInteger(page) && page > 1 ? String(page) : undefined],
+  ];
+  const params = new URLSearchParams();
+  for (const [name, value] of entries) {
+    if (value !== undefined && value !== "") {
+      params.append(name, value);
+    }
+  }
+  const query = params.toString();
+  return query === "" ? "/transactions" : `/transactions?${query}`;
+}

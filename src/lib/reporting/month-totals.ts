@@ -7,7 +7,8 @@
 // - A transaction belongs to the month of its booking date and to the
 //   currency of its account. Its effective scope is its override, else the
 //   scope of its account; `excluded` belongs to no view, and `all` is
-//   `personal` together with `business`.
+//   `personal` together with `business` (`view-sql.ts`, shared with the
+//   transaction list).
 // - Every transaction in a selection counts in its classification state
 //   (`classification-state-sql.ts`); only `approved` ones add to the amounts.
 // - A part adds by the kind of its own category, never by the kind of the
@@ -33,8 +34,13 @@ import {
   transactionParts,
   transactions,
 } from "../db/schema.ts";
-import { classificationStates } from "../transactions/classification-state-sql.ts";
+import { subqueryColumn } from "../db/subquery-column.ts";
+import {
+  classificationStateColumn,
+  classificationStates,
+} from "../transactions/classification-state-sql.ts";
 import { type Month, monthBounds } from "./month.ts";
+import { inView } from "./view-sql.ts";
 
 export const REPORTING_VIEWS = ["all", "personal", "business"] as const;
 export type ReportingView = (typeof REPORTING_VIEWS)[number];
@@ -121,14 +127,6 @@ const partTotals = new QueryBuilder()
   .groupBy(transactionParts.transactionId)
   .as("part_totals");
 
-const effectiveScope = sql`coalesce(${transactions.reportingScopeOverride}, ${accounts.reportingScope})`;
-
-/** Whether the transaction belongs to the view given as a text expression. */
-function inView(view: SQL): SQL {
-  return sql`((${view} = 'all' AND ${effectiveScope} <> 'excluded')
-    OR ${view} = ${effectiveScope}::text)`;
-}
-
 /** Conditions on the transaction month and the account currency, when given. */
 function monthAndCurrency(filter: { month?: Month; currency?: string }): SQL[] {
   const conditions: SQL[] = [];
@@ -150,17 +148,7 @@ const reportingViews = sql`(VALUES ${sql.join(
 const viewName = sql`reporting_views.view_name`;
 const viewOrder = sql`reporting_views.view_order`;
 
-/**
- * A computed column of a subquery, qualified with the subquery's alias.
- * Drizzle writes such a column bare, which would turn ambiguous as soon as a
- * joined table had a column of the same name.
- */
-function subqueryColumn(subquery: { _: { alias: string } }, column: SQL.Aliased): SQL {
-  return sql`${sql.identifier(subquery._.alias)}.${sql.identifier(column.fieldAlias)}`;
-}
-
-const state = subqueryColumn(classificationStates, classificationStates.state);
-const approved = sql`${state} = 'approved'`;
+const approved = sql`${classificationStateColumn} = 'approved'`;
 
 /** Sum of a `part_totals` column over the approved transactions, as bigint. */
 function approvedSum(column: SQL.Aliased): SQL<bigint> {
@@ -200,8 +188,8 @@ export async function monthTotals(
         FILTER (WHERE NOT ${approved}), 0)::text`.mapWith(BigInt),
       transactionCount: sql`count(*)`.mapWith(Number),
       approvedCount: countWhere(approved),
-      needsReviewCount: countWhere(sql`${state} = 'needs_review'`),
-      unclassifiedCount: countWhere(sql`${state} = 'unclassified'`),
+      needsReviewCount: countWhere(sql`${classificationStateColumn} = 'needs_review'`),
+      unclassifiedCount: countWhere(sql`${classificationStateColumn} = 'unclassified'`),
     })
     .from(transactions)
     .innerJoin(accounts, eq(accounts.id, transactions.accountId))

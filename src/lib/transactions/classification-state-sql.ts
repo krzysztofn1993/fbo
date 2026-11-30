@@ -3,15 +3,17 @@
 // by state in the database. `classification-state-sql.db.test.ts` checks that
 // both definitions agree on the cases in `classification-state-cases.ts`.
 //
-// Built without a database handle, so any query can join it. The sum of the
+// Built without a database handle, so any query can join it and read
+// `classificationStateColumn`. The sum of the
 // parts is compared with the amount in SQL as `numeric`, so it stays exact
 // beyond the safe integer range. Imports only packages and relative `.ts`
 // paths.
 
-import { eq, sql } from "drizzle-orm";
+import { eq, type SQL, sql } from "drizzle-orm";
 import { QueryBuilder } from "drizzle-orm/pg-core";
 
 import { transactionParts, transactions } from "../db/schema.ts";
+import { subqueryColumn } from "../db/subquery-column.ts";
 import type { ClassificationState } from "./classification-state.ts";
 
 /**
@@ -33,3 +35,12 @@ export const classificationStates = new QueryBuilder()
   .leftJoin(transactionParts, eq(transactionParts.transactionId, transactions.id))
   .groupBy(transactions.id)
   .as("classification_states");
+
+/**
+ * The `state` of `classificationStates`, qualified with its alias, for the
+ * select list, `WHERE` and aggregates of a query that joins it.
+ */
+export const classificationStateColumn: SQL<ClassificationState> = subqueryColumn(
+  classificationStates,
+  classificationStates.state,
+);

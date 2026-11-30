@@ -36,6 +36,13 @@
       "when": 1795855931540,
       "tag": "0004_legacy_classification_results_indexes",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796067771057,
+      "tag": "0005_unaccent",
+      "breakpoints": true
     }
   ]
 }

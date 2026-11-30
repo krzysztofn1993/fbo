@@ -89,12 +89,13 @@ test("a root category folds its subcategories away and unfolds them again", asyn
   await page.goto("/categories");
 
   const tree = page.getByRole("list", { name: "Drzewo kategorii" });
-  const rootB = tree
-    .getByRole("listitem")
-    .filter({ has: page.getByRole("heading", { level: 2, name: "Kategoria B" }) });
+  const root = (name: string) =>
+    tree.getByRole("listitem").filter({ has: page.getByRole("heading", { level: 2, name }) });
+  const rootB = root("Kategoria B");
   await expect(rootB).toContainText("2 podkategorie");
   // A root without subcategories has nothing to fold.
-  await expect(page.getByRole("button", { name: /Kategoria A$/ })).toHaveCount(0);
+  await expect(root("Kategoria A")).toContainText("Bez podkategorii");
+  await expect(root("Kategoria A").getByRole("button")).toHaveCount(0);
 
   const fold = page.getByRole("button", { name: "Zwiń podkategorie: Kategoria B" });
   await expect(fold).toHaveAttribute("aria-expanded", "true");
@@ -107,6 +108,7 @@ test("a root category folds its subcategories away and unfolds them again", asyn
   await expect(page.getByText("Podkategoria 3")).toBeVisible();
 
   await unfold.click();
+  await expect(fold).toHaveAttribute("aria-expanded", "true");
   await expect(rootB.getByRole("listitem")).toHaveCount(2);
 });
 

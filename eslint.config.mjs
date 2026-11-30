@@ -37,6 +37,8 @@ const eslintConfig = defineConfig([
     files: [
       "src/app/(app)/layout.tsx",
       "src/app/(app)/error.tsx",
+      "src/app/(app)/page.tsx",
+      "src/app/(app)/month-overview.tsx",
       "src/app/(app)/kitchen-sink/**/*.{ts,tsx}",
       "src/app/(app)/transactions/page.tsx",
       "src/app/(app)/not-found.tsx",

@@ -4,9 +4,10 @@ import type { Page } from "@playwright/test";
 import { password, username } from "./fixtures/test-account";
 
 // The visual gate of the UI contract: the kitchen sink (every component and
-// state of the transaction list, made-up data) and the transaction list with
-// the E2E data, on a desktop and on a phone, plus hover and keyboard focus,
-// and the parts table of the details at the narrowest tablet width.
+// state of the transaction list, made-up data), the transaction list and the
+// month overview with the E2E data, on a desktop and on a phone, plus hover
+// and keyboard focus, and the parts table of the details at the narrowest
+// tablet width.
 // Update a baseline (`npx playwright test e2e/visual.spec.ts
 // --update-snapshots`) only for an intended visual change, and say in the
 // commit what changed.
@@ -95,6 +96,15 @@ for (const [name, viewport] of [
       await settled(page, "Nie znaleziono transakcji", "Transakcje");
       await expect(page).toHaveScreenshot(`transaction-not-found-${name}.png`, { fullPage: true });
     });
+
+    test("the month overview", async ({ page }) => {
+      await signIn(page);
+      // A fixed month: the default one follows the clock.
+      await page.goto("/?month=2026-03&currency=PLN&scope=all");
+      await settled(page, "Pulpit miesiąca", "Pulpit");
+      await expect(page.getByText("Pary możliwych duplikatów: 1")).toBeVisible();
+      await expect(page).toHaveScreenshot(`month-overview-${name}.png`, { fullPage: true });
+    });
   });
 }
 
@@ -167,4 +177,24 @@ test.describe("tablet", () => {
     await expect(details.getByRole("table")).toBeVisible();
     await expect(details).toHaveScreenshot("transaction-details-tablet.png");
   });
+});
+
+test("hover and keyboard focus are visible on the month overview", async ({ page }) => {
+  await signIn(page);
+  await page.goto("/?month=2026-03&currency=PLN&scope=all");
+  await settled(page, "Pulpit miesiąca", "Pulpit");
+  const months = page.getByRole("navigation", { name: "Miesiące" });
+
+  await months.getByRole("link", { name: "Następny miesiąc" }).hover();
+  await expect(months).toHaveScreenshot("month-overview-hover.png");
+
+  // Focus from the keyboard, so that it is :focus-visible.
+  await page.mouse.move(0, 0);
+  const show = page.getByRole("button", { name: "Pokaż" });
+  await show.focus();
+  await page.keyboard.press("Shift+Tab");
+  await expect(page.getByRole("combobox", { name: "Ujęcie" })).toBeFocused();
+  await expect(
+    page.getByRole("region", { name: "Przegląd miesiąca" }).locator("form"),
+  ).toHaveScreenshot("month-overview-focus.png");
 });

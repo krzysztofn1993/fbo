@@ -49,6 +49,10 @@ type Metric = keyof typeof monthMetricNames;
 
 // The three amounts that answer "how did the month go", in large type; the
 // parts of the expenses follow in smaller cards, in the order of the names.
+// Each row fits as many cards as their minimum width allows, so an amount,
+// which never wraps, keeps its full width whatever the sidebar leaves.
+const LEAD_GRID = "grid gap-4 grid-cols-[repeat(auto-fit,minmax(16rem,1fr))]";
+const DETAIL_GRID = "grid gap-4 grid-cols-[repeat(auto-fit,minmax(12rem,1fr))]";
 const LEAD_METRICS = ["income", "expense", "net"] as const satisfies readonly Metric[];
 const DETAIL_METRICS = (Object.keys(monthMetricNames) as Metric[]).filter(
   (metric) => !(LEAD_METRICS as readonly Metric[]).includes(metric),
@@ -166,7 +170,7 @@ function MetricCard({
   lead?: boolean;
 }) {
   return (
-    <Card size={lead ? "default" : "sm"} className="justify-between px-(--card-spacing)">
+    <Card size={lead ? "default" : "sm"} className={cn("justify-between", lead ? "px-5" : "px-3")}>
       <dt className="fbo-label font-medium text-muted-foreground">{monthMetricNames[metric]}</dt>
       <dd>
         <Amount
@@ -293,12 +297,12 @@ export function MonthOverviewView(data: MonthOverviewData) {
           </Alert>
         )}
 
-        <dl className="grid gap-4 sm:grid-cols-3">
+        <dl className={LEAD_GRID}>
           {LEAD_METRICS.map((metric) => (
             <MetricCard key={metric} metric={metric} totals={totals} lead />
           ))}
         </dl>
-        <dl className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <dl className={DETAIL_GRID}>
           {DETAIL_METRICS.map((metric) => (
             <MetricCard key={metric} metric={metric} totals={totals} />
           ))}
@@ -331,12 +335,12 @@ export function MonthOverviewSkeleton() {
       </div>
       <div className="flex flex-col gap-4">
         <Skeleton className="h-7 w-64" />
-        <div className="grid gap-4 sm:grid-cols-3">
+        <div className={LEAD_GRID}>
           {Array.from({ length: 3 }, (_, index) => (
             <Skeleton key={index} className="h-28" />
           ))}
         </div>
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <div className={DETAIL_GRID}>
           {Array.from({ length: 4 }, (_, index) => (
             <Skeleton key={index} className="h-24" />
           ))}

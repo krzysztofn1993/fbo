@@ -16,6 +16,9 @@ function Progress({
         "relative flex h-1 w-full items-center overflow-x-hidden rounded-full bg-muted",
         className
       )}
+      // Passed on, unlike the shadcn template, so the bar has aria-valuenow
+      // and a determinate state.
+      value={value}
       {...props}
     >
       <ProgressPrimitive.Indicator

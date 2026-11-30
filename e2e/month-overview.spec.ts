@@ -72,13 +72,19 @@ function text(page: Page, value: string): Locator {
   return overview(page).getByText(value, { exact: true });
 }
 
-/** "12 z 14" approved, and the share as the completeness bar and the number next to it say it. */
+/**
+ * "12 z 14" approved, and the share as the completeness bar and the number
+ * next to it say it: "85,71%" as text, 85.71 of 100 as the bar's value.
+ */
 async function expectCompleteness(page: Page, approved: string, percent: string): Promise<void> {
   await expect(text(page, `Zatwierdzone: ${approved}`)).toBeVisible();
   await expect(text(page, percent)).toBeVisible();
-  await expect(
-    overview(page).getByRole("progressbar", { name: "Kompletność klasyfikacji" }),
-  ).toHaveAttribute("aria-valuetext", percent);
+  const bar = overview(page).getByRole("progressbar", { name: "Kompletność klasyfikacji" });
+  await expect(bar).toHaveAttribute("aria-valuetext", percent);
+  await expect(bar).toHaveAttribute(
+    "aria-valuenow",
+    String(Number(percent.replace(",", ".").replace("%", ""))),
+  );
 }
 
 function zl(amount: string): string {

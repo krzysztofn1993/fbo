@@ -35,13 +35,10 @@ export function CategoryGroup({ name, header, children }: CategoryGroupProps) {
       <div className={rowClass}>
         {header}
         <CollapsibleTrigger asChild>
-          {/* The card fill of the mockup. The outline button would stay filled
-              while expanded, hiding its hover, and its muted hover is hardly
-              lighter than the row, so the hover takes the accent fill. */}
-          <Button
-            variant="outline"
-            className="bg-card hover:bg-accent aria-expanded:bg-card aria-expanded:hover:bg-accent"
-          >
+          {/* The card fill of the mockup, also while expanded: a group starts
+              unfolded, and the outline button's expanded fill is meant for an
+              open menu. */}
+          <Button variant="outline" className="bg-card aria-expanded:bg-card">
             <Icon aria-hidden="true" data-icon="inline-start" />
             {open ? "Zwiń" : "Rozwiń"}
             <span className="sr-only"> podkategorie: {name}</span>

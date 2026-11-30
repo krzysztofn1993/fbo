@@ -8,7 +8,9 @@ import { password, username } from "./fixtures/test-account";
 // month overview, the accounts and the category tree with the E2E data, on a
 // desktop and on a phone, plus hover and keyboard focus (on the category tree
 // with a folded group), and at the narrowest tablet width (next to the
-// sidebar) the month overview and the parts table of the details.
+// sidebar) the month overview and the parts table of the details. The
+// full-page captures longer than the screen (desktop and tablet) also show the
+// sidebar background down to the bottom of the page.
 // Update a baseline (`npx playwright test e2e/visual.spec.ts
 // --update-snapshots`) only for an intended visual change, and say in the
 // commit what changed.
@@ -16,6 +18,12 @@ import { password, username } from "./fixtures/test-account";
 const PHONE = { width: 390, height: 844 };
 // The narrowest width with the sidebar, where the content column is narrowest.
 const TABLET = { width: 768, height: 1024 };
+// Hover and focus are shown by a fill or ring colour, and a change between two
+// theme tokens of similar lightness (an outline button's hover going from muted
+// to accent) stays under Playwright's default per-pixel colour threshold of 0.2.
+// The screenshots of these states compare colours more strictly; no pixel may
+// differ, as everywhere else.
+const STATE = { threshold: 0.05 };
 
 async function signIn(page: Page): Promise<void> {
   await page.goto("/login");
@@ -134,7 +142,7 @@ test("hover and keyboard focus are visible on the transaction list", async ({ pa
   const table = page.getByRole("table");
 
   await table.getByRole("link").first().hover();
-  await expect(table).toHaveScreenshot("transactions-hover.png");
+  await expect(table).toHaveScreenshot("transactions-hover.png", STATE);
 
   // Focus from the keyboard, so that it is :focus-visible.
   await page.mouse.move(0, 0);
@@ -144,6 +152,7 @@ test("hover and keyboard focus are visible on the transaction list", async ({ pa
   await expect(page.getByRole("link", { name: "Poprzednia" })).toBeFocused();
   await expect(page.getByRole("navigation", { name: "Strony" })).toHaveScreenshot(
     "transactions-focus.png",
+    STATE,
   );
 });
 
@@ -155,12 +164,12 @@ test("keyboard focus is visible on the sign-in form", async ({ page }) => {
 
   await page.keyboard.press("Tab");
   await expect(page.getByLabel("Nazwa użytkownika")).toBeFocused();
-  await expect(card).toHaveScreenshot("login-focus-field.png");
+  await expect(card).toHaveScreenshot("login-focus-field.png", STATE);
 
   await page.keyboard.press("Tab");
   await page.keyboard.press("Tab");
   await expect(page.getByRole("button", { name: "Zaloguj się" })).toBeFocused();
-  await expect(card).toHaveScreenshot("login-focus-button.png");
+  await expect(card).toHaveScreenshot("login-focus-button.png", STATE);
 });
 
 test("hover and keyboard focus are visible on the link to a possible duplicate", async ({
@@ -172,7 +181,7 @@ test("hover and keyboard focus are visible on the link to a possible duplicate",
   const link = duplicates.getByRole("link", { name: "Duplikat z arkusza" });
 
   await link.hover();
-  await expect(duplicates).toHaveScreenshot("transaction-details-hover.png");
+  await expect(duplicates).toHaveScreenshot("transaction-details-hover.png", STATE);
 
   // Focus from the keyboard, so that it is :focus-visible.
   await page.mouse.move(0, 0);
@@ -180,18 +189,23 @@ test("hover and keyboard focus are visible on the link to a possible duplicate",
   await page.keyboard.press("Shift+Tab");
   await page.keyboard.press("Tab");
   await expect(link).toBeFocused();
-  await expect(duplicates).toHaveScreenshot("transaction-details-focus.png");
+  await expect(duplicates).toHaveScreenshot("transaction-details-focus.png", STATE);
 });
 
 test.describe("tablet", () => {
   test.use({ viewport: TABLET });
 
   // The amount cards next to the sidebar: every amount keeps its full width.
+  // The page is longer than the screen, so the capture also shows the sidebar
+  // background reaching the bottom of the page.
   test("the month overview", async ({ page }) => {
     await signIn(page);
     await page.goto("/?month=2026-03&currency=PLN&scope=all");
     await settled(page, "Pulpit miesiąca", "Pulpit");
     await expect(page.getByText("Pary możliwych duplikatów: 1")).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBeGreaterThan(
+      TABLET.height,
+    );
     await expect(page).toHaveScreenshot("month-overview-tablet.png", { fullPage: true });
   });
 
@@ -214,7 +228,7 @@ test("hover and keyboard focus are visible on the month overview", async ({ page
   const months = page.getByRole("navigation", { name: "Miesiące" });
 
   await months.getByRole("link", { name: "Następny miesiąc" }).hover();
-  await expect(months).toHaveScreenshot("month-overview-hover.png");
+  await expect(months).toHaveScreenshot("month-overview-hover.png", STATE);
 
   // Focus from the keyboard, so that it is :focus-visible.
   await page.mouse.move(0, 0);
@@ -224,7 +238,7 @@ test("hover and keyboard focus are visible on the month overview", async ({ page
   await expect(page.getByRole("combobox", { name: "Ujęcie" })).toBeFocused();
   await expect(
     page.getByRole("region", { name: "Przegląd miesiąca" }).locator("form"),
-  ).toHaveScreenshot("month-overview-focus.png");
+  ).toHaveScreenshot("month-overview-focus.png", STATE);
 });
 
 test("hover, keyboard focus and a folded group are visible on the category tree", async ({
@@ -238,7 +252,7 @@ test("hover, keyboard focus and a folded group are visible on the category tree"
     tree.getByRole("listitem").filter({ has: page.getByRole("heading", { level: 2, name }) });
 
   await root("Kategoria C").getByRole("button").hover();
-  await expect(root("Kategoria C")).toHaveScreenshot("categories-hover.png");
+  await expect(root("Kategoria C")).toHaveScreenshot("categories-hover.png", STATE);
 
   // Folded from the keyboard, so that the button keeps a :focus-visible ring.
   await page.mouse.move(0, 0);
@@ -249,5 +263,5 @@ test("hover, keyboard focus and a folded group are visible on the category tree"
   await expect(toggle).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(page.getByRole("button", { name: "Rozwiń podkategorie: Kategoria B" })).toBeFocused();
-  await expect(root("Kategoria B")).toHaveScreenshot("categories-folded-focus.png");
+  await expect(root("Kategoria B")).toHaveScreenshot("categories-folded-focus.png", STATE);
 });

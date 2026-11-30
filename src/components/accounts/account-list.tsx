@@ -2,7 +2,7 @@
 // with its type, currency and reporting scope. Takes the data as props and
 // reads nothing, so the kitchen sink can show it with made-up rows.
 
-import { CreditCard, Inbox } from "lucide-react";
+import { BriefcaseBusiness, EyeOff, Inbox, type LucideIcon, User, WalletCards } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
@@ -25,25 +25,36 @@ import {
 import { accountTypeNames, reportingScopeNames } from "@/i18n/pl";
 import type { AccountListItem } from "@/lib/catalog/queries";
 
+type ReportingScope = AccountListItem["reportingScope"];
+
+const scopeBadges: Record<
+  ReportingScope,
+  { variant: "info" | "outline"; icon: LucideIcon; className?: string }
+> = {
+  personal: { variant: "info", icon: User },
+  business: { variant: "info", icon: BriefcaseBusiness },
+  excluded: { variant: "outline", icon: EyeOff, className: "text-muted-foreground" },
+};
+
 /**
- * The reporting scope with its full name: the reported scopes in the info
- * colour, an excluded account muted, as it counts in no report.
+ * The reporting scope as a badge: an icon and the full name, the reported
+ * scopes in the info colour, an excluded account muted, as it counts in no
+ * report.
  */
-function ScopeBadge({ scope }: { scope: AccountListItem["reportingScope"] }) {
-  if (scope === "excluded") {
-    return (
-      <Badge variant="outline" className="text-muted-foreground">
-        {reportingScopeNames[scope]}
-      </Badge>
-    );
-  }
-  return <Badge variant="info">{reportingScopeNames[scope]}</Badge>;
+function ScopeBadge({ scope }: { scope: ReportingScope }) {
+  const { variant, icon: Icon, className } = scopeBadges[scope];
+  return (
+    <Badge variant={variant} className={className}>
+      <Icon aria-hidden="true" />
+      {reportingScopeNames[scope]}
+    </Badge>
+  );
 }
 
 function AccountName({ name }: { name: string }) {
   return (
     <span className="flex items-center gap-2.5">
-      <CreditCard aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+      <WalletCards aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
       <span className="fbo-label font-medium text-foreground">{name}</span>
     </span>
   );

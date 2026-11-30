@@ -32,6 +32,26 @@ const eslintConfig = defineConfig([
       ],
     },
   },
+  {
+    // `cn` comes from src/lib/utils.ts, which configures it for the theme's own
+    // utilities. `npx shadcn add` writes `import { cn } from "cn"`; change such
+    // an import to "@/lib/utils".
+    files: ["**/*.{ts,tsx,mts,mjs}"],
+    ignores: ["src/lib/utils.ts"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              group: ["cn", "cn/*"],
+              message: 'Import cn from "@/lib/utils", which knows the theme\'s utilities.',
+            },
+          ],
+        },
+      ],
+    },
+  },
   // Override default ignores of eslint-config-next.
   globalIgnores([
     // Default ignores of eslint-config-next:

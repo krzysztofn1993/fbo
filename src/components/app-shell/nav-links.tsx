@@ -10,7 +10,7 @@ import { ArrowLeftRight, LayoutGrid, type LucideIcon, Tag, WalletCards } from "l
 import Link from "next/link";
 import { useSelectedLayoutSegment } from "next/navigation";
 
-import { cn } from "cn";
+import { cn } from "@/lib/utils";
 
 type NavItem = {
   /** The first segment below the app layout; null for the home page. */

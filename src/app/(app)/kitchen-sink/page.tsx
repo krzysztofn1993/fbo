@@ -285,7 +285,7 @@ export default function KitchenSinkPage() {
           view="all"
           currencies={sampleCurrencies}
           totals={sampleMonthTotals}
-          duplicatePairs={1}
+          duplicateTransactions={2}
         />
       </Section>
 
@@ -296,7 +296,7 @@ export default function KitchenSinkPage() {
           view="business"
           currencies={sampleCurrencies}
           totals={emptyMonthTotals("business", "2026-04", "EUR")}
-          duplicatePairs={0}
+          duplicateTransactions={0}
         />
       </Section>
 

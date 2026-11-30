@@ -1,0 +1,350 @@
+// The details of one transaction: a summary card, its parts (a table on wide
+// screens, labelled rows on a phone) and the transactions it may duplicate.
+// Takes the data as props and reads nothing, so the kitchen sink can show it
+// with made-up data. Approval (S-05) and split editing (S-06) will add their
+// actions to these cards (a `CardAction` in the card header), not a new page.
+
+import { ListTree, SearchX } from "lucide-react";
+import Link from "next/link";
+import { type ReactNode, useId } from "react";
+
+import { cn } from "@/lib/utils";
+
+import { Amount } from "@/components/amount";
+import { DateText } from "@/components/date-text";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Empty,
+  EmptyContent,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "@/components/ui/empty";
+import { Separator } from "@/components/ui/separator";
+import { Skeleton } from "@/components/ui/skeleton";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import {
+  legacySourceKindNames,
+  possibleDuplicateName,
+  reportingClassNames,
+  reportingScopeNames,
+} from "@/i18n/pl";
+import type {
+  PartCategory,
+  PossibleDuplicate,
+  TransactionDetails,
+  TransactionPartDetails,
+} from "@/lib/transactions/queries";
+
+import { PossibleDuplicateBadge, StateBadge } from "./badges";
+
+function categoryPath({ categoryName, parentCategoryName }: PartCategory): string {
+  return parentCategoryName === null ? categoryName : `${parentCategoryName} / ${categoryName}`;
+}
+
+function sourceName(sourceKind: TransactionDetails["sourceKind"]): string {
+  return sourceKind === null ? "—" : legacySourceKindNames[sourceKind];
+}
+
+/** One name and value of a details list, the name above the value. */
+function Field({
+  name,
+  className,
+  children,
+}: {
+  name: string;
+  className?: string;
+  children: ReactNode;
+}) {
+  return (
+    <div className={cn("flex min-w-0 flex-col gap-1", className)}>
+      <dt className="text-sm text-muted-foreground">{name}</dt>
+      <dd className="fbo-label">{children}</dd>
+    </div>
+  );
+}
+
+function Summary({ transaction }: { transaction: TransactionDetails }) {
+  return (
+    <Card>
+      <CardContent className="flex flex-col gap-5">
+        {/* What the transaction is: description and amount, with its state at the right. */}
+        <dl className="grid gap-x-8 gap-y-4 md:grid-cols-[minmax(0,1fr)_auto]">
+          <Field name="Opis">
+            <span
+              className={cn(
+                "text-lg font-medium",
+                transaction.description === null && "text-muted-foreground",
+              )}
+            >
+              {transaction.description ?? "Bez opisu"}
+            </span>
+          </Field>
+          <Field name="Kwota">
+            <Amount
+              amountMinor={transaction.amountMinor}
+              currency={transaction.currency}
+              className="text-2xl font-medium md:text-3xl"
+            />
+          </Field>
+          <Field name="Stan" className="md:col-start-2 md:row-span-2 md:row-start-1 md:items-end">
+            <span className="flex flex-wrap gap-2 md:justify-end">
+              <StateBadge state={transaction.state} />
+              {transaction.possibleDuplicates.length > 0 && <PossibleDuplicateBadge />}
+            </span>
+          </Field>
+        </dl>
+        <Separator />
+        {/* Where it comes from. */}
+        <dl className="grid grid-cols-2 gap-x-6 gap-y-4 text-sm lg:grid-cols-3">
+          <Field name="Data księgowania">
+            <DateText value={transaction.bookingDate} />
+          </Field>
+          <Field name="Data operacji">
+            {transaction.operationDate === null ? (
+              "—"
+            ) : (
+              <DateText value={transaction.operationDate} />
+            )}
+          </Field>
+          <Field name="Konto">
+            {transaction.accountName}{" "}
+            <span className="text-muted-foreground">
+              ({reportingScopeNames[transaction.accountReportingScope]})
+            </span>
+          </Field>
+          {transaction.reportingScopeOverride !== null && (
+            <Field name="Zakres transakcji">
+              {reportingScopeNames[transaction.reportingScopeOverride]}
+            </Field>
+          )}
+          <Field name="Źródło">{sourceName(transaction.sourceKind)}</Field>
+        </dl>
+      </CardContent>
+    </Card>
+  );
+}
+
+function ApprovedText({ approved }: { approved: boolean }) {
+  return approved ? <>tak</> : <span className="text-muted-foreground">nie</span>;
+}
+
+function PartsTable({ parts, currency }: { parts: readonly TransactionPartDetails[]; currency: string }) {
+  return (
+    <Table className="hidden md:table">
+      <TableHeader>
+        <TableRow className="hover:bg-transparent">
+          <TableHead scope="col" className="pl-5">
+            Kategoria
+          </TableHead>
+          <TableHead scope="col" className="text-right">
+            Kwota
+          </TableHead>
+          <TableHead scope="col">Etykieta</TableHead>
+          <TableHead scope="col">Klasa</TableHead>
+          <TableHead scope="col" className="pr-5">
+            Zatwierdzona
+          </TableHead>
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        {parts.map((part) => (
+          <TableRow key={part.id}>
+            <TableCell className="fbo-label pl-5">{categoryPath(part)}</TableCell>
+            <TableCell className="text-right">
+              <Amount amountMinor={part.amountMinor} currency={currency} />
+            </TableCell>
+            <TableCell className="fbo-label">{part.label ?? "—"}</TableCell>
+            <TableCell>{reportingClassNames[part.reportingClass]}</TableCell>
+            <TableCell className="pr-5">
+              <ApprovedText approved={part.approved} />
+            </TableCell>
+          </TableRow>
+        ))}
+      </TableBody>
+    </Table>
+  );
+}
+
+function PartRows({ parts, currency }: { parts: readonly TransactionPartDetails[]; currency: string }) {
+  return (
+    <ul aria-label="Części" className="divide-y border-t md:hidden">
+      {parts.map((part) => (
+        <li key={part.id} className="flex flex-col gap-3 px-5 py-4">
+          <div className="flex items-baseline justify-between gap-4">
+            <span className="fbo-label font-medium">{categoryPath(part)}</span>
+            <Amount amountMinor={part.amountMinor} currency={currency} />
+          </div>
+          <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-sm">
+            <dt className="text-muted-foreground">Etykieta</dt>
+            <dd className="fbo-label">{part.label ?? "—"}</dd>
+            <dt className="text-muted-foreground">Klasa</dt>
+            <dd>{reportingClassNames[part.reportingClass]}</dd>
+            <dt className="text-muted-foreground">Zatwierdzona</dt>
+            <dd>
+              <ApprovedText approved={part.approved} />
+            </dd>
+          </dl>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function Parts({ transaction }: { transaction: TransactionDetails }) {
+  const { parts, currency } = transaction;
+  const headingId = useId();
+  return (
+    <Card
+      role="region"
+      aria-labelledby={headingId}
+      className={cn(parts.length > 0 && "pb-0")}
+    >
+      <CardHeader>
+        <CardTitle>
+          <h2 id={headingId}>Części</h2>
+        </CardTitle>
+      </CardHeader>
+      {parts.length === 0 ? (
+        <CardContent>
+          <Empty className="border p-6">
+            <EmptyHeader>
+              <EmptyMedia variant="icon">
+                <ListTree aria-hidden="true" />
+              </EmptyMedia>
+              <EmptyTitle>Transakcja nie ma części.</EmptyTitle>
+              <EmptyDescription>Nie jest jeszcze przypisana do żadnej kategorii.</EmptyDescription>
+            </EmptyHeader>
+          </Empty>
+        </CardContent>
+      ) : (
+        <>
+          <PartsTable parts={parts} currency={currency} />
+          <PartRows parts={parts} currency={currency} />
+        </>
+      )}
+    </Card>
+  );
+}
+
+function Duplicate({ other }: { other: PossibleDuplicate }) {
+  return (
+    <li className="relative flex flex-col gap-1.5 px-5 py-4 hover:bg-muted/50">
+      {/* Stretched over the row, so the whole row is one target. */}
+      <Link
+        href={`/transactions/${other.id}`}
+        className="fbo-label w-fit font-medium text-foreground underline-offset-4 after:absolute after:inset-0 hover:text-primary hover:underline"
+      >
+        {other.description ?? "Bez opisu"}
+      </Link>
+      <p className="flex flex-wrap items-baseline gap-x-4 gap-y-1 text-sm text-muted-foreground">
+        <DateText value={other.bookingDate} />
+        <Amount amountMinor={other.amountMinor} currency={other.currency} />
+        <span>{sourceName(other.sourceKind)}</span>
+      </p>
+    </li>
+  );
+}
+
+function Duplicates({ duplicates }: { duplicates: readonly PossibleDuplicate[] }) {
+  const headingId = useId();
+  return (
+    <Card role="region" aria-labelledby={headingId} className="pb-0">
+      <CardHeader>
+        <CardTitle>
+          <h2 id={headingId}>{possibleDuplicateName}</h2>
+        </CardTitle>
+        <CardDescription>
+          {duplicates.length === 1
+            ? "Ta sama operacja mogła zostać zapisana drugi raz. Porównaj ją z transakcją poniżej."
+            : "Ta sama operacja mogła zostać zapisana więcej niż raz. Porównaj ją z transakcjami poniżej."}
+        </CardDescription>
+      </CardHeader>
+      <ul className="divide-y border-t">
+        {duplicates.map((other) => (
+          <Duplicate key={other.id} other={other} />
+        ))}
+      </ul>
+    </Card>
+  );
+}
+
+export function TransactionDetailsView({ transaction }: { transaction: TransactionDetails }) {
+  return (
+    <div className="flex flex-col gap-6">
+      <Summary transaction={transaction} />
+      <Parts transaction={transaction} />
+      {transaction.possibleDuplicates.length > 0 && (
+        <Duplicates duplicates={transaction.possibleDuplicates} />
+      )}
+    </div>
+  );
+}
+
+/** The shape of the details while they load, so nothing jumps when they arrive. */
+export function TransactionDetailsSkeleton() {
+  return (
+    <div className="flex flex-col gap-6" aria-busy="true" aria-label="Ładowanie szczegółów transakcji">
+      <Card>
+        <CardContent className="flex flex-col gap-5">
+          <div className="flex flex-col gap-4 md:flex-row md:justify-between">
+            <div className="flex flex-col gap-3">
+              <Skeleton className="h-4 w-12" />
+              <Skeleton className="h-6 w-64" />
+              <Skeleton className="h-4 w-12" />
+              <Skeleton className="h-9 w-40" />
+            </div>
+            <Skeleton className="h-6 w-32" />
+          </div>
+          <Separator />
+          <div className="grid grid-cols-2 gap-x-6 gap-y-4 lg:grid-cols-3">
+            {Array.from({ length: 4 }, (_, index) => (
+              <div key={index} className="flex flex-col gap-1.5">
+                <Skeleton className="h-4 w-24" />
+                <Skeleton className="h-5 w-36" />
+              </div>
+            ))}
+          </div>
+        </CardContent>
+      </Card>
+      <Card>
+        <CardHeader>
+          <Skeleton className="h-6 w-20" />
+        </CardHeader>
+        <CardContent className="flex flex-col gap-3">
+          <Skeleton className="h-5 w-full" />
+          <Skeleton className="h-5 w-full" />
+        </CardContent>
+      </Card>
+    </div>
+  );
+}
+
+/** Shown when there is no transaction with the ID in the link. */
+export function TransactionNotFound() {
+  return (
+    <Empty className="border">
+      <EmptyHeader>
+        <EmptyMedia variant="icon">
+          <SearchX aria-hidden="true" />
+        </EmptyMedia>
+        <EmptyTitle>Nie ma takiej transakcji</EmptyTitle>
+        <EmptyDescription>Link może być niepełny albo transakcja już nie istnieje.</EmptyDescription>
+      </EmptyHeader>
+      <EmptyContent>
+        <Button variant="outline" asChild>
+          <Link href="/transactions">Wróć do listy transakcji</Link>
+        </Button>
+      </EmptyContent>
+    </Empty>
+  );
+}

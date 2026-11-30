@@ -43,13 +43,18 @@ const eslintConfig = defineConfig([
       "src/app/(app)/\\[...missing\\]/page.tsx",
       "src/app/login/**/*.{ts,tsx}",
       "src/app/not-found.tsx",
+      "src/app/(app)/transactions/[[]id]/**/*.{ts,tsx}",
       "src/components/**/*.{ts,tsx}",
     ],
     ignores: ["src/components/ui/**"],
     rules: {
       "no-restricted-syntax": [
         "error",
-        { selector: `Literal[value=${LITERAL_STYLE}]`, message: LITERAL_STYLE_MESSAGE },
+        // Not in a type: a typed route such as PageProps<"/transactions/[id]"> is no class string.
+        {
+          selector: `Literal[value=${LITERAL_STYLE}]:not(TSLiteralType > Literal)`,
+          message: LITERAL_STYLE_MESSAGE,
+        },
         { selector: `TemplateElement[value.raw=${LITERAL_STYLE}]`, message: LITERAL_STYLE_MESSAGE },
         { selector: "JSXAttribute[name.name='style']", message: STYLE_ATTRIBUTE_MESSAGE },
         {

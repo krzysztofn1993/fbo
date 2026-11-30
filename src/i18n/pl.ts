@@ -13,6 +13,7 @@ import type {
 } from "@/lib/db/schema";
 import type { MonthTotals, ReportingView } from "@/lib/reporting/month-totals";
 import type { ClassificationState } from "@/lib/transactions/classification-state";
+import type { Direction } from "@/lib/transactions/filters";
 
 type EnumValue<E extends { enumValues: readonly string[] }> = E["enumValues"][number];
 
@@ -59,6 +60,19 @@ export const classificationStateNames: Record<ClassificationState, string> = {
   unclassified: "Niesklasyfikowana",
   needs_review: "Do przeglądu",
   approved: "Zatwierdzona",
+};
+
+/** The states as a filter of the transaction list, naming the transactions in each. */
+export const classificationStateFilterNames: Record<ClassificationState, string> = {
+  unclassified: "Niesklasyfikowane",
+  needs_review: "Do przeglądu",
+  approved: "Zatwierdzone",
+};
+
+/** The sign of an amount as a filter of the transaction list. */
+export const directionNames: Record<Direction, string> = {
+  income: "Wpływy",
+  expense: "Wydatki",
 };
 
 /** The badge of a transaction that may be a duplicate of another one. */

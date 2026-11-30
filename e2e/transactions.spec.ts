@@ -1,8 +1,10 @@
 import { expect, test } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
 
+import { classificationState } from "../src/lib/transactions/classification-state.ts";
+import { fixtureAccounts } from "./fixtures/catalog";
 import { password, username } from "./fixtures/test-account";
-import { fixtureTransactions } from "./fixtures/transactions";
+import { type FixtureTransaction, fixtureTransactions } from "./fixtures/transactions";
 
 // The data comes from e2e/fixtures/catalog.ts and e2e/fixtures/transactions.ts,
 // written by the global setup. Only correct sign-ins here: the sign-in
@@ -159,8 +161,9 @@ test("the next page shows the remaining transactions and the previous one goes b
   await expect(bodyRows(page).getByRole("link")).toHaveText(descriptions(secondPage));
   await expect(page.getByRole("link", { name: "Następna" })).toHaveCount(0);
 
+  // The first page has no page parameter: the canonical address of the list.
   await page.getByRole("link", { name: "Poprzednia" }).click();
-  await expect(page).toHaveURL("/transactions?page=1");
+  await expect(page).toHaveURL("/transactions");
   await expect(page.getByText("Strona 1 z 2")).toBeVisible();
   await expect(bodyRows(page)).toHaveCount(PAGE_SIZE);
 });
@@ -303,4 +306,247 @@ test("the home page links to the transactions", async ({ page }) => {
   await page.getByRole("link", { name: "Transakcje" }).click();
   await expect(page).toHaveURL("/transactions");
   await expect(page.getByRole("heading", { level: 1, name: "Transakcje" })).toBeVisible();
+});
+
+// The filters. Each test derives what it expects from the fixtures.
+
+/** The fixtures that match, in the order of the list. */
+function listed(match: (transaction: FixtureTransaction) => boolean): FixtureTransaction[] {
+  return expectedOrder.filter(match);
+}
+
+function accountOf(transaction: FixtureTransaction) {
+  const account = fixtureAccounts.find((candidate) => candidate.name === transaction.account);
+  if (account === undefined) {
+    throw new Error(`No fixture account ${transaction.account}`);
+  }
+  return account;
+}
+
+function filterForm(page: Page): Locator {
+  return page.getByRole("search", { name: "Filtry transakcji" });
+}
+
+async function show(page: Page): Promise<void> {
+  await filterForm(page).getByRole("button", { name: "Pokaż" }).click();
+}
+
+async function expectListed(page: Page, expected: FixtureTransaction[]): Promise<void> {
+  await expect(page.getByText(`Liczba transakcji: ${expected.length}`)).toBeVisible();
+  await expect(bodyRows(page).getByRole("link")).toHaveText(
+    descriptions(expected.slice(0, PAGE_SIZE)),
+  );
+}
+
+test("a state link filters the list and is marked as chosen", async ({ page }) => {
+  await signIn(page);
+  await page.goto("/transactions");
+  const states = page.getByRole("navigation", { name: "Stan klasyfikacji" });
+  await expect(states.getByRole("link")).toHaveText([
+    "Wszystkie",
+    "Niesklasyfikowane",
+    "Do przeglądu",
+    "Zatwierdzone",
+  ]);
+  await expect(states.getByRole("link", { name: "Wszystkie" })).toHaveAttribute(
+    "aria-current",
+    "true",
+  );
+
+  await states.getByRole("link", { name: "Do przeglądu" }).click();
+  await expect(page).toHaveURL("/transactions?state=needs_review");
+  const expected = listed(
+    (transaction) =>
+      classificationState(transaction.amountMinor, transaction.parts) === "needs_review",
+  );
+  expect(descriptions(expected)).toEqual(["Do sprawdzenia"]);
+  await expectListed(page, expected);
+  await expect(states.getByRole("link", { name: "Do przeglądu" })).toHaveAttribute(
+    "aria-current",
+    "true",
+  );
+  await expect(states.getByRole("link", { name: "Wszystkie" })).not.toHaveAttribute("aria-current");
+});
+
+test("the search finds a fragment of the description in any case", async ({ page }) => {
+  await signIn(page);
+  const expected = listed((transaction) =>
+    (transaction.description ?? "").toLowerCase().includes("dupl"),
+  );
+  expect(expected).toHaveLength(2);
+
+  for (const query of ["dupl", "DUPL"]) {
+    await page.goto("/transactions");
+    await filterForm(page).getByRole("searchbox", { name: "Szukaj" }).fill(query);
+    await show(page);
+    await expect(page).toHaveURL(`/transactions?q=${query}`);
+    await expectListed(page, expected);
+  }
+});
+
+test("the category field narrows its options to a fragment, and a root covers its subcategories", async ({
+  page,
+}) => {
+  await signIn(page);
+  await page.goto("/transactions");
+  const category = filterForm(page).getByRole("combobox", { name: "Kategoria" });
+  await expect(category).toHaveText("Wszystkie kategorie");
+
+  // The options of the open field; the selects of the form have options too.
+  const options = page.getByRole("listbox", { name: "Kategorie" }).getByRole("option");
+
+  // A fragment inside a word, chosen from the keyboard.
+  await category.click();
+  await page.getByRole("combobox", { name: "Szukaj kategorii" }).fill("kategoria 1");
+  await expect(options).toHaveText(["Kategoria B / Podkategoria 1"]);
+  await page.keyboard.press("Enter");
+  await expect(options).toHaveCount(0);
+  await expect(category).toHaveText("Kategoria B / Podkategoria 1");
+  await show(page);
+  await expect(page).toHaveURL(/^[^?]*\/transactions\?category=[0-9a-f-]{36}$/);
+  await expectListed(
+    page,
+    listed((transaction) =>
+      transaction.parts.some((part) => part.category === "Kategoria B / Podkategoria 1"),
+    ),
+  );
+
+  // The root: its own parts and those of its subcategories.
+  await expect(category).toHaveText("Kategoria B / Podkategoria 1");
+  await category.click();
+  await page.getByRole("combobox", { name: "Szukaj kategorii" }).fill("kategoria b");
+  await options.filter({ hasText: /^Kategoria B$/ }).click();
+  await show(page);
+  const inRoot = listed((transaction) =>
+    transaction.parts.some(
+      (part) => part.category === "Kategoria B" || part.category.startsWith("Kategoria B / "),
+    ),
+  );
+  expect(inRoot.length).toBeGreaterThan(PAGE_SIZE);
+  await expectListed(page, inRoot);
+  await expect(category).toHaveText("Kategoria B");
+});
+
+test("the expense filter spans two pages and the next page keeps it", async ({ page }) => {
+  await signIn(page);
+  await page.goto("/transactions");
+  await filterForm(page).getByRole("combobox", { name: "Typ" }).selectOption({ label: "Wydatki" });
+  await show(page);
+  await expect(page).toHaveURL("/transactions?direction=expense");
+  const expected = listed((transaction) => transaction.amountMinor < 0n);
+  expect(expected.length).toBeGreaterThan(PAGE_SIZE);
+  await expectListed(page, expected);
+  await expect(page.getByText("Strona 1 z 2")).toBeVisible();
+
+  await page.getByRole("link", { name: "Następna" }).click();
+  await expect(page).toHaveURL("/transactions?direction=expense&page=2");
+  await expect(page.getByText("Strona 2 z 2")).toBeVisible();
+  await expect(bodyRows(page).getByRole("link")).toHaveText(
+    descriptions(expected.slice(PAGE_SIZE)),
+  );
+  await expect(filterForm(page).getByRole("combobox", { name: "Typ" })).toHaveValue("expense");
+});
+
+test("filters that match nothing say so, and clearing them shows the whole list", async ({
+  page,
+}) => {
+  await signIn(page);
+  await page.goto("/transactions");
+  const query = "nie ma takiego opisu";
+  expect(listed((transaction) => (transaction.description ?? "").includes(query))).toHaveLength(0);
+  await filterForm(page).getByRole("searchbox", { name: "Szukaj" }).fill(query);
+  await show(page);
+
+  await expect(page.getByText("Brak transakcji dla tych filtrów")).toBeVisible();
+  await expect(page.getByRole("table")).toHaveCount(0);
+  await expect(filterForm(page)).toBeVisible();
+  await page.locator("[data-slot=empty]").getByRole("link", { name: "Wyczyść filtry" }).click();
+  await expect(page).toHaveURL("/transactions");
+  await expectListed(page, expectedOrder);
+});
+
+test("a submit from the second page shows the first page", async ({ page }) => {
+  await signIn(page);
+  await page.goto("/transactions?page=2");
+  await expect(page.getByText("Strona 2 z 2")).toBeVisible();
+  await show(page);
+  await expect(page).toHaveURL("/transactions");
+  await expect(page.getByText("Strona 1 z 2")).toBeVisible();
+});
+
+test("currency and reporting view filter by the effective scope of a transaction", async ({
+  page,
+}) => {
+  await signIn(page);
+  const inView = (scope: "personal" | "business") =>
+    listed(
+      (transaction) =>
+        accountOf(transaction).currency === "EUR" &&
+        (transaction.reportingScopeOverride ?? accountOf(transaction).reportingScope) === scope,
+    );
+  // The only EUR transaction is on a business account, overridden to personal.
+  expect(inView("business")).toHaveLength(0);
+  expect(descriptions(inView("personal"))).toEqual(["Wydatek w euro"]);
+
+  for (const [scope, label] of [
+    ["business", "Firmowe"],
+    ["personal", "Prywatne"],
+  ] as const) {
+    await page.goto("/transactions");
+    await filterForm(page).getByRole("button", { name: "Więcej filtrów" }).click();
+    await filterForm(page).getByRole("combobox", { name: "Waluta" }).selectOption("EUR");
+    await filterForm(page).getByRole("combobox", { name: "Ujęcie" }).selectOption({ label });
+    await show(page);
+    await expect(page).toHaveURL(`/transactions?currency=EUR&scope=${scope}`);
+    if (inView(scope).length === 0) {
+      await expect(page.getByText("Brak transakcji dla tych filtrów")).toBeVisible();
+      await expect(page.getByRole("link", { name: "Wydatek w euro", exact: true })).toHaveCount(0);
+    } else {
+      await expectListed(page, inView(scope));
+    }
+  }
+});
+
+test("a submit sends only the fields that are set", async ({ page }) => {
+  await signIn(page);
+  await page.goto("/transactions");
+  await filterForm(page).getByLabel("Od", { exact: true }).fill("2026-03-01");
+  await show(page);
+  await expect(page).toHaveURL("/transactions?from=2026-03-01");
+  await expectListed(
+    page,
+    listed((transaction) => transaction.bookingDate >= "2026-03-01"),
+  );
+});
+
+test("a filter behind folded more filters still goes with the form", async ({ page }) => {
+  await signIn(page);
+  await page.goto("/transactions");
+  const more = filterForm(page).getByRole("button", { name: "Więcej filtrów" });
+  await expect(more).toHaveAttribute("aria-expanded", "false");
+  await more.click();
+  await filterForm(page).getByRole("combobox", { name: "Waluta" }).selectOption("PLN");
+  await more.click();
+  await expect(filterForm(page).getByRole("combobox", { name: "Waluta" })).toBeHidden();
+  await show(page);
+
+  await expect(page).toHaveURL("/transactions?currency=PLN");
+  await expectListed(
+    page,
+    listed((transaction) => accountOf(transaction).currency === "PLN"),
+  );
+  // A filter behind it is set, so the section starts open.
+  await expect(more).toHaveAttribute("aria-expanded", "true");
+  await expect(filterForm(page).getByRole("combobox", { name: "Waluta" })).toHaveValue("PLN");
+});
+
+test("a currency or an account that does not exist is no filter", async ({ page }) => {
+  await signIn(page);
+  for (const query of ["currency=XYZ", "account=01900000-0000-7000-8000-000000000000"]) {
+    await page.goto(`/transactions?${query}`);
+    await expectListed(page, expectedOrder);
+    // "More filters" stays folded, as no filter behind it is set.
+    await expect(filterForm(page).locator("select[name=currency]")).toHaveValue("");
+    await expect(filterForm(page).getByRole("combobox", { name: "Konto" })).toHaveValue("");
+  }
 });

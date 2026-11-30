@@ -1,0 +1,283 @@
+// The filters of the transaction list: the form above it and the row of
+// classification states. Takes the filters and the options as props and reads
+// nothing, so the kitchen sink can show it with made-up options.
+
+import { ChevronDown } from "lucide-react";
+import Link from "next/link";
+import type { ReactNode } from "react";
+
+import { cn } from "@/lib/utils";
+
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import {
+  classificationStateFilterNames,
+  directionNames,
+  reportingClassNames,
+  reportingViewNames,
+} from "@/i18n/pl";
+import { categoryFilterOptions } from "@/lib/catalog/category-options";
+import type { AccountListItem, RootCategoryNode } from "@/lib/catalog/queries";
+import { reportingClass } from "@/lib/db/schema";
+import { REPORTING_VIEWS } from "@/lib/reporting/month-totals";
+import { CLASSIFICATION_STATES } from "@/lib/transactions/classification-state";
+import { DIRECTIONS, type TransactionFilters, transactionsHref } from "@/lib/transactions/filters";
+
+import { CategoryCombobox } from "./category-combobox";
+import { FilterForm } from "./filter-form";
+
+// Two columns on a phone; from `sm` as many as fit at 12rem each.
+const FIELD_GRID = "grid grid-cols-2 gap-3 sm:grid-cols-[repeat(auto-fill,minmax(12rem,1fr))]";
+// A field that takes the whole row on a phone and one column above it.
+const WIDE_ON_PHONE = "col-span-2 sm:col-span-1";
+
+export type TransactionFiltersData = {
+  filters: TransactionFilters;
+  accounts: readonly Pick<AccountListItem, "id" | "name">[];
+  categories: readonly RootCategoryNode[];
+  /** The currencies of the accounts. */
+  currencies: readonly string[];
+};
+
+function Field({
+  label,
+  className,
+  children,
+}: {
+  label: string;
+  className?: string;
+  children: ReactNode;
+}) {
+  return (
+    <Label className={cn("flex-col items-stretch gap-2 leading-snug", className)}>
+      <span className="text-muted-foreground">{label}</span>
+      {children}
+    </Label>
+  );
+}
+
+/** Whether a filter behind "more filters" is set, so the section starts open. */
+function hasMoreFilters(filters: TransactionFilters): boolean {
+  return (
+    filters.reportingClass !== undefined ||
+    filters.currency !== undefined ||
+    filters.scope !== undefined ||
+    filters.duplicates !== undefined
+  );
+}
+
+function FilterFields({ filters, accounts, categories, currencies }: TransactionFiltersData) {
+  return (
+    <Card className="px-4 py-4">
+      {/* Keyed by the filters: a page kept hidden after navigation must not keep stale values. */}
+      <FilterForm key={transactionsHref(filters)} className="flex flex-col gap-4">
+        <div className={FIELD_GRID}>
+          <Field label="Szukaj" className="col-span-2">
+            <Input
+              type="search"
+              name="q"
+              defaultValue={filters.q}
+              placeholder="Fragment opisu"
+              autoComplete="off"
+            />
+          </Field>
+          <Field label="Od">
+            <Input type="date" name="from" defaultValue={filters.from} />
+          </Field>
+          <Field label="Do">
+            <Input type="date" name="to" defaultValue={filters.to} />
+          </Field>
+          <Field label="Konto" className={WIDE_ON_PHONE}>
+            <NativeSelect name="account" defaultValue={filters.account ?? ""} className="w-full">
+              <NativeSelectOption value="">Wszystkie konta</NativeSelectOption>
+              {accounts.map((account) => (
+                <NativeSelectOption key={account.id} value={account.id}>
+                  {account.name}
+                </NativeSelectOption>
+              ))}
+            </NativeSelect>
+          </Field>
+          <div className={WIDE_ON_PHONE}>
+            <CategoryCombobox
+              name="category"
+              label="Kategoria"
+              options={categoryFilterOptions(categories)}
+              defaultValue={filters.category}
+            />
+          </div>
+          <Field label="Typ" className={WIDE_ON_PHONE}>
+            <NativeSelect
+              name="direction"
+              defaultValue={filters.direction ?? ""}
+              className="w-full"
+            >
+              <NativeSelectOption value="">Wszystkie</NativeSelectOption>
+              {DIRECTIONS.map((direction) => (
+                <NativeSelectOption key={direction} value={direction}>
+                  {directionNames[direction]}
+                </NativeSelectOption>
+              ))}
+            </NativeSelect>
+          </Field>
+        </div>
+
+        <Collapsible defaultOpen={hasMoreFilters(filters)} className="flex flex-col gap-4">
+          <CollapsibleTrigger asChild>
+            <Button type="button" variant="ghost" className="self-start px-2">
+              <ChevronDown
+                aria-hidden="true"
+                data-icon="inline-start"
+                className="transition-transform group-data-[state=open]/button:rotate-180"
+              />
+              Więcej filtrów
+            </Button>
+          </CollapsibleTrigger>
+          {/* Always in the form: with forceMount the folded fields are only hidden
+              (display: none), so their filters still go with it. */}
+          <CollapsibleContent forceMount className={cn(FIELD_GRID, "data-[state=closed]:hidden")}>
+            <Field label="Klasa raportowania" className={WIDE_ON_PHONE}>
+              <NativeSelect
+                name="class"
+                defaultValue={filters.reportingClass ?? ""}
+                className="w-full"
+              >
+                <NativeSelectOption value="">Wszystkie klasy</NativeSelectOption>
+                {reportingClass.enumValues.map((value) => (
+                  <NativeSelectOption key={value} value={value}>
+                    {reportingClassNames[value]}
+                  </NativeSelectOption>
+                ))}
+              </NativeSelect>
+            </Field>
+            <Field label="Waluta" className={WIDE_ON_PHONE}>
+              <NativeSelect
+                name="currency"
+                defaultValue={filters.currency ?? ""}
+                className="w-full"
+              >
+                <NativeSelectOption value="">Wszystkie waluty</NativeSelectOption>
+                {currencies.map((code) => (
+                  <NativeSelectOption key={code} value={code}>
+                    {code}
+                  </NativeSelectOption>
+                ))}
+              </NativeSelect>
+            </Field>
+            <Field label="Ujęcie" className={WIDE_ON_PHONE}>
+              <NativeSelect name="scope" defaultValue={filters.scope ?? ""} className="w-full">
+                <NativeSelectOption value="">Wszystkie, także wyłączone</NativeSelectOption>
+                {REPORTING_VIEWS.map((view) => (
+                  <NativeSelectOption key={view} value={view}>
+                    {reportingViewNames[view]}
+                  </NativeSelectOption>
+                ))}
+              </NativeSelect>
+            </Field>
+            <Field label="Duplikaty" className={WIDE_ON_PHONE}>
+              <NativeSelect
+                name="duplicates"
+                defaultValue={filters.duplicates === true ? "only" : ""}
+                className="w-full"
+              >
+                <NativeSelectOption value="">Wszystkie</NativeSelectOption>
+                <NativeSelectOption value="only">Tylko możliwe duplikaty</NativeSelectOption>
+              </NativeSelect>
+            </Field>
+          </CollapsibleContent>
+        </Collapsible>
+
+        {/* The state is chosen with the links below the form; a submit keeps it. */}
+        <input type="hidden" name="state" value={filters.state ?? ""} />
+
+        <div className="grid grid-cols-2 gap-3 sm:flex">
+          <Button type="submit">Pokaż</Button>
+          <Button variant="outline" asChild>
+            <Link href="/transactions">Wyczyść filtry</Link>
+          </Button>
+        </div>
+      </FilterForm>
+    </Card>
+  );
+}
+
+/**
+ * The classification states as links, each to the list with the other filters
+ * kept and this state: links, not submit buttons, as the form sends no
+ * button's value. The chosen one is marked and filled with the primary colour.
+ */
+function StateLinks({ filters }: { filters: TransactionFilters }) {
+  const states = [undefined, ...CLASSIFICATION_STATES] as const;
+  return (
+    <nav aria-label="Stan klasyfikacji" className="grid grid-cols-2 gap-3 sm:flex sm:flex-wrap">
+      {states.map((state) => {
+        const current = filters.state === state;
+        return (
+          <Button key={state ?? "all"} variant={current ? "default" : "outline"} asChild>
+            <Link
+              href={transactionsHref({ ...filters, state })}
+              aria-current={current ? "true" : undefined}
+            >
+              {state === undefined ? "Wszystkie" : classificationStateFilterNames[state]}
+            </Link>
+          </Button>
+        );
+      })}
+    </nav>
+  );
+}
+
+export function TransactionFiltersView(data: TransactionFiltersData) {
+  return (
+    <div className="flex flex-col gap-4">
+      <FilterFields {...data} />
+      <StateLinks filters={data.filters} />
+    </div>
+  );
+}
+
+function FieldSkeleton({ className }: { className?: string }) {
+  return (
+    <div className={cn("flex flex-col gap-2", className)}>
+      <Skeleton className="h-5 w-20" />
+      <Skeleton className="h-11 md:h-10" />
+    </div>
+  );
+}
+
+/**
+ * The shape of the filters while they load, with "more filters" folded: the
+ * fields, the toggle, the two actions and the state links.
+ */
+export function TransactionFiltersSkeleton() {
+  return (
+    <div className="flex flex-col gap-4">
+      <Card className="px-4 py-4">
+        <div className="flex flex-col gap-4">
+          <div className={FIELD_GRID}>
+            <FieldSkeleton className="col-span-2" />
+            <FieldSkeleton />
+            <FieldSkeleton />
+            <FieldSkeleton className={WIDE_ON_PHONE} />
+            <FieldSkeleton className={WIDE_ON_PHONE} />
+            <FieldSkeleton className={WIDE_ON_PHONE} />
+          </div>
+          <Skeleton className="h-11 w-36 md:h-10" />
+          <div className="grid grid-cols-2 gap-3 sm:flex">
+            <Skeleton className="h-11 sm:w-20 md:h-10" />
+            <Skeleton className="h-11 sm:w-32 md:h-10" />
+          </div>
+        </div>
+      </Card>
+      <div className="grid grid-cols-2 gap-3 sm:flex">
+        {Array.from({ length: 4 }, (_, index) => (
+          <Skeleton key={index} className="h-11 sm:w-32 md:h-10" />
+        ))}
+      </div>
+    </div>
+  );
+}

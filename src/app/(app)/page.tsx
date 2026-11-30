@@ -1,7 +1,7 @@
 import { Suspense } from "react";
 
 import { PageHeader } from "@/components/app-shell/page-header";
-import { Skeleton } from "@/components/ui/skeleton";
+import { MonthOverviewSkeleton } from "@/components/month-overview/month-overview";
 
 import { MonthOverview } from "./month-overview";
 
@@ -11,7 +11,7 @@ export default function Home({ searchParams }: PageProps<"/">) {
     <>
       <PageHeader title="Pulpit miesiąca" />
       {/* The overview reads the session, the query string, the clock and the data at request time. */}
-      <Suspense fallback={<Skeleton className="h-96 w-full" />}>
+      <Suspense fallback={<MonthOverviewSkeleton />}>
         <MonthOverview searchParams={searchParams} />
       </Suspense>
     </>

@@ -18,3 +18,15 @@ describe("cn", () => {
     expect(cn("text-sm", "text-page-title")).toBe("text-page-title");
   });
 });
+
+describe("cn with the lead amount size", () => {
+  it("keeps the lead amount size next to a text colour", () => {
+    expect(cn("text-amount-lead", "text-income", "text-foreground")).toBe(
+      "text-amount-lead text-foreground",
+    );
+  });
+
+  it("treats the lead amount size as a font size", () => {
+    expect(cn("text-lg", "text-amount-lead")).toBe("text-amount-lead");
+  });
+});

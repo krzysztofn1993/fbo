@@ -4,14 +4,17 @@ import type { Page } from "@playwright/test";
 import { password, username } from "./fixtures/test-account";
 
 // The visual gate of the UI contract: the kitchen sink (every component and
-// state of the transaction list, made-up data) and the transaction list with
-// the E2E data, on a desktop and on a phone, plus hover and keyboard focus,
-// and the parts table of the details at the narrowest tablet width.
+// state of the transaction list, made-up data), the transaction list and the
+// month overview with the E2E data, on a desktop and on a phone, plus hover
+// and keyboard focus, and at the narrowest tablet width (next to the sidebar)
+// the month overview and the parts table of the details.
 // Update a baseline (`npx playwright test e2e/visual.spec.ts
 // --update-snapshots`) only for an intended visual change, and say in the
 // commit what changed.
 
 const PHONE = { width: 390, height: 844 };
+// The narrowest width with the sidebar, where the content column is narrowest.
+const TABLET = { width: 768, height: 1024 };
 
 async function signIn(page: Page): Promise<void> {
   await page.goto("/login");
@@ -95,6 +98,15 @@ for (const [name, viewport] of [
       await settled(page, "Nie znaleziono transakcji", "Transakcje");
       await expect(page).toHaveScreenshot(`transaction-not-found-${name}.png`, { fullPage: true });
     });
+
+    test("the month overview", async ({ page }) => {
+      await signIn(page);
+      // A fixed month: the default one follows the clock.
+      await page.goto("/?month=2026-03&currency=PLN&scope=all");
+      await settled(page, "Pulpit miesiąca", "Pulpit");
+      await expect(page.getByText("Pary możliwych duplikatów: 1")).toBeVisible();
+      await expect(page).toHaveScreenshot(`month-overview-${name}.png`, { fullPage: true });
+    });
   });
 }
 
@@ -155,10 +167,19 @@ test("hover and keyboard focus are visible on the link to a possible duplicate",
 });
 
 test.describe("tablet", () => {
-  // The narrowest width with the sidebar and the parts table: long category
-  // paths and labels (made up in the kitchen sink) must wrap between words.
-  test.use({ viewport: { width: 768, height: 1024 } });
+  test.use({ viewport: TABLET });
 
+  // The amount cards next to the sidebar: every amount keeps its full width.
+  test("the month overview", async ({ page }) => {
+    await signIn(page);
+    await page.goto("/?month=2026-03&currency=PLN&scope=all");
+    await settled(page, "Pulpit miesiąca", "Pulpit");
+    await expect(page.getByText("Pary możliwych duplikatów: 1")).toBeVisible();
+    await expect(page).toHaveScreenshot("month-overview-tablet.png", { fullPage: true });
+  });
+
+  // The parts table: long category paths and labels (made up in the kitchen
+  // sink) must wrap between words.
   test("the parts of a transaction keep whole words at tablet width", async ({ page }) => {
     await signIn(page);
     await page.goto("/kitchen-sink");
@@ -167,4 +188,24 @@ test.describe("tablet", () => {
     await expect(details.getByRole("table")).toBeVisible();
     await expect(details).toHaveScreenshot("transaction-details-tablet.png");
   });
+});
+
+test("hover and keyboard focus are visible on the month overview", async ({ page }) => {
+  await signIn(page);
+  await page.goto("/?month=2026-03&currency=PLN&scope=all");
+  await settled(page, "Pulpit miesiąca", "Pulpit");
+  const months = page.getByRole("navigation", { name: "Miesiące" });
+
+  await months.getByRole("link", { name: "Następny miesiąc" }).hover();
+  await expect(months).toHaveScreenshot("month-overview-hover.png");
+
+  // Focus from the keyboard, so that it is :focus-visible.
+  await page.mouse.move(0, 0);
+  const show = page.getByRole("button", { name: "Pokaż" });
+  await show.focus();
+  await page.keyboard.press("Shift+Tab");
+  await expect(page.getByRole("combobox", { name: "Ujęcie" })).toBeFocused();
+  await expect(
+    page.getByRole("region", { name: "Przegląd miesiąca" }).locator("form"),
+  ).toHaveScreenshot("month-overview-focus.png");
 });

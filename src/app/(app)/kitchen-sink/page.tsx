@@ -9,19 +9,12 @@ import type { Metadata } from "next";
 import type { ReactNode } from "react";
 
 import { LoginFormPreview } from "@/app/login/login-form";
-import {
-  AccountList,
-  AccountListSkeleton,
-  NoAccounts as NoAccountList,
-} from "@/components/accounts/account-list";
+import { AccountList, AccountListSkeleton } from "@/components/accounts/account-list";
 import { Amount } from "@/components/amount";
 import { PageHeader } from "@/components/app-shell/page-header";
 import { DatabaseNotConfigured } from "@/components/database-not-configured";
-import {
-  MonthOverviewSkeleton,
-  MonthOverviewView,
-  NoAccounts,
-} from "@/components/month-overview/month-overview";
+import { MonthOverviewSkeleton, MonthOverviewView } from "@/components/month-overview/month-overview";
+import { NoAccounts } from "@/components/no-accounts";
 import { PageError } from "@/components/page-error";
 import { PossibleDuplicateBadge, StateBadge } from "@/components/transactions/badges";
 import {
@@ -235,7 +228,7 @@ export default function KitchenSinkPage() {
         />
       </Section>
 
-      <Section title="Pulpit miesiąca — brak kont">
+      <Section title="Brak kont — pulpit miesiąca i konta">
         <NoAccounts />
       </Section>
 
@@ -315,10 +308,6 @@ export default function KitchenSinkPage() {
 
       <Section title="Lista kont">
         <AccountList accounts={sampleAccounts} />
-      </Section>
-
-      <Section title="Brak kont">
-        <NoAccountList />
       </Section>
 
       <Section title="Ładowanie kont">

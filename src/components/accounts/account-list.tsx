@@ -2,17 +2,10 @@
 // with its type, currency and reporting scope. Takes the data as props and
 // reads nothing, so the kitchen sink can show it with made-up rows.
 
-import { BriefcaseBusiness, EyeOff, Inbox, type LucideIcon, User, WalletCards } from "lucide-react";
+import { BriefcaseBusiness, EyeOff, type LucideIcon, User, WalletCards } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
-import {
-  Empty,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from "@/components/ui/empty";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   Table,
@@ -137,22 +130,5 @@ export function AccountListSkeleton() {
         ))}
       </div>
     </Card>
-  );
-}
-
-/** Shown before the first migration from the old version. */
-export function NoAccounts() {
-  return (
-    <Empty className="border">
-      <EmptyHeader>
-        <EmptyMedia variant="icon">
-          <Inbox aria-hidden="true" />
-        </EmptyMedia>
-        <EmptyTitle>Nie ma jeszcze żadnych kont</EmptyTitle>
-        <EmptyDescription>
-          Przenieś je ze starej wersji poleceniem <code>npm run legacy:migrate</code>.
-        </EmptyDescription>
-      </EmptyHeader>
-    </Empty>
   );
 }

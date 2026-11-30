@@ -10,7 +10,8 @@ import { io } from "next/cache";
 import { z } from "zod";
 
 import { DatabaseNotConfigured } from "@/components/database-not-configured";
-import { MonthOverviewView, NoAccounts } from "@/components/month-overview/month-overview";
+import { MonthOverviewView } from "@/components/month-overview/month-overview";
+import { NoAccounts } from "@/components/no-accounts";
 import { verifySession } from "@/lib/auth/dal";
 import { getDb } from "@/lib/db/client";
 import { currentMonth, MonthSchema } from "@/lib/reporting/month";

@@ -1,8 +1,9 @@
 import { Suspense } from "react";
 
-import { AccountList, AccountListSkeleton, NoAccounts } from "@/components/accounts/account-list";
+import { AccountList, AccountListSkeleton } from "@/components/accounts/account-list";
 import { PageHeader } from "@/components/app-shell/page-header";
 import { DatabaseNotConfigured } from "@/components/database-not-configured";
+import { NoAccounts } from "@/components/no-accounts";
 import { verifySession } from "@/lib/auth/dal";
 import { listAccounts } from "@/lib/catalog/queries";
 import { getDb } from "@/lib/db/client";

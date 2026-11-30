@@ -190,7 +190,7 @@ export default function KitchenSinkPage() {
     <>
       <PageHeader
         title="Stany komponentów"
-        description="Wspólne komponenty i lista transakcji we wszystkich stanach, na wymyślonych danych."
+        description="Wspólne komponenty i wszystkie widoki na motywie we wszystkich stanach, na wymyślonych danych."
         actions={
           <>
             <Button variant="outline">Działanie drugorzędne</Button>

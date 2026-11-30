@@ -199,7 +199,7 @@ export function TransactionList({ items, total, page, pageCount }: TransactionPa
 /** The shape of the list while it loads, so nothing jumps when it arrives. */
 export function TransactionListSkeleton() {
   return (
-    <Card className="gap-0 py-0" aria-busy="true" aria-label="Ładowanie transakcji">
+    <Card role="status" className="gap-0 py-0" aria-busy="true" aria-label="Ładowanie transakcji">
       <div className="flex flex-col divide-y">
         {Array.from({ length: 8 }, (_, index) => (
           <div key={index} className="flex items-center gap-4 px-4 py-3">

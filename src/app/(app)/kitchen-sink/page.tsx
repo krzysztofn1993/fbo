@@ -4,13 +4,14 @@
 // visual gate in e2e/visual.spec.ts screenshots it; hover and keyboard focus
 // are shown there by interacting with it.
 
-import { Search } from "lucide-react";
+import { RotateCw, Search } from "lucide-react";
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
 
 import { Amount } from "@/components/amount";
 import { PageHeader } from "@/components/app-shell/page-header";
 import { DatabaseNotConfigured } from "@/components/database-not-configured";
+import { PageError } from "@/components/page-error";
 import { PossibleDuplicateBadge, StateBadge } from "@/components/transactions/badges";
 import {
   NoTransactions,
@@ -155,8 +156,19 @@ export default function KitchenSinkPage() {
         <NoTransactions />
       </Section>
 
-      <Section title="Błąd">
+      <Section title="Błąd konfiguracji">
         <DatabaseNotConfigured />
+      </Section>
+
+      <Section title="Błąd wczytywania">
+        <PageError
+          action={
+            <Button variant="outline">
+              <RotateCw aria-hidden="true" data-icon="inline-start" />
+              Spróbuj ponownie
+            </Button>
+          }
+        />
       </Section>
 
       <Section title="Ładowanie">

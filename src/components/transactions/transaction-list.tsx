@@ -196,23 +196,57 @@ export function TransactionList({ items, total, page, pageCount }: TransactionPa
   );
 }
 
-/** The shape of the list while it loads, so nothing jumps when it arrives. */
+/** A card of `TransactionCards` while it loads: the same rows, spacing and heights. */
+function TransactionCardSkeleton() {
+  return (
+    <div className="flex flex-col gap-3 px-4 py-4">
+      <div className="flex items-center justify-between gap-4">
+        <Skeleton className="h-5 w-20" />
+        <Skeleton className="h-5 w-24" />
+      </div>
+      <Skeleton className="h-5 w-3/4" />
+      <div className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5">
+        <Skeleton className="h-5 w-16" />
+        <Skeleton className="h-5 w-28" />
+        <Skeleton className="h-5 w-16" />
+        <Skeleton className="h-5 w-36" />
+        <Skeleton className="h-5 w-16" />
+        <Skeleton className="h-5.5 w-28" />
+      </div>
+    </div>
+  );
+}
+
+/**
+ * The shape of the list while it loads, so nothing jumps when it arrives:
+ * table rows from `md`, the cards of a phone below it, and the page navigation
+ * in its phone layout (counter, page number, then the two buttons).
+ */
 export function TransactionListSkeleton() {
   return (
     <Card role="status" className="gap-0 py-0" aria-busy="true" aria-label="Ładowanie transakcji">
-      <div className="flex flex-col divide-y">
+      <div className="hidden flex-col divide-y md:flex">
         {Array.from({ length: 8 }, (_, index) => (
           <div key={index} className="flex items-center gap-4 px-4 py-3">
             <Skeleton className="h-5 w-24" />
             <Skeleton className="h-5 flex-1" />
-            <Skeleton className="hidden h-5 w-32 md:block" />
+            <Skeleton className="h-5 w-32" />
             <Skeleton className="h-5 w-24" />
           </div>
         ))}
       </div>
-      <div className="flex items-center justify-between border-t px-4 py-3">
+      <div className="flex flex-col divide-y md:hidden">
+        {Array.from({ length: 4 }, (_, index) => (
+          <TransactionCardSkeleton key={index} />
+        ))}
+      </div>
+      <div className="flex flex-col gap-3 border-t px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
         <Skeleton className="h-5 w-36" />
-        <Skeleton className="h-11 w-56 md:h-10" />
+        <div className="grid grid-cols-2 items-center gap-3 sm:flex">
+          <Skeleton className="col-span-2 mx-auto h-5 w-24 sm:order-2" />
+          <Skeleton className="h-11 sm:order-1 sm:w-32 md:h-10" />
+          <Skeleton className="h-11 sm:order-3 sm:w-32 md:h-10" />
+        </div>
       </div>
     </Card>
   );

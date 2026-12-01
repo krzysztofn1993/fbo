@@ -3,9 +3,10 @@
 // on wide screens, labelled rows on a phone) and the transactions it may
 // duplicate.
 // Takes the data as props and reads nothing, so the kitchen sink can show it
-// with made-up data. Approval (S-05) and split editing (S-06) belong to the
-// parts card: a `CardAction` in its header that opens their form, or a form
-// section inside that card, not a new page. The summary has no header for them.
+// with made-up data. The parts card holds the approval of the classification
+// (S-05) in a slot below the parts, filled by the page with the form and by
+// the kitchen sink with its preview; split editing (S-06) belongs to that card
+// too, not to a new page. The summary has no header for them.
 
 import { ChevronDown, ChevronRight, ChevronUp, ListTree } from "lucide-react";
 import Link from "next/link";
@@ -304,14 +305,22 @@ function PartRows({ parts, currency }: { parts: readonly TransactionPartDetails[
   );
 }
 
-function Parts({ transaction }: { transaction: TransactionDetails }) {
+function Parts({
+  transaction,
+  classification,
+}: {
+  transaction: TransactionDetails;
+  classification: ReactNode;
+}) {
   const { parts, currency } = transaction;
   const headingId = useId();
+  const hasSlot = classification !== undefined && classification !== null;
+  // The parts reach the bottom of the card unless the slot follows them.
   return (
     <Card
       role="region"
       aria-labelledby={headingId}
-      className={cn(parts.length > 0 && "pb-0")}
+      className={cn(parts.length > 0 && !hasSlot && "pb-0")}
     >
       <CardHeader>
         <CardTitle>
@@ -334,6 +343,15 @@ function Parts({ transaction }: { transaction: TransactionDetails }) {
         <>
           <PartsTable parts={parts} currency={currency} />
           <PartRows parts={parts} currency={currency} />
+        </>
+      )}
+      {/* Outside the branch above, in the same place with and without parts: the
+          first part written must not mount the approval form anew, which would
+          lose its message. */}
+      {hasSlot && (
+        <>
+          <Separator />
+          <CardContent>{classification}</CardContent>
         </>
       )}
     </Card>
@@ -401,11 +419,14 @@ function Duplicates({
 export function TransactionDetailsView({
   transaction,
   sourceTraceOpen = false,
+  classification,
   returnFilters = {},
 }: {
   transaction: TransactionDetails;
   /** Whether the source trace starts unfolded; folded by default. */
   sourceTraceOpen?: boolean;
+  /** The approval of the classification, below the parts in their card. */
+  classification?: ReactNode;
   /**
    * The filters of the list the transaction was opened from. The links to its
    * possible duplicates carry them, without the page (a duplicate may be on
@@ -416,7 +437,7 @@ export function TransactionDetailsView({
   return (
     <div className="flex flex-col gap-6">
       <Summary transaction={transaction} sourceTraceOpen={sourceTraceOpen} />
-      <Parts transaction={transaction} />
+      <Parts transaction={transaction} classification={classification} />
       {transaction.possibleDuplicates.length > 0 && (
         <Duplicates duplicates={transaction.possibleDuplicates} returnFilters={returnFilters} />
       )}

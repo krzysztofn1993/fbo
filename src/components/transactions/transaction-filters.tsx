@@ -108,6 +108,7 @@ function FilterFields({ filters, accounts, categories, currencies }: Transaction
               label="Kategoria"
               options={categoryFilterOptions(categories)}
               defaultValue={filters.category}
+              emptyLabel="Wszystkie kategorie"
             />
           </div>
           <Field label="Typ" className={WIDE_ON_PHONE}>

@@ -2,8 +2,9 @@
 // everything filled in and waiting for review (split parts, a long category
 // path and label, a scope override, two possible duplicates, the trace of a
 // bank sync), one approved with the trace of a spreadsheet row (a long file
-// name and raw value), and one with nothing (no parts, description, operation
-// date or source trace), in another currency.
+// name and raw value), one entered by hand in the old version (a trace with no
+// fields), and one with nothing (no parts, description, operation date or
+// source trace), in another currency.
 
 import { TransactionIdSchema, TransactionPartIdSchema } from "@/lib/ids";
 import type { TransactionDetails } from "@/lib/transactions/queries";
@@ -120,6 +121,46 @@ export const sampleApprovedTransactionDetails: TransactionDetails = {
       categoryName: "Kategoria D",
       parentCategoryName: null,
       amountMinor: 900000n,
+      label: null,
+      reportingClass: "standard",
+      approved: true,
+    },
+  ],
+  possibleDuplicates: [],
+  hasPossibleDuplicate: false,
+};
+
+export const sampleManualTransactionDetails: TransactionDetails = {
+  id: transactionId(6),
+  bookingDate: "2026-03-09",
+  operationDate: null,
+  description: "Wpisana ręcznie",
+  amountMinor: -3500n,
+  accountName: "Konto osoby A",
+  accountReportingScope: "personal",
+  reportingScopeOverride: null,
+  currency: "PLN",
+  state: "approved",
+  sourceKind: "manual",
+  sourceTrace: {
+    sourceFileName: null,
+    sourceSheet: null,
+    sourceCell: null,
+    sourceRecordIndex: null,
+    rawSourceValue: null,
+    importerType: null,
+    importerVersion: null,
+    bankName: null,
+    bankProvider: null,
+    bankCountry: null,
+    bankSyncStartedAt: null,
+  },
+  parts: [
+    {
+      id: partId(5),
+      categoryName: "Kategoria D",
+      parentCategoryName: null,
+      amountMinor: -3500n,
       label: null,
       reportingClass: "standard",
       approved: true,

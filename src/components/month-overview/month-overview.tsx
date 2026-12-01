@@ -239,12 +239,14 @@ function AttentionItem({
   children: ReactNode;
 }) {
   return (
-    <li className="flex flex-wrap items-center gap-3 py-3 first:pt-0 last:pb-0">
+    // The link always sits under the text, so every item has the same shape
+    // whatever the width of the card and the length of the link name.
+    <li className="grid grid-cols-[auto_1fr] items-center gap-3 py-3 first:pt-0 last:pb-0">
       <span className="flex size-9 shrink-0 items-center justify-center rounded-md bg-warning text-warning-foreground">
         <Icon aria-hidden="true" className="size-4" />
       </span>
-      <span className="min-w-0 flex-1 basis-48">{children}</span>
-      <Button variant="outline" asChild>
+      <span className="min-w-0">{children}</span>
+      <Button variant="outline" className="col-start-2 justify-self-start" asChild>
         <Link href={href}>{linkName}</Link>
       </Button>
     </li>

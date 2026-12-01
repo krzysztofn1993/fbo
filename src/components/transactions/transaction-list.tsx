@@ -3,7 +3,7 @@
 // as props and reads nothing, so the kitchen sink can show it with made-up
 // rows.
 
-import { ChevronLeft, ChevronRight, Inbox } from "lucide-react";
+import { ChevronLeft, ChevronRight, Inbox, SearchX } from "lucide-react";
 import Link from "next/link";
 
 import { cn } from "@/lib/utils";
@@ -14,6 +14,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import {
   Empty,
+  EmptyContent,
   EmptyDescription,
   EmptyHeader,
   EmptyMedia,
@@ -28,6 +29,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { type TransactionFilters, transactionsHref } from "@/lib/transactions/filters";
 import type {
   PartCategory,
   TransactionList as TransactionPage,
@@ -35,6 +37,7 @@ import type {
 } from "@/lib/transactions/queries";
 
 import { PossibleDuplicateBadge, StateBadge } from "./badges";
+import { TransactionFiltersSkeleton } from "./transaction-filters";
 
 /** One part: "root / subcategory" or the root name; several: "split (N)"; none: a dash. */
 function categoryLabel(parts: readonly PartCategory[]): string {
@@ -143,7 +146,15 @@ function TransactionCards({ items }: { items: readonly TransactionListItem[] }) 
   );
 }
 
-function PageLink({ page, direction }: { page: number | null; direction: "previous" | "next" }) {
+function PageLink({
+  filters,
+  page,
+  direction,
+}: {
+  filters: TransactionFilters;
+  page: number | null;
+  direction: "previous" | "next";
+}) {
   const content =
     direction === "previous" ? (
       <>
@@ -167,12 +178,19 @@ function PageLink({ page, direction }: { page: number | null; direction: "previo
   }
   return (
     <Button variant="outline" asChild>
-      <Link href={`/transactions?page=${page}`}>{content}</Link>
+      <Link href={transactionsHref(filters, page)}>{content}</Link>
     </Button>
   );
 }
 
-export function TransactionList({ items, total, page, pageCount }: TransactionPage) {
+/** One page of the list; the page links keep `filters`. */
+export function TransactionList({
+  items,
+  total,
+  page,
+  pageCount,
+  filters,
+}: TransactionPage & { filters: TransactionFilters }) {
   return (
     <Card className="gap-0 py-0">
       <TransactionTable items={items} />
@@ -185,10 +203,14 @@ export function TransactionList({ items, total, page, pageCount }: TransactionPa
             Strona {page} z {pageCount}
           </p>
           <div className="grid sm:order-1">
-            <PageLink direction="previous" page={page > 1 ? page - 1 : null} />
+            <PageLink filters={filters} direction="previous" page={page > 1 ? page - 1 : null} />
           </div>
           <div className="grid sm:order-3">
-            <PageLink direction="next" page={page < pageCount ? page + 1 : null} />
+            <PageLink
+              filters={filters}
+              direction="next"
+              page={page < pageCount ? page + 1 : null}
+            />
           </div>
         </nav>
       </div>
@@ -218,37 +240,46 @@ function TransactionCardSkeleton() {
 }
 
 /**
- * The shape of the list while it loads, so nothing jumps when it arrives:
- * table rows from `md`, the cards of a phone below it, and the page navigation
- * in its phone layout (counter, page number, then the two buttons).
+ * The shape of the list while it loads, so nothing jumps when it arrives: the
+ * filters above it, then table rows from `md`, the cards of a phone below it,
+ * and the page navigation in its phone layout (counter, page number, then the
+ * two buttons).
  */
 export function TransactionListSkeleton() {
   return (
-    <Card role="status" className="gap-0 py-0" aria-busy="true" aria-label="Ładowanie transakcji">
-      <div className="hidden flex-col divide-y md:flex">
-        {Array.from({ length: 8 }, (_, index) => (
-          <div key={index} className="flex items-center gap-4 px-4 py-3">
-            <Skeleton className="h-5 w-24" />
-            <Skeleton className="h-5 flex-1" />
-            <Skeleton className="h-5 w-32" />
-            <Skeleton className="h-5 w-24" />
-          </div>
-        ))}
-      </div>
-      <div className="flex flex-col divide-y md:hidden">
-        {Array.from({ length: 4 }, (_, index) => (
-          <TransactionCardSkeleton key={index} />
-        ))}
-      </div>
-      <div className="flex flex-col gap-3 border-t px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
-        <Skeleton className="h-5 w-36" />
-        <div className="grid grid-cols-2 items-center gap-3 sm:flex">
-          <Skeleton className="col-span-2 mx-auto h-5 w-24 sm:order-2" />
-          <Skeleton className="h-11 sm:order-1 sm:w-32 md:h-10" />
-          <Skeleton className="h-11 sm:order-3 sm:w-32 md:h-10" />
+    <div
+      role="status"
+      aria-busy="true"
+      aria-label="Ładowanie transakcji"
+      className="flex flex-col gap-4"
+    >
+      <TransactionFiltersSkeleton />
+      <Card className="gap-0 py-0">
+        <div className="hidden flex-col divide-y md:flex">
+          {Array.from({ length: 8 }, (_, index) => (
+            <div key={index} className="flex items-center gap-4 px-4 py-3">
+              <Skeleton className="h-5 w-24" />
+              <Skeleton className="h-5 flex-1" />
+              <Skeleton className="h-5 w-32" />
+              <Skeleton className="h-5 w-24" />
+            </div>
+          ))}
         </div>
-      </div>
-    </Card>
+        <div className="flex flex-col divide-y md:hidden">
+          {Array.from({ length: 4 }, (_, index) => (
+            <TransactionCardSkeleton key={index} />
+          ))}
+        </div>
+        <div className="flex flex-col gap-3 border-t px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+          <Skeleton className="h-5 w-36" />
+          <div className="grid grid-cols-2 items-center gap-3 sm:flex">
+            <Skeleton className="col-span-2 mx-auto h-5 w-24 sm:order-2" />
+            <Skeleton className="h-11 sm:order-1 sm:w-32 md:h-10" />
+            <Skeleton className="h-11 sm:order-3 sm:w-32 md:h-10" />
+          </div>
+        </div>
+      </Card>
+    </div>
   );
 }
 
@@ -265,6 +296,28 @@ export function NoTransactions() {
           Przenieś je ze starej wersji poleceniem <code>npm run legacy:migrate</code>.
         </EmptyDescription>
       </EmptyHeader>
+    </Empty>
+  );
+}
+
+/** Shown when there are transactions, but none matches the filters. */
+export function NoMatchingTransactions() {
+  return (
+    <Empty className="border">
+      <EmptyHeader>
+        <EmptyMedia variant="icon">
+          <SearchX aria-hidden="true" />
+        </EmptyMedia>
+        <EmptyTitle>Brak transakcji dla tych filtrów</EmptyTitle>
+        <EmptyDescription>
+          Zmień filtry albo wyczyść je, żeby zobaczyć wszystkie transakcje.
+        </EmptyDescription>
+      </EmptyHeader>
+      <EmptyContent>
+        <Button variant="outline" asChild>
+          <Link href="/transactions">Wyczyść filtry</Link>
+        </Button>
+      </EmptyContent>
     </Empty>
   );
 }

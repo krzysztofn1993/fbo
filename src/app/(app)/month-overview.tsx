@@ -16,7 +16,7 @@ import { verifySession } from "@/lib/auth/dal";
 import { getDb } from "@/lib/db/client";
 import { currentMonth, MonthSchema } from "@/lib/reporting/month";
 import {
-  countPossibleDuplicatePairs,
+  countTransactionsWithPossibleDuplicate,
   emptyMonthTotals,
   monthTotals,
   listReportingCurrencies,
@@ -73,9 +73,9 @@ async function MonthOverviewContent({ searchParams }: { searchParams: SearchPara
         : currencies[0];
 
   const selection = { month, currency, view };
-  const [rows, duplicatePairs] = await Promise.all([
+  const [rows, duplicateTransactions] = await Promise.all([
     monthTotals(db, selection),
-    countPossibleDuplicatePairs(db, selection),
+    countTransactionsWithPossibleDuplicate(db, selection),
   ]);
   const totals = rows[0] ?? emptyMonthTotals(view, month, currency);
 
@@ -86,7 +86,7 @@ async function MonthOverviewContent({ searchParams }: { searchParams: SearchPara
       view={view}
       currencies={currencies}
       totals={totals}
-      duplicatePairs={duplicatePairs}
+      duplicateTransactions={duplicateTransactions}
     />
   );
 }

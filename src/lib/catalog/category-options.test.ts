@@ -1,0 +1,87 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  categoryFilterOptions,
+  foldForSearch,
+  matchesSearch,
+} from "@/lib/catalog/category-options";
+import type { RootCategoryNode } from "@/lib/catalog/queries";
+import { CategoryIdSchema } from "@/lib/ids";
+
+const categoryId = (n: number) =>
+  CategoryIdSchema.parse(`01900000-0000-7000-8000-0000000002${String(n).padStart(2, "0")}`);
+
+// Made-up tree in the order `listCategoryTree` gives: roots by position, each
+// with its subcategories by position.
+const tree: RootCategoryNode[] = [
+  {
+    id: categoryId(1),
+    name: "Kategoria B",
+    kind: "expense",
+    type: "standard",
+    children: [
+      { id: categoryId(2), name: "Podkategoria 2", kind: "expense", type: "standard" },
+      { id: categoryId(3), name: "Podkategoria 1", kind: "expense", type: "standard" },
+    ],
+  },
+  { id: categoryId(4), name: "Kategoria A", kind: "mixed", type: "labeled", children: [] },
+  {
+    id: categoryId(5),
+    name: "Kategoria C",
+    kind: "income",
+    type: "standard",
+    children: [{ id: categoryId(6), name: "Podkategoria 3", kind: "income", type: "standard" }],
+  },
+];
+
+describe("categoryFilterOptions", () => {
+  it("lists each root and then its subcategories, in the order of the tree", () => {
+    expect(categoryFilterOptions(tree)).toEqual([
+      { id: categoryId(1), label: "Kategoria B" },
+      { id: categoryId(2), label: "Kategoria B / Podkategoria 2" },
+      { id: categoryId(3), label: "Kategoria B / Podkategoria 1" },
+      { id: categoryId(4), label: "Kategoria A" },
+      { id: categoryId(5), label: "Kategoria C" },
+      { id: categoryId(6), label: "Kategoria C / Podkategoria 3" },
+    ]);
+  });
+
+  it("offers a root without subcategories as one option", () => {
+    expect(categoryFilterOptions([tree[1]])).toEqual([{ id: categoryId(4), label: "Kategoria A" }]);
+  });
+
+  it("gives no options for an empty tree", () => {
+    expect(categoryFilterOptions([])).toEqual([]);
+  });
+});
+
+describe("foldForSearch", () => {
+  it("drops case and Polish diacritics, including ł", () => {
+    expect(foldForSearch("Żółć")).toBe("zolc");
+    expect(foldForSearch("ŁÓDŹ")).toBe("lodz");
+    expect(foldForSearch("ąęśńć")).toBe("aesnc");
+  });
+});
+
+describe("matchesSearch", () => {
+  it("matches without diacritics on either side", () => {
+    expect(matchesSearch("Żółć", "zolc")).toBe(true);
+    expect(matchesSearch("łódź", "ŁÓD")).toBe(true);
+    expect(matchesSearch("Zolc", "żółć")).toBe(true);
+  });
+
+  it("matches a fragment anywhere, also inside a word", () => {
+    expect(matchesSearch("Kategoria B / Podkategoria 1", "kategoria 1")).toBe(true);
+    expect(matchesSearch("Kategoria B / Podkategoria 1", "B / Pod")).toBe(true);
+    expect(matchesSearch("Kategoria A", "kategoria 1")).toBe(false);
+  });
+
+  it("does not match letters out of order, as a fuzzy match would", () => {
+    expect(matchesSearch("Kategoria B / Podkategoria 1", "kb1")).toBe(false);
+  });
+
+  it("matches everything with an empty or blank query", () => {
+    expect(matchesSearch("Kategoria A", "")).toBe(true);
+    expect(matchesSearch("Kategoria A", "   ")).toBe(true);
+  });
+});

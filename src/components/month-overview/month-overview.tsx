@@ -1,5 +1,6 @@
 // The month overview of the home page: the selection form, the month totals as
-// cards, how complete the classification is, and what needs attention. Takes
+// cards, how complete the classification is, and what needs attention, each
+// item with a link to the transaction list filtered to the same selection. Takes
 // the data as props and reads nothing, so the kitchen sink can show it with
 // made-up numbers.
 
@@ -9,7 +10,6 @@ import {
   CircleCheck,
   CircleHelp,
   Info,
-  ListTodo,
   type LucideIcon,
   SearchCheck,
   TriangleAlert,
@@ -30,12 +30,13 @@ import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { Progress } from "@/components/ui/progress";
 import { Skeleton } from "@/components/ui/skeleton";
 import { monthMetricNames, reportingViewNames } from "@/i18n/pl";
-import { addMonths, type Month } from "@/lib/reporting/month";
+import { addMonths, type Month, monthBounds, monthLastDay } from "@/lib/reporting/month";
 import {
   type MonthTotals,
   REPORTING_VIEWS,
   type ReportingView,
 } from "@/lib/reporting/month-totals";
+import { type TransactionFilters, transactionsHref } from "@/lib/transactions/filters";
 
 type Metric = keyof typeof monthMetricNames;
 
@@ -79,7 +80,8 @@ export type MonthOverviewData = {
   /** The currencies of the accounts, offered in the form; `currency` is one of them. */
   currencies: readonly string[];
   totals: MonthTotals;
-  duplicatePairs: number;
+  /** The transactions of the selection in a possible duplicate pair. */
+  duplicateTransactions: number;
 };
 
 function Field({ label, children }: { label: string; children: ReactNode }) {
@@ -225,43 +227,94 @@ function Completeness({ totals }: { totals: MonthTotals }) {
   );
 }
 
-function AttentionItem({ icon: Icon, children }: { icon: LucideIcon; children: ReactNode }) {
+function AttentionItem({
+  icon: Icon,
+  href,
+  linkName,
+  children,
+}: {
+  icon: LucideIcon;
+  href: string;
+  linkName: string;
+  children: ReactNode;
+}) {
   return (
-    <li className="flex flex-wrap items-center gap-3 py-3 first:pt-0 last:pb-0">
+    // The link always sits under the text, so every item has the same shape
+    // whatever the width of the card and the length of the link name.
+    <li className="grid grid-cols-[auto_1fr] items-center gap-3 py-3 first:pt-0 last:pb-0">
       <span className="flex size-9 shrink-0 items-center justify-center rounded-md bg-warning text-warning-foreground">
         <Icon aria-hidden="true" className="size-4" />
       </span>
-      <span className="min-w-0 flex-1 basis-48">{children}</span>
-      <Button variant="outline" asChild>
-        <Link href="/transactions">Lista transakcji</Link>
+      <span className="min-w-0">{children}</span>
+      <Button variant="outline" className="col-start-2 justify-self-start" asChild>
+        <Link href={href}>{linkName}</Link>
       </Button>
     </li>
   );
 }
 
-function Attention({ totals, duplicatePairs }: { totals: MonthTotals; duplicatePairs: number }) {
-  const pending = totals.needsReviewCount + totals.unclassifiedCount;
+/**
+ * The list of the selection: the month as an inclusive date range, the
+ * currency and the view, plus `filter`. The list counts these with the same
+ * rules as the overview, so it shows as many transactions as the item says.
+ */
+function selectionListHref(
+  { month, currency, view }: Pick<MonthOverviewData, "month" | "currency" | "view">,
+  filter: Pick<TransactionFilters, "state" | "duplicates">,
+): string {
+  return transactionsHref({
+    from: monthBounds(month).from,
+    to: monthLastDay(month),
+    currency,
+    scope: view,
+    ...filter,
+  });
+}
+
+function Attention(data: MonthOverviewData) {
+  const { totals, duplicateTransactions } = data;
+  const nothing =
+    totals.needsReviewCount === 0 &&
+    totals.unclassifiedCount === 0 &&
+    duplicateTransactions === 0;
   return (
     <Card>
       <CardHeader>
         <SectionTitle>Wymaga uwagi</SectionTitle>
       </CardHeader>
       <CardContent>
-        {pending === 0 && duplicatePairs === 0 ? (
+        {nothing ? (
           <p className="flex items-center gap-2 text-muted-foreground">
             <CircleCheck aria-hidden="true" className="size-4" />
             <span>Nic nie wymaga uwagi.</span>
           </p>
         ) : (
           <ul className="flex flex-col divide-y">
-            {pending > 0 && (
-              <AttentionItem icon={ListTodo}>
-                Transakcje czekające na klasyfikację lub zatwierdzenie: {pending}
+            {totals.needsReviewCount > 0 && (
+              <AttentionItem
+                icon={SearchCheck}
+                href={selectionListHref(data, { state: "needs_review" })}
+                linkName="Pokaż do przeglądu"
+              >
+                Transakcje do przeglądu: {totals.needsReviewCount}
               </AttentionItem>
             )}
-            {duplicatePairs > 0 && (
-              <AttentionItem icon={TriangleAlert}>
-                Pary możliwych duplikatów: {duplicatePairs}
+            {totals.unclassifiedCount > 0 && (
+              <AttentionItem
+                icon={CircleHelp}
+                href={selectionListHref(data, { state: "unclassified" })}
+                linkName="Pokaż niesklasyfikowane"
+              >
+                Transakcje niesklasyfikowane: {totals.unclassifiedCount}
+              </AttentionItem>
+            )}
+            {duplicateTransactions > 0 && (
+              <AttentionItem
+                icon={TriangleAlert}
+                href={selectionListHref(data, { duplicates: true })}
+                linkName="Pokaż możliwe duplikaty"
+              >
+                Transakcje z możliwym duplikatem: {duplicateTransactions}
               </AttentionItem>
             )}
           </ul>
@@ -272,7 +325,7 @@ function Attention({ totals, duplicatePairs }: { totals: MonthTotals; duplicateP
 }
 
 export function MonthOverviewView(data: MonthOverviewData) {
-  const { month, currency, view, totals, duplicatePairs } = data;
+  const { month, currency, view, totals } = data;
   return (
     <div className="flex flex-col gap-6">
       <SelectionForm {...data} />
@@ -303,7 +356,7 @@ export function MonthOverviewView(data: MonthOverviewData) {
 
       <div className="grid gap-4 lg:grid-cols-2">
         <Completeness totals={totals} />
-        <Attention totals={totals} duplicatePairs={duplicatePairs} />
+        <Attention {...data} />
       </div>
     </div>
   );

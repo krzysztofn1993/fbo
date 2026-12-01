@@ -7,7 +7,7 @@
 // parts card: a `CardAction` in its header that opens their form, or a form
 // section inside that card, not a new page. The summary has no header for them.
 
-import { ChevronDown, ChevronRight, ListTree } from "lucide-react";
+import { ChevronDown, ChevronRight, ChevronUp, ListTree } from "lucide-react";
 import Link from "next/link";
 import { type ReactNode, useId } from "react";
 
@@ -123,10 +123,16 @@ function SourceTraceSection({ trace, open }: { trace: SourceTrace; open: boolean
     <Collapsible defaultOpen={open} className="flex flex-col gap-4">
       <CollapsibleTrigger asChild>
         <Button type="button" variant="ghost" className="self-start px-2">
+          {/* Swapped, not rotated: a rotation caught mid-way shows a corner. */}
           <ChevronDown
             aria-hidden="true"
             data-icon="inline-start"
-            className="transition-transform group-data-[state=open]/button:rotate-180"
+            className="group-data-[state=open]/button:hidden"
+          />
+          <ChevronUp
+            aria-hidden="true"
+            data-icon="inline-start"
+            className="hidden group-data-[state=open]/button:block"
           />
           Szczegóły techniczne
         </Button>

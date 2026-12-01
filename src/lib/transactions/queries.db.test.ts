@@ -414,7 +414,7 @@ describe("listTransactions with filters", () => {
     expect(await listed({ q: "brak" })).toEqual([]);
   });
 
-  it("searches for %, _ and the backslash literally", async () => {
+  it("searches for %, _ and the backslash literally, also in fullwidth form", async () => {
     const account = await insertAccount();
     const category = await insertRoot();
     const percent = await insertOn(account, category, "2026-03-04", {
@@ -433,6 +433,10 @@ describe("listTransactions with filters", () => {
     expect(await listed({ q: "kod_1" })).toEqual([underscore]);
     expect(await listed({ q: "_" })).toEqual([underscore]);
     expect(await listed({ q: "r\\p" })).toEqual([backslash]);
+    // unaccent() turns the fullwidth forms into % and _; they stay literal too.
+    expect(await listed({ q: "50％" })).toEqual([percent]);
+    expect(await listed({ q: "kod＿1" })).toEqual([underscore]);
+    expect(await listed({ q: "＿" })).toEqual([underscore]);
   });
 
   it("keeps the transactions of the account currency", async () => {

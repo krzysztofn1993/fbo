@@ -29,7 +29,11 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { type TransactionFilters, transactionsHref } from "@/lib/transactions/filters";
+import {
+  transactionDetailsHref,
+  type TransactionFilters,
+  transactionsHref,
+} from "@/lib/transactions/filters";
 import type {
   PartCategory,
   TransactionList as TransactionPage,
@@ -51,20 +55,26 @@ function categoryLabel(parts: readonly PartCategory[]): string {
   return parentCategoryName === null ? categoryName : `${parentCategoryName} / ${categoryName}`;
 }
 
+/** The filters and the page of the list shown, which a details link carries. */
+type ListPosition = { filters: TransactionFilters; page: number };
+
 /**
- * The description, linking to the details. `stretched` makes the link cover
- * its nearest positioned ancestor, so a whole card is one touch target.
+ * The description, linking to the details with the filters and the page of the
+ * list, so the details lead back to it. `stretched` makes the link cover its
+ * nearest positioned ancestor, so a whole card is one touch target.
  */
 function DescriptionLink({
   item,
+  position,
   stretched = false,
 }: {
   item: TransactionListItem;
+  position: ListPosition;
   stretched?: boolean;
 }) {
   return (
     <Link
-      href={`/transactions/${item.id}`}
+      href={transactionDetailsHref(item.id, position.filters, position.page)}
       className={cn(
         "fbo-label font-medium text-foreground underline-offset-4 hover:text-primary hover:underline",
         stretched && "after:absolute after:inset-0",
@@ -75,7 +85,13 @@ function DescriptionLink({
   );
 }
 
-function TransactionTable({ items }: { items: readonly TransactionListItem[] }) {
+function TransactionTable({
+  items,
+  position,
+}: {
+  items: readonly TransactionListItem[];
+  position: ListPosition;
+}) {
   return (
     <Table className="hidden md:table">
       <TableHeader>
@@ -100,7 +116,7 @@ function TransactionTable({ items }: { items: readonly TransactionListItem[] }) 
             </TableCell>
             <TableCell className="min-w-48">
               <div className="flex flex-col items-start gap-1.5">
-                <DescriptionLink item={item} />
+                <DescriptionLink item={item} position={position} />
                 {item.hasPossibleDuplicate && <PossibleDuplicateBadge />}
               </div>
             </TableCell>
@@ -119,7 +135,13 @@ function TransactionTable({ items }: { items: readonly TransactionListItem[] }) 
   );
 }
 
-function TransactionCards({ items }: { items: readonly TransactionListItem[] }) {
+function TransactionCards({
+  items,
+  position,
+}: {
+  items: readonly TransactionListItem[];
+  position: ListPosition;
+}) {
   return (
     <ul aria-label="Transakcje" className="divide-y md:hidden">
       {items.map((item) => (
@@ -128,7 +150,7 @@ function TransactionCards({ items }: { items: readonly TransactionListItem[] }) 
             <DateText value={item.bookingDate} className="text-sm text-muted-foreground" />
             <Amount amountMinor={item.amountMinor} currency={item.currency} />
           </div>
-          <DescriptionLink item={item} stretched />
+          <DescriptionLink item={item} position={position} stretched />
           <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-sm">
             <dt className="text-muted-foreground">Konto</dt>
             <dd className="fbo-label">{item.accountName}</dd>
@@ -183,7 +205,7 @@ function PageLink({
   );
 }
 
-/** One page of the list; the page links keep `filters`. */
+/** One page of the list; the page links and the details links keep `filters`. */
 export function TransactionList({
   items,
   total,
@@ -191,10 +213,11 @@ export function TransactionList({
   pageCount,
   filters,
 }: TransactionPage & { filters: TransactionFilters }) {
+  const position: ListPosition = { filters, page };
   return (
     <Card className="gap-0 py-0">
-      <TransactionTable items={items} />
-      <TransactionCards items={items} />
+      <TransactionTable items={items} position={position} />
+      <TransactionCards items={items} position={position} />
       <div className="flex flex-col gap-3 border-t px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
         <p className="text-sm text-muted-foreground">Liczba transakcji: {total}</p>
         {/* On a phone the counter takes its own row and the buttons half of the next each. */}

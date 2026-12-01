@@ -68,8 +68,11 @@ type Tx = Parameters<Parameters<NodePgDatabase["transaction"]>[0]>[0];
 
 const childCategories = alias(categories, "child_categories");
 
-/** Whether the category of the enclosing query has subcategories. */
-const hasChildren = sql<boolean>`${exists(
+/**
+ * Whether the category of the enclosing query (the `categories` table, not an
+ * alias of it) has subcategories.
+ */
+export const categoryHasChildren = sql<boolean>`${exists(
   new QueryBuilder()
     .select({ one: sql`1` })
     .from(childCategories)
@@ -143,7 +146,11 @@ export async function approveCategory(
     }
 
     const [category] = await tx
-      .select({ parentId: categories.parentId, type: categories.type, hasChildren })
+      .select({
+        parentId: categories.parentId,
+        type: categories.type,
+        hasChildren: categoryHasChildren,
+      })
       .from(categories)
       .where(eq(categories.id, input.categoryId));
     if (category === undefined) {
@@ -206,7 +213,7 @@ export async function approveParts(
         label: transactionParts.label,
         parentId: categories.parentId,
         type: categories.type,
-        hasChildren,
+        hasChildren: categoryHasChildren,
       })
       .from(transactionParts)
       .innerJoin(categories, eq(categories.id, transactionParts.categoryId))

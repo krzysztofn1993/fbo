@@ -6,13 +6,15 @@
 // fields), and one with nothing (no parts, description, operation date or
 // source trace), in another currency.
 
-import { TransactionIdSchema, TransactionPartIdSchema } from "@/lib/ids";
+import { CategoryIdSchema, TransactionIdSchema, TransactionPartIdSchema } from "@/lib/ids";
 import type { TransactionDetails } from "@/lib/transactions/queries";
 
 const transactionId = (n: number) =>
   TransactionIdSchema.parse(`01900000-0000-7000-8000-0000000001${String(n).padStart(2, "0")}`);
 const partId = (n: number) =>
   TransactionPartIdSchema.parse(`01900000-0000-7000-8000-0000000002${String(n).padStart(2, "0")}`);
+const categoryId = (n: number) =>
+  CategoryIdSchema.parse(`01900000-0000-7000-8000-0000000003${String(n).padStart(2, "0")}`);
 
 export const sampleTransactionDetails: TransactionDetails = {
   id: transactionId(1),
@@ -42,6 +44,9 @@ export const sampleTransactionDetails: TransactionDetails = {
   parts: [
     {
       id: partId(1),
+      categoryId: categoryId(1),
+      categoryType: "standard",
+      categorySelectable: true,
       categoryName: "Ubezpieczenie odpowiedzialności cywilnej",
       parentCategoryName: "Ubezpieczenia i zabezpieczenia długoterminowe",
       amountMinor: -150000n,
@@ -51,6 +56,9 @@ export const sampleTransactionDetails: TransactionDetails = {
     },
     {
       id: partId(2),
+      categoryId: categoryId(2),
+      categoryType: "standard",
+      categorySelectable: true,
       categoryName: "Kategoria A",
       parentCategoryName: null,
       amountMinor: -80000n,
@@ -60,6 +68,9 @@ export const sampleTransactionDetails: TransactionDetails = {
     },
     {
       id: partId(3),
+      categoryId: categoryId(3),
+      categoryType: "standard",
+      categorySelectable: true,
       categoryName: "Podkategoria 3",
       parentCategoryName: "Kategoria C",
       amountMinor: -20000n,
@@ -87,6 +98,7 @@ export const sampleTransactionDetails: TransactionDetails = {
     },
   ],
   hasPossibleDuplicate: true,
+  version: "1771000000000000",
 };
 
 export const sampleApprovedTransactionDetails: TransactionDetails = {
@@ -118,6 +130,9 @@ export const sampleApprovedTransactionDetails: TransactionDetails = {
   parts: [
     {
       id: partId(4),
+      categoryId: categoryId(4),
+      categoryType: "standard",
+      categorySelectable: true,
       categoryName: "Kategoria D",
       parentCategoryName: null,
       amountMinor: 900000n,
@@ -128,6 +143,7 @@ export const sampleApprovedTransactionDetails: TransactionDetails = {
   ],
   possibleDuplicates: [],
   hasPossibleDuplicate: false,
+  version: "1772000000000000",
 };
 
 export const sampleManualTransactionDetails: TransactionDetails = {
@@ -158,6 +174,9 @@ export const sampleManualTransactionDetails: TransactionDetails = {
   parts: [
     {
       id: partId(5),
+      categoryId: categoryId(4),
+      categoryType: "standard",
+      categorySelectable: true,
       categoryName: "Kategoria D",
       parentCategoryName: null,
       amountMinor: -3500n,
@@ -168,6 +187,7 @@ export const sampleManualTransactionDetails: TransactionDetails = {
   ],
   possibleDuplicates: [],
   hasPossibleDuplicate: false,
+  version: "1773000000000000",
 };
 
 export const sampleBareTransactionDetails: TransactionDetails = {
@@ -186,4 +206,5 @@ export const sampleBareTransactionDetails: TransactionDetails = {
   parts: [],
   possibleDuplicates: [],
   hasPossibleDuplicate: false,
+  version: "1774000000000000",
 };

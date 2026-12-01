@@ -7,8 +7,11 @@
 // list and the details derive the classification state from the parts by the
 // SQL rule in `classification-state-sql.ts`, never read from a column, so the
 // state shown, the state filter and the count agree; its TypeScript twin, with
-// a parity test, is in `classification-state.ts`. Imports only packages and
-// relative `.ts` paths.
+// a parity test, is in `classification-state.ts`. The details also carry what
+// the approval form needs: the category of each part, its type and whether it
+// can take a part (`isSelectableCategory`), and the version of the
+// transaction that the writes of `classification-write.ts` compare. Imports
+// only packages and relative `.ts` paths.
 
 import { and, asc, count, eq, exists, gte, inArray, lte, or, type SQL, sql } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
@@ -24,17 +27,20 @@ import {
 } from "../db/schema.ts";
 import type { CategoryId, TransactionId } from "../ids.ts";
 import { inView } from "../reporting/view-sql.ts";
+import { isSelectableCategory } from "./classification-approval.ts";
 import type { ClassificationState } from "./classification-state.ts";
 import {
   classificationStateColumn,
   classificationStates,
 } from "./classification-state-sql.ts";
+import { categoryHasChildren, transactionVersion } from "./classification-write.ts";
 import type { ReportingClass, TransactionFilters } from "./filters.ts";
 import { hasPossibleDuplicate } from "./possible-duplicate-sql.ts";
 
 type Account = typeof accounts.$inferSelect;
 type Transaction = typeof transactions.$inferSelect;
 type TransactionPart = typeof transactionParts.$inferSelect;
+type Category = typeof categories.$inferSelect;
 type LegacySourceKind = (typeof legacyTransactionSources.$inferSelect)["sourceKind"];
 
 export const TRANSACTIONS_PAGE_SIZE = 50;
@@ -65,7 +71,14 @@ export type TransactionList = {
 };
 
 export type TransactionPartDetails = PartCategory &
-  Pick<TransactionPart, "id" | "amountMinor" | "label" | "reportingClass" | "approved">;
+  Pick<
+    TransactionPart,
+    "id" | "categoryId" | "amountMinor" | "label" | "reportingClass" | "approved"
+  > & {
+    categoryType: Category["type"];
+    /** Whether the category can take a part, by `isSelectableCategory`. */
+    categorySelectable: boolean;
+  };
 
 /** The other transaction of a possible duplicate pair. */
 export type PossibleDuplicate = Pick<
@@ -111,6 +124,12 @@ export type TransactionDetails = Omit<TransactionListItem, "parts"> &
     parts: TransactionPartDetails[];
     /** By booking date, then by ID. */
     possibleDuplicates: PossibleDuplicate[];
+    /**
+     * The version of the transaction (`transactionVersion`): `updated_at` in
+     * microseconds since the epoch, as text. The approval form sends it back,
+     * and a write refuses any other.
+     */
+    version: string;
   };
 
 const parentCategories = alias(categories, "parent_categories");
@@ -124,7 +143,11 @@ async function readParts(db: NodePgDatabase, ids: readonly TransactionId[]) {
     .select({
       id: transactionParts.id,
       transactionId: transactionParts.transactionId,
+      categoryId: transactionParts.categoryId,
       categoryName: categories.name,
+      categoryType: categories.type,
+      categoryParentId: categories.parentId,
+      categoryHasChildren,
       parentCategoryName: parentCategories.name,
       amountMinor: transactionParts.amountMinor,
       label: transactionParts.label,
@@ -341,6 +364,7 @@ export async function getTransaction(
       bankCountry: legacyTransactionSources.bankCountry,
       bankSyncStartedAt: legacyTransactionSources.bankSyncStartedAt,
       state: classificationStateColumn,
+      version: transactionVersion,
     })
     .from(transactions)
     .innerJoin(accounts, eq(accounts.id, transactions.accountId))
@@ -411,8 +435,14 @@ export async function getTransaction(
     parts: parts.map(
       (part): TransactionPartDetails => ({
         id: part.id,
+        categoryId: part.categoryId,
         categoryName: part.categoryName,
         parentCategoryName: part.parentCategoryName,
+        categoryType: part.categoryType,
+        categorySelectable: isSelectableCategory({
+          parentId: part.categoryParentId,
+          hasChildren: part.categoryHasChildren,
+        }),
         amountMinor: part.amountMinor,
         label: part.label,
         reportingClass: part.reportingClass,

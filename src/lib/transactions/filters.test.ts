@@ -1,15 +1,18 @@
 import { describe, expect, it } from "vitest";
 
-import { AccountIdSchema, CategoryIdSchema } from "@/lib/ids";
+import { AccountIdSchema, CategoryIdSchema, TransactionIdSchema } from "@/lib/ids";
 import {
   hasFilters,
   parseTransactionFilters,
+  parseTransactionsPage,
+  transactionDetailsHref,
   type TransactionFilters,
   transactionsHref,
 } from "@/lib/transactions/filters";
 
 const accountId = AccountIdSchema.parse("01900000-0000-7000-8000-000000000001");
 const categoryId = CategoryIdSchema.parse("01900000-0000-7000-8000-000000000002");
+const transactionId = TransactionIdSchema.parse("01900000-0000-7000-8000-000000000003");
 
 const allFilters: TransactionFilters = {
   q: "opis 1",
@@ -191,6 +194,57 @@ describe("transactionsHref", () => {
     const href = transactionsHref(allFilters, 4);
     const params = Object.fromEntries(new URLSearchParams(href.slice(href.indexOf("?") + 1)));
     expect(parseTransactionFilters(params)).toEqual(allFilters);
+  });
+});
+
+describe("transactionDetailsHref", () => {
+  it("is the bare address without filters on the first page", () => {
+    expect(transactionDetailsHref(transactionId, {})).toBe(`/transactions/${transactionId}`);
+    expect(transactionDetailsHref(transactionId, {}, 1)).toBe(`/transactions/${transactionId}`);
+  });
+
+  it("carries the filters and the page beyond the first", () => {
+    expect(transactionDetailsHref(transactionId, { state: "needs_review" }, 2)).toBe(
+      `/transactions/${transactionId}?state=needs_review&page=2`,
+    );
+    expect(transactionDetailsHref(transactionId, {}, 3)).toBe(
+      `/transactions/${transactionId}?page=3`,
+    );
+  });
+
+  it("has the query of the list, in the same order whatever the order of the keys", () => {
+    const reversed = Object.fromEntries(
+      Object.entries(allFilters).reverse(),
+    ) as TransactionFilters;
+    const list = transactionsHref(allFilters, 3);
+    const query = list.slice(list.indexOf("?"));
+    expect(transactionDetailsHref(transactionId, allFilters, 3)).toBe(
+      `/transactions/${transactionId}${query}`,
+    );
+    expect(transactionDetailsHref(transactionId, reversed, 3)).toBe(
+      `/transactions/${transactionId}${query}`,
+    );
+  });
+
+  it("encodes the search text so the details read back the same filters and page", () => {
+    const filters: TransactionFilters = { q: "Żabka & 50% #1 ?x=/y", state: "approved" };
+    const href = transactionDetailsHref(transactionId, filters, 2);
+    expect(href.startsWith(`/transactions/${transactionId}?q=`)).toBe(true);
+    expect(href).not.toContain("#");
+    const params = Object.fromEntries(new URLSearchParams(href.slice(href.indexOf("?") + 1)));
+    expect(parseTransactionFilters(params)).toEqual(filters);
+    expect(parseTransactionsPage(params)).toBe(2);
+  });
+});
+
+describe("parseTransactionsPage", () => {
+  it("reads a whole page number from 1, else page 1", () => {
+    expect(parseTransactionsPage({ page: "3" })).toBe(3);
+    expect(parseTransactionsPage({})).toBe(1);
+    for (const value of ["0", "-1", "1.5", "x", "", " 2"]) {
+      expect(parseTransactionsPage({ page: value })).toBe(1);
+    }
+    expect(parseTransactionsPage({ page: ["2", "3"] })).toBe(1);
   });
 });
 

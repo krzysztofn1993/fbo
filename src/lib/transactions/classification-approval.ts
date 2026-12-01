@@ -1,0 +1,114 @@
+// The rules of manual classification approval, shared by the form (which
+// actions to offer) and the write functions in `classification-write.ts`
+// (what to accept), so the form never offers an action the write refuses:
+// which categories can take a part, what label a part gets, and which of the
+// two actions a transaction allows.
+//
+// Loaded by the database tests through `classification-write.ts`, so it
+// imports nothing but relative `.ts` paths and uses erasable TypeScript only.
+
+import type { CategoryId } from "../ids.ts";
+import { assertSplitDirection, assertSplitTotal, InvalidSplitError } from "../money/split-total.ts";
+import { classificationState } from "./classification-state.ts";
+
+/** The longest label, in UTF-16 code units, as `maxLength` on an input counts them. */
+export const LABEL_MAX_LENGTH = 200;
+
+/** The type of a category: a `labeled` one takes a label on each part. */
+export type CategoryType = "standard" | "labeled";
+
+/** What selectability needs of a category. */
+export type SelectableCategoryInput = { parentId: CategoryId | null; hasChildren: boolean };
+
+/**
+ * A part can be put in a subcategory or in a root category without
+ * subcategories, never in a root category that has subcategories.
+ */
+export function isSelectableCategory({ parentId, hasChildren }: SelectableCategoryInput): boolean {
+  return parentId !== null || !hasChildren;
+}
+
+export type LabelProblem = "label-required" | "label-too-long";
+
+export type NormalizedLabel = { ok: true; label: string | null } | { ok: false; reason: LabelProblem };
+
+/**
+ * The label a part in a category of this type gets: for a `labeled` category
+ * the given label trimmed, which must not be empty nor longer than
+ * `LABEL_MAX_LENGTH`; for a `standard` category none, whatever was given.
+ */
+export function normalizeLabel(
+  categoryType: CategoryType,
+  label: string | null | undefined,
+): NormalizedLabel {
+  if (categoryType === "standard") {
+    return { ok: true, label: null };
+  }
+  const trimmed = (label ?? "").trim();
+  if (trimmed === "") {
+    return { ok: false, reason: "label-required" };
+  }
+  if (trimmed.length > LABEL_MAX_LENGTH) {
+    return { ok: false, reason: "label-too-long" };
+  }
+  return { ok: true, label: trimmed };
+}
+
+/** What the actions need of a part. */
+export type ApprovalPart = {
+  amountMinor: bigint;
+  approved: boolean;
+  /** Whether the category of the part passes `isSelectableCategory`. */
+  categorySelectable: boolean;
+};
+
+/** Why the existing parts cannot be approved as they are. */
+export type ApproveAsIsProblem = "not-approvable" | "category-not-selectable";
+
+/**
+ * Null when the existing parts can be approved without a change: the
+ * transaction needs review, the parts sum exactly to the amount and none goes
+ * the other way, and every part is in a selectable category. Otherwise
+ * `category-not-selectable` when only the category of a part stands in the
+ * way, else `not-approvable`.
+ */
+export function approveAsIsProblem(
+  amountMinor: bigint,
+  parts: readonly ApprovalPart[],
+): ApproveAsIsProblem | null {
+  if (classificationState(amountMinor, parts) !== "needs_review") {
+    return "not-approvable";
+  }
+  const amounts = parts.map((part) => part.amountMinor);
+  try {
+    assertSplitTotal(amountMinor, amounts);
+    assertSplitDirection(amountMinor, amounts);
+  } catch (error) {
+    if (error instanceof InvalidSplitError) {
+      return "not-approvable";
+    }
+    throw error;
+  }
+  if (!parts.every((part) => part.categorySelectable)) {
+    return "category-not-selectable";
+  }
+  return null;
+}
+
+export type ApprovalActions = {
+  /** Choose a category for the whole amount and approve it: with at most one part. */
+  assignCategory: boolean;
+  /** Approve the existing parts without a change. */
+  approveAsIs: boolean;
+};
+
+/** The actions a transaction with this amount and these parts allows. */
+export function approvalActions(
+  amountMinor: bigint,
+  parts: readonly ApprovalPart[],
+): ApprovalActions {
+  return {
+    assignCategory: parts.length <= 1,
+    approveAsIs: approveAsIsProblem(amountMinor, parts) === null,
+  };
+}

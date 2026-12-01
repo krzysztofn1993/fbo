@@ -187,11 +187,6 @@ function hasPartOfClass(reportingClass: ReportingClass): SQL {
   );
 }
 
-/** `ILIKE` reads `\`, `%` and `_` as pattern characters; this makes them literal. */
-function escapeLike(text: string): string {
-  return text.replace(/[\\%_]/g, "\\$&");
-}
-
 /**
  * The conditions of the filters, all of which must hold. The query must join
  * `accounts` and `classificationStates`.
@@ -200,9 +195,12 @@ function filterConditions(filters: TransactionFilters): SQL | undefined {
   const conditions: SQL[] = [];
   if (filters.q !== undefined) {
     // Both sides without diacritics; ILIKE ignores case. A missing description never matches.
+    // `\`, `%` and `_` are made literal after unaccent(), which turns their fullwidth
+    // forms (such as "％") into the ASCII pattern characters.
     conditions.push(
       sql`unaccent(${transactions.description})
-        ILIKE ('%' || unaccent(${escapeLike(filters.q)}::text) || '%') ESCAPE '\\'`,
+        ILIKE ('%' || replace(replace(replace(unaccent(${filters.q}::text),
+          '\\', '\\\\'), '%', '\\%'), '_', '\\_') || '%') ESCAPE '\\'`,
     );
   }
   if (filters.from !== undefined) {
@@ -274,7 +272,9 @@ export async function listTransactions(
     .innerJoin(accounts, eq(accounts.id, transactions.accountId))
     .innerJoin(classificationStates, eq(classificationStates.transactionId, transactions.id))
     .where(where)
-    // NULLS LAST matches transactions_booking_date_id_idx, so the index serves the sort.
+    // NULLS LAST matches transactions_booking_date_id_idx. The joined state subquery
+    // aggregates every transaction, so PostgreSQL sorts the result for the page (a
+    // top-N sort, EXPLAIN on 20 000 made-up rows: about 25 ms) instead of reading the index.
     .orderBy(
       sql`${transactions.bookingDate} DESC NULLS LAST`,
       sql`${transactions.id} DESC NULLS LAST`,

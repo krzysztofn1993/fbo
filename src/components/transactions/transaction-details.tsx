@@ -43,6 +43,7 @@ import {
   sourceTraceFieldNames,
 } from "@/i18n/pl";
 import { dayInWarsaw } from "@/lib/dates/day";
+import { transactionDetailsHref, type TransactionFilters } from "@/lib/transactions/filters";
 import type {
   PartCategory,
   PossibleDuplicate,
@@ -339,13 +340,19 @@ function Parts({ transaction }: { transaction: TransactionDetails }) {
   );
 }
 
-function Duplicate({ other }: { other: PossibleDuplicate }) {
+function Duplicate({
+  other,
+  returnFilters,
+}: {
+  other: PossibleDuplicate;
+  returnFilters: TransactionFilters;
+}) {
   return (
     <li className="relative flex items-center gap-4 px-5 py-4 hover:bg-muted/50">
       <div className="flex min-w-0 flex-1 flex-col gap-1.5">
         {/* Stretched over the row, so the whole row is one target. */}
         <Link
-          href={`/transactions/${other.id}`}
+          href={transactionDetailsHref(other.id, returnFilters)}
           className="fbo-label w-fit font-medium text-foreground underline-offset-4 after:absolute after:inset-0 hover:text-primary hover:underline"
         >
           {other.description ?? "Bez opisu"}
@@ -362,7 +369,13 @@ function Duplicate({ other }: { other: PossibleDuplicate }) {
   );
 }
 
-function Duplicates({ duplicates }: { duplicates: readonly PossibleDuplicate[] }) {
+function Duplicates({
+  duplicates,
+  returnFilters,
+}: {
+  duplicates: readonly PossibleDuplicate[];
+  returnFilters: TransactionFilters;
+}) {
   const headingId = useId();
   return (
     <Card role="region" aria-labelledby={headingId} className="pb-0">
@@ -378,7 +391,7 @@ function Duplicates({ duplicates }: { duplicates: readonly PossibleDuplicate[] }
       </CardHeader>
       <ul className="divide-y border-t">
         {duplicates.map((other) => (
-          <Duplicate key={other.id} other={other} />
+          <Duplicate key={other.id} other={other} returnFilters={returnFilters} />
         ))}
       </ul>
     </Card>
@@ -388,17 +401,24 @@ function Duplicates({ duplicates }: { duplicates: readonly PossibleDuplicate[] }
 export function TransactionDetailsView({
   transaction,
   sourceTraceOpen = false,
+  returnFilters = {},
 }: {
   transaction: TransactionDetails;
   /** Whether the source trace starts unfolded; folded by default. */
   sourceTraceOpen?: boolean;
+  /**
+   * The filters of the list the transaction was opened from. The links to its
+   * possible duplicates carry them, without the page (a duplicate may be on
+   * another one), so their pages still lead back to that list.
+   */
+  returnFilters?: TransactionFilters;
 }) {
   return (
     <div className="flex flex-col gap-6">
       <Summary transaction={transaction} sourceTraceOpen={sourceTraceOpen} />
       <Parts transaction={transaction} />
       {transaction.possibleDuplicates.length > 0 && (
-        <Duplicates duplicates={transaction.possibleDuplicates} />
+        <Duplicates duplicates={transaction.possibleDuplicates} returnFilters={returnFilters} />
       )}
     </div>
   );

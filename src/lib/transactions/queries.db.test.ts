@@ -14,6 +14,7 @@ import {
 import { testDatabaseUrl, truncateTables } from "@/lib/db/test-database";
 import { type AccountId, type CategoryId, type TransactionId, TransactionIdSchema } from "@/lib/ids";
 import { CLASSIFICATION_STATE_CASES } from "@/lib/transactions/classification-state-cases";
+import { approveCategory, transactionVersion } from "@/lib/transactions/classification-write";
 import type { TransactionFilters } from "@/lib/transactions/filters";
 import {
   getTransaction,
@@ -656,8 +657,11 @@ describe("getTransaction", () => {
       parts: [
         {
           id: expect.any(String),
+          categoryId: child,
           categoryName: "Podkategoria 1",
           parentCategoryName: "Kategoria B",
+          categoryType: "standard",
+          categorySelectable: true,
           amountMinor: -2000n,
           label: null,
           reportingClass: "business_expense",
@@ -665,8 +669,11 @@ describe("getTransaction", () => {
         },
         {
           id: expect.any(String),
+          categoryId: labeled,
           categoryName: "Kategoria A",
           parentCategoryName: null,
+          categoryType: "labeled",
+          categorySelectable: true,
           amountMinor: -1000n,
           label: "etykieta 1",
           reportingClass: "standard",
@@ -675,6 +682,7 @@ describe("getTransaction", () => {
       ],
       hasPossibleDuplicate: false,
       possibleDuplicates: [],
+      version: expect.stringMatching(/^\d+$/),
     });
   });
 
@@ -838,6 +846,85 @@ describe("getTransaction", () => {
 
     const fromBank = await getTransaction(db, bank);
     expect(fromBank?.possibleDuplicates.map((other) => other.id)).toEqual([target]);
+  });
+
+  it("gives the category, its type and selectability of each part for the approval form", async () => {
+    const account = await insertAccount();
+    const rootWithChildren = await insertCategory({
+      name: "Kategoria B",
+      kind: "expense",
+      position: 0,
+    });
+    const child = await insertCategory({
+      parentId: rootWithChildren,
+      name: "Podkategoria 1",
+      kind: "expense",
+      position: 0,
+    });
+    const labeled = await insertCategory({
+      name: "Kategoria A",
+      kind: "mixed",
+      type: "labeled",
+      position: 1,
+    });
+    const plainRoot = await insertCategory({ name: "Kategoria C", kind: "expense", position: 2 });
+    const id = await insertTransaction(
+      account,
+      rootWithChildren,
+      { bookingDate: "2026-07-04", amountMinor: -400n },
+      [
+        { amountMinor: -100n },
+        { categoryId: child, amountMinor: -100n },
+        { categoryId: labeled, amountMinor: -100n, label: "etykieta 1" },
+        { categoryId: plainRoot, amountMinor: -100n },
+      ],
+    );
+
+    const details = await getTransaction(db, id);
+    expect(
+      details?.parts.map(({ categoryId, categoryType, categorySelectable }) => ({
+        categoryId,
+        categoryType,
+        categorySelectable,
+      })),
+    ).toEqual([
+      { categoryId: rootWithChildren, categoryType: "standard", categorySelectable: false },
+      { categoryId: child, categoryType: "standard", categorySelectable: true },
+      { categoryId: labeled, categoryType: "labeled", categorySelectable: true },
+      { categoryId: plainRoot, categoryType: "standard", categorySelectable: true },
+    ]);
+  });
+
+  it("gives a version that the write accepts once and that moves on after it", async () => {
+    const account = await insertAccount();
+    const category = await insertCategory({ name: "Kategoria A", kind: "expense", position: 0 });
+    const id = await insertTransaction(account, category, {
+      bookingDate: "2026-07-05",
+      amountMinor: -500n,
+    });
+
+    const before = await getTransaction(db, id);
+    expect(before?.version).toMatch(/^\d+$/);
+    const [row] = await db
+      .select({ version: transactionVersion })
+      .from(transactions)
+      .where(eq(transactions.id, id));
+    expect(before?.version).toBe(row.version);
+
+    const input = { transactionId: id, categoryId: category, label: null };
+    expect(await approveCategory(db, { ...input, version: before?.version ?? "" })).toEqual({
+      ok: true,
+    });
+    const after = await getTransaction(db, id);
+    expect(after?.state).toBe("approved");
+    expect(after?.version).not.toBe(before?.version);
+    expect(await approveCategory(db, { ...input, version: before?.version ?? "" })).toEqual({
+      ok: false,
+      reason: "stale",
+    });
+    expect(await approveCategory(db, { ...input, version: after?.version ?? "" })).toEqual({
+      ok: true,
+    });
   });
 
   it("returns null for an unknown ID", async () => {

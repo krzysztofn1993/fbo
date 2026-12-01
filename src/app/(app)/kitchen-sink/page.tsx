@@ -26,7 +26,9 @@ import {
   TransactionDetailsSkeleton,
   TransactionDetailsView,
 } from "@/components/transactions/transaction-details";
+import { TransactionFiltersView } from "@/components/transactions/transaction-filters";
 import {
+  NoMatchingTransactions,
   NoTransactions,
   TransactionList,
   TransactionListSkeleton,
@@ -36,11 +38,13 @@ import { Card, CardContent } from "@/components/ui/card";
 import type { AccountListItem, RootCategoryNode } from "@/lib/catalog/queries";
 import { AccountIdSchema, CategoryIdSchema, TransactionIdSchema } from "@/lib/ids";
 import { emptyMonthTotals, type MonthTotals } from "@/lib/reporting/month-totals";
+import type { TransactionFilters } from "@/lib/transactions/filters";
 import type { TransactionListItem } from "@/lib/transactions/queries";
 
 import {
   sampleApprovedTransactionDetails,
   sampleBareTransactionDetails,
+  sampleManualTransactionDetails,
   sampleTransactionDetails,
 } from "./transaction-details-samples";
 
@@ -185,6 +189,39 @@ const sampleTree: RootCategoryNode[] = [
   },
 ];
 
+// Made-up filters: several set, one of them behind "more filters", and the
+// "needs review" state.
+const sampleFilters: TransactionFilters = {
+  q: "sprawdzenia",
+  from: "2026-03-01",
+  to: "2026-03-31",
+  category: categoryId(2),
+  direction: "expense",
+  scope: "personal",
+  state: "needs_review",
+};
+
+// Made-up filters that no transaction matches.
+const sampleNoMatchFilters: TransactionFilters = {
+  account: accountId(4),
+  duplicates: true,
+};
+
+/** The list page below its header: the filters, then the list or its empty state. */
+function FilteredList({ filters, children }: { filters: TransactionFilters; children: ReactNode }) {
+  return (
+    <div className="flex flex-col gap-4">
+      <TransactionFiltersView
+        filters={filters}
+        accounts={sampleAccounts}
+        categories={sampleTree}
+        currencies={sampleCurrencies}
+      />
+      {children}
+    </div>
+  );
+}
+
 export default function KitchenSinkPage() {
   return (
     <>
@@ -249,7 +286,7 @@ export default function KitchenSinkPage() {
           view="all"
           currencies={sampleCurrencies}
           totals={sampleMonthTotals}
-          duplicatePairs={1}
+          duplicateTransactions={2}
         />
       </Section>
 
@@ -260,7 +297,7 @@ export default function KitchenSinkPage() {
           view="business"
           currencies={sampleCurrencies}
           totals={emptyMonthTotals("business", "2026-04", "EUR")}
-          duplicatePairs={0}
+          duplicateTransactions={0}
         />
       </Section>
 
@@ -273,11 +310,39 @@ export default function KitchenSinkPage() {
       </Section>
 
       <Section title="Lista transakcji">
-        <TransactionList items={sampleItems} total={54} page={1} pageCount={2} />
+        <FilteredList filters={{}}>
+          <TransactionList items={sampleItems} total={54} page={1} pageCount={2} filters={{}} />
+        </FilteredList>
+      </Section>
+
+      <Section title="Lista transakcji — filtry">
+        <FilteredList filters={sampleFilters}>
+          <TransactionList
+            items={sampleItems.slice(1, 2)}
+            total={1}
+            page={1}
+            pageCount={1}
+            filters={sampleFilters}
+          />
+        </FilteredList>
       </Section>
 
       <Section title="Lista transakcji — ostatnia strona">
-        <TransactionList items={sampleItems.slice(0, 1)} total={51} page={2} pageCount={2} />
+        <FilteredList filters={{}}>
+          <TransactionList
+            items={sampleItems.slice(0, 1)}
+            total={51}
+            page={2}
+            pageCount={2}
+            filters={{}}
+          />
+        </FilteredList>
+      </Section>
+
+      <Section title="Lista transakcji — brak wyników filtrów">
+        <FilteredList filters={sampleNoMatchFilters}>
+          <NoMatchingTransactions />
+        </FilteredList>
       </Section>
 
       <Section title="Pusta lista">
@@ -327,11 +392,15 @@ export default function KitchenSinkPage() {
       </Section>
 
       <Section title="Szczegóły transakcji">
-        <TransactionDetailsView transaction={sampleTransactionDetails} />
+        <TransactionDetailsView transaction={sampleTransactionDetails} sourceTraceOpen />
       </Section>
 
       <Section title="Szczegóły transakcji — zatwierdzona">
-        <TransactionDetailsView transaction={sampleApprovedTransactionDetails} />
+        <TransactionDetailsView transaction={sampleApprovedTransactionDetails} sourceTraceOpen />
+      </Section>
+
+      <Section title="Szczegóły transakcji — wpisana ręcznie, ślad bez pól">
+        <TransactionDetailsView transaction={sampleManualTransactionDetails} sourceTraceOpen />
       </Section>
 
       <Section title="Szczegóły transakcji — bez części">

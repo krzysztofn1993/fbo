@@ -114,8 +114,12 @@ npm run db:migrate     # apply the migrations the database does not have yet
 
 `npm run db:migrate` applies the SQL migrations from `drizzle/` in order and
 skips those already applied, so running it again changes nothing. Run it after
-every update that brings new migrations. The data lives in a named Docker
-volume: `docker compose down` keeps it, `docker compose down -v` deletes it.
+every update that brings new migrations. One migration creates the `unaccent`
+extension, which the description search uses to match without diacritics. It
+is a trusted extension, so the database user needs no superuser rights, only
+the `CREATE` privilege on the database, which its owner has. The data lives in
+a named Docker volume: `docker compose down` keeps it, `docker compose down -v`
+deletes it.
 The Compose project is always called `fbo-dev`, whatever the directory is
 named; `COMPOSE_PROJECT_NAME` or `docker compose -p <name>` still override it,
 for example to give parallel worktrees separate stacks; only one of them can

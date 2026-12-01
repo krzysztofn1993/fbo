@@ -4,11 +4,11 @@ import type { Page } from "@playwright/test";
 import { password, username } from "./fixtures/test-account";
 
 // The visual gate of the UI contract: the kitchen sink (every component and
-// state of the views on the theme, made-up data), the transaction list, the
-// month overview, the accounts and the category tree with the E2E data, on a
-// desktop and on a phone, plus hover and keyboard focus (on the category tree
-// with a folded group), and at the narrowest tablet width (next to the
-// sidebar) the month overview and the parts table of the details. The
+// state of the views on the theme, made-up data), the transaction list (also
+// filtered), the month overview, the accounts and the category tree with the
+// E2E data, on a desktop and on a phone, plus hover and keyboard focus (on the
+// category tree with a folded group), and at the narrowest tablet width (next
+// to the sidebar) the month overview and the parts table of the details. The
 // full-page captures longer than the screen (desktop and tablet) also show the
 // sidebar background down to the bottom of the page.
 // Update a baseline (`npx playwright test e2e/visual.spec.ts
@@ -81,6 +81,19 @@ for (const [name, viewport] of [
       await expect(page).toHaveScreenshot(`transactions-${name}.png`, { fullPage: true });
     });
 
+    // A chosen state and a filter behind "more filters", which therefore starts open.
+    test("the transaction list with filters", async ({ page }) => {
+      await signIn(page);
+      await page.goto("/transactions?state=needs_review&scope=all");
+      await settled(page, "Transakcje", "Transakcje");
+      await expect(page.getByText("Liczba transakcji: 1")).toBeVisible();
+      await expect(page.getByRole("button", { name: "Więcej filtrów" })).toHaveAttribute(
+        "aria-expanded",
+        "true",
+      );
+      await expect(page).toHaveScreenshot(`transactions-filtered-${name}.png`, { fullPage: true });
+    });
+
     test("the sign-in page", async ({ page }) => {
       await page.goto("/login");
       await expect(page.getByRole("heading", { level: 1, name: "Logowanie" })).toBeVisible();
@@ -113,7 +126,7 @@ for (const [name, viewport] of [
       // A fixed month: the default one follows the clock.
       await page.goto("/?month=2026-03&currency=PLN&scope=all");
       await settled(page, "Pulpit miesiąca", "Pulpit");
-      await expect(page.getByText("Pary możliwych duplikatów: 1")).toBeVisible();
+      await expect(page.getByText("Transakcje z możliwym duplikatem: 2")).toBeVisible();
       await expect(page).toHaveScreenshot(`month-overview-${name}.png`, { fullPage: true });
     });
 
@@ -202,7 +215,7 @@ test.describe("tablet", () => {
     await signIn(page);
     await page.goto("/?month=2026-03&currency=PLN&scope=all");
     await settled(page, "Pulpit miesiąca", "Pulpit");
-    await expect(page.getByText("Pary możliwych duplikatów: 1")).toBeVisible();
+    await expect(page.getByText("Transakcje z możliwym duplikatem: 2")).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBeGreaterThan(
       TABLET.height,
     );

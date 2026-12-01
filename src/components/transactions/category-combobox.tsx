@@ -17,34 +17,58 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { type CategoryOption, matchesSearch } from "@/lib/catalog/category-options";
 import type { CategoryId } from "@/lib/ids";
 
-const ALL = "all";
-const ALL_LABEL = "Wszystkie kategorie";
+// The value of the empty choice in the list; the form sends it as "".
+const EMPTY = "all";
 
-type CategoryComboboxProps = {
-  name: "category";
+type CategoryComboboxProps<Option extends CategoryOption> = {
+  /** The name of the hidden form field. */
+  name: string;
   /** The visible label of the field. */
   label: string;
   /** In the order of the tree, subcategories as "Root / Subcategory". */
-  options: readonly CategoryOption[];
+  options: readonly Option[];
   defaultValue?: CategoryId;
+  /** What the field shows without a category: "all categories" in a filter. */
+  emptyLabel: string;
+  /**
+   * Whether the empty choice is in the list, as "all categories" in a filter.
+   * Without it, the empty choice is only where the field starts.
+   */
+  emptyChoosable?: boolean;
+  /** Marks the field invalid; `describedBy` names the element that says why. */
+  invalid?: boolean;
+  describedBy?: string;
+  /** Called with the chosen option, or undefined for the empty choice. */
+  onValueChange?: (option: Option | undefined) => void;
 };
 
 /**
  * A category field with a search: typing a fragment narrows the list to the
  * categories that contain it anywhere, without case or Polish diacritics
  * (`matchesSearch`, not the fuzzy match of the command menu). The choice goes
- * with the form in a hidden field; "all categories" sends it empty.
+ * with the form in a hidden field; the empty choice sends it empty.
  */
-export function CategoryCombobox({ name, label, options, defaultValue }: CategoryComboboxProps) {
+export function CategoryCombobox<Option extends CategoryOption>({
+  name,
+  label,
+  options,
+  defaultValue,
+  emptyLabel,
+  emptyChoosable = true,
+  invalid = false,
+  describedBy,
+  onValueChange,
+}: CategoryComboboxProps<Option>) {
   const id = useId();
   const [open, setOpen] = useState(false);
   const [value, setValue] = useState<CategoryId | undefined>(defaultValue);
   const [search, setSearch] = useState("");
 
-  const selectedLabel = options.find((option) => option.id === value)?.label ?? ALL_LABEL;
-  const shown = [{ id: ALL, label: ALL_LABEL }, ...options].filter((option) =>
-    matchesSearch(option.label, search),
-  );
+  const selectedLabel = options.find((option) => option.id === value)?.label ?? emptyLabel;
+  const choices: readonly { id: string; label: string }[] = emptyChoosable
+    ? [{ id: EMPTY, label: emptyLabel }, ...options]
+    : options;
+  const shown = choices.filter((option) => matchesSearch(option.label, search));
 
   function changeOpen(next: boolean) {
     setOpen(next);
@@ -54,7 +78,9 @@ export function CategoryCombobox({ name, label, options, defaultValue }: Categor
   }
 
   function select(option: string) {
-    setValue(options.find((candidate) => candidate.id === option)?.id);
+    const chosen = options.find((candidate) => candidate.id === option);
+    setValue(chosen?.id);
+    onValueChange?.(chosen);
     changeOpen(false);
   }
 
@@ -73,6 +99,8 @@ export function CategoryCombobox({ name, label, options, defaultValue }: Categor
             role="combobox"
             aria-expanded={open}
             aria-labelledby={`${id}-label ${id}-value`}
+            aria-invalid={invalid || undefined}
+            aria-describedby={describedBy}
             className="w-full justify-between border-input px-3 text-base font-normal md:text-sm dark:bg-input/30"
           >
             <span id={`${id}-value`} className="min-w-0 truncate">
@@ -83,7 +111,11 @@ export function CategoryCombobox({ name, label, options, defaultValue }: Categor
         </PopoverTrigger>
         <PopoverContent align="start" className="w-72 p-0">
           {/* The label names the search field; the list is named on its own. */}
-          <Command shouldFilter={false} defaultValue={value ?? ALL} label="Szukaj kategorii">
+          <Command
+            shouldFilter={false}
+            defaultValue={value ?? (emptyChoosable ? EMPTY : undefined)}
+            label="Szukaj kategorii"
+          >
             <CommandInput value={search} onValueChange={setSearch} placeholder="Fragment nazwy" />
             <CommandList label="Kategorie">
               <CommandEmpty>Nie ma takiej kategorii.</CommandEmpty>
@@ -92,7 +124,7 @@ export function CategoryCombobox({ name, label, options, defaultValue }: Categor
                   <CommandItem
                     key={option.id}
                     value={option.id}
-                    data-checked={option.id === (value ?? ALL)}
+                    data-checked={option.id === (value ?? EMPTY)}
                     onSelect={select}
                     className="fbo-label"
                   >

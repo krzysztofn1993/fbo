@@ -22,6 +22,7 @@ import { MonthOverviewSkeleton, MonthOverviewView } from "@/components/month-ove
 import { NoAccounts } from "@/components/no-accounts";
 import { PageError } from "@/components/page-error";
 import { PossibleDuplicateBadge, StateBadge } from "@/components/transactions/badges";
+import { ClassificationFormPreview } from "@/components/transactions/classification-form";
 import {
   TransactionDetailsSkeleton,
   TransactionDetailsView,
@@ -38,14 +39,19 @@ import { Card, CardContent } from "@/components/ui/card";
 import type { AccountListItem, RootCategoryNode } from "@/lib/catalog/queries";
 import { AccountIdSchema, CategoryIdSchema, TransactionIdSchema } from "@/lib/ids";
 import { emptyMonthTotals, type MonthTotals } from "@/lib/reporting/month-totals";
+import { approvalErrorState, approvalSavedState } from "@/lib/transactions/approval-action-state";
 import type { TransactionFilters } from "@/lib/transactions/filters";
 import type { TransactionListItem } from "@/lib/transactions/queries";
 
 import {
+  sampleApprovalOptions,
   sampleApprovedTransactionDetails,
   sampleBareTransactionDetails,
+  sampleLabeledClassification,
   sampleManualTransactionDetails,
+  sampleNeedsReviewClassification,
   sampleTransactionDetails,
+  sampleUnapprovableSplitClassification,
 } from "./transaction-details-samples";
 
 export const metadata: Metadata = { title: "Stany komponentów — FBO" };
@@ -206,6 +212,17 @@ const sampleNoMatchFilters: TransactionFilters = {
   account: accountId(4),
   duplicates: true,
 };
+
+/** The approval form alone, in a card like the parts card it belongs to. */
+function ClassificationSample(props: Parameters<typeof ClassificationFormPreview>[0]) {
+  return (
+    <Card>
+      <CardContent>
+        <ClassificationFormPreview {...props} />
+      </CardContent>
+    </Card>
+  );
+}
 
 /** The list page below its header: the filters, then the list or its empty state. */
 function FilteredList({ filters, children }: { filters: TransactionFilters; children: ReactNode }) {
@@ -392,19 +409,104 @@ export default function KitchenSinkPage() {
       </Section>
 
       <Section title="Szczegóły transakcji">
-        <TransactionDetailsView transaction={sampleTransactionDetails} sourceTraceOpen />
+        <TransactionDetailsView
+          transaction={sampleTransactionDetails}
+          sourceTraceOpen
+          classification={
+            <ClassificationFormPreview
+              transaction={sampleTransactionDetails}
+              options={sampleApprovalOptions}
+            />
+          }
+        />
       </Section>
 
       <Section title="Szczegóły transakcji — zatwierdzona">
-        <TransactionDetailsView transaction={sampleApprovedTransactionDetails} sourceTraceOpen />
+        <TransactionDetailsView
+          transaction={sampleApprovedTransactionDetails}
+          sourceTraceOpen
+          classification={
+            <ClassificationFormPreview
+              transaction={sampleApprovedTransactionDetails}
+              options={sampleApprovalOptions}
+            />
+          }
+        />
       </Section>
 
       <Section title="Szczegóły transakcji — wpisana ręcznie, ślad bez pól">
-        <TransactionDetailsView transaction={sampleManualTransactionDetails} sourceTraceOpen />
+        <TransactionDetailsView
+          transaction={sampleManualTransactionDetails}
+          sourceTraceOpen
+          classification={
+            <ClassificationFormPreview
+              transaction={sampleManualTransactionDetails}
+              options={sampleApprovalOptions}
+            />
+          }
+        />
       </Section>
 
       <Section title="Szczegóły transakcji — bez części">
-        <TransactionDetailsView transaction={sampleBareTransactionDetails} />
+        <TransactionDetailsView
+          transaction={sampleBareTransactionDetails}
+          classification={
+            <ClassificationFormPreview
+              transaction={sampleBareTransactionDetails}
+              options={sampleApprovalOptions}
+            />
+          }
+        />
+      </Section>
+
+      <Section title="Zatwierdzanie — do przeglądu, jedna część">
+        <ClassificationSample
+          transaction={sampleNeedsReviewClassification}
+          options={sampleApprovalOptions}
+        />
+      </Section>
+
+      <Section title="Zatwierdzanie — kategoria z etykietami, brak etykiety">
+        <ClassificationSample
+          transaction={sampleLabeledClassification}
+          options={sampleApprovalOptions}
+          kind="approve-category"
+          state={approvalErrorState("approve-category", "label-required", "")}
+        />
+      </Section>
+
+      <Section title="Zatwierdzanie — transakcja zmieniła się w międzyczasie">
+        <ClassificationSample
+          transaction={sampleNeedsReviewClassification}
+          options={sampleApprovalOptions}
+          kind="approve-parts"
+          state={approvalErrorState("approve-parts", "stale")}
+        />
+      </Section>
+
+      <Section title="Zatwierdzanie — zapisano">
+        <ClassificationSample
+          transaction={sampleApprovedTransactionDetails}
+          options={sampleApprovalOptions}
+          kind="approve-parts"
+          state={approvalSavedState()}
+        />
+      </Section>
+
+      <Section title="Zatwierdzanie — wysyłanie">
+        <ClassificationSample
+          transaction={sampleNeedsReviewClassification}
+          options={sampleApprovalOptions}
+          kind="approve-parts"
+          pending
+        />
+      </Section>
+
+      <Section title="Zatwierdzanie — podział, którego nie można zatwierdzić">
+        <ClassificationSample
+          transaction={sampleUnapprovableSplitClassification}
+          options={sampleApprovalOptions}
+        />
       </Section>
 
       <Section title="Ładowanie szczegółów">

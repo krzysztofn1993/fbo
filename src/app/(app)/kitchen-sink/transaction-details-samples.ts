@@ -4,8 +4,17 @@
 // bank sync), one approved with the trace of a spreadsheet row (a long file
 // name and raw value), one entered by hand in the old version (a trace with no
 // fields), and one with nothing (no parts, description, operation date or
-// source trace), in another currency.
+// source trace), in another currency. Then the categories their parts can be
+// approved in, and three transactions for the approval form alone: one part
+// waiting for review, one in a labeled category, and a split that does not sum
+// to its amount.
 
+import type { ClassificationTransaction } from "@/components/transactions/classification-form";
+import {
+  type CategoryApprovalOption,
+  categoryApprovalOptions,
+} from "@/lib/catalog/category-options";
+import type { RootCategoryNode } from "@/lib/catalog/queries";
 import { CategoryIdSchema, TransactionIdSchema, TransactionPartIdSchema } from "@/lib/ids";
 import type { TransactionDetails } from "@/lib/transactions/queries";
 
@@ -207,4 +216,106 @@ export const sampleBareTransactionDetails: TransactionDetails = {
   possibleDuplicates: [],
   hasPossibleDuplicate: false,
   version: "1774000000000000",
+};
+
+// The categories of the parts above, plus a labeled one, as a tree: the roots
+// with subcategories cannot take a part, so they are no option.
+const sampleApprovalTree: RootCategoryNode[] = [
+  {
+    id: categoryId(10),
+    name: "Ubezpieczenia i zabezpieczenia długoterminowe",
+    kind: "expense",
+    type: "standard",
+    children: [
+      {
+        id: categoryId(1),
+        name: "Ubezpieczenie odpowiedzialności cywilnej",
+        kind: "expense",
+        type: "standard",
+      },
+    ],
+  },
+  { id: categoryId(2), name: "Kategoria A", kind: "expense", type: "standard", children: [] },
+  { id: categoryId(5), name: "Kategoria B", kind: "mixed", type: "labeled", children: [] },
+  {
+    id: categoryId(11),
+    name: "Kategoria C",
+    kind: "expense",
+    type: "standard",
+    children: [{ id: categoryId(3), name: "Podkategoria 3", kind: "expense", type: "standard" }],
+  },
+  { id: categoryId(4), name: "Kategoria D", kind: "mixed", type: "standard", children: [] },
+];
+
+export const sampleApprovalOptions: CategoryApprovalOption[] =
+  categoryApprovalOptions(sampleApprovalTree);
+
+/** One part waiting for review, its amount the whole amount. */
+export const sampleNeedsReviewClassification: ClassificationTransaction = {
+  id: transactionId(7),
+  state: "needs_review",
+  amountMinor: -4500n,
+  version: "1775000000000000",
+  parts: [
+    {
+      categoryId: categoryId(3),
+      categoryType: "standard",
+      categorySelectable: true,
+      categoryName: "Podkategoria 3",
+      parentCategoryName: "Kategoria C",
+      label: null,
+      amountMinor: -4500n,
+      approved: false,
+    },
+  ],
+};
+
+/** One part waiting for review in a labeled category. */
+export const sampleLabeledClassification: ClassificationTransaction = {
+  id: transactionId(8),
+  state: "needs_review",
+  amountMinor: -12000n,
+  version: "1776000000000000",
+  parts: [
+    {
+      categoryId: categoryId(5),
+      categoryType: "labeled",
+      categorySelectable: true,
+      categoryName: "Kategoria B",
+      parentCategoryName: null,
+      label: "etykieta 1",
+      amountMinor: -12000n,
+      approved: false,
+    },
+  ],
+};
+
+/** A split whose parts do not sum to the amount: nothing to approve here. */
+export const sampleUnapprovableSplitClassification: ClassificationTransaction = {
+  id: transactionId(9),
+  state: "needs_review",
+  amountMinor: -10000n,
+  version: "1777000000000000",
+  parts: [
+    {
+      categoryId: categoryId(2),
+      categoryType: "standard",
+      categorySelectable: true,
+      categoryName: "Kategoria A",
+      parentCategoryName: null,
+      label: null,
+      amountMinor: -6000n,
+      approved: false,
+    },
+    {
+      categoryId: categoryId(4),
+      categoryType: "standard",
+      categorySelectable: true,
+      categoryName: "Kategoria D",
+      parentCategoryName: null,
+      label: null,
+      amountMinor: -3000n,
+      approved: false,
+    },
+  ],
 };

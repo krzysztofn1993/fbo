@@ -370,3 +370,32 @@ test("an approval from a tab that shows an older state is refused", async ({ pag
   );
   await second.close();
 });
+
+test("an approval sent after signing out leads to the sign-in page and changes nothing", async ({
+  page,
+}) => {
+  await addPartToReview("Podkategoria 1");
+  await signIn(page);
+  // A second tab of the same browser shows the transaction to review.
+  const second = await page.context().newPage();
+  await second.goto(`/transactions/${insertedId()}`);
+  await expect(approveButton(second)).toBeVisible();
+
+  // The first tab signs out, which ends the session of the whole browser.
+  await page.getByRole("button", { name: "Wyloguj" }).click();
+  await expect(page).toHaveURL("/login");
+
+  // The second tab still shows the form and sends it without a session.
+  await approveButton(second).click();
+  await expect(second).toHaveURL("/login");
+  await expect(second.getByRole("heading", { level: 1, name: "Logowanie" })).toBeVisible();
+  await expect(second.getByText("Coś poszło nie tak")).toHaveCount(0);
+
+  // The part is still waiting for review.
+  const parts = await database()
+    .select({ approved: transactionParts.approved })
+    .from(transactionParts)
+    .where(eq(transactionParts.transactionId, insertedId()));
+  expect(parts).toEqual([{ approved: false }]);
+  await second.close();
+});

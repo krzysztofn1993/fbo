@@ -3,9 +3,10 @@
 // on wide screens, labelled rows on a phone) and the transactions it may
 // duplicate.
 // Takes the data as props and reads nothing, so the kitchen sink can show it
-// with made-up data. Approval (S-05) and split editing (S-06) belong to the
-// parts card: a `CardAction` in its header that opens their form, or a form
-// section inside that card, not a new page. The summary has no header for them.
+// with made-up data. The parts card holds the approval of the classification
+// (S-05) in a slot below the parts, filled by the page with the form and by
+// the kitchen sink with its preview; split editing (S-06) belongs to that card
+// too, not to a new page. The summary has no header for them.
 
 import { ChevronDown, ChevronRight, ChevronUp, ListTree } from "lucide-react";
 import Link from "next/link";
@@ -43,6 +44,7 @@ import {
   sourceTraceFieldNames,
 } from "@/i18n/pl";
 import { dayInWarsaw } from "@/lib/dates/day";
+import { transactionDetailsHref, type TransactionFilters } from "@/lib/transactions/filters";
 import type {
   PartCategory,
   PossibleDuplicate,
@@ -303,14 +305,22 @@ function PartRows({ parts, currency }: { parts: readonly TransactionPartDetails[
   );
 }
 
-function Parts({ transaction }: { transaction: TransactionDetails }) {
+function Parts({
+  transaction,
+  classification,
+}: {
+  transaction: TransactionDetails;
+  classification: ReactNode;
+}) {
   const { parts, currency } = transaction;
   const headingId = useId();
+  const hasSlot = classification !== undefined && classification !== null;
+  // The parts reach the bottom of the card unless the slot follows them.
   return (
     <Card
       role="region"
       aria-labelledby={headingId}
-      className={cn(parts.length > 0 && "pb-0")}
+      className={cn(parts.length > 0 && !hasSlot && "pb-0")}
     >
       <CardHeader>
         <CardTitle>
@@ -335,17 +345,32 @@ function Parts({ transaction }: { transaction: TransactionDetails }) {
           <PartRows parts={parts} currency={currency} />
         </>
       )}
+      {/* Outside the branch above, in the same place with and without parts: the
+          first part written must not mount the approval form anew, which would
+          lose its message. */}
+      {hasSlot && (
+        <>
+          <Separator />
+          <CardContent>{classification}</CardContent>
+        </>
+      )}
     </Card>
   );
 }
 
-function Duplicate({ other }: { other: PossibleDuplicate }) {
+function Duplicate({
+  other,
+  returnFilters,
+}: {
+  other: PossibleDuplicate;
+  returnFilters: TransactionFilters;
+}) {
   return (
     <li className="relative flex items-center gap-4 px-5 py-4 hover:bg-muted/50">
       <div className="flex min-w-0 flex-1 flex-col gap-1.5">
         {/* Stretched over the row, so the whole row is one target. */}
         <Link
-          href={`/transactions/${other.id}`}
+          href={transactionDetailsHref(other.id, returnFilters)}
           className="fbo-label w-fit font-medium text-foreground underline-offset-4 after:absolute after:inset-0 hover:text-primary hover:underline"
         >
           {other.description ?? "Bez opisu"}
@@ -362,7 +387,13 @@ function Duplicate({ other }: { other: PossibleDuplicate }) {
   );
 }
 
-function Duplicates({ duplicates }: { duplicates: readonly PossibleDuplicate[] }) {
+function Duplicates({
+  duplicates,
+  returnFilters,
+}: {
+  duplicates: readonly PossibleDuplicate[];
+  returnFilters: TransactionFilters;
+}) {
   const headingId = useId();
   return (
     <Card role="region" aria-labelledby={headingId} className="pb-0">
@@ -378,7 +409,7 @@ function Duplicates({ duplicates }: { duplicates: readonly PossibleDuplicate[] }
       </CardHeader>
       <ul className="divide-y border-t">
         {duplicates.map((other) => (
-          <Duplicate key={other.id} other={other} />
+          <Duplicate key={other.id} other={other} returnFilters={returnFilters} />
         ))}
       </ul>
     </Card>
@@ -388,17 +419,27 @@ function Duplicates({ duplicates }: { duplicates: readonly PossibleDuplicate[] }
 export function TransactionDetailsView({
   transaction,
   sourceTraceOpen = false,
+  classification,
+  returnFilters = {},
 }: {
   transaction: TransactionDetails;
   /** Whether the source trace starts unfolded; folded by default. */
   sourceTraceOpen?: boolean;
+  /** The approval of the classification, below the parts in their card. */
+  classification?: ReactNode;
+  /**
+   * The filters of the list the transaction was opened from. The links to its
+   * possible duplicates carry them, without the page (a duplicate may be on
+   * another one), so their pages still lead back to that list.
+   */
+  returnFilters?: TransactionFilters;
 }) {
   return (
     <div className="flex flex-col gap-6">
       <Summary transaction={transaction} sourceTraceOpen={sourceTraceOpen} />
-      <Parts transaction={transaction} />
+      <Parts transaction={transaction} classification={classification} />
       {transaction.possibleDuplicates.length > 0 && (
-        <Duplicates duplicates={transaction.possibleDuplicates} />
+        <Duplicates duplicates={transaction.possibleDuplicates} returnFilters={returnFilters} />
       )}
     </div>
   );

@@ -4,15 +4,26 @@
 // bank sync), one approved with the trace of a spreadsheet row (a long file
 // name and raw value), one entered by hand in the old version (a trace with no
 // fields), and one with nothing (no parts, description, operation date or
-// source trace), in another currency.
+// source trace), in another currency. Then the categories their parts can be
+// approved in, and three transactions for the approval form alone: one part
+// waiting for review, one in a labeled category, and a split that does not sum
+// to its amount.
 
-import { TransactionIdSchema, TransactionPartIdSchema } from "@/lib/ids";
+import type { ClassificationTransaction } from "@/components/transactions/classification-form";
+import {
+  type CategoryApprovalOption,
+  categoryApprovalOptions,
+} from "@/lib/catalog/category-options";
+import type { RootCategoryNode } from "@/lib/catalog/queries";
+import { CategoryIdSchema, TransactionIdSchema, TransactionPartIdSchema } from "@/lib/ids";
 import type { TransactionDetails } from "@/lib/transactions/queries";
 
 const transactionId = (n: number) =>
   TransactionIdSchema.parse(`01900000-0000-7000-8000-0000000001${String(n).padStart(2, "0")}`);
 const partId = (n: number) =>
   TransactionPartIdSchema.parse(`01900000-0000-7000-8000-0000000002${String(n).padStart(2, "0")}`);
+const categoryId = (n: number) =>
+  CategoryIdSchema.parse(`01900000-0000-7000-8000-0000000003${String(n).padStart(2, "0")}`);
 
 export const sampleTransactionDetails: TransactionDetails = {
   id: transactionId(1),
@@ -42,6 +53,9 @@ export const sampleTransactionDetails: TransactionDetails = {
   parts: [
     {
       id: partId(1),
+      categoryId: categoryId(1),
+      categoryType: "standard",
+      categorySelectable: true,
       categoryName: "Ubezpieczenie odpowiedzialności cywilnej",
       parentCategoryName: "Ubezpieczenia i zabezpieczenia długoterminowe",
       amountMinor: -150000n,
@@ -51,6 +65,9 @@ export const sampleTransactionDetails: TransactionDetails = {
     },
     {
       id: partId(2),
+      categoryId: categoryId(2),
+      categoryType: "standard",
+      categorySelectable: true,
       categoryName: "Kategoria A",
       parentCategoryName: null,
       amountMinor: -80000n,
@@ -60,6 +77,9 @@ export const sampleTransactionDetails: TransactionDetails = {
     },
     {
       id: partId(3),
+      categoryId: categoryId(3),
+      categoryType: "standard",
+      categorySelectable: true,
       categoryName: "Podkategoria 3",
       parentCategoryName: "Kategoria C",
       amountMinor: -20000n,
@@ -87,6 +107,7 @@ export const sampleTransactionDetails: TransactionDetails = {
     },
   ],
   hasPossibleDuplicate: true,
+  version: "1771000000000000",
 };
 
 export const sampleApprovedTransactionDetails: TransactionDetails = {
@@ -118,6 +139,9 @@ export const sampleApprovedTransactionDetails: TransactionDetails = {
   parts: [
     {
       id: partId(4),
+      categoryId: categoryId(4),
+      categoryType: "standard",
+      categorySelectable: true,
       categoryName: "Kategoria D",
       parentCategoryName: null,
       amountMinor: 900000n,
@@ -128,6 +152,7 @@ export const sampleApprovedTransactionDetails: TransactionDetails = {
   ],
   possibleDuplicates: [],
   hasPossibleDuplicate: false,
+  version: "1772000000000000",
 };
 
 export const sampleManualTransactionDetails: TransactionDetails = {
@@ -158,6 +183,9 @@ export const sampleManualTransactionDetails: TransactionDetails = {
   parts: [
     {
       id: partId(5),
+      categoryId: categoryId(4),
+      categoryType: "standard",
+      categorySelectable: true,
       categoryName: "Kategoria D",
       parentCategoryName: null,
       amountMinor: -3500n,
@@ -168,6 +196,7 @@ export const sampleManualTransactionDetails: TransactionDetails = {
   ],
   possibleDuplicates: [],
   hasPossibleDuplicate: false,
+  version: "1773000000000000",
 };
 
 export const sampleBareTransactionDetails: TransactionDetails = {
@@ -186,4 +215,121 @@ export const sampleBareTransactionDetails: TransactionDetails = {
   parts: [],
   possibleDuplicates: [],
   hasPossibleDuplicate: false,
+  version: "1774000000000000",
+};
+
+// The categories of the parts above, plus a labeled one, as a tree: the roots
+// with subcategories cannot take a part, so they are no option.
+const sampleApprovalTree: RootCategoryNode[] = [
+  {
+    id: categoryId(10),
+    name: "Ubezpieczenia i zabezpieczenia długoterminowe",
+    kind: "expense",
+    type: "standard",
+    children: [
+      {
+        id: categoryId(1),
+        name: "Ubezpieczenie odpowiedzialności cywilnej",
+        kind: "expense",
+        type: "standard",
+      },
+    ],
+  },
+  { id: categoryId(2), name: "Kategoria A", kind: "expense", type: "standard", children: [] },
+  { id: categoryId(5), name: "Kategoria B", kind: "mixed", type: "labeled", children: [] },
+  {
+    id: categoryId(11),
+    name: "Kategoria C",
+    kind: "expense",
+    type: "standard",
+    children: [{ id: categoryId(3), name: "Podkategoria 3", kind: "expense", type: "standard" }],
+  },
+  { id: categoryId(4), name: "Kategoria D", kind: "mixed", type: "standard", children: [] },
+];
+
+export const sampleApprovalOptions: CategoryApprovalOption[] =
+  categoryApprovalOptions(sampleApprovalTree);
+
+/** One part waiting for review, its amount the whole amount. */
+export const sampleNeedsReviewClassification: ClassificationTransaction = {
+  id: transactionId(7),
+  state: "needs_review",
+  amountMinor: -4500n,
+  version: "1775000000000000",
+  parts: [
+    {
+      categoryId: categoryId(3),
+      categoryType: "standard",
+      categorySelectable: true,
+      categoryName: "Podkategoria 3",
+      parentCategoryName: "Kategoria C",
+      label: null,
+      amountMinor: -4500n,
+      approved: false,
+    },
+  ],
+};
+
+/** One part waiting for review in a labeled category. */
+export const sampleLabeledClassification: ClassificationTransaction = {
+  id: transactionId(8),
+  state: "needs_review",
+  amountMinor: -12000n,
+  version: "1776000000000000",
+  parts: [
+    {
+      categoryId: categoryId(5),
+      categoryType: "labeled",
+      categorySelectable: true,
+      categoryName: "Kategoria B",
+      parentCategoryName: null,
+      label: "etykieta 1",
+      amountMinor: -12000n,
+      approved: false,
+    },
+  ],
+};
+
+/**
+ * One part waiting for review in a labeled category, its label from the old
+ * version longer than a label may be: no "Approve", a word on why.
+ */
+export const sampleLongLabelClassification: ClassificationTransaction = {
+  ...sampleLabeledClassification,
+  id: transactionId(10),
+  version: "1776500000000000",
+  parts: sampleLabeledClassification.parts.map((part) => ({
+    ...part,
+    label: "bardzo długa etykieta ze starej wersji ".repeat(6).trim(),
+  })),
+};
+
+/** A split whose parts do not sum to the amount: nothing to approve here. */
+export const sampleUnapprovableSplitClassification: ClassificationTransaction = {
+  id: transactionId(9),
+  state: "needs_review",
+  amountMinor: -10000n,
+  version: "1777000000000000",
+  parts: [
+    {
+      categoryId: categoryId(2),
+      categoryType: "standard",
+      categorySelectable: true,
+      categoryName: "Kategoria A",
+      parentCategoryName: null,
+      label: null,
+      amountMinor: -6000n,
+      approved: false,
+    },
+    {
+      categoryId: categoryId(4),
+      categoryType: "standard",
+      categorySelectable: true,
+      categoryName: "Kategoria D",
+      parentCategoryName: null,
+      label: null,
+      amountMinor: -3000n,
+      approved: false,
+    },
+  ],
 };

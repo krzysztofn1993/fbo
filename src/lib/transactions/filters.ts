@@ -1,7 +1,9 @@
 // The filters of the transaction list in one place: their type, how they are
 // read from the query string, and the canonical address of a filtered list.
 // Every link to the list (pages, state buttons, the month overview) is built
-// by `transactionsHref`, so the same filters always give the same address.
+// by `transactionsHref`, so the same filters always give the same address. A
+// transaction opened from the list carries the same query in its address
+// (`transactionDetailsHref`), so its page can link back to that list.
 //
 // Each parameter is one value: a repeated key (an array), an empty or a
 // malformed value is no filter. Imports only packages and relative `.ts`
@@ -10,7 +12,13 @@
 import { z } from "zod";
 
 import { reportingClass } from "../db/schema.ts";
-import { type AccountId, AccountIdSchema, type CategoryId, CategoryIdSchema } from "../ids.ts";
+import {
+  type AccountId,
+  AccountIdSchema,
+  type CategoryId,
+  CategoryIdSchema,
+  type TransactionId,
+} from "../ids.ts";
 import { MonthSchema } from "../reporting/month.ts";
 import { REPORTING_VIEWS, type ReportingView } from "../reporting/month-totals.ts";
 import { CLASSIFICATION_STATES, type ClassificationState } from "./classification-state.ts";
@@ -103,16 +111,31 @@ export function parseTransactionFilters(params: SearchParamValues): TransactionF
   ) as TransactionFilters;
 }
 
+// `?page=` is a whole number from 1; anything else, or nothing, is page 1. A
+// page beyond the last one is clamped by the query.
+const PageParamSchema = z
+  .string()
+  .regex(/^\d+$/)
+  .transform(Number)
+  .pipe(z.number().int().min(1))
+  .catch(1);
+
+/** The page of the list in the query string; page 1 for anything not understood. */
+export function parseTransactionsPage(params: SearchParamValues): number {
+  return PageParamSchema.parse(params.page);
+}
+
 /** Whether any filter is set. */
 export function hasFilters(filters: TransactionFilters): boolean {
   return Object.values(filters).some((value) => value !== undefined);
 }
 
 /**
- * The address of the list with these filters and page: only the filters that
- * are set, always in the same order, and `page` only beyond the first page.
+ * The query string of the list with these filters and page, without `?`: only
+ * the filters that are set, always in the same order, and `page` only beyond
+ * the first page. Empty without filters on the first page.
  */
-export function transactionsHref(filters: TransactionFilters, page?: number): string {
+function transactionsQuery(filters: TransactionFilters, page?: number): string {
   const entries: [string, string | undefined][] = [
     ["q", filters.q],
     ["from", filters.from],
@@ -133,6 +156,28 @@ export function transactionsHref(filters: TransactionFilters, page?: number): st
       params.append(name, value);
     }
   }
-  const query = params.toString();
+  return params.toString();
+}
+
+/**
+ * The address of the list with these filters and page: only the filters that
+ * are set, always in the same order, and `page` only beyond the first page.
+ */
+export function transactionsHref(filters: TransactionFilters, page?: number): string {
+  const query = transactionsQuery(filters, page);
   return query === "" ? "/transactions" : `/transactions?${query}`;
+}
+
+/**
+ * The address of one transaction opened from the list with these filters and
+ * page: the query of `transactionsHref`, so the details page can lead back to
+ * that list. Without filters on the first page, the bare address.
+ */
+export function transactionDetailsHref(
+  id: TransactionId,
+  filters: TransactionFilters,
+  page?: number,
+): string {
+  const query = transactionsQuery(filters, page);
+  return query === "" ? `/transactions/${id}` : `/transactions/${id}?${query}`;
 }

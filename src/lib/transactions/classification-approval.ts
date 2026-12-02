@@ -60,17 +60,21 @@ export type ApprovalPart = {
   approved: boolean;
   /** Whether the category of the part passes `isSelectableCategory`. */
   categorySelectable: boolean;
+  categoryType: CategoryType;
+  label: string | null;
 };
 
 /** Why the existing parts cannot be approved as they are. */
-export type ApproveAsIsProblem = "not-approvable" | "category-not-selectable";
+export type ApproveAsIsProblem = "not-approvable" | "category-not-selectable" | LabelProblem;
 
 /**
  * Null when the existing parts can be approved without a change: the
  * transaction needs review, the parts sum exactly to the amount and none goes
- * the other way, and every part is in a selectable category. Otherwise
- * `category-not-selectable` when only the category of a part stands in the
- * way, else `not-approvable`.
+ * the other way, every part is in a selectable category, and every label
+ * passes `normalizeLabel` as it is. Otherwise `category-not-selectable` when
+ * the category of a part stands in the way, the label problem of the first
+ * part whose label does, else `not-approvable`. (A label of the old version may
+ * be longer than `LABEL_MAX_LENGTH`: the migration does not limit it.)
  */
 export function approveAsIsProblem(
   amountMinor: bigint,
@@ -91,6 +95,12 @@ export function approveAsIsProblem(
   }
   if (!parts.every((part) => part.categorySelectable)) {
     return "category-not-selectable";
+  }
+  for (const part of parts) {
+    const label = normalizeLabel(part.categoryType, part.label);
+    if (!label.ok) {
+      return label.reason;
+    }
   }
   return null;
 }

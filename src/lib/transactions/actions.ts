@@ -9,10 +9,17 @@
 // The ID of the transaction is bound by the form (`action.bind(null, id)`);
 // like every other argument it comes from the browser and is parsed here.
 // Nothing from the form is logged.
+//
+// A write that fails (the database down, a query error) is answered like a
+// refused one, with a message next to the form, which keeps what was chosen
+// and typed, instead of the error page of the signed-in pages; nothing is
+// written, because the write runs in one database transaction.
 
 import "server-only";
 
+import { DrizzleQueryError } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
+import { unstable_rethrow } from "next/navigation";
 import { z } from "zod";
 
 import { verifySession } from "@/lib/auth/dal";
@@ -23,7 +30,11 @@ import {
   approvalErrorState,
   approvalSavedState,
 } from "@/lib/transactions/approval-action-state";
-import { approveCategory, approveParts } from "@/lib/transactions/classification-write";
+import {
+  type ApprovalResult,
+  approveCategory,
+  approveParts,
+} from "@/lib/transactions/classification-write";
 
 // A missing field, a file in place of a text field, or a malformed value is
 // null (the label: empty), and the action answers with its message.
@@ -40,6 +51,24 @@ function readApprovalForm(formData: FormData): z.infer<typeof ApprovalFormSchema
     categoryId: formData.get("categoryId"),
     label: formData.get("label"),
   });
+}
+
+/**
+ * Runs a write; a failure is logged and given as null. Drizzle puts the
+ * parameters of the failed query, the typed label among them, into its
+ * message, so only the database error under it is logged.
+ */
+async function tryWrite(write: () => Promise<ApprovalResult>): Promise<ApprovalResult | null> {
+  try {
+    return await write();
+  } catch (error) {
+    unstable_rethrow(error);
+    console.error(
+      "Approving a classification failed:",
+      error instanceof DrizzleQueryError ? error.cause : error,
+    );
+    return null;
+  }
 }
 
 /** Every page shows the state or the totals, so all of them are refreshed. */
@@ -76,12 +105,17 @@ export async function approveCategoryAction(
     return approvalErrorState("approve-category", "category-missing", label);
   }
 
-  const result = await approveCategory(db.db, {
-    transactionId: id.data,
-    version,
-    categoryId,
-    label,
-  });
+  const result = await tryWrite(() =>
+    approveCategory(db.db, {
+      transactionId: id.data,
+      version,
+      categoryId,
+      label,
+    }),
+  );
+  if (result === null) {
+    return approvalErrorState("approve-category", "write-failed", label);
+  }
   if (!result.ok) {
     return approvalErrorState("approve-category", result.reason, label);
   }
@@ -113,7 +147,12 @@ export async function approvePartsAction(
     return approvalErrorState("approve-parts", "stale");
   }
 
-  const result = await approveParts(db.db, { transactionId: id.data, version });
+  const result = await tryWrite(() =>
+    approveParts(db.db, { transactionId: id.data, version }),
+  );
+  if (result === null) {
+    return approvalErrorState("approve-parts", "write-failed");
+  }
   if (!result.ok) {
     return approvalErrorState("approve-parts", result.reason);
   }

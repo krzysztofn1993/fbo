@@ -28,8 +28,10 @@ import {
 } from "@/lib/transactions/approval-action-state";
 import {
   approvalActions,
+  approveAsIsProblem,
   type CategoryType,
   LABEL_MAX_LENGTH,
+  type LabelProblem,
 } from "@/lib/transactions/classification-approval";
 import type { TransactionDetails, TransactionPartDetails } from "@/lib/transactions/queries";
 
@@ -148,9 +150,28 @@ type ViewProps = {
   forms: Record<ApprovalActionKind, FormBinding>;
 };
 
+/**
+ * Why "Approve" is missing when only the label of a part stands in the way (a
+ * label of the old version may be longer than a label may be now): with one
+ * part it is fixed in the field below, a split cannot be changed here.
+ */
+function labelHint(problem: LabelProblem, split: boolean): string {
+  if (problem === "label-too-long") {
+    return split
+      ? `Etykieta jednej z części jest dłuższa niż ${LABEL_MAX_LENGTH} znaków i nie da się jej tu skrócić, więc tej transakcji nie można tu zatwierdzić.`
+      : `Etykieta jest dłuższa niż ${LABEL_MAX_LENGTH} znaków. Skróć ją w polu „Etykieta” i zatwierdź kategorię.`;
+  }
+  return split
+    ? "Jednej z części brakuje etykiety i nie da się jej tu uzupełnić, więc tej transakcji nie można tu zatwierdzić."
+    : "Ta kategoria wymaga etykiety. Wpisz ją w polu „Etykieta” i zatwierdź kategorię.";
+}
+
 function ClassificationFormView({ transaction, options, outcome, pending, forms }: ViewProps) {
   const { parts } = transaction;
   const actions = approvalActions(transaction.amountMinor, parts);
+  const asIsProblem = approveAsIsProblem(transaction.amountMinor, parts);
+  const labelProblem =
+    asIsProblem === "label-required" || asIsProblem === "label-too-long" ? asIsProblem : null;
   // A message from before a new submit would be stale while it runs.
   const shown = pending === null ? outcome : null;
   const categoryOutcome =
@@ -182,7 +203,9 @@ function ClassificationFormView({ transaction, options, outcome, pending, forms 
     body = actions.approveAsIs ? (
       approveForm
     ) : (
-      <p className="text-sm text-muted-foreground">Podziału nie można tu zmienić.</p>
+      <p className="text-sm text-muted-foreground">
+        {labelProblem === null ? "Podziału nie można tu zmienić." : labelHint(labelProblem, true)}
+      </p>
     );
   } else if (transaction.state === "approved") {
     body = (
@@ -216,6 +239,14 @@ function ClassificationFormView({ transaction, options, outcome, pending, forms 
           <h3 className="font-heading text-base font-medium">Zmień kategorię</h3>
           {categoryForm(false)}
         </div>
+      </>
+    );
+  } else if (labelProblem !== null) {
+    // One part waiting for review whose label cannot be approved as it is.
+    body = (
+      <>
+        <p className="text-sm text-muted-foreground">{labelHint(labelProblem, false)}</p>
+        {categoryForm(true)}
       </>
     );
   } else {

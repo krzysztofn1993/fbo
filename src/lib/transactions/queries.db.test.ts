@@ -14,7 +14,8 @@ import {
 import { testDatabaseUrl, truncateTables } from "@/lib/db/test-database";
 import { type AccountId, type CategoryId, type TransactionId, TransactionIdSchema } from "@/lib/ids";
 import { CLASSIFICATION_STATE_CASES } from "@/lib/transactions/classification-state-cases";
-import { approveCategory, transactionVersion } from "@/lib/transactions/classification-write";
+import { transactionVersion } from "@/lib/transactions/approval-sql";
+import { approveCategory } from "@/lib/transactions/classification-write";
 import type { TransactionFilters } from "@/lib/transactions/filters";
 import {
   getTransaction,

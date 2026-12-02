@@ -12,9 +12,14 @@ import {
 
 const rootId: CategoryId = CategoryIdSchema.parse("0190a000-0000-7000-8000-000000000001");
 
-/** A part in a selectable category. */
+/** A part in a selectable, standard category. */
 function part(amountMinor: bigint, approved = false, categorySelectable = true): ApprovalPart {
-  return { amountMinor, approved, categorySelectable };
+  return { amountMinor, approved, categorySelectable, categoryType: "standard", label: null };
+}
+
+/** A part waiting for review in a labeled category, with this label. */
+function labeledPart(amountMinor: bigint, label: string | null): ApprovalPart {
+  return { ...part(amountMinor), categoryType: "labeled", label };
 }
 
 describe("isSelectableCategory", () => {
@@ -120,6 +125,24 @@ describe("approvalActions", () => {
     });
   });
 
+  it("offers only the choice of a category for one part whose label cannot be approved", () => {
+    const tooLong = "x".repeat(LABEL_MAX_LENGTH + 1);
+    expect(approvalActions(-1250n, [labeledPart(-1250n, tooLong)])).toEqual({
+      assignCategory: true,
+      approveAsIs: false,
+    });
+    expect(approvalActions(-1250n, [labeledPart(-1250n, "etykieta 1")])).toEqual({
+      assignCategory: true,
+      approveAsIs: true,
+    });
+  });
+
+  it("offers nothing for two parts when the label of one cannot be approved", () => {
+    expect(
+      approvalActions(4000n, [part(3000n), labeledPart(1000n, "x".repeat(LABEL_MAX_LENGTH + 1))]),
+    ).toEqual({ assignCategory: false, approveAsIs: false });
+  });
+
   it("offers nothing for two parts when one is in a root with subcategories", () => {
     expect(approvalActions(4000n, [part(3000n), part(1000n, false, false)])).toEqual({
       assignCategory: false,
@@ -147,6 +170,24 @@ describe("approveAsIsProblem", () => {
     expect(approveAsIsProblem(-1250n, [part(-1250n, false, false)])).toBe(
       "category-not-selectable",
     );
+  });
+
+  it("names the label problem when a label as it is stands in the way", () => {
+    expect(approveAsIsProblem(-1250n, [labeledPart(-1250n, "x".repeat(LABEL_MAX_LENGTH + 1))])).toBe(
+      "label-too-long",
+    );
+    expect(approveAsIsProblem(4000n, [part(3000n), labeledPart(1000n, "  ")])).toBe(
+      "label-required",
+    );
+    // A label at the limit, and a standard category whatever its label.
+    expect(approveAsIsProblem(-1250n, [labeledPart(-1250n, "x".repeat(LABEL_MAX_LENGTH))])).toBeNull();
+    expect(approveAsIsProblem(-1250n, [{ ...part(-1250n), label: "x".repeat(500) }])).toBeNull();
+  });
+
+  it("names the category before the label", () => {
+    expect(
+      approveAsIsProblem(-1250n, [{ ...labeledPart(-1250n, null), categorySelectable: false }]),
+    ).toBe("category-not-selectable");
   });
 
   it("is not-approvable without parts, when approved, or for a broken split", () => {

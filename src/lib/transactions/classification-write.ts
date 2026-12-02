@@ -10,7 +10,9 @@
 // microseconds. A refused write returns its reason as a value and changes
 // nothing; a successful one moves `updated_at` of the transaction past its
 // previous value, so the old version stops matching, and sets `updated_at` of
-// the parts it writes.
+// the parts it writes. The lock guards the parts only because every write of
+// `transaction_parts` takes it: a new write of the parts (such as editing a
+// split) must lock its transaction row the same way and move its version.
 //
 // The state stays derived from the parts (`classification-state.ts`): a write
 // leaves approved parts that sum exactly to the amount, which is all the
@@ -19,25 +21,18 @@
 // Takes the database handle as a parameter and is loaded by the database
 // tests, so it imports only packages and relative `.ts` paths.
 
-import { asc, eq, exists, type SQL, sql } from "drizzle-orm";
+import { asc, eq, sql } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
-import { alias, QueryBuilder } from "drizzle-orm/pg-core";
 
 import { categories, transactionParts, transactions } from "../db/schema.ts";
 import type { CategoryId, TransactionId } from "../ids.ts";
+import { categoryHasChildren, transactionVersion } from "./approval-sql.ts";
 import {
   approveAsIsProblem,
   isSelectableCategory,
   type LabelProblem,
   normalizeLabel,
 } from "./classification-approval.ts";
-
-/**
- * The version of a transaction row: `updated_at` in microseconds since the
- * epoch, as text. For the select list of a query on `transactions`.
- */
-export const transactionVersion: SQL<string> =
-  sql<string>`(extract(epoch from ${transactions.updatedAt}) * 1000000)::bigint::text`;
 
 export type ApprovalFailure =
   | "not-found"
@@ -65,19 +60,6 @@ export type ApprovePartsInput = {
 };
 
 type Tx = Parameters<Parameters<NodePgDatabase["transaction"]>[0]>[0];
-
-const childCategories = alias(categories, "child_categories");
-
-/**
- * Whether the category of the enclosing query (the `categories` table, not an
- * alias of it) has subcategories.
- */
-export const categoryHasChildren = sql<boolean>`${exists(
-  new QueryBuilder()
-    .select({ one: sql`1` })
-    .from(childCategories)
-    .where(eq(childCategories.parentId, categories.id)),
-)}`;
 
 function failure(reason: ApprovalFailure): ApprovalResult {
   return { ok: false, reason };
@@ -212,7 +194,7 @@ export async function approveParts(
         approved: transactionParts.approved,
         label: transactionParts.label,
         parentId: categories.parentId,
-        type: categories.type,
+        categoryType: categories.type,
         hasChildren: categoryHasChildren,
       })
       .from(transactionParts)
@@ -221,15 +203,10 @@ export async function approveParts(
       .orderBy(asc(transactionParts.id));
     const parts = rows.map((row) => ({ ...row, categorySelectable: isSelectableCategory(row) }));
 
+    // Checks the labels of the parts too, as they are.
     const problem = approveAsIsProblem(locked.amountMinor, parts);
     if (problem !== null) {
       return failure(problem);
-    }
-    for (const part of parts) {
-      const label = normalizeLabel(part.type, part.label);
-      if (!label.ok) {
-        return failure(label.reason);
-      }
     }
 
     await tx

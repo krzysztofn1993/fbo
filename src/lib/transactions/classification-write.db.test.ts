@@ -13,11 +13,8 @@ import {
   TransactionIdSchema,
 } from "@/lib/ids";
 import { monthTotals } from "@/lib/reporting/month-totals";
-import {
-  approveCategory,
-  approveParts,
-  transactionVersion,
-} from "@/lib/transactions/classification-write";
+import { transactionVersion } from "@/lib/transactions/approval-sql";
+import { approveCategory, approveParts } from "@/lib/transactions/classification-write";
 import { getTransaction } from "@/lib/transactions/queries";
 
 const pool = new pg.Pool({ connectionString: testDatabaseUrl(), max: 1 });
@@ -516,6 +513,21 @@ describe("approveParts", () => {
     expect(await approveParts(db, { transactionId: id, version: before.version })).toEqual({
       ok: false,
       reason: "label-required",
+    });
+    expect(await snapshot(id)).toEqual(before);
+  });
+
+  it("refuses a label of the old version longer than a label may be", async () => {
+    const account = await insertAccount();
+    const labeled = await insertCategory({ type: "labeled" });
+    const id = await insertTransaction(account, -1250n, [
+      { categoryId: labeled, amountMinor: -1250n, label: "x".repeat(201), approved: false },
+    ]);
+    const before = await snapshot(id);
+
+    expect(await approveParts(db, { transactionId: id, version: before.version })).toEqual({
+      ok: false,
+      reason: "label-too-long",
     });
     expect(await snapshot(id)).toEqual(before);
   });

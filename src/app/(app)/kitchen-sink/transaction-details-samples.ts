@@ -290,6 +290,20 @@ export const sampleLabeledClassification: ClassificationTransaction = {
   ],
 };
 
+/**
+ * One part waiting for review in a labeled category, its label from the old
+ * version longer than a label may be: no "Approve", a word on why.
+ */
+export const sampleLongLabelClassification: ClassificationTransaction = {
+  ...sampleLabeledClassification,
+  id: transactionId(10),
+  version: "1776500000000000",
+  parts: sampleLabeledClassification.parts.map((part) => ({
+    ...part,
+    label: "bardzo długa etykieta ze starej wersji ".repeat(6).trim(),
+  })),
+};
+
 /** A split whose parts do not sum to the amount: nothing to approve here. */
 export const sampleUnapprovableSplitClassification: ClassificationTransaction = {
   id: transactionId(9),

@@ -33,9 +33,14 @@ export type ApprovalActionKind = "approve-category" | "approve-parts";
 
 /**
  * Why an action did not write: a refusal of the write, no category chosen in
- * the form, or no database configured.
+ * the form, no database configured, or the write failing (the database down,
+ * a query error), which leaves the form with what was chosen and typed.
  */
-export type ApprovalActionProblem = ApprovalFailure | "category-missing" | "database-not-configured";
+export type ApprovalActionProblem =
+  | ApprovalFailure
+  | "category-missing"
+  | "database-not-configured"
+  | "write-failed";
 
 export const APPROVAL_SAVED_MESSAGE = "Klasyfikacja została zatwierdzona.";
 
@@ -44,10 +49,17 @@ export function approvalSavedState(): ApprovalActionState {
 }
 
 /**
+ * The longest label sent back: one character past the limit is enough to show
+ * a label that is too long, and a request with a far longer one does not get
+ * it all back.
+ */
+const ECHOED_LABEL_MAX_LENGTH = LABEL_MAX_LENGTH + 1;
+
+/**
  * The error state of an action for this problem. `label` is the label typed in
- * the form, sent back as it was; only the form of `approve-category` has one.
- * The fields belong to that form too, so the errors of `approve-parts` name
- * none.
+ * the form, sent back as it was (cut after `ECHOED_LABEL_MAX_LENGTH`); only the
+ * form of `approve-category` has one. The fields belong to that form too, so
+ * the errors of `approve-parts` name none.
  */
 export function approvalErrorState(
   kind: ApprovalActionKind,
@@ -59,7 +71,7 @@ export function approvalErrorState(
     status: "error",
     message,
     ...(field !== undefined && kind === "approve-category" ? { field } : {}),
-    ...(label !== undefined ? { label } : {}),
+    ...(label !== undefined ? { label: label.slice(0, ECHOED_LABEL_MAX_LENGTH) } : {}),
   };
 }
 
@@ -88,5 +100,7 @@ function describeProblem(
     case "database-not-configured":
       // The text of <DatabaseNotConfigured>.
       return { message: "Baza danych nie jest skonfigurowana." };
+    case "write-failed":
+      return { message: "Nie udało się zapisać. Spróbuj ponownie." };
   }
 }

@@ -83,7 +83,7 @@ function insertedId(): TransactionId {
 }
 
 /** One part on the whole amount, not approved: a transaction to review. */
-async function addPartToReview(subcategory: string): Promise<void> {
+async function addPartToReview(subcategory: string, label: string | null = null): Promise<void> {
   const db = database();
   const [category] = await db
     .select({ id: categories.id })
@@ -93,6 +93,7 @@ async function addPartToReview(subcategory: string): Promise<void> {
     transactionId: insertedId(),
     categoryId: category.id,
     amountMinor: AMOUNT_MINOR,
+    label,
     approved: false,
   });
 }
@@ -328,6 +329,14 @@ test("a labeled category needs a label before it is approved", async ({ page }) 
   await expect(field(page, "Stan")).toHaveText("Niesklasyfikowana");
   await expect(partsCard(page).getByText("Transakcja nie ma części.")).toBeVisible();
 
+  // A refused label stays in the field, though React resets the form after
+  // its action.
+  await label.fill("   ");
+  await approveCategoryButton(page).click();
+  await expect(partsCard(page).getByText("Podaj etykietę.", { exact: true })).toBeVisible();
+  await expect(label).toHaveValue("   ");
+  await expect(field(page, "Stan")).toHaveText("Niesklasyfikowana");
+
   await label.fill("etykieta testowa");
   await approveCategoryButton(page).click();
 
@@ -337,6 +346,40 @@ test("a labeled category needs a label before it is approved", async ({ page }) 
     "Kategoria A",
     AMOUNT,
     "etykieta testowa",
+    "Zwykła",
+    "tak",
+  ]);
+});
+
+test("a label of the old version that is too long is shortened before the approval", async ({
+  page,
+}) => {
+  // Longer than the 200 characters a label may have now.
+  const tooLong = "bardzo długa etykieta ze starej wersji ".repeat(6).trim();
+  await addPartToReview("Kategoria A", tooLong);
+  await signIn(page);
+  await page.goto(`/transactions/${insertedId()}`);
+
+  await expect(field(page, "Stan")).toHaveText("Do przeglądu");
+  await expect(
+    partsCard(page).getByText(
+      "Etykieta jest dłuższa niż 200 znaków. Skróć ją w polu „Etykieta” i zatwierdź kategorię.",
+      { exact: true },
+    ),
+  ).toBeVisible();
+  await expect(approveButton(page)).toHaveCount(0);
+  const label = partsCard(page).getByLabel("Etykieta", { exact: true });
+  await expect(label).toHaveValue(tooLong);
+
+  await label.fill("etykieta skrócona");
+  await approveCategoryButton(page).click();
+
+  await expect(partsCard(page).getByRole("status")).toHaveText(SAVED_MESSAGE);
+  await expect(field(page, "Stan")).toHaveText("Zatwierdzona");
+  await expect(partRows(page).getByRole("cell")).toHaveText([
+    "Kategoria A",
+    AMOUNT,
+    "etykieta skrócona",
     "Zwykła",
     "tak",
   ]);

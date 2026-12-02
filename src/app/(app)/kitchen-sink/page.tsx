@@ -48,6 +48,7 @@ import {
   sampleApprovedTransactionDetails,
   sampleBareTransactionDetails,
   sampleLabeledClassification,
+  sampleLongLabelClassification,
   sampleManualTransactionDetails,
   sampleNeedsReviewClassification,
   sampleTransactionDetails,
@@ -472,6 +473,13 @@ export default function KitchenSinkPage() {
           options={sampleApprovalOptions}
           kind="approve-category"
           state={approvalErrorState("approve-category", "label-required", "")}
+        />
+      </Section>
+
+      <Section title="Zatwierdzanie — etykieta ze starej wersji za długa">
+        <ClassificationSample
+          transaction={sampleLongLabelClassification}
+          options={sampleApprovalOptions}
         />
       </Section>
 

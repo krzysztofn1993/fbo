@@ -33,7 +33,7 @@ import {
   classificationStateColumn,
   classificationStates,
 } from "./classification-state-sql.ts";
-import { categoryHasChildren, transactionVersion } from "./classification-write.ts";
+import { categoryHasChildren, transactionVersion } from "./approval-sql.ts";
 import type { ReportingClass, TransactionFilters } from "./filters.ts";
 import { hasPossibleDuplicate } from "./possible-duplicate-sql.ts";
 
@@ -134,30 +134,50 @@ export type TransactionDetails = Omit<TransactionListItem, "parts"> &
 
 const parentCategories = alias(categories, "parent_categories");
 
+/** The columns of a part that the list and the details both show. */
+const partColumns = {
+  id: transactionParts.id,
+  transactionId: transactionParts.transactionId,
+  categoryName: categories.name,
+  parentCategoryName: parentCategories.name,
+  amountMinor: transactionParts.amountMinor,
+  label: transactionParts.label,
+  reportingClass: transactionParts.reportingClass,
+  approved: transactionParts.approved,
+};
+
 /** The parts of the given transactions with their categories, by part ID. */
 async function readParts(db: NodePgDatabase, ids: readonly TransactionId[]) {
   if (ids.length === 0) {
     return [];
   }
   return db
-    .select({
-      id: transactionParts.id,
-      transactionId: transactionParts.transactionId,
-      categoryId: transactionParts.categoryId,
-      categoryName: categories.name,
-      categoryType: categories.type,
-      categoryParentId: categories.parentId,
-      categoryHasChildren,
-      parentCategoryName: parentCategories.name,
-      amountMinor: transactionParts.amountMinor,
-      label: transactionParts.label,
-      reportingClass: transactionParts.reportingClass,
-      approved: transactionParts.approved,
-    })
+    .select(partColumns)
     .from(transactionParts)
     .innerJoin(categories, eq(categories.id, transactionParts.categoryId))
     .leftJoin(parentCategories, eq(parentCategories.id, categories.parentId))
     .where(inArray(transactionParts.transactionId, [...ids]))
+    .orderBy(asc(transactionParts.id));
+}
+
+/**
+ * The parts of one transaction as `readParts` gives them, with what only the
+ * approval form of the details needs: the category, its type and whether it
+ * can take a part.
+ */
+async function readPartDetails(db: NodePgDatabase, id: TransactionId) {
+  return db
+    .select({
+      ...partColumns,
+      categoryId: transactionParts.categoryId,
+      categoryType: categories.type,
+      categoryParentId: categories.parentId,
+      categoryHasChildren,
+    })
+    .from(transactionParts)
+    .innerJoin(categories, eq(categories.id, transactionParts.categoryId))
+    .leftJoin(parentCategories, eq(parentCategories.id, categories.parentId))
+    .where(eq(transactionParts.transactionId, id))
     .orderBy(asc(transactionParts.id));
 }
 
@@ -375,7 +395,7 @@ export async function getTransaction(
     return null;
   }
 
-  const [parts, pairs] = await Promise.all([readParts(db, [id]), readPairs(db, [id])]);
+  const [parts, pairs] = await Promise.all([readPartDetails(db, id), readPairs(db, [id])]);
   const otherIds = pairs.map((pair) =>
     pair.firstTransactionId === id ? pair.secondTransactionId : pair.firstTransactionId,
   );

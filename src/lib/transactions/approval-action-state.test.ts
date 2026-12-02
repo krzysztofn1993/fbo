@@ -24,6 +24,18 @@ describe("approval action states", () => {
     }
   });
 
+  it("asks to try again after a failed write, keeping the typed label", () => {
+    expect(approvalErrorState("approve-category", "write-failed", "etykieta 1")).toEqual({
+      status: "error",
+      message: "Nie udało się zapisać. Spróbuj ponownie.",
+      label: "etykieta 1",
+    });
+    expect(approvalErrorState("approve-parts", "write-failed")).toEqual({
+      status: "error",
+      message: "Nie udało się zapisać. Spróbuj ponownie.",
+    });
+  });
+
   it("marks the label field and sends the typed label back", () => {
     expect(approvalErrorState("approve-category", "label-required", "  ")).toEqual({
       status: "error",
@@ -32,6 +44,15 @@ describe("approval action states", () => {
       label: "  ",
     });
     expect(approvalErrorState("approve-category", "label-too-long", "x".repeat(201))).toEqual({
+      status: "error",
+      message: "Etykieta może mieć najwyżej 200 znaków.",
+      field: "label",
+      label: "x".repeat(201),
+    });
+  });
+
+  it("sends back no more of a label than shows it is too long", () => {
+    expect(approvalErrorState("approve-category", "label-too-long", "x".repeat(5000))).toEqual({
       status: "error",
       message: "Etykieta może mieć najwyżej 200 znaków.",
       field: "label",

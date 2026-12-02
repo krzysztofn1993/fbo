@@ -1,0 +1,106 @@
+// The state the approval actions of `actions.ts` give the form, and the Polish
+// message for each outcome. Apart from that module because a "use server"
+// file may export async functions only, while the form needs the initial
+// state too; and so the messages can be tested without a request.
+//
+// Loaded by the unit tests and by the browser, so it imports only relative
+// `.ts` paths, and from the write module only a type.
+
+import { LABEL_MAX_LENGTH } from "./classification-approval.ts";
+import type { ApprovalFailure } from "./classification-write.ts";
+
+/** The form field an error belongs to, for `aria-invalid` and its description. */
+export type ApprovalField = "categoryId" | "label";
+
+export type ApprovalActionState =
+  | { status: "idle" }
+  | { status: "saved"; message: string }
+  | {
+      status: "error";
+      message: string;
+      field?: ApprovalField;
+      /**
+       * The label as typed: React resets the fields of a form after its action,
+       * so the form shows it again from here.
+       */
+      label?: string;
+    };
+
+export const initialApprovalActionState: ApprovalActionState = { status: "idle" };
+
+/** The two actions: a category for the whole amount, or the parts as they are. */
+export type ApprovalActionKind = "approve-category" | "approve-parts";
+
+/**
+ * Why an action did not write: a refusal of the write, no category chosen in
+ * the form, no database configured, or the write failing (the database down,
+ * a query error), which leaves the form with what was chosen and typed.
+ */
+export type ApprovalActionProblem =
+  | ApprovalFailure
+  | "category-missing"
+  | "database-not-configured"
+  | "write-failed";
+
+export const APPROVAL_SAVED_MESSAGE = "Klasyfikacja została zatwierdzona.";
+
+export function approvalSavedState(): ApprovalActionState {
+  return { status: "saved", message: APPROVAL_SAVED_MESSAGE };
+}
+
+/**
+ * The longest label sent back: one character past the limit is enough to show
+ * a label that is too long, and a request with a far longer one does not get
+ * it all back.
+ */
+const ECHOED_LABEL_MAX_LENGTH = LABEL_MAX_LENGTH + 1;
+
+/**
+ * The error state of an action for this problem. `label` is the label typed in
+ * the form, sent back as it was (cut after `ECHOED_LABEL_MAX_LENGTH`); only the
+ * form of `approve-category` has one. The fields belong to that form too, so
+ * the errors of `approve-parts` name none.
+ */
+export function approvalErrorState(
+  kind: ApprovalActionKind,
+  problem: ApprovalActionProblem,
+  label?: string,
+): ApprovalActionState {
+  const { message, field } = describeProblem(kind, problem);
+  return {
+    status: "error",
+    message,
+    ...(field !== undefined && kind === "approve-category" ? { field } : {}),
+    ...(label !== undefined ? { label: label.slice(0, ECHOED_LABEL_MAX_LENGTH) } : {}),
+  };
+}
+
+function describeProblem(
+  kind: ApprovalActionKind,
+  problem: ApprovalActionProblem,
+): { message: string; field?: ApprovalField } {
+  switch (problem) {
+    case "stale":
+      return { message: "Transakcja zmieniła się w międzyczasie. Odśwież stronę." };
+    case "label-required":
+      return { message: "Podaj etykietę.", field: "label" };
+    case "label-too-long":
+      return { message: `Etykieta może mieć najwyżej ${LABEL_MAX_LENGTH} znaków.`, field: "label" };
+    case "category-missing":
+    case "category-not-found":
+    case "category-not-selectable":
+      return kind === "approve-category"
+        ? { message: "Wybierz kategorię z listy.", field: "categoryId" }
+        : { message: "Kategorii tej transakcji nie można zatwierdzić. Wybierz inną." };
+    case "not-found":
+      return { message: "Nie ma już takiej transakcji." };
+    case "not-approvable":
+    case "split-not-editable":
+      return { message: "Tej transakcji nie da się zatwierdzić bez zmiany podziału." };
+    case "database-not-configured":
+      // The text of <DatabaseNotConfigured>.
+      return { message: "Baza danych nie jest skonfigurowana." };
+    case "write-failed":
+      return { message: "Nie udało się zapisać. Spróbuj ponownie." };
+  }
+}

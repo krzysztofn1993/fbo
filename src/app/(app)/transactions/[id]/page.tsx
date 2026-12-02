@@ -3,33 +3,80 @@ import { Suspense } from "react";
 
 import { PageHeader } from "@/components/app-shell/page-header";
 import { DatabaseNotConfigured } from "@/components/database-not-configured";
+import { ClassificationForm } from "@/components/transactions/classification-form";
 import {
   TransactionDetailsSkeleton,
   TransactionDetailsView,
 } from "@/components/transactions/transaction-details";
 import { verifySession } from "@/lib/auth/dal";
+import { categoryApprovalOptions } from "@/lib/catalog/category-options";
+import { listCategoryTree } from "@/lib/catalog/queries";
 import { getDb } from "@/lib/db/client";
 import { TransactionIdSchema } from "@/lib/ids";
+import {
+  parseTransactionFilters,
+  parseTransactionsPage,
+  type TransactionFilters,
+  transactionsHref,
+} from "@/lib/transactions/filters";
 import { getTransaction } from "@/lib/transactions/queries";
 
 // No generateStaticParams: the IDs are known only at request time, and with
 // Cache Components an empty list fails the build.
 
 type Params = PageProps<"/transactions/[id]">["params"];
+type SearchParams = PageProps<"/transactions/[id]">["searchParams"];
 
-export default function TransactionPage({ params }: PageProps<"/transactions/[id]">) {
+const BACK_LABEL = "← Transakcje";
+
+/**
+ * The filters and the page of the list the transaction was opened from, which
+ * its address carries (`transactionDetailsHref`). Read as the list reads them;
+ * an account or category the list does not know is passed on, because the
+ * list page leaves it out itself.
+ */
+async function readReturnTo(
+  searchParams: SearchParams,
+): Promise<{ filters: TransactionFilters; page: number }> {
+  const params = await searchParams;
+  return { filters: parseTransactionFilters(params), page: parseTransactionsPage(params) };
+}
+
+export default function TransactionPage({ params, searchParams }: PageProps<"/transactions/[id]">) {
   return (
     <>
-      <PageHeader title="Transakcja" back={{ href: "/transactions", label: "← Transakcje" }} />
+      {/* The query string is read at request time, so the link back to the list
+          with its filters is inside a boundary; until then it leads to the whole list. */}
+      <Suspense
+        fallback={<PageHeader title="Transakcja" back={{ href: "/transactions", label: BACK_LABEL }} />}
+      >
+        <TransactionHeader searchParams={searchParams} />
+      </Suspense>
       {/* The session, the ID and the data are read at request time, inside this boundary. */}
       <Suspense fallback={<TransactionDetailsSkeleton />}>
-        <TransactionDetails params={params} />
+        <TransactionDetails params={params} searchParams={searchParams} />
       </Suspense>
     </>
   );
 }
 
-async function TransactionDetails({ params }: { params: Params }) {
+async function TransactionHeader({ searchParams }: { searchParams: SearchParams }) {
+  const { filters, page } = await readReturnTo(searchParams);
+  return (
+    <PageHeader
+      title="Transakcja"
+      back={{ href: transactionsHref(filters, page), label: BACK_LABEL }}
+    />
+  );
+}
+
+async function TransactionDetails({
+  params,
+  searchParams,
+}: {
+  params: Params;
+  searchParams: SearchParams;
+}) {
   await verifySession();
 
   const result = getDb();
@@ -42,10 +89,22 @@ async function TransactionDetails({ params }: { params: Params }) {
   if (!id.success) {
     notFound();
   }
-  const transaction = await getTransaction(result.db, id.data);
+  const [transaction, tree, returnTo] = await Promise.all([
+    getTransaction(result.db, id.data),
+    listCategoryTree(result.db),
+    readReturnTo(searchParams),
+  ]);
   if (transaction === null) {
     notFound();
   }
 
-  return <TransactionDetailsView transaction={transaction} />;
+  return (
+    <TransactionDetailsView
+      transaction={transaction}
+      returnFilters={returnTo.filters}
+      classification={
+        <ClassificationForm transaction={transaction} options={categoryApprovalOptions(tree)} />
+      }
+    />
+  );
 }

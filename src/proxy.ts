@@ -9,8 +9,17 @@
 //
 // This is not the only guard. A Server Action can still be posted to a public
 // path such as /login without a session, and a browser repeats a POST after a
-// 307 redirect. Every page and Server Action that touches data must therefore
-// call `verifySession()` from the data access layer itself.
+// 307 redirect. Every page, Server Action and Route Handler that touches data
+// must therefore call `verifySession()` from the data access layer itself.
+//
+// That is also why a Server Action call without a session is let through
+// instead of redirected: the browser would repeat its POST at /login, the
+// client would not understand the answer, and the page would end in its error
+// boundary. The action's own `verifySession()` redirects to the sign-in page
+// instead, which Next.js turns into a client-side navigation, and the action
+// changes nothing. The header is set by the client, so any POST that carries
+// it passes without a session, whatever its path: a Route Handler (`route.ts`)
+// is reached as well and must check the session itself.
 //
 // This file must not import `server-only`: Proxy is not built with the
 // `react-server` condition.
@@ -54,6 +63,13 @@ function isStaticFile(pathname: string): boolean {
   return STATIC_FILE.test(pathname);
 }
 
+// A Server Action called from the page: a POST with the action ID in this
+// header. A form sent without JavaScript has no such header and keeps the
+// redirect.
+function isServerActionCall(request: NextRequest): boolean {
+  return request.method === "POST" && request.headers.has("next-action");
+}
+
 function redirectTo(request: NextRequest, path: string): NextResponse {
   return NextResponse.redirect(new URL(path, request.url), 307);
 }
@@ -87,7 +103,10 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
   const session = cookie === undefined ? null : await openSession(cookie, authConfig, now);
 
   if (session === null) {
-    const response = isPublic ? NextResponse.next() : redirectTo(request, LOGIN_PATH);
+    const response =
+      isPublic || isServerActionCall(request)
+        ? NextResponse.next()
+        : redirectTo(request, LOGIN_PATH);
     return cookie === undefined ? response : expireCookie(response, options);
   }
 

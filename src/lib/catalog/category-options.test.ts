@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  categoryApprovalOptions,
   categoryFilterOptions,
   foldForSearch,
   matchesSearch,
@@ -52,6 +53,38 @@ describe("categoryFilterOptions", () => {
 
   it("gives no options for an empty tree", () => {
     expect(categoryFilterOptions([])).toEqual([]);
+  });
+});
+
+describe("categoryApprovalOptions", () => {
+  it("lists the selectable categories with their type, in the order of the tree", () => {
+    expect(categoryApprovalOptions(tree)).toEqual([
+      { id: categoryId(2), label: "Kategoria B / Podkategoria 2", type: "standard" },
+      { id: categoryId(3), label: "Kategoria B / Podkategoria 1", type: "standard" },
+      { id: categoryId(4), label: "Kategoria A", type: "labeled" },
+      { id: categoryId(6), label: "Kategoria C / Podkategoria 3", type: "standard" },
+    ]);
+  });
+
+  it("offers a root without subcategories, labeled or not, and leaves out a root with them", () => {
+    const standardRoot: RootCategoryNode = {
+      id: categoryId(7),
+      name: "Kategoria D",
+      kind: "expense",
+      type: "standard",
+      children: [],
+    };
+    expect(categoryApprovalOptions([standardRoot, tree[1]])).toEqual([
+      { id: categoryId(7), label: "Kategoria D", type: "standard" },
+      { id: categoryId(4), label: "Kategoria A", type: "labeled" },
+    ]);
+    expect(categoryApprovalOptions([tree[0]]).map((option) => option.id)).not.toContain(
+      categoryId(1),
+    );
+  });
+
+  it("gives no options for an empty tree", () => {
+    expect(categoryApprovalOptions([])).toEqual([]);
   });
 });
 

@@ -1,6 +1,4 @@
 import { Suspense } from "react";
-import { z } from "zod";
-
 import { PageHeader } from "@/components/app-shell/page-header";
 import { DatabaseNotConfigured } from "@/components/database-not-configured";
 import { TransactionFiltersView } from "@/components/transactions/transaction-filters";
@@ -17,18 +15,10 @@ import { listReportingCurrencies } from "@/lib/reporting/month-totals";
 import {
   hasFilters,
   parseTransactionFilters,
+  parseTransactionsPage,
   type TransactionFilters,
 } from "@/lib/transactions/filters";
 import { listTransactions } from "@/lib/transactions/queries";
-
-// `?page=` is a whole number from 1; anything else, or nothing, is page 1. A
-// page beyond the last one is clamped by the query.
-const PageParamSchema = z
-  .string()
-  .regex(/^\d+$/)
-  .transform(Number)
-  .pipe(z.number().int().min(1))
-  .catch(1);
 
 type SearchParams = PageProps<"/transactions">["searchParams"];
 
@@ -56,7 +46,7 @@ async function Transactions({ searchParams }: { searchParams: SearchParams }) {
   const { db } = result;
 
   const params = await searchParams;
-  const requested = PageParamSchema.parse(params.page);
+  const requested = parseTransactionsPage(params);
   const parsed = parseTransactionFilters(params);
 
   const [accounts, categories, currencies] = await Promise.all([

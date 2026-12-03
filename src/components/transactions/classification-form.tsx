@@ -51,6 +51,7 @@ export type ClassificationTransaction = Pick<
     TransactionPartDetails,
     | "categoryId"
     | "categoryType"
+    | "categoryKind"
     | "categorySelectable"
     | "categoryName"
     | "parentCategoryName"

@@ -54,6 +54,7 @@ import { categoryHasChildren, transactionVersion } from "./approval-sql.ts";
 import {
   type ApprovalPart,
   approveAsIsProblem,
+  type CategoryKind,
   type CategoryType,
   isSelectableCategory,
   type LabelProblem,
@@ -134,6 +135,7 @@ type LockedPart = {
   snapshot: PartSnapshot;
   parentId: CategoryId | null;
   categoryType: CategoryType;
+  categoryKind: CategoryKind;
   hasChildren: boolean;
 };
 
@@ -153,6 +155,7 @@ async function readParts(tx: DbTransaction, transactionId: TransactionId): Promi
       approved: transactionParts.approved,
       parentId: categories.parentId,
       categoryType: categories.type,
+      categoryKind: categories.kind,
       hasChildren: categoryHasChildren,
     })
     .from(transactionParts)
@@ -170,6 +173,7 @@ async function readParts(tx: DbTransaction, transactionId: TransactionId): Promi
     },
     parentId: row.parentId,
     categoryType: row.categoryType,
+    categoryKind: row.categoryKind,
     hasChildren: row.hasChildren,
   }));
 }
@@ -181,6 +185,7 @@ function approvalPart(row: LockedPart): ApprovalPart {
     approved: row.snapshot.approved,
     label: row.snapshot.label,
     categoryType: row.categoryType,
+    categoryKind: row.categoryKind,
     categorySelectable: isSelectableCategory(row),
   };
 }

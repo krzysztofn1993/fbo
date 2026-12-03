@@ -18,6 +18,15 @@ function formatterFor(currency: string): Intl.NumberFormat {
 }
 
 /**
+ * The number of decimal places of `currency` (an ISO 4217 code), as
+ * `Intl.NumberFormat` knows it: 2 for PLN, 0 for JPY, 3 for KWD. The one source
+ * of it for formatting and for reading an amount typed in a field.
+ */
+export function currencyFractionDigits(currency: string): number {
+  return formatterFor(currency).resolvedOptions().maximumFractionDigits ?? 2;
+}
+
+/**
  * `amountMinor` in the smallest unit of `currency` (an ISO 4217 code), for
  * example `-123456n` PLN → "-1 234,56 zł". Groups and the space before the
  * currency are U+00A0. The number of decimal places is the one of the
@@ -25,7 +34,7 @@ function formatterFor(currency: string): Intl.NumberFormat {
  */
 export function formatAmount(amountMinor: bigint, currency: string): string {
   const formatter = formatterFor(currency);
-  const digits = formatter.resolvedOptions().maximumFractionDigits ?? 2;
+  const digits = currencyFractionDigits(currency);
 
   const negative = amountMinor < 0n;
   const magnitude = (negative ? -amountMinor : amountMinor).toString().padStart(digits + 1, "0");

@@ -662,6 +662,7 @@ describe("getTransaction", () => {
           categoryName: "Podkategoria 1",
           parentCategoryName: "Kategoria B",
           categoryType: "standard",
+          categoryKind: "expense",
           categorySelectable: true,
           amountMinor: -2000n,
           label: null,
@@ -674,6 +675,7 @@ describe("getTransaction", () => {
           categoryName: "Kategoria A",
           parentCategoryName: null,
           categoryType: "labeled",
+          categoryKind: "mixed",
           categorySelectable: true,
           amountMinor: -1000n,
           label: "etykieta 1",
@@ -849,7 +851,7 @@ describe("getTransaction", () => {
     expect(fromBank?.possibleDuplicates.map((other) => other.id)).toEqual([target]);
   });
 
-  it("gives the category, its type and selectability of each part for the approval form", async () => {
+  it("gives the category, its type, kind and selectability of each part for the form", async () => {
     const account = await insertAccount();
     const rootWithChildren = await insertCategory({
       name: "Kategoria B",
@@ -883,16 +885,37 @@ describe("getTransaction", () => {
 
     const details = await getTransaction(db, id);
     expect(
-      details?.parts.map(({ categoryId, categoryType, categorySelectable }) => ({
+      details?.parts.map(({ categoryId, categoryType, categoryKind, categorySelectable }) => ({
         categoryId,
         categoryType,
+        categoryKind,
         categorySelectable,
       })),
     ).toEqual([
-      { categoryId: rootWithChildren, categoryType: "standard", categorySelectable: false },
-      { categoryId: child, categoryType: "standard", categorySelectable: true },
-      { categoryId: labeled, categoryType: "labeled", categorySelectable: true },
-      { categoryId: plainRoot, categoryType: "standard", categorySelectable: true },
+      {
+        categoryId: rootWithChildren,
+        categoryType: "standard",
+        categoryKind: "expense",
+        categorySelectable: false,
+      },
+      {
+        categoryId: child,
+        categoryType: "standard",
+        categoryKind: "expense",
+        categorySelectable: true,
+      },
+      {
+        categoryId: labeled,
+        categoryType: "labeled",
+        categoryKind: "mixed",
+        categorySelectable: true,
+      },
+      {
+        categoryId: plainRoot,
+        categoryType: "standard",
+        categoryKind: "expense",
+        categorySelectable: true,
+      },
     ]);
   });
 

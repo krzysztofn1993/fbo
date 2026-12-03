@@ -8,8 +8,8 @@
 // SQL rule in `classification-state-sql.ts`, never read from a column, so the
 // state shown, the state filter and the count agree; its TypeScript twin, with
 // a parity test, is in `classification-state.ts`. The details also carry what
-// the approval form needs: the category of each part, its type and whether it
-// can take a part (`isSelectableCategory`), and the version of the
+// the approval form needs: the category of each part, its type and kind and
+// whether it can take a part (`isSelectableCategory`), and the version of the
 // transaction that the writes of `classification-write.ts` compare. Imports
 // only packages and relative `.ts` paths.
 
@@ -76,6 +76,7 @@ export type TransactionPartDetails = PartCategory &
     "id" | "categoryId" | "amountMinor" | "label" | "reportingClass" | "approved"
   > & {
     categoryType: Category["type"];
+    categoryKind: Category["kind"];
     /** Whether the category can take a part, by `isSelectableCategory`. */
     categorySelectable: boolean;
   };
@@ -162,8 +163,8 @@ async function readParts(db: NodePgDatabase, ids: readonly TransactionId[]) {
 
 /**
  * The parts of one transaction as `readParts` gives them, with what only the
- * approval form of the details needs: the category, its type and whether it
- * can take a part.
+ * approval form of the details needs: the category, its type and kind and
+ * whether it can take a part.
  */
 async function readPartDetails(db: NodePgDatabase, id: TransactionId) {
   return db
@@ -171,6 +172,7 @@ async function readPartDetails(db: NodePgDatabase, id: TransactionId) {
       ...partColumns,
       categoryId: transactionParts.categoryId,
       categoryType: categories.type,
+      categoryKind: categories.kind,
       categoryParentId: categories.parentId,
       categoryHasChildren,
     })
@@ -459,6 +461,7 @@ export async function getTransaction(
         categoryName: part.categoryName,
         parentCategoryName: part.parentCategoryName,
         categoryType: part.categoryType,
+        categoryKind: part.categoryKind,
         categorySelectable: isSelectableCategory({
           parentId: part.categoryParentId,
           hasChildren: part.categoryHasChildren,

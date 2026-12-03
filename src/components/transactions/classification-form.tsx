@@ -1,14 +1,14 @@
 "use client";
 
-// The approval of a transaction's classification in its parts card. Split
-// like the sign-in form: `ClassificationForm` runs the two Server Actions,
-// `ClassificationFormPreview` shows made-up states in the kitchen sink, and
-// both render the same view.
+// The approval of a transaction's classification in its parts card, and the
+// withdrawal of an approval. Split like the sign-in form: `ClassificationForm`
+// runs the three Server Actions, `ClassificationFormPreview` shows made-up
+// states in the kitchen sink, and both render the same view.
 //
-// Both action states and the message live in `ClassificationForm`, which the
-// details keep mounted in one place of the parts card: an approval changes the
-// state of the transaction and with it the forms below the message, and the
-// message must outlast them.
+// Every action state and the message live in `ClassificationForm`, which the
+// details keep mounted in one place of the parts card: an approval or its
+// withdrawal changes the state of the transaction and with it the forms below
+// the message, and the message must outlast them.
 
 import { ChevronDown, ChevronUp, CircleAlert, CircleCheck, Loader2 } from "lucide-react";
 import { type FormEvent, type ReactNode, useActionState, useId, useState } from "react";
@@ -20,11 +20,16 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import type { CategoryApprovalOption } from "@/lib/catalog/category-options";
 import { cn } from "@/lib/utils";
-import { approveCategoryAction, approvePartsAction } from "@/lib/transactions/actions";
+import {
+  approveCategoryAction,
+  approvePartsAction,
+  withdrawApprovalAction,
+} from "@/lib/transactions/actions";
 import {
   type ApprovalActionKind,
   type ApprovalActionState,
   initialApprovalActionState,
+  NOT_REAPPROVABLE_MESSAGE,
 } from "@/lib/transactions/approval-action-state";
 import {
   approvalActions,
@@ -70,18 +75,27 @@ export function ClassificationForm({ transaction, options }: ClassificationFormP
     approvePartsAction.bind(null, transaction.id),
     initialApprovalActionState,
   );
+  const [withdrawState, withdrawAction, withdrawPending] = useActionState(
+    withdrawApprovalAction.bind(null, transaction.id),
+    initialApprovalActionState,
+  );
   // The action sent last, whose outcome the message shows.
   const [last, setLast] = useState<ApprovalActionKind | null>(null);
 
-  const pending: ApprovalActionKind | null = categoryPending
-    ? "approve-category"
-    : partsPending
-      ? "approve-parts"
-      : null;
-  const outcome =
-    last === null
-      ? null
-      : { kind: last, state: last === "approve-category" ? categoryState : partsState };
+  // By kind, so a new action cannot show the state or the progress of another.
+  const states: Record<ApprovalActionKind, ApprovalActionState> = {
+    "approve-category": categoryState,
+    "approve-parts": partsState,
+    "withdraw-approval": withdrawState,
+  };
+  const running: Record<ApprovalActionKind, boolean> = {
+    "approve-category": categoryPending,
+    "approve-parts": partsPending,
+    "withdraw-approval": withdrawPending,
+  };
+  const pending =
+    (Object.keys(running) as ApprovalActionKind[]).find((kind) => running[kind]) ?? null;
+  const outcome = last === null ? null : { kind: last, state: states[last] };
 
   return (
     <ClassificationFormView
@@ -95,6 +109,10 @@ export function ClassificationForm({ transaction, options }: ClassificationFormP
           onSubmit: () => setLast("approve-category"),
         },
         "approve-parts": { action: partsAction, onSubmit: () => setLast("approve-parts") },
+        "withdraw-approval": {
+          action: withdrawAction,
+          onSubmit: () => setLast("withdraw-approval"),
+        },
       }}
     />
   );
@@ -128,6 +146,7 @@ export function ClassificationFormPreview({
       forms={{
         "approve-category": { onSubmit: preventSubmit },
         "approve-parts": { onSubmit: preventSubmit },
+        "withdraw-approval": { onSubmit: preventSubmit },
       }}
     />
   );
@@ -186,6 +205,18 @@ function ClassificationFormView({ transaction, options, outcome, pending, forms 
       pending={pending}
     />
   );
+  // With the approval of an approved transaction: the button to withdraw it,
+  // or why it cannot be withdrawn.
+  const withdrawal =
+    transaction.state !== "approved" ? null : actions.withdraw ? (
+      <WithdrawForm
+        transaction={transaction}
+        binding={forms["withdraw-approval"]}
+        pending={pending}
+      />
+    ) : (
+      <p className="text-sm text-muted-foreground">{NOT_REAPPROVABLE_MESSAGE}</p>
+    );
   const categoryForm = (primary: boolean) => (
     <CategoryForm
       transaction={transaction}
@@ -199,33 +230,45 @@ function ClassificationFormView({ transaction, options, outcome, pending, forms 
 
   let body: ReactNode;
   if (!actions.assignCategory) {
-    // A split: approved as it is, or not here at all (S-06).
-    body = actions.approveAsIs ? (
-      approveForm
-    ) : (
+    // A split: approved as it is, or not here at all (S-06); an approved one
+    // can have its approval withdrawn.
+    const note = (
       <p className="text-sm text-muted-foreground">
         {labelProblem === null ? "Podziału nie można tu zmienić." : labelHint(labelProblem, true)}
       </p>
     );
+    body = actions.approveAsIs ? (
+      approveForm
+    ) : withdrawal === null ? (
+      note
+    ) : (
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-6">
+        {note}
+        {withdrawal}
+      </div>
+    );
   } else if (transaction.state === "approved") {
     body = (
       <Collapsible className="flex flex-col gap-4">
-        <CollapsibleTrigger asChild>
-          <Button type="button" variant="ghost" className="self-start px-2">
-            {/* Swapped, not rotated: a rotation caught mid-way shows a corner. */}
-            <ChevronDown
-              aria-hidden="true"
-              data-icon="inline-start"
-              className="group-data-[state=open]/button:hidden"
-            />
-            <ChevronUp
-              aria-hidden="true"
-              data-icon="inline-start"
-              className="hidden group-data-[state=open]/button:block"
-            />
-            Zmień kategorię
-          </Button>
-        </CollapsibleTrigger>
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+          <CollapsibleTrigger asChild>
+            <Button type="button" variant="ghost" className="w-full px-2 sm:w-auto">
+              {/* Swapped, not rotated: a rotation caught mid-way shows a corner. */}
+              <ChevronDown
+                aria-hidden="true"
+                data-icon="inline-start"
+                className="group-data-[state=open]/button:hidden"
+              />
+              <ChevronUp
+                aria-hidden="true"
+                data-icon="inline-start"
+                className="hidden group-data-[state=open]/button:block"
+              />
+              Zmień kategorię
+            </Button>
+          </CollapsibleTrigger>
+          {withdrawal}
+        </div>
         <CollapsibleContent>{categoryForm(true)}</CollapsibleContent>
       </Collapsible>
     );
@@ -279,6 +322,7 @@ function SubmitButton({
   pending,
   disabled,
   variant = "default",
+  pendingText = "Zatwierdzanie…",
   className,
   children,
 }: {
@@ -287,6 +331,8 @@ function SubmitButton({
   /** Some action is running. */
   disabled: boolean;
   variant?: "default" | "outline";
+  /** The label while this form's action is running. */
+  pendingText?: string;
   className?: string;
   children: ReactNode;
 }) {
@@ -304,7 +350,7 @@ function SubmitButton({
           className="animate-spin motion-reduce:animate-none"
         />
       )}
-      {pending ? "Zatwierdzanie…" : children}
+      {pending ? pendingText : children}
     </Button>
   );
 }
@@ -355,6 +401,39 @@ function ApproveForm({
       <input type="hidden" name="version" value={transaction.version} />
       <SubmitButton pending={pending === "approve-parts"} disabled={pending !== null}>
         Zatwierdź
+      </SubmitButton>
+    </form>
+  );
+}
+
+/**
+ * "Withdraw approval" of an approved transaction whose parts could be approved
+ * again unchanged: the parts stay, only their approval goes.
+ */
+function WithdrawForm({
+  transaction,
+  binding,
+  pending,
+}: {
+  transaction: ClassificationTransaction;
+  binding: FormBinding;
+  pending: ApprovalActionKind | null;
+}) {
+  return (
+    <form
+      action={binding.action}
+      onSubmit={binding.onSubmit}
+      aria-busy={pending === "withdraw-approval"}
+      className="flex flex-col sm:shrink-0"
+    >
+      <input type="hidden" name="version" value={transaction.version} />
+      <SubmitButton
+        pending={pending === "withdraw-approval"}
+        disabled={pending !== null}
+        variant="outline"
+        pendingText="Cofanie…"
+      >
+        Cofnij zatwierdzenie
       </SubmitButton>
     </form>
   );

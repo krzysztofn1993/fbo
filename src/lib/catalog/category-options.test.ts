@@ -57,12 +57,40 @@ describe("categoryFilterOptions", () => {
 });
 
 describe("categoryApprovalOptions", () => {
-  it("lists the selectable categories with their type, in the order of the tree", () => {
+  it("lists the selectable categories with their type and kind, in the order of the tree", () => {
     expect(categoryApprovalOptions(tree)).toEqual([
-      { id: categoryId(2), label: "Kategoria B / Podkategoria 2", type: "standard" },
-      { id: categoryId(3), label: "Kategoria B / Podkategoria 1", type: "standard" },
-      { id: categoryId(4), label: "Kategoria A", type: "labeled" },
-      { id: categoryId(6), label: "Kategoria C / Podkategoria 3", type: "standard" },
+      {
+        id: categoryId(2),
+        label: "Kategoria B / Podkategoria 2",
+        type: "standard",
+        kind: "expense",
+      },
+      {
+        id: categoryId(3),
+        label: "Kategoria B / Podkategoria 1",
+        type: "standard",
+        kind: "expense",
+      },
+      { id: categoryId(4), label: "Kategoria A", type: "labeled", kind: "mixed" },
+      {
+        id: categoryId(6),
+        label: "Kategoria C / Podkategoria 3",
+        type: "standard",
+        kind: "income",
+      },
+    ]);
+  });
+
+  it("gives a subcategory its own kind, not the kind of its root", () => {
+    const root: RootCategoryNode = {
+      id: categoryId(8),
+      name: "Kategoria E",
+      kind: "mixed",
+      type: "standard",
+      children: [{ id: categoryId(9), name: "Podkategoria 4", kind: "transfer", type: "standard" }],
+    };
+    expect(categoryApprovalOptions([root])).toEqual([
+      { id: categoryId(9), label: "Kategoria E / Podkategoria 4", type: "standard", kind: "transfer" },
     ]);
   });
 
@@ -75,8 +103,8 @@ describe("categoryApprovalOptions", () => {
       children: [],
     };
     expect(categoryApprovalOptions([standardRoot, tree[1]])).toEqual([
-      { id: categoryId(7), label: "Kategoria D", type: "standard" },
-      { id: categoryId(4), label: "Kategoria A", type: "labeled" },
+      { id: categoryId(7), label: "Kategoria D", type: "standard", kind: "expense" },
+      { id: categoryId(4), label: "Kategoria A", type: "labeled", kind: "mixed" },
     ]);
     expect(categoryApprovalOptions([tree[0]]).map((option) => option.id)).not.toContain(
       categoryId(1),

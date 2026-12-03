@@ -145,12 +145,14 @@ export type SaveSplitInput = {
  * `parts-regrouped` for new parts with the same classification, written
  * without an entry, with fewer parts than before or not; `unchanged` for the
  * very same parts, nothing written. A refusal changes nothing: `invalid-split`
- * gives every problem of the parts by their index in the input.
+ * gives every problem of the parts by their index in the input, with the
+ * currency of the account the amounts were read in, which the message of an
+ * amount with too many decimal places needs.
  */
 export type SplitResult =
   | { ok: true; outcome: "saved" | "parts-merged" | "parts-regrouped" | "unchanged" }
   | { ok: false; reason: "not-found" | "stale" }
-  | { ok: false; reason: "invalid-split"; problems: SplitProblem[] };
+  | { ok: false; reason: "invalid-split"; problems: SplitProblem[]; currency: string };
 
 function failure(reason: ApprovalFailure): ApprovalResult {
   return { ok: false, reason };
@@ -500,7 +502,7 @@ export async function saveSplit(db: NodePgDatabase, input: SaveSplitInput): Prom
           ? { part: problem.part, field: "categoryId", reason: "category-not-selectable" }
           : problem,
       );
-      return { ok: false, reason: "invalid-split", problems };
+      return { ok: false, reason: "invalid-split", problems, currency: account.currency };
     }
 
     // Without problems every part has a known category.

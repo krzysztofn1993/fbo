@@ -2,8 +2,9 @@
 
 // The approval of a transaction's classification as Server Actions, for the
 // form of the details page: approving a category for the whole amount,
-// approving the existing parts as they are, and withdrawing the approval of an
-// approved transaction (its parts kept). Each takes the session first, then
+// approving the existing parts as they are, saving and approving a split, and
+// withdrawing the approval of an approved transaction (its parts kept). Each
+// takes the session first, then
 // the database, the form parsed, the write of `classification-write.ts`, a
 // Polish message, and after a write that changed something every page
 // refreshed. They never navigate, so the
@@ -39,8 +40,16 @@ import {
 import {
   approveCategory,
   approveParts,
+  saveSplit,
   withdrawApproval,
 } from "@/lib/transactions/classification-write";
+import {
+  type SplitActionState,
+  splitErrorState,
+  splitProblemsState,
+  splitSavedState,
+} from "@/lib/transactions/split-action-state";
+import { readSplitForm } from "@/lib/transactions/split-form";
 
 // A missing field, a file in place of a text field, or a malformed value is
 // null (the label: empty), and the action answers with its message.
@@ -221,4 +230,56 @@ export async function withdrawApprovalAction(
   }
   refreshPages();
   return withdrawalSavedState();
+}
+
+/**
+ * Replaces the parts of a transaction with the parts of the split editor and
+ * approves them. Fields: `version` and, for each part from index 0 on,
+ * `parts.<i>.categoryId`, `parts.<i>.amount` (as typed, without a sign),
+ * `parts.<i>.label` (for a labeled category) and `parts.<i>.reportingClass`.
+ * A form the editor could not have sent (`readSplitForm`) is refused as a
+ * whole; a split the rule refuses gives each problem at its part and field.
+ * The very same parts change nothing, so they answer "no change" and refresh
+ * no page; the same classification in other parts is written and refreshes
+ * them.
+ */
+export async function saveSplitAction(
+  transactionId: string,
+  _prev: SplitActionState,
+  formData: FormData,
+): Promise<SplitActionState> {
+  await verifySession();
+
+  const { version, parts } = readSplitForm(formData);
+  const id = TransactionIdSchema.safeParse(transactionId);
+  if (!id.success) {
+    return splitErrorState("not-found");
+  }
+  const db = getDb();
+  if (!db.ok) {
+    return splitErrorState("database-not-configured");
+  }
+  if (version === null) {
+    return splitErrorState("stale");
+  }
+  if (parts === null) {
+    return splitErrorState("form-invalid");
+  }
+
+  const result = await tryWrite(
+    () => saveSplit(db.db, { transactionId: id.data, version, parts }),
+    "Saving a split failed:",
+  );
+  if (result === null) {
+    return splitErrorState("write-failed");
+  }
+  if (!result.ok) {
+    return result.reason === "invalid-split"
+      ? splitProblemsState(result.problems, result.currency)
+      : splitErrorState(result.reason);
+  }
+  if (result.outcome !== "unchanged") {
+    refreshPages();
+  }
+  return splitSavedState(result.outcome);
 }

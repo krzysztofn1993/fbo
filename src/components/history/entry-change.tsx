@@ -1,0 +1,163 @@
+// What one entry of the history changed, in words. Every kind of entry has its
+// renderer in `entryChangeRenderers`, typed over every value of
+// `HistoryEntryKind`: a new kind without a way to show it does not compile,
+// and there is no fallback for an unknown one. Takes the data as props and
+// reads nothing, so the kitchen sink can show it with made-up entries.
+
+import type { ReactNode } from "react";
+
+import { Amount } from "@/components/amount";
+import { reportingClassNames } from "@/i18n/pl";
+import type { HistoryDetails, HistoryEntryKind, PartSnapshot } from "@/lib/history/entries";
+import type { CategoryId } from "@/lib/ids";
+
+/** The current "Root / Subcategory" name of every category, by ID (`historyCategoryPaths`). */
+export type CategoryPaths = ReadonlyMap<CategoryId, string>;
+
+/** What a renderer needs beside the details of its entry. */
+type ChangeContext = {
+  categoryPaths: CategoryPaths;
+  /** The currency of the transaction, or null when it is gone and its amounts cannot be shown. */
+  currency: string | null;
+};
+
+/** The name a category has now; a category that is no longer there was deleted. */
+function categoryName(categoryPaths: CategoryPaths, id: CategoryId): string {
+  return categoryPaths.get(id) ?? "Usunięta kategoria";
+}
+
+/**
+ * One part: its category, its label in parentheses, its amount when asked
+ * for, its reporting class unless it is the standard one, and "(podpowiedź)"
+ * for a part before a decision that was not approved yet, so "A → B" on a
+ * transaction to review does not read as a change of an approved category.
+ */
+function PartText({
+  part,
+  context,
+  showAmount,
+  markSuggestion,
+}: {
+  part: PartSnapshot;
+  context: ChangeContext;
+  showAmount: boolean;
+  markSuggestion: boolean;
+}) {
+  return (
+    <span className="fbo-label">
+      {categoryName(context.categoryPaths, part.categoryId)}
+      {part.label !== null && ` (${part.label})`}
+      {showAmount && context.currency !== null && (
+        <>
+          {" "}
+          <Amount amountMinor={part.amountMinor} currency={context.currency} />
+        </>
+      )}
+      {part.reportingClass !== "standard" && (
+        <span className="text-muted-foreground"> · {reportingClassNames[part.reportingClass]}</span>
+      )}
+      {markSuggestion && !part.approved && (
+        <span className="text-muted-foreground"> (podpowiedź)</span>
+      )}
+    </span>
+  );
+}
+
+/** Several parts, one per line, with their amounts. */
+function PartList({
+  title,
+  parts,
+  context,
+  markSuggestion,
+}: {
+  title: string;
+  parts: readonly PartSnapshot[];
+  context: ChangeContext;
+  markSuggestion: boolean;
+}) {
+  return (
+    <div className="flex flex-col gap-1">
+      <span className="text-sm text-muted-foreground">{title}</span>
+      {parts.length === 0 ? (
+        <span>—</span>
+      ) : (
+        <ul className="flex flex-col gap-1">
+          {parts.map((part, index) => (
+            <li key={index}>
+              <PartText part={part} context={context} showAmount markSuggestion={markSuggestion} />
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+/**
+ * The parts before and after a decision about the classification. An
+ * assignment shows the parts after it only; one part before and one after read
+ * "before → after", with the amounts only when they differ; any other case
+ * lists the parts before and after with their amounts.
+ */
+function ClassificationChange({
+  details,
+  context,
+}: {
+  details: HistoryDetails<"classification_changed">;
+  context: ChangeContext;
+}) {
+  const { before, after } = details;
+  if (before.length === 0) {
+    return after.length === 1 ? (
+      <PartText part={after[0]} context={context} showAmount={false} markSuggestion={false} />
+    ) : (
+      <PartList title="Części" parts={after} context={context} markSuggestion={false} />
+    );
+  }
+  if (before.length === 1 && after.length === 1) {
+    const showAmount = before[0].amountMinor !== after[0].amountMinor;
+    return (
+      <span className="fbo-label">
+        <PartText part={before[0]} context={context} showAmount={showAmount} markSuggestion />
+        {" → "}
+        <PartText part={after[0]} context={context} showAmount={showAmount} markSuggestion={false} />
+      </span>
+    );
+  }
+  return (
+    <div className="flex flex-col gap-2">
+      <PartList title="Przed" parts={before} context={context} markSuggestion />
+      <PartList title="Po" parts={after} context={context} markSuggestion={false} />
+    </div>
+  );
+}
+
+/** How the details of every kind are shown; a kind missing here is a type error. */
+const entryChangeRenderers: {
+  [K in HistoryEntryKind]: (details: HistoryDetails<K>, context: ChangeContext) => ReactNode;
+} = {
+  classification_assigned: (details, context) => (
+    <ClassificationChange details={details} context={context} />
+  ),
+  classification_changed: (details, context) => (
+    <ClassificationChange details={details} context={context} />
+  ),
+  classification_approved: (details, context) => (
+    <ClassificationChange details={details} context={context} />
+  ),
+  legacy_data_migrated: (details) =>
+    `Konta: ${details.accounts}, kategorie: ${details.categories}, transakcje: ${details.transactions}`,
+};
+
+/** The change recorded by an entry, by the renderer of its kind. */
+export function EntryChange<K extends HistoryEntryKind>({
+  entry,
+  categoryPaths,
+  currency,
+}: {
+  entry: { kind: K; details: HistoryDetails<K> };
+  categoryPaths: CategoryPaths;
+  currency: string | null;
+}) {
+  return entryChangeRenderers[entry.kind](entry.details, { categoryPaths, currency });
+}

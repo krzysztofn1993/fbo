@@ -6,7 +6,14 @@
 // marking) as the fallback, because on a page with an unknown dynamic
 // segment the hook suspends during prerendering.
 
-import { ArrowLeftRight, LayoutGrid, type LucideIcon, Tag, WalletCards } from "lucide-react";
+import {
+  ArrowLeftRight,
+  History,
+  LayoutGrid,
+  type LucideIcon,
+  Tag,
+  WalletCards,
+} from "lucide-react";
 import Link from "next/link";
 import { useSelectedLayoutSegment } from "next/navigation";
 
@@ -15,7 +22,7 @@ import { cn } from "@/lib/utils";
 type NavItem = {
   /** The first segment below the app layout; null for the home page. */
   segment: string | null;
-  href: "/" | "/transactions" | "/accounts" | "/categories";
+  href: "/" | "/transactions" | "/history" | "/accounts" | "/categories";
   label: string;
   icon: LucideIcon;
 };
@@ -23,6 +30,7 @@ type NavItem = {
 const NAV_ITEMS: readonly NavItem[] = [
   { segment: null, href: "/", label: "Pulpit", icon: LayoutGrid },
   { segment: "transactions", href: "/transactions", label: "Transakcje", icon: ArrowLeftRight },
+  { segment: "history", href: "/history", label: "Historia zmian", icon: History },
   { segment: "accounts", href: "/accounts", label: "Konta", icon: WalletCards },
   { segment: "categories", href: "/categories", label: "Kategorie", icon: Tag },
 ];

@@ -1,6 +1,6 @@
 // Playwright global setup: recreates the `_e2e` database, applies the
-// migrations and writes the made-up accounts, categories and transactions the
-// pages show.
+// migrations and writes the made-up accounts, categories, transactions and
+// history entries the pages show.
 //
 // Playwright loads this file as CommonJS, so it imports only packages and
 // relative `.ts` paths and never uses `import.meta`.
@@ -11,6 +11,7 @@ import pg from "pg";
 import {
   accounts,
   categories,
+  historyEntries,
   legacyTransactionSources,
   possibleDuplicates,
   transactionParts,
@@ -18,8 +19,15 @@ import {
 } from "../src/lib/db/schema.ts";
 import { prepareTestDatabase } from "../src/lib/db/test-database.ts";
 import { type Env, nonBlankOr } from "../src/lib/env.ts";
+import type { NewHistoryEntry, PartSnapshot } from "../src/lib/history/entries.ts";
+import { historyEntryValues } from "../src/lib/history/write.ts";
 import type { AccountId, CategoryId, TransactionId } from "../src/lib/ids.ts";
 import { fixtureAccounts, fixtureCategories } from "./fixtures/catalog.ts";
+import {
+  type FixtureHistoryEntry,
+  fixtureHistoryEntries,
+  type FixturePartSnapshot,
+} from "./fixtures/history.ts";
 import { fixtureDuplicatePairs, fixtureTransactions } from "./fixtures/transactions.ts";
 
 export const DEFAULT_E2E_DATABASE_URL = "postgres://fbo:fbo@127.0.0.1:5433/fbo_e2e";
@@ -119,6 +127,15 @@ export default async function globalSetup(): Promise<void> {
         dayDifference: pair.dayDifference,
       });
     }
+
+    // Through the same strict schema and serialization as the application,
+    // with the fixed time of the fixture, which the application never gives.
+    for (const fixture of fixtureHistoryEntries) {
+      const entry = historyEntry(fixture, transactionIds, categoryIds);
+      await db
+        .insert(historyEntries)
+        .values({ ...historyEntryValues(entry), recordedAt: new Date(fixture.recordedAt) });
+    }
   } finally {
     await pool.end();
   }
@@ -131,4 +148,33 @@ function lookUp<T>(ids: ReadonlyMap<string, T>, name: string): T {
     throw new Error(`The E2E fixtures refer to an unknown record: ${name}`);
   }
   return id;
+}
+
+/** The entry a history fixture stands for, with the IDs of the records it names. */
+function historyEntry(
+  fixture: FixtureHistoryEntry,
+  transactionIds: ReadonlyMap<string, TransactionId>,
+  categoryIds: ReadonlyMap<string, CategoryId>,
+): NewHistoryEntry {
+  if (fixture.kind === "legacy_data_migrated") {
+    return {
+      kind: fixture.kind,
+      source: fixture.source,
+      transactionId: null,
+      details: fixture.details,
+    };
+  }
+  const snapshot = (part: FixturePartSnapshot): PartSnapshot => ({
+    categoryId: lookUp(categoryIds, part.category),
+    amountMinor: part.amountMinor,
+    label: part.label ?? null,
+    reportingClass: part.reportingClass ?? "standard",
+    approved: part.approved,
+  });
+  return {
+    kind: fixture.kind,
+    source: fixture.source,
+    transactionId: lookUp(transactionIds, fixture.transaction),
+    details: { before: fixture.before.map(snapshot), after: fixture.after.map(snapshot) },
+  };
 }

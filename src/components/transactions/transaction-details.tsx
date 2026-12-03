@@ -6,9 +6,10 @@
 // with made-up data. The parts card holds the approval of the classification
 // (S-05) in a slot below the parts, filled by the page with the form and by
 // the kitchen sink with its preview; split editing (S-06) belongs to that card
-// too, not to a new page. The summary has no header for them.
+// too, not to a new page. The summary has no header for them. The header of
+// the parts card links to the history of the transaction.
 
-import { ChevronDown, ChevronRight, ChevronUp, ListTree } from "lucide-react";
+import { ChevronDown, ChevronRight, ChevronUp, History, ListTree } from "lucide-react";
 import Link from "next/link";
 import { type ReactNode, useId } from "react";
 
@@ -17,7 +18,14 @@ import { cn } from "@/lib/utils";
 import { Amount } from "@/components/amount";
 import { DateText } from "@/components/date-text";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Card,
+  CardAction,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import {
   Empty,
@@ -44,6 +52,7 @@ import {
   sourceTraceFieldNames,
 } from "@/i18n/pl";
 import { dayInWarsaw } from "@/lib/dates/day";
+import { historyHref } from "@/lib/history/filters";
 import { transactionDetailsHref, type TransactionFilters } from "@/lib/transactions/filters";
 import type {
   PartCategory,
@@ -326,6 +335,16 @@ function Parts({
         <CardTitle>
           <h2 id={headingId}>Części</h2>
         </CardTitle>
+        {/* Always there: a transaction without entries leads to its empty history. */}
+        <CardAction>
+          <Link
+            href={historyHref({ transactionId: transaction.id })}
+            className="inline-flex min-h-11 items-center gap-2 text-sm font-medium text-foreground underline-offset-4 hover:text-primary hover:underline md:min-h-10"
+          >
+            <History aria-hidden="true" className="size-4 shrink-0" />
+            Historia tej transakcji
+          </Link>
+        </CardAction>
       </CardHeader>
       {parts.length === 0 ? (
         <CardContent>

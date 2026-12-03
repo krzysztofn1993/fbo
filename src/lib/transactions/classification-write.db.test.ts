@@ -1350,6 +1350,7 @@ describe("saveSplit", () => {
         ok: false,
         reason: "invalid-split",
         problems,
+        currency: "PLN",
       });
       expect(await snapshot(id)).toEqual(before);
     }

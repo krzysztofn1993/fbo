@@ -97,6 +97,16 @@ export function approvalErrorState(
   };
 }
 
+// The messages the split action of `split-action-state.ts` shares.
+export const STALE_MESSAGE = "Transakcja zmieniła się w międzyczasie. Odśwież stronę.";
+export const NOT_FOUND_MESSAGE = "Nie ma już takiej transakcji.";
+/** The text of <DatabaseNotConfigured>. */
+export const DATABASE_NOT_CONFIGURED_MESSAGE = "Baza danych nie jest skonfigurowana.";
+export const WRITE_FAILED_MESSAGE = "Nie udało się zapisać. Spróbuj ponownie.";
+export const CATEGORY_FROM_LIST_MESSAGE = "Wybierz kategorię z listy.";
+export const LABEL_REQUIRED_MESSAGE = "Podaj etykietę.";
+export const LABEL_TOO_LONG_MESSAGE = `Etykieta może mieć najwyżej ${LABEL_MAX_LENGTH} znaków.`;
+
 /**
  * Why the approval of an approved transaction cannot be withdrawn; also shown
  * by the form in place of the button.
@@ -110,21 +120,21 @@ function describeProblem(
 ): { message: string; field?: ApprovalField } {
   switch (problem) {
     case "stale":
-      return { message: "Transakcja zmieniła się w międzyczasie. Odśwież stronę." };
+      return { message: STALE_MESSAGE };
     case "label-required":
-      return { message: "Podaj etykietę.", field: "label" };
+      return { message: LABEL_REQUIRED_MESSAGE, field: "label" };
     case "label-too-long":
-      return { message: `Etykieta może mieć najwyżej ${LABEL_MAX_LENGTH} znaków.`, field: "label" };
+      return { message: LABEL_TOO_LONG_MESSAGE, field: "label" };
     case "category-missing":
     case "category-not-found":
     case "category-not-selectable":
       return kind === "approve-category"
-        ? { message: "Wybierz kategorię z listy.", field: "categoryId" }
+        ? { message: CATEGORY_FROM_LIST_MESSAGE, field: "categoryId" }
         : { message: "Kategorii tej transakcji nie można zatwierdzić. Wybierz inną." };
     case "reporting-class-missing":
       return { message: "Wybierz klasę z listy.", field: "reportingClass" };
     case "not-found":
-      return { message: "Nie ma już takiej transakcji." };
+      return { message: NOT_FOUND_MESSAGE };
     case "not-approvable":
     case "split-not-editable":
       return { message: "Tej transakcji nie da się zatwierdzić bez zmiany podziału." };
@@ -133,9 +143,8 @@ function describeProblem(
     case "not-reapprovable":
       return { message: NOT_REAPPROVABLE_MESSAGE };
     case "database-not-configured":
-      // The text of <DatabaseNotConfigured>.
-      return { message: "Baza danych nie jest skonfigurowana." };
+      return { message: DATABASE_NOT_CONFIGURED_MESSAGE };
     case "write-failed":
-      return { message: "Nie udało się zapisać. Spróbuj ponownie." };
+      return { message: WRITE_FAILED_MESSAGE };
   }
 }

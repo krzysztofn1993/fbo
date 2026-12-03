@@ -10,10 +10,24 @@
 // a parity test, is in `classification-state.ts`. The details also carry what
 // the approval form needs: the category of each part, its type and kind and
 // whether it can take a part (`isSelectableCategory`), and the version of the
-// transaction that the writes of `classification-write.ts` compare. Imports
-// only packages and relative `.ts` paths.
+// transaction that the writes of `classification-write.ts` compare; and the
+// labels that carry the business tax class, which the form suggests the class
+// for. Imports only packages and relative `.ts` paths.
 
-import { and, asc, count, eq, exists, gte, inArray, lte, or, type SQL, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  count,
+  eq,
+  exists,
+  gte,
+  inArray,
+  isNotNull,
+  lte,
+  or,
+  type SQL,
+  sql,
+} from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { alias, QueryBuilder } from "drizzle-orm/pg-core";
 
@@ -27,7 +41,7 @@ import {
 } from "../db/schema.ts";
 import type { CategoryId, TransactionId } from "../ids.ts";
 import { inView } from "../reporting/view-sql.ts";
-import { isSelectableCategory } from "./classification-approval.ts";
+import { isSelectableCategory, taxLabelKey } from "./classification-approval.ts";
 import type { ClassificationState } from "./classification-state.ts";
 import {
   classificationStateColumn,
@@ -475,4 +489,30 @@ export async function getTransaction(
     hasPossibleDuplicate: others.length > 0,
     possibleDuplicates: others,
   };
+}
+
+/**
+ * The labels that have the business tax class in an approved part, each as
+ * the key of its category and label (`taxLabelKey`), without repeats: labels
+ * that differ only in letter case or in spaces at their ends give one key.
+ * The key is made here rather than in SQL, by the same function the form
+ * matches a typed label with. Sorted, so the same data gives the same list.
+ */
+export async function listTaxLabels(db: NodePgDatabase): Promise<string[]> {
+  const rows = await db
+    .selectDistinct({ categoryId: transactionParts.categoryId, label: transactionParts.label })
+    .from(transactionParts)
+    .where(
+      and(
+        eq(transactionParts.approved, true),
+        eq(transactionParts.reportingClass, "business_tax"),
+        isNotNull(transactionParts.label),
+      ),
+    );
+  const keys = new Set(
+    rows.flatMap(({ categoryId, label }) =>
+      label === null ? [] : [taxLabelKey(categoryId, label)],
+    ),
+  );
+  return [...keys].sort();
 }

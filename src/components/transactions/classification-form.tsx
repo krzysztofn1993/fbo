@@ -66,9 +66,14 @@ type ClassificationFormProps = {
   transaction: ClassificationTransaction;
   /** The categories a part can be approved in (`categoryApprovalOptions`). */
   options: readonly CategoryApprovalOption[];
+  /**
+   * The labels with the business tax class in their category (`listTaxLabels`),
+   * keys by `taxLabelKey`, for suggesting that class.
+   */
+  taxLabels: readonly string[];
 };
 
-export function ClassificationForm({ transaction, options }: ClassificationFormProps) {
+export function ClassificationForm({ transaction, options, taxLabels }: ClassificationFormProps) {
   const [categoryState, categoryAction, categoryPending] = useActionState(
     approveCategoryAction.bind(null, transaction.id),
     initialApprovalActionState,
@@ -103,6 +108,7 @@ export function ClassificationForm({ transaction, options }: ClassificationFormP
     <ClassificationFormView
       transaction={transaction}
       options={options}
+      taxLabels={taxLabels}
       outcome={outcome}
       pending={pending}
       forms={{
@@ -128,10 +134,13 @@ export function ClassificationForm({ transaction, options }: ClassificationFormP
 export function ClassificationFormPreview({
   transaction,
   options,
+  taxLabels = [],
   state = initialApprovalActionState,
   kind = "approve-category",
   pending = false,
-}: ClassificationFormProps & {
+}: Omit<ClassificationFormProps, "taxLabels"> & {
+  /** None unless a sample needs the class suggested. */
+  taxLabels?: readonly string[];
   state?: ApprovalActionState;
   kind?: ApprovalActionKind;
   pending?: boolean;
@@ -143,6 +152,7 @@ export function ClassificationFormPreview({
     <ClassificationFormView
       transaction={transaction}
       options={options}
+      taxLabels={taxLabels}
       outcome={state.status === "idle" ? null : { kind, state }}
       pending={pending ? kind : null}
       forms={{
@@ -164,6 +174,7 @@ type Outcome = { kind: ApprovalActionKind; state: ApprovalActionState };
 type ViewProps = {
   transaction: ClassificationTransaction;
   options: readonly CategoryApprovalOption[];
+  taxLabels: readonly string[];
   /** The outcome of the action sent last; none before the first. */
   outcome: Outcome | null;
   /** The action running, if any. */

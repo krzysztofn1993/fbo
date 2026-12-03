@@ -132,6 +132,26 @@ function ClassificationChange({
   );
 }
 
+/**
+ * The parts whose approval was withdrawn, as they were then. Before and after
+ * differ only in the approval, so there is no "before → after" and no
+ * "(podpowiedź)": one part with its amount, several as a list.
+ */
+function WithdrawnApproval({
+  details,
+  context,
+}: {
+  details: HistoryDetails<"approval_withdrawn">;
+  context: ChangeContext;
+}) {
+  const { before } = details;
+  return before.length === 1 ? (
+    <PartText part={before[0]} context={context} showAmount markSuggestion={false} />
+  ) : (
+    <PartList title="Części" parts={before} context={context} markSuggestion={false} />
+  );
+}
+
 /** How the details of every kind are shown; a kind missing here is a type error. */
 const entryChangeRenderers: {
   [K in HistoryEntryKind]: (details: HistoryDetails<K>, context: ChangeContext) => ReactNode;
@@ -147,6 +167,9 @@ const entryChangeRenderers: {
   ),
   legacy_data_migrated: (details) =>
     `Konta: ${details.accounts}, kategorie: ${details.categories}, transakcje: ${details.transactions}`,
+  approval_withdrawn: (details, context) => (
+    <WithdrawnApproval details={details} context={context} />
+  ),
 };
 
 /** The change recorded by an entry, by the renderer of its kind. */

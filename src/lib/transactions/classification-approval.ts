@@ -2,7 +2,9 @@
 // actions to offer) and the write functions in `classification-write.ts`
 // (what to accept), so the form never offers an action the write refuses:
 // which categories can take a part, what label a part gets, and which of the
-// two actions a transaction allows.
+// three actions a transaction allows: choosing a category, approving the
+// existing parts as they are, and withdrawing the approval of an approved
+// transaction (only when its parts could then be approved again unchanged).
 //
 // Loaded by the database tests through `classification-write.ts`, so it
 // imports nothing but relative `.ts` paths and uses erasable TypeScript only.
@@ -105,11 +107,33 @@ export function approveAsIsProblem(
   return null;
 }
 
+/** Why the approval of a transaction cannot be withdrawn. */
+export type WithdrawApprovalProblem = "not-approved" | "not-reapprovable";
+
+/**
+ * Null when the approval can be withdrawn: the transaction is approved, and
+ * its parts, once no longer approved, pass `approveAsIsProblem`, so a single
+ * approval brings back what the withdrawal took away. Otherwise `not-approved`
+ * or `not-reapprovable`.
+ */
+export function withdrawApprovalProblem(
+  amountMinor: bigint,
+  parts: readonly ApprovalPart[],
+): WithdrawApprovalProblem | null {
+  if (classificationState(amountMinor, parts) !== "approved") {
+    return "not-approved";
+  }
+  const withdrawn = parts.map((part) => ({ ...part, approved: false }));
+  return approveAsIsProblem(amountMinor, withdrawn) === null ? null : "not-reapprovable";
+}
+
 export type ApprovalActions = {
   /** Choose a category for the whole amount and approve it: with at most one part. */
   assignCategory: boolean;
   /** Approve the existing parts without a change. */
   approveAsIs: boolean;
+  /** Withdraw the approval and keep the parts as they are. */
+  withdraw: boolean;
 };
 
 /** The actions a transaction with this amount and these parts allows. */
@@ -120,5 +144,6 @@ export function approvalActions(
   return {
     assignCategory: parts.length <= 1,
     approveAsIs: approveAsIsProblem(amountMinor, parts) === null,
+    withdraw: withdrawApprovalProblem(amountMinor, parts) === null,
   };
 }

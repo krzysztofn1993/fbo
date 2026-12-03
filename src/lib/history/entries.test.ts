@@ -145,6 +145,36 @@ describe("parseHistoryDetails", () => {
     }
   });
 
+  it("reads back the details of a withdrawn approval: the same parts, no longer approved", () => {
+    const approved = [
+      part({ label: "etykieta 1", reportingClass: "business_tax" }),
+      part({ amountMinor: LARGE_AMOUNT }),
+    ];
+    const details = {
+      before: approved,
+      after: approved.map((snapshot) => ({ ...snapshot, approved: false })),
+    };
+    const values = historyEntryValues({
+      kind: "approval_withdrawn",
+      source: "manual",
+      transactionId: TRANSACTION_ID,
+      details,
+    });
+    const stored = throughJson(values.details);
+
+    expect(stored).toEqual({
+      before: [
+        storedPart({ label: "etykieta 1", reportingClass: "business_tax" }),
+        storedPart({ amountMinor: LARGE_AMOUNT.toString() }),
+      ],
+      after: [
+        storedPart({ label: "etykieta 1", reportingClass: "business_tax", approved: false }),
+        storedPart({ amountMinor: LARGE_AMOUNT.toString(), approved: false }),
+      ],
+    });
+    expect(parseHistoryDetails("approval_withdrawn", stored)).toEqual(details);
+  });
+
   it("rejects an extra field next to the parts", () => {
     expect(() =>
       parseHistoryDetails("classification_changed", { before: [], after: [], note: "x" }),

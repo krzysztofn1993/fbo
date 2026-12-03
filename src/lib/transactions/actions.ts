@@ -27,6 +27,7 @@ import { z } from "zod";
 
 import { verifySession } from "@/lib/auth/dal";
 import { getDb } from "@/lib/db/client";
+import { reportingClass as reportingClassEnum } from "@/lib/db/schema";
 import { CategoryIdSchema, TransactionIdSchema } from "@/lib/ids";
 import {
   type ApprovalActionState,
@@ -48,6 +49,8 @@ const ApprovalFormSchema = z.object({
   version: z.string().regex(/^\d+$/).nullable().catch(null),
   categoryId: CategoryIdSchema.nullable().catch(null),
   label: z.string().catch(""),
+  /** A value of the enum, never turned into `standard` when it is not one. */
+  reportingClass: z.enum(reportingClassEnum.enumValues).nullable().catch(null),
 });
 
 function readApprovalForm(formData: FormData): z.infer<typeof ApprovalFormSchema> {
@@ -55,6 +58,7 @@ function readApprovalForm(formData: FormData): z.infer<typeof ApprovalFormSchema
     version: formData.get("version"),
     categoryId: formData.get("categoryId"),
     label: formData.get("label"),
+    reportingClass: formData.get("reportingClass"),
   });
 }
 
@@ -86,9 +90,10 @@ function refreshPages(): void {
 /**
  * Puts the whole amount of a transaction with at most one part in the chosen
  * category and approves it. Fields: `version`, `categoryId`, `label` (needed
- * for a labeled category). An error sends the typed label back. Approving the
- * category and label the transaction already has changes nothing, so it
- * answers "no change" and refreshes no page.
+ * for a labeled category), `reportingClass` (a value of the enum, else the
+ * action refuses at that field). An error sends the typed label back.
+ * Approving the category, label and class the transaction already has changes
+ * nothing, so it answers "no change" and refreshes no page.
  */
 export async function approveCategoryAction(
   transactionId: string,
@@ -97,7 +102,7 @@ export async function approveCategoryAction(
 ): Promise<ApprovalActionState> {
   await verifySession();
 
-  const { version, categoryId, label } = readApprovalForm(formData);
+  const { version, categoryId, label, reportingClass } = readApprovalForm(formData);
   const id = TransactionIdSchema.safeParse(transactionId);
   if (!id.success) {
     return approvalErrorState("approve-category", "not-found", label);
@@ -113,6 +118,9 @@ export async function approveCategoryAction(
   if (categoryId === null) {
     return approvalErrorState("approve-category", "category-missing", label);
   }
+  if (reportingClass === null) {
+    return approvalErrorState("approve-category", "reporting-class-missing", label);
+  }
 
   const result = await tryWrite(
     () =>
@@ -121,6 +129,7 @@ export async function approveCategoryAction(
         version,
         categoryId,
         label,
+        reportingClass,
       }),
     APPROVAL_FAILED,
   );

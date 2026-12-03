@@ -91,6 +91,15 @@ describe("approval action states", () => {
     }
   });
 
+  it("asks for a reporting class from the list, marking its field", () => {
+    expect(approvalErrorState("approve-category", "reporting-class-missing", "etykieta 1")).toEqual({
+      status: "error",
+      message: "Wybierz klasę z listy.",
+      field: "reportingClass",
+      label: "etykieta 1",
+    });
+  });
+
   it("asks for another category when the parts cannot be approved as they are", () => {
     expect(approvalErrorState("approve-parts", "category-not-selectable")).toEqual({
       status: "error",

@@ -935,7 +935,12 @@ describe("getTransaction", () => {
       .where(eq(transactions.id, id));
     expect(before?.version).toBe(row.version);
 
-    const input = { transactionId: id, categoryId: category, label: null };
+    const input = {
+      transactionId: id,
+      categoryId: category,
+      label: null,
+      reportingClass: "standard",
+    } as const;
     expect(await approveCategory(db, { ...input, version: before?.version ?? "" })).toEqual({
       ok: true,
       changed: true,

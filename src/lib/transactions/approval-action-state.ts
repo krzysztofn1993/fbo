@@ -10,7 +10,7 @@ import { LABEL_MAX_LENGTH } from "./classification-approval.ts";
 import type { ApprovalFailure, WithdrawalFailure } from "./classification-write.ts";
 
 /** The form field an error belongs to, for `aria-invalid` and its description. */
-export type ApprovalField = "categoryId" | "label";
+export type ApprovalField = "categoryId" | "label" | "reportingClass";
 
 export type ApprovalActionState =
   | { status: "idle" }
@@ -35,14 +35,16 @@ export const initialApprovalActionState: ApprovalActionState = { status: "idle" 
 export type ApprovalActionKind = "approve-category" | "approve-parts" | "withdraw-approval";
 
 /**
- * Why an action did not write: a refusal of the write, no category chosen in
- * the form, no database configured, or the write failing (the database down,
- * a query error), which leaves the form with what was chosen and typed.
+ * Why an action did not write: a refusal of the write, no category or no
+ * valid reporting class chosen in the form, no database configured, or the
+ * write failing (the database down, a query error), which leaves the form with
+ * what was chosen and typed.
  */
 export type ApprovalActionProblem =
   | ApprovalFailure
   | WithdrawalFailure
   | "category-missing"
+  | "reporting-class-missing"
   | "database-not-configured"
   | "write-failed";
 
@@ -119,6 +121,8 @@ function describeProblem(
       return kind === "approve-category"
         ? { message: "Wybierz kategorię z listy.", field: "categoryId" }
         : { message: "Kategorii tej transakcji nie można zatwierdzić. Wybierz inną." };
+    case "reporting-class-missing":
+      return { message: "Wybierz klasę z listy.", field: "reportingClass" };
     case "not-found":
       return { message: "Nie ma już takiej transakcji." };
     case "not-approvable":

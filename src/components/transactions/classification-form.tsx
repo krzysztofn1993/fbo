@@ -57,6 +57,7 @@ export type ClassificationTransaction = Pick<
     | "parentCategoryName"
     | "label"
     | "amountMinor"
+    | "reportingClass"
     | "approved"
   >[];
 };
@@ -517,6 +518,8 @@ function CategoryForm({
         )}
       </div>
       <input type="hidden" name="version" value={transaction.version} />
+      {/* The class of the only part stays until the form lets it be chosen. */}
+      <input type="hidden" name="reportingClass" value={only?.reportingClass ?? "standard"} />
       <SubmitButton
         pending={pending === "approve-category"}
         disabled={pending !== null}

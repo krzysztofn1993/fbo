@@ -1,8 +1,9 @@
 // Writes the manual approval of a transaction's classification: a category
-// chosen for the whole amount, or the existing parts approved as they are; and
-// its withdrawal, which keeps the parts as they are and only takes their
-// approval away, so the transaction needs review again with its classification
-// as the suggestion.
+// chosen for the whole amount, the existing parts approved as they are, or a
+// split saved and approved, which replaces every part with the parts of the
+// split editor; and its withdrawal, which keeps the parts as they are and only
+// takes their approval away, so the transaction needs review again with its
+// classification as the suggestion.
 //
 // Each write runs in one database transaction that first locks the
 // transaction row (`SELECT … FOR UPDATE`) and compares its version, and only
@@ -14,8 +15,8 @@
 // nothing; a successful one moves `updated_at` of the transaction past its
 // previous value, so the old version stops matching, and sets `updated_at` of
 // the parts it writes. The lock guards the parts only because every write of
-// `transaction_parts` takes it: a new write of the parts (such as editing a
-// split) must lock its transaction row the same way and move its version.
+// `transaction_parts` takes it: a new write of the parts must lock its
+// transaction row the same way and move its version.
 //
 // The state stays derived from the parts (`classification-state.ts`): an
 // approval leaves approved parts that sum exactly to the amount, which is all
@@ -32,6 +33,18 @@
 // new version, no entry; it gives `changed: false`. A refusal comes before
 // that comparison, and a stale version before everything.
 //
+// A saved split replaces the whole set of parts: it deletes them and inserts
+// the new ones, approved, in one statement in the order of the editor, so
+// their IDs (`uuidv7()` of the database, ascending within a session) keep that
+// order. Its entry is `split_saved` when either side has two or more parts,
+// otherwise the kind the comparison gives. It is the one write of the parts
+// without an entry: when the comparison finds the same classification (parts
+// with the same category, label and class summed) but the parts are laid out
+// differently, such as "X 70 + X 30" saved in place of "X 100", the new parts
+// are written and the version moves, while the history gets nothing, because
+// the classification did not change. Only the very same parts, in any order,
+// write nothing at all.
+//
 // The withdrawal names its own kind of entry (`approval_withdrawn`) rather
 // than comparing the parts: taking the approval away is not a decision about
 // the classification, and it always changes something. It is allowed only
@@ -41,10 +54,10 @@
 // Takes the database handle as a parameter and is loaded by the database
 // tests, so it imports only packages and relative `.ts` paths.
 
-import { asc, eq, sql } from "drizzle-orm";
+import { asc, eq, inArray, sql } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 
-import { categories, transactionParts, transactions } from "../db/schema.ts";
+import { accounts, categories, transactionParts, transactions } from "../db/schema.ts";
 import type { DbTransaction } from "../db/transaction.ts";
 import { classificationEntryKind } from "../history/classification-change.ts";
 import type { PartSnapshot } from "../history/entries.ts";
@@ -59,9 +72,14 @@ import {
   isSelectableCategory,
   type LabelProblem,
   normalizeLabel,
+  samePartLayout,
+  type SplitPartDraft,
+  type SplitProblem,
+  splitProblems,
   type WithdrawApprovalProblem,
   withdrawApprovalProblem,
 } from "./classification-approval.ts";
+import type { ReportingClass } from "./filters.ts";
 
 export type ApprovalFailure =
   | "not-found"
@@ -85,6 +103,8 @@ export type ApproveCategoryInput = {
   categoryId: CategoryId;
   /** Required for a `labeled` category, dropped for a `standard` one. */
   label: string | null;
+  /** The reporting class of the part, new or existing. */
+  reportingClass: ReportingClass;
 };
 
 export type ApprovePartsInput = {
@@ -101,6 +121,36 @@ export type WithdrawApprovalInput = {
   /** The version the form was shown with; any other text is stale. */
   version: string;
 };
+
+/** A part of a split as the editor sends it. */
+export type SplitPartInput = {
+  /** Null when no category is chosen. */
+  categoryId: CategoryId | null;
+  /** As typed, without a sign: read by `parseAmountInput` in the currency of the account. */
+  amount: string;
+  label: string | null;
+  reportingClass: ReportingClass;
+};
+
+export type SaveSplitInput = {
+  transactionId: TransactionId;
+  /** The version the editor was shown with; any other text is stale. */
+  version: string;
+  /** The parts in the order of the editor, which is the order they are written in. */
+  parts: readonly SplitPartInput[];
+};
+
+/**
+ * A saved split: `saved` with its history entry; `parts-merged` and
+ * `parts-regrouped` for new parts with the same classification, written
+ * without an entry, with fewer parts than before or not; `unchanged` for the
+ * very same parts, nothing written. A refusal changes nothing: `invalid-split`
+ * gives every problem of the parts by their index in the input.
+ */
+export type SplitResult =
+  | { ok: true; outcome: "saved" | "parts-merged" | "parts-regrouped" | "unchanged" }
+  | { ok: false; reason: "not-found" | "stale" }
+  | { ok: false; reason: "invalid-split"; problems: SplitProblem[] };
 
 function failure(reason: ApprovalFailure): ApprovalResult {
   return { ok: false, reason };
@@ -206,10 +256,10 @@ async function touchTransaction(tx: DbTransaction, transactionId: TransactionId)
 
 /**
  * Puts the whole amount of a transaction with at most one part in the category
- * and approves it. Without parts it inserts one part (`standard` reporting
- * class); with one part it updates that part in place: same ID and reporting
- * class, the amount of the transaction, the new category and label. When the
- * part is already approved in that category with that label and amount, it
+ * and approves it with the given reporting class. Without parts it inserts one
+ * part; with one part it updates that part in place: same ID, the amount of
+ * the transaction, the new category, label and reporting class. When the part
+ * is already approved in that category with that label, class and amount, it
  * writes nothing and gives `changed: false`.
  */
 export async function approveCategory(
@@ -253,7 +303,7 @@ export async function approveCategory(
         categoryId: input.categoryId,
         amountMinor: locked.amountMinor,
         label: label.label,
-        reportingClass: part?.snapshot.reportingClass ?? "standard",
+        reportingClass: input.reportingClass,
         approved: true,
       },
     ];
@@ -268,7 +318,7 @@ export async function approveCategory(
         categoryId: input.categoryId,
         amountMinor: locked.amountMinor,
         label: label.label,
-        reportingClass: "standard",
+        reportingClass: input.reportingClass,
         approved: true,
       });
     } else {
@@ -278,6 +328,7 @@ export async function approveCategory(
           categoryId: input.categoryId,
           amountMinor: locked.amountMinor,
           label: label.label,
+          reportingClass: input.reportingClass,
           approved: true,
           updatedAt: sql`now()`,
         })
@@ -373,5 +424,121 @@ export async function withdrawApproval(
       details: { before, after },
     });
     return { ok: true };
+  });
+}
+
+/**
+ * Replaces every part of a transaction with the parts of a split, all
+ * approved, when `splitProblems` finds no problem: each part in a selectable
+ * category (an unknown one is `category-not-selectable` at its row), with a
+ * label that fits it and an amount read in the currency of the account, the
+ * amounts summing exactly to the amount of the transaction and taking its sign,
+ * and two or more parts all of one kind. The new parts are inserted in the
+ * order of `input.parts`, which is the order of their IDs.
+ *
+ * Compares the parts before and after it (`classificationEntryKind`): the same
+ * parts in any order (`samePartLayout`) write nothing (`unchanged`); the same
+ * classification in other parts writes the parts and moves the version without
+ * a history entry (`parts-merged` with fewer parts than before, otherwise
+ * `parts-regrouped`); anything else writes the parts with an entry, `split_saved`
+ * when either side has two or more parts, otherwise the kind of the comparison
+ * (`saved`).
+ */
+export async function saveSplit(db: NodePgDatabase, input: SaveSplitInput): Promise<SplitResult> {
+  return db.transaction(async (tx): Promise<SplitResult> => {
+    const locked = await lockTransaction(tx, input.transactionId, input.version);
+    if ("reason" in locked) {
+      return { ok: false, reason: locked.reason };
+    }
+
+    // The account row is not locked: its currency does not change with a split.
+    const [account] = await tx
+      .select({ currency: accounts.currency })
+      .from(transactions)
+      .innerJoin(accounts, eq(accounts.id, transactions.accountId))
+      .where(eq(transactions.id, input.transactionId));
+    const before = (await readParts(tx, input.transactionId)).map((row) => row.snapshot);
+
+    const categoryIds = [
+      ...new Set(input.parts.flatMap((part) => (part.categoryId === null ? [] : [part.categoryId]))),
+    ];
+    const rows =
+      categoryIds.length === 0
+        ? []
+        : await tx
+            .select({
+              id: categories.id,
+              parentId: categories.parentId,
+              type: categories.type,
+              kind: categories.kind,
+              hasChildren: categoryHasChildren,
+            })
+            .from(categories)
+            .where(inArray(categories.id, categoryIds));
+    const found = new Map(rows.map((row) => [row.id, row]));
+
+    // An unknown category goes to the rule as none, and its problem is then
+    // told as a category that cannot be chosen.
+    const drafts: SplitPartDraft[] = input.parts.map((part) => {
+      const category = part.categoryId === null ? undefined : found.get(part.categoryId);
+      return {
+        category:
+          category === undefined
+            ? null
+            : { type: category.type, kind: category.kind, selectable: isSelectableCategory(category) },
+        amount: part.amount,
+        label: part.label,
+        reportingClass: part.reportingClass,
+      };
+    });
+    const check = splitProblems(locked.amountMinor, account.currency, drafts);
+    if (!("parts" in check)) {
+      const problems = check.problems.map((problem): SplitProblem =>
+        problem.part !== undefined &&
+        problem.reason === "category-missing" &&
+        input.parts[problem.part].categoryId !== null
+          ? { part: problem.part, field: "categoryId", reason: "category-not-selectable" }
+          : problem,
+      );
+      return { ok: false, reason: "invalid-split", problems };
+    }
+
+    // Without problems every part has a known category.
+    const after: PartSnapshot[] = check.parts.map((part, index) => ({
+      categoryId: input.parts[index].categoryId as CategoryId,
+      amountMinor: part.amountMinor,
+      label: part.label,
+      reportingClass: part.reportingClass,
+      approved: true,
+    }));
+    const kind = classificationEntryKind(before, after);
+    if (kind === null && samePartLayout(before, after)) {
+      return { ok: true, outcome: "unchanged" };
+    }
+
+    await tx.delete(transactionParts).where(eq(transactionParts.transactionId, input.transactionId));
+    await tx.insert(transactionParts).values(
+      after.map((part) => ({
+        transactionId: input.transactionId,
+        categoryId: part.categoryId,
+        amountMinor: part.amountMinor,
+        label: part.label,
+        reportingClass: part.reportingClass,
+        approved: true,
+      })),
+    );
+    await touchTransaction(tx, input.transactionId);
+
+    if (kind === null) {
+      // The same classification in other parts: not a decision to record.
+      return { ok: true, outcome: after.length < before.length ? "parts-merged" : "parts-regrouped" };
+    }
+    await appendHistoryEntry(tx, {
+      kind: before.length >= 2 || after.length >= 2 ? "split_saved" : kind,
+      source: "manual",
+      transactionId: input.transactionId,
+      details: { before, after },
+    });
+    return { ok: true, outcome: "saved" };
   });
 }

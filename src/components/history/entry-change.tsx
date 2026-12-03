@@ -170,6 +170,8 @@ const entryChangeRenderers: {
   approval_withdrawn: (details, context) => (
     <WithdrawnApproval details={details} context={context} />
   ),
+  // Two or more parts on one side at least, so always the lists of parts.
+  split_saved: (details, context) => <ClassificationChange details={details} context={context} />,
 };
 
 /** The change recorded by an entry, by the renderer of its kind. */

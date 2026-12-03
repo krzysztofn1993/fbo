@@ -6,10 +6,12 @@
 // Input is limited to the years 1900–2999, while the arithmetic works on any
 // four-digit year, so every accepted month has a month before and after it,
 // and its bounds are dates PostgreSQL accepts.
-// Loaded by plain `node` scripts, so it imports only packages and uses
-// erasable TypeScript only.
+// Loaded by plain `node` scripts, so it imports only packages and relative
+// `.ts` paths and uses erasable TypeScript only.
 
 import { z } from "zod";
+
+import { APP_TIME_ZONE } from "../dates/time-zone.ts";
 
 /** A month as `YYYY-MM`, the year from 1900 to 2999 and the month from 01 to 12. */
 export const MonthSchema = z.string().regex(/^(19\d{2}|2\d{3})-(0[1-9]|1[0-2])$/);
@@ -25,7 +27,7 @@ function checkShape(month: string): Month {
   return month;
 }
 
-const REPORTING_TIME_ZONE = "Europe/Warsaw";
+const REPORTING_TIME_ZONE = APP_TIME_ZONE;
 
 const yearAndMonth = new Intl.DateTimeFormat("en-US", {
   timeZone: REPORTING_TIME_ZONE,

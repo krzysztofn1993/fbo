@@ -2,11 +2,13 @@
 //
 // A timestamp (such as the start of a bank sync) is shown as the day it fell on
 // in Europe/Warsaw, whatever the time zone of the server, as an ISO
-// `YYYY-MM-DD` value for `formatDate` and `<DateText>`. Imports nothing, so
-// plain `node` scripts and tests can load it.
+// `YYYY-MM-DD` value for `formatDate` and `<DateText>`. Imports only a
+// relative `.ts` path, so plain `node` scripts and tests can load it.
+
+import { APP_TIME_ZONE } from "./time-zone.ts";
 
 const warsawDay = new Intl.DateTimeFormat("en-US", {
-  timeZone: "Europe/Warsaw",
+  timeZone: APP_TIME_ZONE,
   year: "numeric",
   month: "2-digit",
   day: "2-digit",

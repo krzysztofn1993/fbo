@@ -1,0 +1,503 @@
+import { eq } from "drizzle-orm";
+import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
+import pg from "pg";
+import { afterAll, beforeEach, describe, expect, it } from "vitest";
+
+import { listCategoryTree } from "@/lib/catalog/queries";
+import { accounts, categories, historyEntries, transactions } from "@/lib/db/schema";
+import { testDatabaseUrl, truncateTables } from "@/lib/db/test-database";
+import type { NewHistoryEntry } from "@/lib/history/entries";
+import type { HistoryFilters } from "@/lib/history/filters";
+import {
+  getHistoryTransaction,
+  HISTORY_PAGE_SIZE,
+  historyCategoryPaths,
+  listHistoryEntries,
+} from "@/lib/history/queries";
+import { historyEntryValues } from "@/lib/history/write";
+import {
+  type AccountId,
+  type CategoryId,
+  CategoryIdSchema,
+  type HistoryEntryId,
+  type TransactionId,
+  TransactionIdSchema,
+} from "@/lib/ids";
+
+// One connection, so the UUIDv7 IDs of rows inserted one after another grow
+// in insertion order.
+const pool = new pg.Pool({ connectionString: testDatabaseUrl(), max: 1 });
+const db = drizzle({ client: pool });
+
+// A session far from Poland, so a period that followed the time zone of the
+// session instead of Poland's would miss the boundaries below.
+const farZonePool = new pg.Pool({
+  connectionString: testDatabaseUrl(),
+  max: 1,
+  options: "-c TimeZone=Pacific/Auckland",
+});
+const farZoneDb = drizzle({ client: farZonePool });
+
+beforeEach(async () => {
+  await truncateTables(pool);
+});
+
+afterAll(async () => {
+  await Promise.all([pool.end(), farZonePool.end()]);
+});
+
+// Made-up IDs: an entry has no foreign key, so its category need not exist.
+const CATEGORY_A = CategoryIdSchema.parse("019a1b2c-3d4e-7f00-8a00-0000000000c1");
+const CATEGORY_B = CategoryIdSchema.parse("019a1b2c-3d4e-7f00-8a00-0000000000c2");
+const MISSING_TRANSACTION = TransactionIdSchema.parse("019a1b2c-3d4e-7f00-8a00-0000000000d9");
+
+async function insertAccount(
+  values: Partial<typeof accounts.$inferInsert> = {},
+): Promise<AccountId> {
+  const [row] = await db
+    .insert(accounts)
+    .values({
+      name: "bank 1",
+      type: "bank",
+      currency: "PLN",
+      reportingScope: "personal",
+      ...values,
+    })
+    .returning({ id: accounts.id });
+  return row.id;
+}
+
+async function insertTransaction(
+  accountId: AccountId,
+  values: Partial<typeof transactions.$inferInsert> = {},
+): Promise<TransactionId> {
+  const [row] = await db
+    .insert(transactions)
+    .values({ accountId, bookingDate: "2026-03-01", amountMinor: -1250n, ...values })
+    .returning({ id: transactions.id });
+  return row.id;
+}
+
+async function insertCategory(values: typeof categories.$inferInsert): Promise<CategoryId> {
+  const [row] = await db.insert(categories).values(values).returning({ id: categories.id });
+  return row.id;
+}
+
+/** An entry assigning category A to the transaction. */
+function assigned(transactionId: TransactionId | null, amountMinor = -1250n): NewHistoryEntry {
+  return {
+    kind: "classification_assigned",
+    source: "manual",
+    transactionId,
+    details: {
+      before: [],
+      after: [
+        {
+          categoryId: CATEGORY_A,
+          amountMinor,
+          label: null,
+          reportingClass: "standard",
+          approved: true,
+        },
+      ],
+    },
+  };
+}
+
+/** An entry changing category A to B on the transaction. */
+function changed(transactionId: TransactionId | null): NewHistoryEntry {
+  return {
+    kind: "classification_changed",
+    source: "manual",
+    transactionId,
+    details: {
+      before: [
+        {
+          categoryId: CATEGORY_A,
+          amountMinor: -1250n,
+          label: null,
+          reportingClass: "standard",
+          approved: true,
+        },
+      ],
+      after: [
+        {
+          categoryId: CATEGORY_B,
+          amountMinor: -1250n,
+          label: "etykieta 1",
+          reportingClass: "business_tax",
+          approved: true,
+        },
+      ],
+    },
+  };
+}
+
+const MIGRATED: NewHistoryEntry = {
+  kind: "legacy_data_migrated",
+  source: "migration",
+  transactionId: null,
+  details: { accounts: 2, categories: 5, transactions: 40 },
+};
+
+/**
+ * Inserts an entry recorded at `recordedAt` (an ISO instant), checked and
+ * serialized as `appendHistoryEntry` does; only tests give the time.
+ */
+async function insertEntry(entry: NewHistoryEntry, recordedAt: string): Promise<HistoryEntryId> {
+  const [row] = await db
+    .insert(historyEntries)
+    .values({ ...historyEntryValues(entry), recordedAt: new Date(recordedAt) })
+    .returning({ id: historyEntries.id });
+  return row.id;
+}
+
+/** The IDs of the first page with the filters, in list order. */
+async function listedIds(
+  filters: HistoryFilters,
+  handle: NodePgDatabase = db,
+): Promise<HistoryEntryId[]> {
+  const { items } = await listHistoryEntries(handle, filters, 1);
+  return items.map((item) => item.id);
+}
+
+describe("listHistoryEntries", () => {
+  it("orders by the time recorded, latest first, and by ID within the same moment", async () => {
+    const older = await insertEntry(MIGRATED, "2026-03-01T10:00:00Z");
+    const firstOfMoment = await insertEntry(assigned(null), "2026-03-05T10:00:00Z");
+    const newer = await insertEntry(assigned(null), "2026-03-09T10:00:00Z");
+    const secondOfMoment = await insertEntry(changed(null), "2026-03-05T10:00:00Z");
+    expect(secondOfMoment > firstOfMoment).toBe(true);
+
+    const list = await listHistoryEntries(db, {}, 1);
+    expect(list.items.map((item) => item.id)).toEqual([
+      newer,
+      secondOfMoment,
+      firstOfMoment,
+      older,
+    ]);
+    expect(list).toMatchObject({ total: 4, page: 1, pageCount: 1 });
+  });
+
+  it("returns the entry with its details and its transaction with the account", async () => {
+    const account = await insertAccount({ name: "konto 1", currency: "EUR" });
+    const transaction = await insertTransaction(account, {
+      bookingDate: "2026-04-02",
+      amountMinor: -1250n,
+      description: "opis 1",
+    });
+    const entry = changed(transaction);
+    const id = await insertEntry(entry, "2026-04-03T08:15:00Z");
+
+    const { items } = await listHistoryEntries(db, {}, 1);
+    expect(items).toEqual([
+      {
+        id,
+        recordedAt: new Date("2026-04-03T08:15:00Z"),
+        kind: "classification_changed",
+        source: "manual",
+        details: entry.details,
+        transactionId: transaction,
+        transaction: {
+          id: transaction,
+          bookingDate: "2026-04-02",
+          amountMinor: -1250n,
+          accountName: "konto 1",
+          currency: "EUR",
+        },
+      },
+    ]);
+  });
+
+  it("reads amounts in the details back as bigint, beyond 2^53 too", async () => {
+    const large = -(2n ** 53n + 1n);
+    await insertEntry(assigned(null, large), "2026-04-03T08:15:00Z");
+
+    const [item] = (await listHistoryEntries(db, {}, 1)).items;
+    expect(item.kind).toBe("classification_assigned");
+    if (item.kind === "classification_assigned") {
+      expect(item.details.after[0].amountMinor).toBe(large);
+    }
+  });
+
+  it("gives the migration entry without a transaction", async () => {
+    const id = await insertEntry(MIGRATED, "2026-01-10T12:00:00Z");
+
+    expect((await listHistoryEntries(db, {}, 1)).items).toEqual([
+      {
+        id,
+        recordedAt: new Date("2026-01-10T12:00:00Z"),
+        kind: "legacy_data_migrated",
+        source: "migration",
+        details: { accounts: 2, categories: 5, transactions: 40 },
+        transactionId: null,
+        transaction: null,
+      },
+    ]);
+  });
+
+  it("keeps the entries of a deleted transaction, with its ID but without its data", async () => {
+    const account = await insertAccount();
+    const transaction = await insertTransaction(account);
+    await insertEntry(assigned(transaction), "2026-04-03T08:15:00Z");
+    await insertEntry(changed(MISSING_TRANSACTION), "2026-04-03T08:16:00Z");
+    await db.delete(transactions).where(eq(transactions.id, transaction));
+
+    const { items } = await listHistoryEntries(db, {}, 1);
+    expect(items.map((item) => [item.transactionId, item.transaction])).toEqual([
+      [MISSING_TRANSACTION, null],
+      [transaction, null],
+    ]);
+    expect(await listedIds({ transactionId: transaction })).toHaveLength(1);
+  });
+
+  it("fits exactly one page size on one page", async () => {
+    for (let i = 0; i < HISTORY_PAGE_SIZE; i += 1) {
+      await insertEntry(MIGRATED, "2026-03-01T10:00:00Z");
+    }
+
+    const list = await listHistoryEntries(db, {}, 1);
+    expect(list.items).toHaveLength(HISTORY_PAGE_SIZE);
+    expect(list).toMatchObject({ total: HISTORY_PAGE_SIZE, page: 1, pageCount: 1 });
+  });
+
+  it("pages the entries and gives the nearest page for a page outside the range", async () => {
+    const ids: HistoryEntryId[] = [];
+    for (let i = 0; i <= HISTORY_PAGE_SIZE; i += 1) {
+      ids.push(await insertEntry(MIGRATED, "2026-03-01T10:00:00Z"));
+    }
+    const latestFirst = [...ids].reverse();
+
+    const first = await listHistoryEntries(db, {}, 1);
+    expect(first.items.map((item) => item.id)).toEqual(latestFirst.slice(0, HISTORY_PAGE_SIZE));
+    expect(first).toMatchObject({ total: HISTORY_PAGE_SIZE + 1, page: 1, pageCount: 2 });
+
+    const second = await listHistoryEntries(db, {}, 2);
+    expect(second.items.map((item) => item.id)).toEqual([ids[0]]);
+    expect(second).toMatchObject({ page: 2, pageCount: 2 });
+
+    expect(await listHistoryEntries(db, {}, 0)).toMatchObject({ page: 1, pageCount: 2 });
+    expect(await listHistoryEntries(db, {}, -3)).toMatchObject({ page: 1 });
+    expect(await listHistoryEntries(db, {}, 1.5)).toMatchObject({ page: 1 });
+    const beyond = await listHistoryEntries(db, {}, 99);
+    expect(beyond).toMatchObject({ page: 2, pageCount: 2 });
+    expect(beyond.items.map((item) => item.id)).toEqual([ids[0]]);
+  });
+
+  it("counts and pages only the matching entries, clamping the page", async () => {
+    for (let i = 0; i <= HISTORY_PAGE_SIZE; i += 1) {
+      await insertEntry(MIGRATED, "2026-03-01T10:00:00Z");
+    }
+    const match = await insertEntry(assigned(null), "2026-03-01T10:00:00Z");
+
+    const filtered = await listHistoryEntries(db, { kind: "classification_assigned" }, 2);
+    expect(filtered).toMatchObject({ total: 1, page: 1, pageCount: 1 });
+    expect(filtered.items.map((item) => item.id)).toEqual([match]);
+  });
+
+  it("shows one empty page when there are no entries", async () => {
+    expect(await listHistoryEntries(db, {}, 3)).toEqual({
+      items: [],
+      total: 0,
+      page: 1,
+      pageCount: 1,
+    });
+  });
+});
+
+describe("listHistoryEntries filters", () => {
+  it("narrows to the entries of one transaction", async () => {
+    const account = await insertAccount();
+    const mine = await insertTransaction(account);
+    const other = await insertTransaction(account);
+    const first = await insertEntry(assigned(mine), "2026-03-01T10:00:00Z");
+    await insertEntry(assigned(other), "2026-03-01T11:00:00Z");
+    const second = await insertEntry(changed(mine), "2026-03-02T10:00:00Z");
+    await insertEntry(MIGRATED, "2026-03-03T10:00:00Z");
+
+    expect(await listedIds({ transactionId: mine })).toEqual([second, first]);
+  });
+
+  it("gives an empty list for a transaction without entries", async () => {
+    const account = await insertAccount();
+    const quiet = await insertTransaction(account);
+    const other = await insertTransaction(account);
+    await insertEntry(assigned(other), "2026-03-01T10:00:00Z");
+
+    expect(await listHistoryEntries(db, { transactionId: quiet }, 1)).toEqual({
+      items: [],
+      total: 0,
+      page: 1,
+      pageCount: 1,
+    });
+  });
+
+  it("narrows to one kind", async () => {
+    await insertEntry(assigned(null), "2026-03-01T10:00:00Z");
+    const changedOne = await insertEntry(changed(null), "2026-03-02T10:00:00Z");
+    const migration = await insertEntry(MIGRATED, "2026-03-03T10:00:00Z");
+
+    expect(await listedIds({ kind: "classification_changed" })).toEqual([changedOne]);
+    expect(await listedIds({ kind: "legacy_data_migrated" })).toEqual([migration]);
+    expect(await listedIds({ kind: "classification_approved" })).toEqual([]);
+  });
+
+  it("narrows to the entries from a day on, and up to a day", async () => {
+    const march = await insertEntry(assigned(null), "2026-03-10T10:00:00Z");
+    const april = await insertEntry(assigned(null), "2026-04-10T10:00:00Z");
+    const may = await insertEntry(assigned(null), "2026-05-10T10:00:00Z");
+
+    expect(await listedIds({ from: "2026-04-10" })).toEqual([may, april]);
+    expect(await listedIds({ to: "2026-04-10" })).toEqual([april, march]);
+    expect(await listedIds({ from: "2026-04-01", to: "2026-04-30" })).toEqual([april]);
+  });
+
+  it("gives an empty list for a period whose start is after its end", async () => {
+    await insertEntry(assigned(null), "2026-04-10T10:00:00Z");
+
+    expect(await listedIds({ from: "2026-04-11", to: "2026-04-09" })).toEqual([]);
+    expect(await listedIds({ from: "2026-04-10", to: "2026-04-10" })).toHaveLength(1);
+  });
+
+  it("combines all the filters", async () => {
+    const account = await insertAccount();
+    const mine = await insertTransaction(account);
+    const other = await insertTransaction(account);
+    const match = await insertEntry(changed(mine), "2026-04-10T10:00:00Z");
+    await insertEntry(assigned(mine), "2026-04-10T09:00:00Z");
+    await insertEntry(changed(mine), "2026-05-10T10:00:00Z");
+    await insertEntry(changed(other), "2026-04-10T10:00:00Z");
+
+    expect(
+      await listedIds({
+        transactionId: mine,
+        kind: "classification_changed",
+        from: "2026-04-01",
+        to: "2026-04-30",
+      }),
+    ).toEqual([match]);
+  });
+
+  // Each case: a period of days in Poland, and instants just inside and just
+  // outside its two ends (23:30 Polish time on the last day is in, 00:30 on the
+  // next day is not), in winter, in summer and across both clock changes.
+  const periods = [
+    {
+      name: "in winter time (UTC+1)",
+      from: "2026-01-15",
+      to: "2026-01-31",
+      inside: ["2026-01-14T23:30:00Z", "2026-01-31T22:30:00Z"],
+      outside: ["2026-01-14T22:30:00Z", "2026-01-31T23:30:00Z"],
+    },
+    {
+      name: "in summer time (UTC+2)",
+      from: "2026-07-01",
+      to: "2026-07-15",
+      inside: ["2026-06-30T22:30:00Z", "2026-07-15T21:30:00Z"],
+      outside: ["2026-06-30T21:30:00Z", "2026-07-15T22:30:00Z"],
+    },
+    {
+      name: "on the day the clocks go forward (23 hours)",
+      from: "2026-03-29",
+      to: "2026-03-29",
+      inside: ["2026-03-28T23:30:00Z", "2026-03-29T21:30:00Z"],
+      outside: ["2026-03-28T22:30:00Z", "2026-03-29T22:30:00Z"],
+    },
+    {
+      name: "on the day the clocks go back (25 hours)",
+      from: "2026-10-25",
+      to: "2026-10-25",
+      inside: ["2026-10-24T22:30:00Z", "2026-10-25T22:30:00Z"],
+      outside: ["2026-10-24T21:30:00Z", "2026-10-25T23:30:00Z"],
+    },
+  ];
+
+  for (const period of periods) {
+    it(`takes the period in days in Poland ${period.name}, in any session time zone`, async () => {
+      const inside: HistoryEntryId[] = [];
+      for (const instant of period.inside) {
+        inside.push(await insertEntry(assigned(null), instant));
+      }
+      for (const instant of period.outside) {
+        await insertEntry(assigned(null), instant);
+      }
+      const expected = [...inside].reverse();
+
+      const filters = { from: period.from, to: period.to };
+      expect(await listedIds(filters)).toEqual(expected);
+      expect(await listedIds(filters, farZoneDb)).toEqual(expected);
+    });
+  }
+});
+
+describe("getHistoryTransaction", () => {
+  it("gives the transaction with its account, also without entries", async () => {
+    const account = await insertAccount({ name: "konto 1", currency: "EUR" });
+    const id = await insertTransaction(account, {
+      bookingDate: "2026-04-02",
+      amountMinor: 4200n,
+      description: "opis 1",
+    });
+
+    expect(await getHistoryTransaction(db, id)).toEqual({
+      id,
+      bookingDate: "2026-04-02",
+      amountMinor: 4200n,
+      accountName: "konto 1",
+      currency: "EUR",
+    });
+  });
+
+  it("gives null for a transaction that does not exist", async () => {
+    expect(await getHistoryTransaction(db, MISSING_TRANSACTION)).toBeNull();
+  });
+});
+
+describe("historyCategoryPaths", () => {
+  it("names every root and every subcategory of the tree by its current path", async () => {
+    const rootWithChildren = await insertCategory({
+      name: "Kategoria A",
+      kind: "expense",
+      position: 0,
+    });
+    const child1 = await insertCategory({
+      parentId: rootWithChildren,
+      name: "Podkategoria 1",
+      kind: "expense",
+      position: 0,
+    });
+    const child2 = await insertCategory({
+      parentId: rootWithChildren,
+      name: "Podkategoria 2",
+      kind: "expense",
+      position: 1,
+    });
+    const rootAlone = await insertCategory({
+      name: "Kategoria B",
+      kind: "mixed",
+      type: "labeled",
+      position: 1,
+    });
+
+    const paths = historyCategoryPaths(await listCategoryTree(db));
+    expect(Object.fromEntries(paths)).toEqual({
+      [rootWithChildren]: "Kategoria A",
+      [child1]: "Kategoria A / Podkategoria 1",
+      [child2]: "Kategoria A / Podkategoria 2",
+      [rootAlone]: "Kategoria B",
+    });
+    expect(paths.get(CATEGORY_A)).toBeUndefined();
+
+    await db
+      .update(categories)
+      .set({ name: "Kategoria C" })
+      .where(eq(categories.id, rootWithChildren));
+    expect(historyCategoryPaths(await listCategoryTree(db)).get(child1)).toBe(
+      "Kategoria C / Podkategoria 1",
+    );
+  });
+
+  it("gives no names for an empty tree", () => {
+    expect(historyCategoryPaths([]).size).toBe(0);
+  });
+});

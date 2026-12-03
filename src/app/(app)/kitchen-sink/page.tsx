@@ -18,6 +18,14 @@ import {
   NoCategories,
 } from "@/components/categories/category-tree";
 import { DatabaseNotConfigured } from "@/components/database-not-configured";
+import { HistoryFiltersView } from "@/components/history/history-filters";
+import {
+  HistoryList,
+  HistoryListSkeleton,
+  NoHistoryEntries,
+  NoMatchingHistoryEntries,
+  NoTransactionHistory,
+} from "@/components/history/history-list";
 import { MonthOverviewSkeleton, MonthOverviewView } from "@/components/month-overview/month-overview";
 import { NoAccounts } from "@/components/no-accounts";
 import { PageError } from "@/components/page-error";
@@ -37,12 +45,20 @@ import {
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import type { AccountListItem, RootCategoryNode } from "@/lib/catalog/queries";
+import type { HistoryFilters } from "@/lib/history/filters";
+import type { HistoryTransaction } from "@/lib/history/queries";
 import { AccountIdSchema, CategoryIdSchema, TransactionIdSchema } from "@/lib/ids";
 import { emptyMonthTotals, type MonthTotals } from "@/lib/reporting/month-totals";
 import { approvalErrorState, approvalSavedState } from "@/lib/transactions/approval-action-state";
 import type { TransactionFilters } from "@/lib/transactions/filters";
 import type { TransactionListItem } from "@/lib/transactions/queries";
 
+import {
+  sampleHistoryCategoryPaths,
+  sampleHistoryItems,
+  sampleHistoryTransaction,
+  sampleTransactionHistoryItems,
+} from "./history-samples";
 import {
   sampleApprovalOptions,
   sampleApprovedTransactionDetails,
@@ -235,6 +251,35 @@ function FilteredList({ filters, children }: { filters: TransactionFilters; chil
         categories={sampleTree}
         currencies={sampleCurrencies}
       />
+      {children}
+    </div>
+  );
+}
+
+// Made-up filters of the history: one transaction, and a kind with a period
+// that no entry matches.
+const sampleHistoryTransactionFilters: HistoryFilters = {
+  transactionId: sampleHistoryTransaction.id,
+};
+const sampleHistoryNoMatchFilters: HistoryFilters = {
+  kind: "classification_assigned",
+  from: "2026-02-01",
+  to: "2026-02-28",
+};
+
+/** The history page below its header: the filters, then the list or its empty state. */
+function FilteredHistory({
+  filters,
+  transaction,
+  children,
+}: {
+  filters: HistoryFilters;
+  transaction?: HistoryTransaction | null;
+  children: ReactNode;
+}) {
+  return (
+    <div className="flex flex-col gap-4">
+      <HistoryFiltersView filters={filters} transaction={transaction} />
       {children}
     </div>
   );
@@ -519,6 +564,71 @@ export default function KitchenSinkPage() {
 
       <Section title="Ładowanie szczegółów">
         <TransactionDetailsSkeleton />
+      </Section>
+
+      <Section title="Historia zmian">
+        <FilteredHistory filters={{}}>
+          <HistoryList
+            items={sampleHistoryItems}
+            total={57}
+            page={1}
+            pageCount={2}
+            filters={{}}
+            categoryPaths={sampleHistoryCategoryPaths}
+          />
+        </FilteredHistory>
+      </Section>
+
+      <Section title="Historia zmian — filtr transakcji">
+        <FilteredHistory
+          filters={sampleHistoryTransactionFilters}
+          transaction={sampleHistoryTransaction}
+        >
+          <HistoryList
+            items={sampleTransactionHistoryItems}
+            total={sampleTransactionHistoryItems.length}
+            page={1}
+            pageCount={1}
+            filters={sampleHistoryTransactionFilters}
+            categoryPaths={sampleHistoryCategoryPaths}
+          />
+        </FilteredHistory>
+      </Section>
+
+      <Section title="Historia zmian — ostatnia strona">
+        <FilteredHistory filters={{}}>
+          <HistoryList
+            items={sampleHistoryItems.slice(-1)}
+            total={51}
+            page={2}
+            pageCount={2}
+            filters={{}}
+            categoryPaths={sampleHistoryCategoryPaths}
+          />
+        </FilteredHistory>
+      </Section>
+
+      <Section title="Historia zmian — brak wyników filtrów">
+        <FilteredHistory filters={sampleHistoryNoMatchFilters}>
+          <NoMatchingHistoryEntries filters={sampleHistoryNoMatchFilters} />
+        </FilteredHistory>
+      </Section>
+
+      <Section title="Historia zmian — transakcja bez wpisów">
+        <FilteredHistory
+          filters={sampleHistoryTransactionFilters}
+          transaction={sampleHistoryTransaction}
+        >
+          <NoTransactionHistory />
+        </FilteredHistory>
+      </Section>
+
+      <Section title="Pusta historia">
+        <NoHistoryEntries />
+      </Section>
+
+      <Section title="Historia zmian — ładowanie">
+        <HistoryListSkeleton />
       </Section>
 
       <Section title="Lista kont">

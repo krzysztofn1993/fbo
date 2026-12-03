@@ -7,6 +7,8 @@ import type {
   accountType,
   categoryKind,
   categoryType,
+  historyEntryKind,
+  historySource,
   legacySourceKind,
   reportingClass,
   reportingScope,
@@ -103,6 +105,20 @@ export const sourceTraceFieldNames: Record<Exclude<keyof SourceTrace, "importerV
     bankCountry: "Kraj",
     bankSyncStartedAt: "Pobrano",
   };
+
+/** What an entry of the history of decisions records. */
+export const historyEntryKindNames: Record<EnumValue<typeof historyEntryKind>, string> = {
+  classification_assigned: "Przypisano kategorię",
+  classification_changed: "Zmieniono klasyfikację",
+  classification_approved: "Zatwierdzono podpowiedź",
+  legacy_data_migrated: "Przeniesiono dane ze starej wersji",
+};
+
+/** Where a decision in the history came from. */
+export const historySourceNames: Record<EnumValue<typeof historySource>, string> = {
+  manual: "Ręcznie",
+  migration: "Migracja",
+};
 
 export const reportingViewNames: Record<ReportingView, string> = {
   all: "Łącznie",

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { formatDate } from "@/lib/dates/format";
+import { formatDate, formatDateTime } from "@/lib/dates/format";
 
 describe("formatDate", () => {
   it("writes an ISO date in the Polish order with dots", () => {
@@ -23,4 +23,39 @@ describe("formatDate", () => {
       expect(() => formatDate(value)).toThrow(/expected an ISO date/);
     },
   );
+});
+
+describe("formatDateTime", () => {
+  it("shows a winter moment in Polish time, one hour ahead of UTC", () => {
+    expect(formatDateTime(new Date("2026-01-15T11:05:00Z"))).toBe("15.01.2026 12:05");
+  });
+
+  it("shows a summer moment in Polish time, two hours ahead of UTC", () => {
+    expect(formatDateTime(new Date("2026-07-15T11:05:00Z"))).toBe("15.07.2026 13:05");
+  });
+
+  it("moves a late evening in UTC to the next day in Poland", () => {
+    expect(formatDateTime(new Date("2026-07-05T22:30:00Z"))).toBe("06.07.2026 00:30");
+  });
+
+  it("writes midnight as 00:00, also on the first day of a year", () => {
+    expect(formatDateTime(new Date("2026-01-31T23:00:00Z"))).toBe("01.02.2026 00:00");
+    expect(formatDateTime(new Date("2025-12-31T23:00:00Z"))).toBe("01.01.2026 00:00");
+  });
+
+  it("skips the hour lost when the clocks go forward", () => {
+    // On 2026-03-29 the clocks go from 02:00 CET to 03:00 CEST, at 01:00 UTC.
+    expect(formatDateTime(new Date("2026-03-29T00:59:00Z"))).toBe("29.03.2026 01:59");
+    expect(formatDateTime(new Date("2026-03-29T01:00:00Z"))).toBe("29.03.2026 03:00");
+  });
+
+  it("shows the hour repeated when the clocks go back twice", () => {
+    // On 2026-10-25 the clocks go from 03:00 CEST back to 02:00 CET, at 01:00 UTC.
+    expect(formatDateTime(new Date("2026-10-25T00:30:00Z"))).toBe("25.10.2026 02:30");
+    expect(formatDateTime(new Date("2026-10-25T01:30:00Z"))).toBe("25.10.2026 02:30");
+  });
+
+  it("refuses an invalid date", () => {
+    expect(() => formatDateTime(new Date("not a date"))).toThrow(/valid date/);
+  });
 });

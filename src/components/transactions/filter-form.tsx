@@ -4,14 +4,27 @@ import { useRouter } from "next/navigation";
 import type { FormEvent, ReactNode } from "react";
 
 /**
- * The filter form of the transaction list. A plain GET form, so it works
- * without JavaScript; with it, a submit leaves out the empty fields and goes to
- * the list with only the filters that are set. The fields stand in the order
- * of the canonical address (`transactionsHref`), so the address is the same as
- * that of a link with these filters. There is no `page` field: a submit always
- * shows the first page.
+ * The filter form of a list (the transactions, the history). A plain GET form
+ * to `action`, so it works without JavaScript; with it, a submit leaves out the
+ * empty fields and goes to `action` with only the filters that are set. The
+ * fields stand in the order of the list's canonical address
+ * (`transactionsHref`, `historyHref`), so the address is the same as that of a
+ * link with these filters. There is no `page` field: a submit always shows the
+ * first page.
  */
-export function FilterForm({ className, children }: { className?: string; children: ReactNode }) {
+export function FilterForm({
+  action,
+  label,
+  className,
+  children,
+}: {
+  /** The path of the list, such as "/transactions". */
+  action: string;
+  /** The accessible name of the form, such as "Filtry transakcji". */
+  label: string;
+  className?: string;
+  children: ReactNode;
+}) {
   const router = useRouter();
 
   function submit(event: FormEvent<HTMLFormElement>) {
@@ -23,15 +36,15 @@ export function FilterForm({ className, children }: { className?: string; childr
       }
     }
     const query = params.toString();
-    router.push(query === "" ? "/transactions" : `/transactions?${query}`);
+    router.push(query === "" ? action : `${action}?${query}`);
   }
 
   return (
     <form
       method="get"
-      action="/transactions"
+      action={action}
       role="search"
-      aria-label="Filtry transakcji"
+      aria-label={label}
       onSubmit={submit}
       className={className}
     >

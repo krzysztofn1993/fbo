@@ -915,6 +915,7 @@ describe("getTransaction", () => {
     const input = { transactionId: id, categoryId: category, label: null };
     expect(await approveCategory(db, { ...input, version: before?.version ?? "" })).toEqual({
       ok: true,
+      changed: true,
     });
     const after = await getTransaction(db, id);
     expect(after?.state).toBe("approved");
@@ -923,8 +924,10 @@ describe("getTransaction", () => {
       ok: false,
       reason: "stale",
     });
+    // The same category again: accepted, with nothing to change.
     expect(await approveCategory(db, { ...input, version: after?.version ?? "" })).toEqual({
       ok: true,
+      changed: false,
     });
   });
 

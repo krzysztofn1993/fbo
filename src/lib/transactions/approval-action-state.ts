@@ -48,6 +48,16 @@ export function approvalSavedState(): ApprovalActionState {
   return { status: "saved", message: APPROVAL_SAVED_MESSAGE };
 }
 
+export const APPROVAL_UNCHANGED_MESSAGE = "Bez zmian: ta kategoria jest już zatwierdzona.";
+
+/**
+ * The state of approving the category and label an approved transaction
+ * already has: nothing was written, which is not an error.
+ */
+export function approvalUnchangedState(): ApprovalActionState {
+  return { status: "saved", message: APPROVAL_UNCHANGED_MESSAGE };
+}
+
 /**
  * The longest label sent back: one character past the limit is enough to show
  * a label that is too long, and a request with a far longer one does not get

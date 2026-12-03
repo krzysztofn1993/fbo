@@ -10,6 +10,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import {
   accounts,
   categories,
+  historyEntries,
   legacyAccountMap,
   legacyCategoryMap,
   legacyClassificationResults,
@@ -19,6 +20,8 @@ import {
   transactions,
 } from "@/lib/db/schema";
 import { testDatabaseUrl, testLegacyDatabaseUrl, truncateTables } from "@/lib/db/test-database";
+import { parseHistoryDetails } from "@/lib/history/entries";
+import { appendHistoryEntry } from "@/lib/history/write";
 import { LegacyCategoryIdSchema } from "@/lib/ids";
 import {
   ACCOUNT_BANK_1,
@@ -125,7 +128,8 @@ async function rowCounts() {
            (SELECT count(*)::int FROM legacy_transaction_map) AS transaction_map,
            (SELECT count(*)::int FROM legacy_transaction_sources) AS transaction_sources,
            (SELECT count(*)::int FROM legacy_classification_results) AS classification_results,
-           (SELECT count(*)::int FROM possible_duplicates) AS possible_duplicates`);
+           (SELECT count(*)::int FROM possible_duplicates) AS possible_duplicates,
+           (SELECT count(*)::int FROM history_entries) AS history_entries`);
   return result.rows[0];
 }
 
@@ -140,6 +144,7 @@ const NO_ROWS = {
   transaction_sources: 0,
   classification_results: 0,
   possible_duplicates: 0,
+  history_entries: 0,
 };
 
 /** The marked pairs by old IDs, the first and the second transaction, with the source kinds. */
@@ -260,6 +265,44 @@ describe("runLegacyMigration", () => {
     }
   });
 
+  it("starts the history with one entry that counts what the report counts", async () => {
+    const outcome = await migrate();
+    expect(outcome.status).toBe("migrated");
+    if (outcome.status !== "migrated") {
+      return;
+    }
+
+    const entries = await db.select().from(historyEntries);
+    expect(entries).toEqual([
+      expect.objectContaining({
+        id: expect.stringMatching(UUID_V7),
+        kind: "legacy_data_migrated",
+        source: "migration",
+        transactionId: null,
+        batchId: null,
+        recordedAt: expect.any(Date),
+      }),
+    ]);
+    const [entry] = entries;
+    expect(parseHistoryDetails("legacy_data_migrated", entry.details)).toEqual({
+      accounts: outcome.report.accountsMigrated,
+      categories: outcome.report.rootCategories + outcome.report.subcategories,
+      transactions: outcome.report.transactions.transactions,
+    });
+    // The made-up old database: two active accounts, 3 + 5 categories.
+    expect(entry.details).toEqual({
+      accounts: 2,
+      categories: 8,
+      transactions: LEGACY_TRANSACTIONS.length,
+    });
+
+    // Written after the transactions, so its UUIDv7 ID is past theirs.
+    const order = await newPool.query<{ entry_is_latest: boolean }>(`
+      SELECT (SELECT id FROM history_entries) >
+             (SELECT id FROM transactions ORDER BY id DESC LIMIT 1) AS entry_is_latest`);
+    expect(order.rows[0].entry_is_latest).toBe(true);
+  });
+
   it("moves every transaction with its parts, source trace and classification results", async () => {
     const outcome = await migrate();
     expect(outcome.status).toBe("migrated");
@@ -275,6 +318,7 @@ describe("runLegacyMigration", () => {
       transaction_sources: LEGACY_TRANSACTIONS.length,
       classification_results: 3,
       possible_duplicates: 1,
+      history_entries: 1,
     });
 
     const accountIdOf = new Map(
@@ -571,6 +615,19 @@ describe("runLegacyMigration", () => {
         await db.insert(categories).values({ name: "Kategoria 9", kind: "expense", position: 0 });
       },
     ],
+    [
+      "a history entry alone",
+      async () => {
+        await db.transaction((tx) =>
+          appendHistoryEntry(tx, {
+            kind: "legacy_data_migrated",
+            source: "migration",
+            transactionId: null,
+            details: { accounts: 0, categories: 0, transactions: 0 },
+          }),
+        );
+      },
+    ],
   ])("refuses when only some of the tables are empty: %s", async (_, fill) => {
     await fill();
     const before = await rowCounts();
@@ -619,6 +676,7 @@ describe("runLegacyMigration", () => {
       transaction_sources: LEGACY_TRANSACTIONS.length + copies,
       classification_results: 3,
       possible_duplicates: 1,
+      history_entries: 1,
     });
     const linked = await newPool.query<{ parts: number; sources: number }>(`
       SELECT (SELECT count(*)::int FROM transactions t

@@ -8,6 +8,10 @@
 // one in the order of the plan, so their UUIDv7 IDs follow it. The rows that
 // hang off the transactions, the pairs of possible duplicates last, go in
 // batches, since PostgreSQL takes at most 65 535 parameters per statement.
+// The history of decisions starts with the migration: its entry, with the
+// counts of the accounts, categories and transactions moved, is the last
+// insert. Its table is locked and checked with the others, so a second run is
+// refused because of the data, never because of the entry alone.
 //
 // Loaded by the `legacy:migrate` script under plain `node`, so it imports only
 // packages and relative `.ts` paths and uses only erasable syntax.
@@ -18,6 +22,7 @@ import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import {
   accounts,
   categories,
+  historyEntries,
   legacyAccountMap,
   legacyCategoryMap,
   legacyClassificationResults,
@@ -27,6 +32,7 @@ import {
   transactionParts,
   transactions,
 } from "../db/schema.ts";
+import { appendHistoryEntry } from "../history/write.ts";
 import type {
   AccountId,
   CategoryId,
@@ -94,6 +100,7 @@ export async function writeMigrationPlan(
       legacyTransactionSources,
       legacyClassificationResults,
       possibleDuplicates,
+      historyEntries,
     ];
     await tx.execute(
       sql`LOCK TABLE ${sql.join(
@@ -260,5 +267,17 @@ export async function writeMigrationPlan(
     for (const batch of batches(pairs)) {
       await tx.insert(possibleDuplicates).values(batch);
     }
+
+    // The same counts as the report: categories are the roots and the subcategories.
+    await appendHistoryEntry(tx, {
+      kind: "legacy_data_migrated",
+      source: "migration",
+      transactionId: null,
+      details: {
+        accounts: plan.accounts.length,
+        categories: plan.rootCategories.length + plan.subcategories.length,
+        transactions: plan.transactions.length,
+      },
+    });
   });
 }

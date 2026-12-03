@@ -107,7 +107,11 @@ function tooPreciseMessage(currency: string): string {
   return `Kwota może mieć najwyżej ${digits} ${places} po przecinku.`;
 }
 
-function partMessage(problem: SplitPartProblem, currency: string): string {
+/**
+ * The message of a problem of a part, at its field. Also for the editor, which
+ * shows the problem of an amount as soon as the field is left.
+ */
+export function splitPartMessage(problem: SplitPartProblem, currency: string): string {
   switch (problem.reason) {
     case "category-missing":
     case "category-not-selectable":
@@ -157,7 +161,7 @@ export function splitProblemsState(
       fields.push({
         part: problem.part,
         field: problem.field,
-        message: partMessage(problem, currency),
+        message: splitPartMessage(problem, currency),
       });
     }
   }

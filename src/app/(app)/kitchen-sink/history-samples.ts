@@ -1,7 +1,8 @@
 // Made-up entries of the history of decisions for the kitchen sink: every kind
 // of entry, one part and two, a label, the business tax class, an amount that
-// changed, a suggestion approved, a category deleted since, a transaction
-// deleted since and the data migration about no transaction. Then the current
+// changed, a suggestion approved, an approval withdrawn (of one part and of a
+// split), a category deleted since, a transaction deleted since and the data
+// migration about no transaction. Then the current
 // names of the categories they point at, and the transaction of a
 // transaction filter.
 
@@ -54,6 +55,42 @@ const part = (
 });
 
 export const sampleHistoryItems: HistoryListItem[] = [
+  {
+    id: entryId(8),
+    recordedAt: new Date("2026-01-22T10:15:00Z"),
+    kind: "approval_withdrawn",
+    source: "manual",
+    details: {
+      before: [part(SUBCATEGORY_1, -7700n)],
+      after: [part(SUBCATEGORY_1, -7700n, { approved: false })],
+    },
+    transactionId: sampleHistoryTransaction.id,
+    transaction: sampleHistoryTransaction,
+  },
+  {
+    id: entryId(9),
+    recordedAt: new Date("2026-01-21T19:40:00Z"),
+    kind: "approval_withdrawn",
+    source: "manual",
+    details: {
+      before: [
+        part(LABELED, -6000n, { label: "etykieta 3" }),
+        part(CATEGORY_A, -2500n, { reportingClass: "savings_investment" }),
+      ],
+      after: [
+        part(LABELED, -6000n, { label: "etykieta 3", approved: false }),
+        part(CATEGORY_A, -2500n, { reportingClass: "savings_investment", approved: false }),
+      ],
+    },
+    transactionId: transactionId(6),
+    transaction: {
+      id: transactionId(6),
+      bookingDate: "2026-01-19",
+      amountMinor: -8500n,
+      accountName: "bank 1",
+      currency: "PLN",
+    },
+  },
   {
     id: entryId(1),
     recordedAt: new Date("2026-01-20T14:05:00Z"),

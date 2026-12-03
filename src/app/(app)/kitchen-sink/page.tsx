@@ -31,6 +31,7 @@ import { NoAccounts } from "@/components/no-accounts";
 import { PageError } from "@/components/page-error";
 import { PossibleDuplicateBadge, StateBadge } from "@/components/transactions/badges";
 import { ClassificationFormPreview } from "@/components/transactions/classification-form";
+import { SplitEditorPreview } from "@/components/transactions/split-editor";
 import {
   TransactionDetailsSkeleton,
   TransactionDetailsView,
@@ -56,6 +57,7 @@ import {
 } from "@/lib/transactions/approval-action-state";
 import type { TransactionFilters } from "@/lib/transactions/filters";
 import type { TransactionListItem } from "@/lib/transactions/queries";
+import { splitProblemsState, splitSavedState } from "@/lib/transactions/split-action-state";
 
 import {
   sampleHistoryCategoryPaths,
@@ -71,7 +73,13 @@ import {
   sampleLabeledClassification,
   sampleLongLabelClassification,
   sampleManualTransactionDetails,
+  sampleMergedClassification,
   sampleNeedsReviewClassification,
+  sampleSplitClassification,
+  sampleSplitInflowClassification,
+  sampleSplitRows,
+  sampleTaxLabelClassification,
+  sampleTaxLabels,
   sampleTransactionDetails,
   sampleUnapprovableSplitClassification,
   sampleUnwithdrawableClassification,
@@ -242,6 +250,17 @@ function ClassificationSample(props: Parameters<typeof ClassificationFormPreview
     <Card>
       <CardContent>
         <ClassificationFormPreview {...props} />
+      </CardContent>
+    </Card>
+  );
+}
+
+/** The split editor alone, in a card like the parts card it opens in. */
+function SplitEditorSample(props: Parameters<typeof SplitEditorPreview>[0]) {
+  return (
+    <Card>
+      <CardContent>
+        <SplitEditorPreview {...props} />
       </CardContent>
     </Card>
   );
@@ -606,6 +625,105 @@ export default function KitchenSinkPage() {
           options={sampleApprovalOptions}
           kind="withdraw-approval"
           pending
+        />
+      </Section>
+
+      <Section title="Zatwierdzanie — klasa podpowiedziana z etykiety">
+        <ClassificationSample
+          transaction={sampleTaxLabelClassification}
+          options={sampleApprovalOptions}
+          taxLabels={sampleTaxLabels}
+        />
+      </Section>
+
+      <Section title="Podział — zostało do podziału">
+        <SplitEditorSample
+          transaction={sampleSplitClassification}
+          options={sampleApprovalOptions}
+          rows={sampleSplitRows.remaining}
+        />
+      </Section>
+
+      <Section title="Podział — cała kwota podzielona">
+        <SplitEditorSample
+          transaction={sampleSplitClassification}
+          options={sampleApprovalOptions}
+          rows={sampleSplitRows.complete}
+        />
+      </Section>
+
+      <Section title="Podział — suma przekracza kwotę">
+        <SplitEditorSample
+          transaction={sampleSplitClassification}
+          options={sampleApprovalOptions}
+          rows={sampleSplitRows.exceeded}
+        />
+      </Section>
+
+      <Section title="Podział — błędy przy częściach">
+        <SplitEditorSample
+          transaction={sampleSplitClassification}
+          options={sampleApprovalOptions}
+          rows={sampleSplitRows.missing}
+          state={splitProblemsState(
+            [
+              { part: 0, field: "categoryId", reason: "category-missing" },
+              { part: 1, field: "label", reason: "label-required" },
+            ],
+            "PLN",
+          )}
+        />
+      </Section>
+
+      <Section title="Podział — przychód z wydatkiem albo transfer">
+        <SplitEditorSample
+          transaction={sampleSplitClassification}
+          options={sampleApprovalOptions}
+          rows={sampleSplitRows.kindsMixed}
+          state={splitProblemsState([{ reason: "kinds-mixed" }], "PLN")}
+        />
+      </Section>
+
+      <Section title="Podział — wpływ w kategorii wydatku">
+        <SplitEditorSample
+          transaction={sampleSplitInflowClassification}
+          options={sampleApprovalOptions}
+          rows={sampleSplitRows.refund}
+        />
+      </Section>
+
+      <Section title="Podział — jednakowe części">
+        <SplitEditorSample
+          transaction={sampleSplitClassification}
+          options={sampleApprovalOptions}
+          rows={sampleSplitRows.duplicates}
+        />
+      </Section>
+
+      <Section title="Podział — zapisywanie">
+        <SplitEditorSample
+          transaction={sampleSplitClassification}
+          options={sampleApprovalOptions}
+          rows={sampleSplitRows.complete}
+          pending
+        />
+      </Section>
+
+      <Section title="Podział — bez zmian">
+        <ClassificationSample
+          transaction={sampleApprovedSplitClassification}
+          options={sampleApprovalOptions}
+          kind="save-split"
+          state={splitSavedState("unchanged")}
+        />
+      </Section>
+
+      <Section title="Podział — połączono części">
+        <ClassificationSample
+          transaction={sampleMergedClassification}
+          options={sampleApprovalOptions}
+          kind="save-split"
+          state={splitSavedState("parts-merged")}
         />
       </Section>
 

@@ -1,0 +1,119 @@
+// The kinds of history entries and the shape of the details of each: one
+// strict Zod schema per kind, used both to write an entry and to read it back,
+// so an entry is stored in the form it is read in.
+//
+// Every schema is a `z.strictObject`: a field the schema does not name rejects
+// the entry, on write and on read, which keeps transaction descriptions and
+// comments out of the details. Entries never change, so the schema of an
+// existing kind may only gain optional fields; dropping a field or changing
+// its meaning takes a new kind. Amounts are stored as text of digits, since a
+// JSON number loses precision past 2^53, and read back as `bigint`.
+//
+// Loaded by the database tests and by plain `node` scripts, so it imports only
+// packages and relative `.ts` paths.
+
+import { z } from "zod";
+
+import { historyEntryKind, historySource, reportingClass } from "../db/schema.ts";
+import { CategoryIdSchema, type HistoryBatchId, type TransactionId } from "../ids.ts";
+
+export type HistoryEntryKind = (typeof historyEntryKind.enumValues)[number];
+export type HistorySource = (typeof historySource.enumValues)[number];
+
+/** An amount in minor units: text of digits with an optional minus in JSON, `bigint` in code. */
+const AmountMinorSchema = z.codec(z.string().regex(/^-?\d+$/), z.bigint(), {
+  decode: (text) => BigInt(text),
+  encode: (amount) => amount.toString(),
+});
+
+/**
+ * A part of a transaction as it was before or after a decision, without its
+ * ID (a new split replaces the parts with new IDs).
+ */
+export const PartSnapshotSchema = z.strictObject({
+  categoryId: CategoryIdSchema,
+  amountMinor: AmountMinorSchema,
+  label: z.string().nullable(),
+  reportingClass: z.enum(reportingClass.enumValues),
+  approved: z.boolean(),
+});
+export type PartSnapshot = z.output<typeof PartSnapshotSchema>;
+/** A part snapshot in its stored JSON form. */
+export type PartSnapshotJson = z.input<typeof PartSnapshotSchema>;
+
+/** The parts of a transaction before and after a decision about its classification. */
+export const ClassificationChangeDetailsSchema = z.strictObject({
+  before: z.array(PartSnapshotSchema),
+  after: z.array(PartSnapshotSchema),
+});
+export type ClassificationChangeDetails = z.output<typeof ClassificationChangeDetailsSchema>;
+
+/** What the one-time migration from the old version moved, as counts. */
+export const LegacyDataMigratedDetailsSchema = z.strictObject({
+  accounts: z.int().nonnegative(),
+  categories: z.int().nonnegative(),
+  transactions: z.int().nonnegative(),
+});
+export type LegacyDataMigratedDetails = z.output<typeof LegacyDataMigratedDetailsSchema>;
+
+/** The details schema of every kind; a kind without one does not compile. */
+export const historyDetailsSchemas = {
+  classification_assigned: ClassificationChangeDetailsSchema,
+  classification_changed: ClassificationChangeDetailsSchema,
+  classification_approved: ClassificationChangeDetailsSchema,
+  legacy_data_migrated: LegacyDataMigratedDetailsSchema,
+} satisfies Record<HistoryEntryKind, z.ZodType>;
+
+/** The details of an entry of kind `K`, as code works with them. */
+export type HistoryDetails<K extends HistoryEntryKind> = z.output<
+  (typeof historyDetailsSchemas)[K]
+>;
+
+/** An entry to append; the database gives its ID and the time it was recorded. */
+export type NewHistoryEntry = {
+  [K in HistoryEntryKind]: {
+    kind: K;
+    source: HistorySource;
+    /** The transaction the decision is about, or null for one about no single transaction. */
+    transactionId: TransactionId | null;
+    /** Shared by the entries of one decision about several transactions. */
+    batchId?: HistoryBatchId | null;
+    details: HistoryDetails<K>;
+  };
+}[HistoryEntryKind];
+
+/** The details schema of `kind`; throws for a value that is not a kind. */
+export function detailsSchemaOf(kind: string): z.ZodType {
+  if (!Object.hasOwn(historyDetailsSchemas, kind)) {
+    throw new Error(`Unknown history entry kind "${kind}".`);
+  }
+  return historyDetailsSchemas[kind as HistoryEntryKind];
+}
+
+/**
+ * Describes why details do not match the schema of their kind: the kind and
+ * the paths and codes of the problems, never the values (a label is free text).
+ */
+export function detailsProblem(kind: string, error: z.ZodError): string {
+  const problems = error.issues
+    .map((issue) => `${issue.path.join(".") || "(root)"}: ${issue.code}`)
+    .join(", ");
+  return `The details of a history entry of kind "${kind}" do not match its schema (${problems}).`;
+}
+
+/** Reads the stored details of an entry of `kind`; throws when they do not match its schema. */
+export function parseHistoryDetails<K extends HistoryEntryKind>(
+  kind: K,
+  json: unknown,
+): HistoryDetails<K> {
+  const result = detailsSchemaOf(kind).safeParse(json);
+  if (!result.success) {
+    throw new Error(detailsProblem(kind, result.error));
+  }
+  return result.data as HistoryDetails<K>;
+}
+
+/** A part snapshot in its stored form: the amount as text. Throws when it does not match. */
+export function serializePartSnapshot(part: PartSnapshot): PartSnapshotJson {
+  return PartSnapshotSchema.encode(part);
+}

@@ -25,6 +25,7 @@ import { asc, eq, sql } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 
 import { categories, transactionParts, transactions } from "../db/schema.ts";
+import type { DbTransaction } from "../db/transaction.ts";
 import type { CategoryId, TransactionId } from "../ids.ts";
 import { categoryHasChildren, transactionVersion } from "./approval-sql.ts";
 import {
@@ -59,8 +60,6 @@ export type ApprovePartsInput = {
   version: string;
 };
 
-type Tx = Parameters<Parameters<NodePgDatabase["transaction"]>[0]>[0];
-
 function failure(reason: ApprovalFailure): ApprovalResult {
   return { ok: false, reason };
 }
@@ -70,7 +69,7 @@ function failure(reason: ApprovalFailure): ApprovalResult {
  * or the reason to stop: `not-found` or `stale`.
  */
 async function lockTransaction(
-  tx: Tx,
+  tx: DbTransaction,
   transactionId: TransactionId,
   version: string,
 ): Promise<{ amountMinor: bigint } | { reason: "not-found" | "stale" }> {
@@ -93,7 +92,7 @@ async function lockTransaction(
  * the previous version when the clock has not moved past it, so a write always
  * changes the version and never takes it back.
  */
-async function touchTransaction(tx: Tx, transactionId: TransactionId): Promise<void> {
+async function touchTransaction(tx: DbTransaction, transactionId: TransactionId): Promise<void> {
   await tx
     .update(transactions)
     .set({

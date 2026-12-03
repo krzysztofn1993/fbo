@@ -1,5 +1,8 @@
 // Writes the manual approval of a transaction's classification: a category
-// chosen for the whole amount, or the existing parts approved as they are.
+// chosen for the whole amount, or the existing parts approved as they are; and
+// its withdrawal, which keeps the parts as they are and only takes their
+// approval away, so the transaction needs review again with its classification
+// as the suggestion.
 //
 // Each write runs in one database transaction that first locks the
 // transaction row (`SELECT … FOR UPDATE`) and compares its version, and only
@@ -14,9 +17,10 @@
 // `transaction_parts` takes it: a new write of the parts (such as editing a
 // split) must lock its transaction row the same way and move its version.
 //
-// The state stays derived from the parts (`classification-state.ts`): a write
-// leaves approved parts that sum exactly to the amount, which is all the
-// month totals need to count the transaction.
+// The state stays derived from the parts (`classification-state.ts`): an
+// approval leaves approved parts that sum exactly to the amount, which is all
+// the month totals need to count the transaction, and a withdrawal leaves the
+// same parts not approved, which takes it out of them.
 //
 // Every write of the parts appends its entry to the history of decisions
 // (`appendHistoryEntry`) in the same database transaction, with the parts
@@ -27,6 +31,12 @@
 // and label an approved transaction already has, writes nothing: no parts, no
 // new version, no entry; it gives `changed: false`. A refusal comes before
 // that comparison, and a stale version before everything.
+//
+// The withdrawal names its own kind of entry (`approval_withdrawn`) rather
+// than comparing the parts: taking the approval away is not a decision about
+// the classification, and it always changes something. It is allowed only
+// when the parts could then be approved again unchanged
+// (`withdrawApprovalProblem`), so one approval brings the transaction back.
 //
 // Takes the database handle as a parameter and is loaded by the database
 // tests, so it imports only packages and relative `.ts` paths.
@@ -42,11 +52,14 @@ import { appendHistoryEntry } from "../history/write.ts";
 import type { CategoryId, TransactionId, TransactionPartId } from "../ids.ts";
 import { categoryHasChildren, transactionVersion } from "./approval-sql.ts";
 import {
+  type ApprovalPart,
   approveAsIsProblem,
   type CategoryType,
   isSelectableCategory,
   type LabelProblem,
   normalizeLabel,
+  type WithdrawApprovalProblem,
+  withdrawApprovalProblem,
 } from "./classification-approval.ts";
 
 export type ApprovalFailure =
@@ -75,6 +88,16 @@ export type ApproveCategoryInput = {
 
 export type ApprovePartsInput = {
   transactionId: TransactionId;
+  version: string;
+};
+
+export type WithdrawalFailure = "not-found" | "stale" | WithdrawApprovalProblem;
+
+export type WithdrawalResult = { ok: true } | { ok: false; reason: WithdrawalFailure };
+
+export type WithdrawApprovalInput = {
+  transactionId: TransactionId;
+  /** The version the form was shown with; any other text is stale. */
   version: string;
 };
 
@@ -149,6 +172,17 @@ async function readParts(tx: DbTransaction, transactionId: TransactionId): Promi
     categoryType: row.categoryType,
     hasChildren: row.hasChildren,
   }));
+}
+
+/** What the rules of `classification-approval.ts` need of a part read under the lock. */
+function approvalPart(row: LockedPart): ApprovalPart {
+  return {
+    amountMinor: row.snapshot.amountMinor,
+    approved: row.snapshot.approved,
+    label: row.snapshot.label,
+    categoryType: row.categoryType,
+    categorySelectable: isSelectableCategory(row),
+  };
 }
 
 /**
@@ -271,16 +305,9 @@ export async function approveParts(
     }
 
     const rows = await readParts(tx, input.transactionId);
-    const parts = rows.map((row) => ({
-      amountMinor: row.snapshot.amountMinor,
-      approved: row.snapshot.approved,
-      label: row.snapshot.label,
-      categoryType: row.categoryType,
-      categorySelectable: isSelectableCategory(row),
-    }));
 
     // Checks the labels of the parts too, as they are.
-    const problem = approveAsIsProblem(locked.amountMinor, parts);
+    const problem = approveAsIsProblem(locked.amountMinor, rows.map(approvalPart));
     if (problem !== null) {
       return failure(problem);
     }
@@ -301,5 +328,45 @@ export async function approveParts(
       details: { before, after },
     });
     return { ok: true, changed: true };
+  });
+}
+
+/**
+ * Withdraws the approval of an approved transaction: every part keeps its ID,
+ * category, label, amount and reporting class and is no longer approved, so
+ * the transaction needs review again. Refused as `not-approved` for a
+ * transaction that is not approved, and as `not-reapprovable` when its parts
+ * could not then be approved again unchanged (`withdrawApprovalProblem`).
+ */
+export async function withdrawApproval(
+  db: NodePgDatabase,
+  input: WithdrawApprovalInput,
+): Promise<WithdrawalResult> {
+  return db.transaction(async (tx): Promise<WithdrawalResult> => {
+    const locked = await lockTransaction(tx, input.transactionId, input.version);
+    if ("reason" in locked) {
+      return { ok: false, reason: locked.reason };
+    }
+
+    const rows = await readParts(tx, input.transactionId);
+    const problem = withdrawApprovalProblem(locked.amountMinor, rows.map(approvalPart));
+    if (problem !== null) {
+      return { ok: false, reason: problem };
+    }
+
+    const before = rows.map((row) => row.snapshot);
+    const after = before.map((part) => ({ ...part, approved: false }));
+    await tx
+      .update(transactionParts)
+      .set({ approved: false, updatedAt: sql`now()` })
+      .where(eq(transactionParts.transactionId, input.transactionId));
+    await touchTransaction(tx, input.transactionId);
+    await appendHistoryEntry(tx, {
+      kind: "approval_withdrawn",
+      source: "manual",
+      transactionId: input.transactionId,
+      details: { before, after },
+    });
+    return { ok: true };
   });
 }

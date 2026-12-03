@@ -57,6 +57,13 @@
       "when": 1796302894327,
       "tag": "0007_history_entries_append_only",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1796305470994,
+      "tag": "0008_history_approval_withdrawn",
+      "breakpoints": true
     }
   ]
 }

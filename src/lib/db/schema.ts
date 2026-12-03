@@ -1,5 +1,5 @@
 // Database schema of the new version: accounts, categories, transactions and
-// their parts, and the tables that map rows of the old version to the records
+// their parts, the history of decisions about them, and the tables that map rows of the old version to the records
 // created from them or keep old data that has no target model yet.
 //
 // Loaded by the Next server, by plain `node` scripts and by drizzle-kit, so it
@@ -33,6 +33,8 @@ import {
 import type {
   AccountId,
   CategoryId,
+  HistoryBatchId,
+  HistoryEntryId,
   LegacyAccountId,
   LegacyBankConnectionId,
   LegacyBankSyncRunId,
@@ -70,6 +72,20 @@ export const reportingClass = pgEnum("reporting_class", [
   "business_expense",
   "savings_investment",
 ]);
+
+/**
+ * What a history entry records. Adding a kind takes the steps in `AGENTS.md`;
+ * the shape of its details lives in `src/lib/history/entries.ts`.
+ */
+export const historyEntryKind = pgEnum("history_entry_kind", [
+  "classification_assigned",
+  "classification_changed",
+  "classification_approved",
+  "legacy_data_migrated",
+]);
+
+/** Who or what made the decision a history entry records. */
+export const historySource = pgEnum("history_entry_source", ["manual", "migration"]);
 
 /** Where a transaction of the old version came from. */
 export const legacySourceKind = pgEnum("legacy_source_kind", [
@@ -357,5 +373,32 @@ export const possibleDuplicates = pgTable(
     ),
     check("possible_duplicates_day_difference_check", sql`${t.dayDifference} >= 0`),
     index("possible_duplicates_second_transaction_id_idx").on(t.secondTransactionId),
+  ],
+);
+
+/**
+ * The history of decisions about the data: one entry per decision, written in
+ * the same database transaction as the change itself, through
+ * `appendHistoryEntry` in `src/lib/history/write.ts`, which checks the details
+ * against the schema of the kind. Entries are append-only: a trigger from a
+ * custom migration in drizzle/ refuses UPDATE and DELETE (TRUNCATE still
+ * works). `transaction_id` has no foreign key on purpose, so an entry outlives
+ * the transaction it is about. New kinds follow the rule in `AGENTS.md`.
+ */
+export const historyEntries = pgTable(
+  "history_entries",
+  {
+    id: uuid("id").$type<HistoryEntryId>().primaryKey().default(sql`uuidv7()`),
+    recordedAt: timestamp("recorded_at", { withTimezone: true }).notNull().defaultNow(),
+    kind: historyEntryKind("kind").notNull(),
+    source: historySource("source").notNull(),
+    transactionId: uuid("transaction_id").$type<TransactionId>(),
+    batchId: uuid("batch_id").$type<HistoryBatchId>(),
+    /** Shape checked by the Zod schema of the kind, on write and on read. */
+    details: jsonb("details").$type<unknown>().notNull(),
+  },
+  (t) => [
+    index("history_entries_recorded_at_id_idx").on(t.recordedAt.desc(), t.id.desc()),
+    index("history_entries_transaction_id_idx").on(t.transactionId),
   ],
 );

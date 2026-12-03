@@ -6,6 +6,7 @@ import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import {
   accounts,
   categories,
+  historyEntries,
   legacyAccountMap,
   legacyCategoryMap,
   legacyClassificationResults,
@@ -481,5 +482,38 @@ describe("possible duplicates", () => {
         }),
       ),
     ).toEqual({ code: CHECK_VIOLATION, constraint: "possible_duplicates_day_difference_check" });
+  });
+});
+
+describe("history entries", () => {
+  it("get a UUIDv7 ID and the time from the database", async () => {
+    const [entry] = await db
+      .insert(historyEntries)
+      .values({
+        kind: "legacy_data_migrated",
+        source: "migration",
+        details: { accounts: 0, categories: 0, transactions: 0 },
+      })
+      .returning();
+
+    expect(entry.id).toMatch(UUID_V7);
+    expect(entry.recordedAt).toBeInstanceOf(Date);
+    expect(entry.transactionId).toBeNull();
+    expect(entry.batchId).toBeNull();
+  });
+
+  it("outlive their transaction: the transaction ID has no foreign key", async () => {
+    const transaction = await insertTransaction();
+    await db.insert(historyEntries).values({
+      kind: "classification_assigned",
+      source: "manual",
+      transactionId: transaction.id,
+      details: { before: [], after: [] },
+    });
+
+    await db.delete(transactions).where(eq(transactions.id, transaction.id));
+
+    const rows = await db.select().from(historyEntries);
+    expect(rows.map((row) => row.transactionId)).toEqual([transaction.id]);
   });
 });

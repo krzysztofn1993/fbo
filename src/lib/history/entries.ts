@@ -62,6 +62,8 @@ export const historyDetailsSchemas = {
   classification_changed: ClassificationChangeDetailsSchema,
   classification_approved: ClassificationChangeDetailsSchema,
   legacy_data_migrated: LegacyDataMigratedDetailsSchema,
+  // The parts when the approval was withdrawn, and the same parts not approved.
+  approval_withdrawn: ClassificationChangeDetailsSchema,
 } satisfies Record<HistoryEntryKind, z.ZodType>;
 
 /** The details of an entry of kind `K`, as code works with them. */

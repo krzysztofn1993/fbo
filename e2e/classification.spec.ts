@@ -9,11 +9,13 @@ import type { TransactionId } from "../src/lib/ids.ts";
 import { password, username } from "./fixtures/test-account";
 import { e2eDatabaseUrl } from "./global-setup";
 
-// The approval of a classification, from the month overview to the details and
-// back. Each test writes its own made-up transaction into a month no other
-// spec opens (the fixtures are booked in 2026-01…2026-04) and removes it
-// afterwards, so it does not depend on the order of the spec files, and the
-// counts of the other specs never see it: Playwright runs one test at a time.
+// The approval of a classification and its withdrawal, from the month overview
+// to the details and back. Each test writes its own made-up transaction into a
+// month no other spec opens (the fixtures are booked in 2026-01…2026-04) and
+// removes it afterwards, so it does not depend on the order of the spec files,
+// and the counts of the other specs never see it: Playwright runs one test at a
+// time. Its history entries stay, as they do for any deleted transaction, so
+// the history is read only with the filter of the test's own transaction.
 // Only correct sign-ins here: the sign-in throttle is shared by the server.
 
 const MONTH = "2025-11";
@@ -32,6 +34,7 @@ const AMOUNT = `-${EXPENSE}`;
 const ZERO = `0,00${NBSP}zł`;
 
 const SAVED_MESSAGE = "Klasyfikacja została zatwierdzona.";
+const WITHDRAWN_MESSAGE = "Zatwierdzenie zostało cofnięte.";
 const STALE_MESSAGE = "Transakcja zmieniła się w międzyczasie. Odśwież stronę.";
 
 let pool: pg.Pool;
@@ -82,8 +85,12 @@ function insertedId(): TransactionId {
   return transactionId;
 }
 
-/** One part on the whole amount, not approved: a transaction to review. */
-async function addPartToReview(subcategory: string, label: string | null = null): Promise<void> {
+/** One part on the whole amount, written without a history entry. */
+async function addPart(
+  subcategory: string,
+  approved: boolean,
+  label: string | null,
+): Promise<void> {
   const db = database();
   const [category] = await db
     .select({ id: categories.id })
@@ -94,8 +101,18 @@ async function addPartToReview(subcategory: string, label: string | null = null)
     categoryId: category.id,
     amountMinor: AMOUNT_MINOR,
     label,
-    approved: false,
+    approved,
   });
+}
+
+/** One part on the whole amount, not approved: a transaction to review. */
+async function addPartToReview(subcategory: string, label: string | null = null): Promise<void> {
+  await addPart(subcategory, false, label);
+}
+
+/** One approved part on the whole amount: an approved transaction. */
+async function addApprovedPart(subcategory: string): Promise<void> {
+  await addPart(subcategory, true, null);
 }
 
 async function signIn(page: Page): Promise<void> {
@@ -179,6 +196,15 @@ const AFTER_APPROVAL = {
   unclassified: 0,
 };
 
+const TO_REVIEW = {
+  expenses: ZERO,
+  result: ZERO,
+  approved: "0 z 1",
+  percent: "0,00%",
+  needsReview: 1,
+  unclassified: 0,
+};
+
 // The details. Only the visible ones, for the same reason as above.
 
 function field(page: Page, name: string): Locator {
@@ -214,6 +240,50 @@ function approveCategoryButton(page: Page): Locator {
 
 function approveButton(page: Page): Locator {
   return partsCard(page).getByRole("button", { name: "Zatwierdź", exact: true });
+}
+
+function withdrawButton(page: Page): Locator {
+  return partsCard(page).getByRole("button", { name: "Cofnij zatwierdzenie", exact: true });
+}
+
+/** The category whose approval "Zatwierdź" offers for a single part to review. */
+function suggestedCategory(page: Page): Locator {
+  return partsCard(page)
+    .locator("p")
+    .filter({ has: page.getByText("Podpowiedziana kategoria", { exact: true }) })
+    .locator("span")
+    .nth(1);
+}
+
+// The history of the transaction, from the link of its parts card. At the
+// desktop width of the project the entries are a table; the cards of a phone
+// are hidden, so role queries do not see them.
+
+async function openHistoryFromDetails(page: Page): Promise<void> {
+  await partsCard(page).getByRole("link", { name: "Historia tej transakcji", exact: true }).click();
+  await expect(page).toHaveURL(`/history?transaction=${insertedId()}`);
+  await expect(page.getByRole("heading", { level: 1, name: "Historia zmian" })).toBeVisible();
+}
+
+function historyRows(page: Page): Locator {
+  return page
+    .getByRole("table")
+    .filter({ has: page.getByRole("columnheader", { name: "Zmiana", exact: true }) })
+    .locator("tbody tr");
+}
+
+/** The kind and the change of an entry, newest first. */
+async function expectEntries(
+  page: Page,
+  entries: readonly (readonly [string, string])[],
+): Promise<void> {
+  await expect(page.getByText(`Liczba wpisów: ${entries.length}`, { exact: true })).toBeVisible();
+  await expect(historyRows(page)).toHaveCount(entries.length);
+  for (const [index, [kind, change]] of entries.entries()) {
+    const cells = historyRows(page).nth(index).getByRole("cell");
+    await expect(cells.nth(1)).toHaveText(kind);
+    await expect(cells.nth(3)).toHaveText(change);
+  }
 }
 
 test("a transaction without parts approved in a category counts in the month overview", async ({
@@ -261,14 +331,7 @@ test("a transaction to review approved from the review queue leaves the queue an
   await addPartToReview("Podkategoria 2");
   await signIn(page);
   await page.goto(OVERVIEW_URL);
-  await expectOverview(page, {
-    expenses: ZERO,
-    result: ZERO,
-    approved: "0 z 1",
-    percent: "0,00%",
-    needsReview: 1,
-    unclassified: 0,
-  });
+  await expectOverview(page, TO_REVIEW);
 
   await overview(page).getByRole("link", { name: "Pokaż do przeglądu", exact: true }).click();
   await expect(page).toHaveURL(REVIEW_LIST_URL);
@@ -440,5 +503,90 @@ test("an approval sent after signing out leads to the sign-in page and changes n
     .from(transactionParts)
     .where(eq(transactionParts.transactionId, insertedId()));
   expect(parts).toEqual([{ approved: false }]);
+  await second.close();
+});
+
+test("a withdrawn approval sends the transaction back to review until it is approved again", async ({
+  page,
+}) => {
+  const category = "Kategoria B / Podkategoria 1";
+  const withdrawn = ["Cofnięto zatwierdzenie", `${category} ${AMOUNT}`] as const;
+  await addApprovedPart("Podkategoria 1");
+  await signIn(page);
+  await page.goto(OVERVIEW_URL);
+  await expectOverview(page, AFTER_APPROVAL);
+
+  const details = `/transactions/${insertedId()}`;
+  await page.goto(details);
+  await expect(field(page, "Stan")).toHaveText("Zatwierdzona");
+  await withdrawButton(page).click();
+
+  // The message outlasts the card turning from the approved parts into the
+  // form that approves them again.
+  await expect(partsCard(page).getByRole("status")).toHaveText(WITHDRAWN_MESSAGE);
+  await expect(field(page, "Stan")).toHaveText("Do przeglądu");
+  await expect(withdrawButton(page)).toHaveCount(0);
+  await expect(suggestedCategory(page)).toHaveText(category);
+  await expect(approveButton(page)).toBeVisible();
+  // The part stays, only its approval goes.
+  await expect(partRows(page).getByRole("cell")).toHaveText([
+    category,
+    AMOUNT,
+    "—",
+    "Zwykła",
+    "nie",
+  ]);
+
+  await page.goto(OVERVIEW_URL);
+  await expectOverview(page, TO_REVIEW);
+
+  await page.goto(details);
+  await openHistoryFromDetails(page);
+  await expectEntries(page, [withdrawn]);
+
+  await page.goto(details);
+  await expect(field(page, "Stan")).toHaveText("Do przeglądu");
+  await approveButton(page).click();
+  await expect(partsCard(page).getByRole("status")).toHaveText(SAVED_MESSAGE);
+  await expect(field(page, "Stan")).toHaveText("Zatwierdzona");
+  await expect(withdrawButton(page)).toBeVisible();
+
+  await page.goto(OVERVIEW_URL);
+  await expectOverview(page, AFTER_APPROVAL);
+
+  await page.goto(details);
+  await openHistoryFromDetails(page);
+  await expectEntries(page, [
+    ["Zatwierdzono podpowiedź", `${category} (podpowiedź) → ${category}`],
+    withdrawn,
+  ]);
+});
+
+test("a withdrawal from a tab that shows an older state is refused", async ({ page }) => {
+  const category = "Kategoria B / Podkategoria 1";
+  await addApprovedPart("Podkategoria 1");
+  await signIn(page);
+  // A second tab of the same browser, signed in with the same session.
+  const second = await page.context().newPage();
+  const details = `/transactions/${insertedId()}`;
+  await page.goto(details);
+  await second.goto(details);
+  await expect(withdrawButton(second)).toBeVisible();
+
+  await withdrawButton(page).click();
+  await expect(partsCard(page).getByRole("status")).toHaveText(WITHDRAWN_MESSAGE);
+
+  // The second tab still shows the approved transaction.
+  await expect(field(second, "Stan")).toHaveText("Zatwierdzona");
+  await withdrawButton(second).click();
+  await expect(partsCard(second).getByText(STALE_MESSAGE, { exact: true })).toBeVisible();
+  await expect(partsCard(second).getByText(WITHDRAWN_MESSAGE)).toHaveCount(0);
+
+  // The one withdrawal of the first tab stands.
+  await second.reload();
+  await expect(field(second, "Stan")).toHaveText("Do przeglądu");
+  await expect(suggestedCategory(second)).toHaveText(category);
+  await openHistoryFromDetails(second);
+  await expectEntries(second, [["Cofnięto zatwierdzenie", `${category} ${AMOUNT}`]]);
   await second.close();
 });

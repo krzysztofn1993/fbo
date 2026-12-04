@@ -21,7 +21,11 @@ import {
 } from "@/lib/ids";
 import { monthTotals } from "@/lib/reporting/month-totals";
 import { transactionVersion } from "@/lib/transactions/approval-sql";
-import { approveCategory, approveParts } from "@/lib/transactions/classification-write";
+import {
+  approveCategory,
+  approveParts,
+  withdrawApproval,
+} from "@/lib/transactions/classification-write";
 import { getTransaction } from "@/lib/transactions/queries";
 
 const pool = new pg.Pool({ connectionString: testDatabaseUrl(), max: 1 });
@@ -133,7 +137,11 @@ async function snapshot(id: TransactionId) {
 function recorded(
   categoryId: CategoryId,
   amountMinor: bigint,
-  values: { label?: string | null; reportingClass?: "standard" | "business_tax"; approved?: boolean } = {},
+  values: {
+    label?: string | null;
+    reportingClass?: "standard" | "business_tax" | "savings_investment";
+    approved?: boolean;
+  } = {},
 ) {
   return {
     categoryId,
@@ -147,7 +155,11 @@ function recorded(
 /** The one manual entry of a decision about transaction `id`. */
 function manualEntry(
   id: TransactionId,
-  kind: "classification_assigned" | "classification_changed" | "classification_approved",
+  kind:
+    | "classification_assigned"
+    | "classification_changed"
+    | "classification_approved"
+    | "approval_withdrawn",
   before: ReturnType<typeof recorded>[],
   after: ReturnType<typeof recorded>[],
 ) {
@@ -752,5 +764,298 @@ describe("approveParts", () => {
       reason: "not-found",
     });
     expect(await historyOf()).toEqual([]);
+  });
+});
+
+describe("withdrawApproval", () => {
+  it("takes the approval from one part and keeps everything else", async () => {
+    const account = await insertAccount();
+    const labeled = await insertCategory({ type: "labeled" });
+    const id = await insertTransaction(account, -1250n, [
+      {
+        categoryId: labeled,
+        amountMinor: -1250n,
+        label: "etykieta 1",
+        reportingClass: "business_tax",
+        approved: true,
+      },
+    ]);
+    expect(await stateOf(id)).toBe("approved");
+    const before = await snapshot(id);
+
+    expect(await withdrawApproval(db, { transactionId: id, version: before.version })).toEqual({
+      ok: true,
+    });
+
+    const after = await snapshot(id);
+    expect(after.parts).toEqual([
+      { ...before.parts[0], approved: false, updatedAt: expect.any(String) },
+    ]);
+    expect(BigInt(after.parts[0].updatedAt)).toBeGreaterThan(BigInt(before.parts[0].updatedAt));
+    expect(BigInt(after.version)).toBeGreaterThan(BigInt(before.version));
+    expect(await stateOf(id)).toBe("needs_review");
+    const taxed = { label: "etykieta 1", reportingClass: "business_tax" } as const;
+    expect(after.history).toEqual([
+      manualEntry(
+        id,
+        "approval_withdrawn",
+        [recorded(labeled, -1250n, taxed)],
+        [recorded(labeled, -1250n, { ...taxed, approved: false })],
+      ),
+    ]);
+  });
+
+  it("takes the approval from every part of a split and records them in order", async () => {
+    const account = await insertAccount();
+    const first = await insertCategory();
+    const second = await insertCategory();
+    const id = await insertTransaction(account, -4000n, [
+      { categoryId: first, amountMinor: -3000n, approved: true },
+      {
+        categoryId: second,
+        amountMinor: -1000n,
+        reportingClass: "savings_investment",
+        approved: true,
+      },
+    ]);
+    const before = await snapshot(id);
+
+    expect(await withdrawApproval(db, { transactionId: id, version: before.version })).toEqual({
+      ok: true,
+    });
+
+    const after = await snapshot(id);
+    expect(after.parts).toEqual(
+      before.parts.map((part) => ({ ...part, approved: false, updatedAt: expect.any(String) })),
+    );
+    expect(await stateOf(id)).toBe("needs_review");
+    const saved = { reportingClass: "savings_investment" } as const;
+    expect(after.history).toEqual([
+      manualEntry(
+        id,
+        "approval_withdrawn",
+        [recorded(first, -3000n), recorded(second, -1000n, saved)],
+        [
+          recorded(first, -3000n, { approved: false }),
+          recorded(second, -1000n, { ...saved, approved: false }),
+        ],
+      ),
+    ]);
+
+    // The amounts are stored as text, so no precision is lost in JSON.
+    const [stored] = await db.select({ details: historyEntries.details }).from(historyEntries);
+    const firstStored = {
+      categoryId: first,
+      amountMinor: "-3000",
+      label: null,
+      reportingClass: "standard",
+    };
+    const secondStored = { categoryId: second, amountMinor: "-1000", label: null, ...saved };
+    expect(stored.details).toEqual({
+      before: [
+        { ...firstStored, approved: true },
+        { ...secondStored, approved: true },
+      ],
+      after: [
+        { ...firstStored, approved: false },
+        { ...secondStored, approved: false },
+      ],
+    });
+  });
+
+  it("refuses a stale version, and a withdrawal makes the old version stale", async () => {
+    const account = await insertAccount();
+    const category = await insertCategory();
+    const id = await insertTransaction(account, -1250n, [
+      { categoryId: category, amountMinor: -1250n, approved: true },
+    ]);
+    const before = await snapshot(id);
+
+    for (const version of [String(BigInt(before.version) - 1n), "", "abc", ` ${before.version}`]) {
+      expect(await withdrawApproval(db, { transactionId: id, version })).toEqual({
+        ok: false,
+        reason: "stale",
+      });
+    }
+    expect(await snapshot(id)).toEqual(before);
+
+    expect(await withdrawApproval(db, { transactionId: id, version: before.version })).toEqual({
+      ok: true,
+    });
+    const afterFirst = await snapshot(id);
+    expect(await withdrawApproval(db, { transactionId: id, version: before.version })).toEqual({
+      ok: false,
+      reason: "stale",
+    });
+    expect(await snapshot(id)).toEqual(afterFirst);
+    expect(afterFirst.history).toEqual([
+      expect.objectContaining({ kind: "approval_withdrawn", transactionId: id }),
+    ]);
+  });
+
+  it("refuses an unknown transaction", async () => {
+    expect(
+      await withdrawApproval(db, { transactionId: missingTransaction, version: "0" }),
+    ).toEqual({ ok: false, reason: "not-found" });
+    expect(await historyOf()).toEqual([]);
+  });
+
+  it("refuses a transaction that is not approved without a change", async () => {
+    const account = await insertAccount();
+    const category = await insertCategory();
+    const toReview = await insertTransaction(account, -1250n, [
+      { categoryId: category, amountMinor: -1250n, approved: false },
+    ]);
+    // Approved parts that do not sum to the amount leave the transaction to review.
+    const brokenSplit = await insertTransaction(account, -1250n, [
+      { categoryId: category, amountMinor: -1000n, approved: true },
+    ]);
+    const unclassified = await insertTransaction(account, -500n);
+
+    for (const id of [toReview, brokenSplit, unclassified]) {
+      const before = await snapshot(id);
+      expect(await withdrawApproval(db, { transactionId: id, version: before.version })).toEqual({
+        ok: false,
+        reason: "not-approved",
+      });
+      expect(await snapshot(id)).toEqual(before);
+    }
+    expect(await historyOf()).toEqual([]);
+  });
+
+  it("refuses a transaction whose parts could not be approved again unchanged", async () => {
+    const account = await insertAccount();
+    const root = await insertCategory();
+    await insertCategory({ parentId: root, name: "Podkategoria 1" });
+    const labeled = await insertCategory({ type: "labeled" });
+    const inRoot = await insertTransaction(account, -1250n, [
+      { categoryId: root, amountMinor: -1250n, approved: true },
+    ]);
+    const withoutLabel = await insertTransaction(account, -1250n, [
+      { categoryId: labeled, amountMinor: -1250n, label: null, approved: true },
+    ]);
+
+    for (const id of [inRoot, withoutLabel]) {
+      const before = await snapshot(id);
+      expect(await withdrawApproval(db, { transactionId: id, version: before.version })).toEqual({
+        ok: false,
+        reason: "not-reapprovable",
+      });
+      expect(await snapshot(id)).toEqual(before);
+      expect(await stateOf(id)).toBe("approved");
+    }
+    expect(await historyOf()).toEqual([]);
+  });
+
+  it("writes neither the parts nor the version when the history entry cannot be inserted", async () => {
+    const account = await insertAccount();
+    const category = await insertCategory();
+    const id = await insertTransaction(account, -1250n, [
+      { categoryId: category, amountMinor: -1250n, approved: true },
+    ]);
+    const before = await snapshot(id);
+
+    await pool.query(`
+      CREATE FUNCTION fail_history_insert() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN
+        RAISE EXCEPTION 'injected history failure';
+      END
+      $$`);
+    await pool.query(`
+      CREATE TRIGGER fail_history_insert BEFORE INSERT ON history_entries
+      FOR EACH STATEMENT EXECUTE FUNCTION fail_history_insert()`);
+    try {
+      await expect(
+        withdrawApproval(db, { transactionId: id, version: before.version }),
+      ).rejects.toThrow();
+      expect(await snapshot(id)).toEqual(before);
+    } finally {
+      await pool.query("DROP TRIGGER fail_history_insert ON history_entries");
+      await pool.query("DROP FUNCTION fail_history_insert()");
+    }
+    expect(await stateOf(id)).toBe("approved");
+  });
+
+  it("lets one approval bring the parts back as they were", async () => {
+    const account = await insertAccount();
+    const first = await insertCategory();
+    const labeled = await insertCategory({ type: "labeled" });
+    const id = await insertTransaction(account, -4000n, [
+      { categoryId: first, amountMinor: -3000n, approved: true },
+      { categoryId: labeled, amountMinor: -1000n, label: "etykieta 1", approved: true },
+    ]);
+    const before = await snapshot(id);
+
+    expect(await withdrawApproval(db, { transactionId: id, version: before.version })).toEqual({
+      ok: true,
+    });
+    const withdrawn = await snapshot(id);
+    expect(await approveParts(db, { transactionId: id, version: withdrawn.version })).toEqual({
+      ok: true,
+      changed: true,
+    });
+
+    const after = await snapshot(id);
+    expect(after.parts).toEqual(
+      before.parts.map((part) => ({ ...part, updatedAt: expect.any(String) })),
+    );
+    expect(await stateOf(id)).toBe("approved");
+    const approved = [recorded(first, -3000n), recorded(labeled, -1000n, { label: "etykieta 1" })];
+    const suggested = approved.map((part) => ({ ...part, approved: false }));
+    expect(after.history).toEqual([
+      manualEntry(id, "approval_withdrawn", approved, suggested),
+      manualEntry(id, "classification_approved", suggested, approved),
+    ]);
+  });
+
+  it("takes the transaction out of the month totals, and one approval puts it back", async () => {
+    const account = await insertAccount();
+    const standard = await insertCategory();
+    const tax = await insertCategory();
+    const savings = await insertCategory();
+    await insertTransaction(account, -500n, [
+      { categoryId: standard, amountMinor: -500n, approved: true },
+    ]);
+    const id = await insertTransaction(account, -6000n, [
+      { categoryId: standard, amountMinor: -3000n, approved: true },
+      { categoryId: tax, amountMinor: -2000n, reportingClass: "business_tax", approved: true },
+      {
+        categoryId: savings,
+        amountMinor: -1000n,
+        reportingClass: "savings_investment",
+        approved: true,
+      },
+    ]);
+    const march = async () => {
+      const [row] = await monthTotals(db, { month: "2026-03", currency: "PLN", view: "personal" });
+      return row;
+    };
+
+    const counted = await march();
+    expect(counted).toMatchObject({
+      expense: 6500n,
+      businessTax: 2000n,
+      savingsInvestment: 1000n,
+      pendingAmountMinor: 0n,
+      approvedCount: 2,
+      needsReviewCount: 0,
+    });
+
+    const version = await versionOf(id);
+    expect(await withdrawApproval(db, { transactionId: id, version })).toEqual({ ok: true });
+    expect(await march()).toMatchObject({
+      expense: 500n,
+      businessTax: 0n,
+      savingsInvestment: 0n,
+      pendingAmountMinor: -6000n,
+      approvedCount: 1,
+      needsReviewCount: 1,
+    });
+
+    expect(await approveParts(db, { transactionId: id, version: await versionOf(id) })).toEqual({
+      ok: true,
+      changed: true,
+    });
+    expect(await march()).toEqual(counted);
   });
 });

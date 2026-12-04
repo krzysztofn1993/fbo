@@ -5,6 +5,7 @@ import {
   approvalSavedState,
   approvalUnchangedState,
   initialApprovalActionState,
+  withdrawalSavedState,
 } from "@/lib/transactions/approval-action-state";
 
 describe("approval action states", () => {
@@ -16,6 +17,13 @@ describe("approval action states", () => {
     });
   });
 
+  it("reports a withdrawal as saved, with its own message", () => {
+    expect(withdrawalSavedState()).toEqual({
+      status: "saved",
+      message: "Zatwierdzenie zostało cofnięte.",
+    });
+  });
+
   it("reports an approval that changed nothing as saved, saying so", () => {
     expect(approvalUnchangedState()).toEqual({
       status: "saved",
@@ -24,7 +32,7 @@ describe("approval action states", () => {
   });
 
   it("tells a stale form to reload the page, naming no field", () => {
-    for (const kind of ["approve-category", "approve-parts"] as const) {
+    for (const kind of ["approve-category", "approve-parts", "withdraw-approval"] as const) {
       expect(approvalErrorState(kind, "stale")).toEqual({
         status: "error",
         message: "Transakcja zmieniła się w międzyczasie. Odśwież stronę.",
@@ -112,5 +120,23 @@ describe("approval action states", () => {
       status: "error",
       message: "Baza danych nie jest skonfigurowana.",
     });
+  });
+
+  it("gives every refusal of a withdrawal a message, naming no field", () => {
+    const messages = {
+      "not-approved": "Ta transakcja nie jest już zatwierdzona. Odśwież stronę.",
+      "not-reapprovable":
+        "Tej transakcji nie da się tu ponownie zatwierdzić bez zmian, więc nie można cofnąć jej zatwierdzenia.",
+      stale: "Transakcja zmieniła się w międzyczasie. Odśwież stronę.",
+      "not-found": "Nie ma już takiej transakcji.",
+      "database-not-configured": "Baza danych nie jest skonfigurowana.",
+      "write-failed": "Nie udało się zapisać. Spróbuj ponownie.",
+    } as const;
+    for (const [problem, message] of Object.entries(messages)) {
+      expect(approvalErrorState("withdraw-approval", problem as keyof typeof messages)).toEqual({
+        status: "error",
+        message,
+      });
+    }
   });
 });

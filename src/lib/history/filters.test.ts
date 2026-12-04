@@ -56,10 +56,11 @@ describe("parseHistoryFilters", () => {
       "classification_changed",
       "classification_approved",
       "legacy_data_migrated",
+      "approval_withdrawn",
     ] as const) {
       expect(parseHistoryFilters({ kind })).toEqual({ kind });
     }
-    for (const value of ["Classification_changed", "approval_withdrawn", "manual", " "]) {
+    for (const value of ["Classification_changed", "category_renamed", "manual", " "]) {
       expect(parseHistoryFilters({ kind: value })).toEqual({});
     }
   });

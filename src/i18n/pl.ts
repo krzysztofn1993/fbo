@@ -112,6 +112,7 @@ export const historyEntryKindNames: Record<EnumValue<typeof historyEntryKind>, s
   classification_changed: "Zmieniono klasyfikację",
   classification_approved: "Zatwierdzono podpowiedź",
   legacy_data_migrated: "Przeniesiono dane ze starej wersji",
+  approval_withdrawn: "Cofnięto zatwierdzenie",
 };
 
 /** Where a decision in the history came from. */

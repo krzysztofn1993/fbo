@@ -29,7 +29,11 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { historyEntryKindNames, historySourceNames } from "@/i18n/pl";
+import {
+  historyEntryKindNames,
+  historySourceNames,
+  unreadableHistoryEntryName,
+} from "@/i18n/pl";
 import { type HistoryFilters, historyHref } from "@/lib/history/filters";
 import type { HistoryList as HistoryPage, HistoryListItem } from "@/lib/history/queries";
 import { transactionDetailsHref } from "@/lib/transactions/filters";
@@ -37,8 +41,14 @@ import { transactionDetailsHref } from "@/lib/transactions/filters";
 import { type CategoryPaths, EntryChange } from "./entry-change";
 import { HistoryFiltersSkeleton } from "./history-filters";
 
-/** The kind of the entry, and where it came from unless it was done by hand. */
+/**
+ * The kind of the entry, and where it came from unless it was done by hand;
+ * for an entry this version cannot read, only that it cannot be read.
+ */
 function Operation({ item }: { item: HistoryListItem }) {
+  if (item.kind === null) {
+    return <span className="font-medium">{unreadableHistoryEntryName}</span>;
+  }
   return (
     <div className="flex flex-col gap-0.5">
       <span className="font-medium">{historyEntryKindNames[item.kind]}</span>
@@ -65,9 +75,11 @@ function TransactionSummary({ item }: { item: HistoryListItem }) {
   }
   return (
     <div className="flex flex-col items-start gap-0.5">
+      {/* A band 44 px high on a phone (40 px from md) around the date is the
+          touch target, as the buttons are, without spacing out the lines. */}
       <Link
         href={transactionDetailsHref(transaction.id, {})}
-        className="font-medium text-foreground underline-offset-4 hover:text-primary hover:underline"
+        className="relative font-medium text-foreground underline-offset-4 hover:text-primary hover:underline after:absolute after:inset-x-0 after:top-1/2 after:h-11 after:-translate-y-1/2 md:after:h-10"
       >
         <DateText value={transaction.bookingDate} />
       </Link>
@@ -78,6 +90,9 @@ function TransactionSummary({ item }: { item: HistoryListItem }) {
 }
 
 function Change({ item, categoryPaths }: { item: HistoryListItem; categoryPaths: CategoryPaths }) {
+  if (item.kind === null) {
+    return <span className="text-muted-foreground">Szczegółów tego wpisu nie da się pokazać.</span>;
+  }
   return (
     <EntryChange
       entry={item}
@@ -290,6 +305,28 @@ export function NoHistoryEntries() {
         <EmptyDescription>
           Pierwszy wpis pojawi się po przeniesieniu danych ze starej wersji albo po pierwszej
           decyzji o klasyfikacji transakcji.
+        </EmptyDescription>
+      </EmptyHeader>
+    </Empty>
+  );
+}
+
+/**
+ * Shown when the transaction filter names a transaction that is not there and
+ * has no entries either: it never existed, or was deleted before any decision
+ * about it.
+ */
+export function UnknownTransactionHistory() {
+  return (
+    <Empty className="border">
+      <EmptyHeader>
+        <EmptyMedia variant="icon">
+          <SearchX aria-hidden="true" />
+        </EmptyMedia>
+        <EmptyTitle>Nie ma takiej transakcji</EmptyTitle>
+        <EmptyDescription>
+          Historia nie ma wpisów o transakcji z tego adresu, a na liście transakcji jej nie ma.
+          Sprawdź adres albo pokaż całą historię.
         </EmptyDescription>
       </EmptyHeader>
     </Empty>

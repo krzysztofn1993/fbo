@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import pg from "pg";
-import { afterAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { listCategoryTree } from "@/lib/catalog/queries";
 import { accounts, categories, historyEntries, transactions } from "@/lib/db/schema";
@@ -251,6 +251,49 @@ describe("listHistoryEntries", () => {
     expect(await listedIds({ transactionId: transaction })).toHaveLength(1);
   });
 
+  it("lists an entry it cannot read as unreadable and reads the others", async () => {
+    const before = await insertEntry(assigned(null), "2026-04-03T08:15:00Z");
+    // As a newer version would write it: a field this version does not know.
+    // Inserted directly, since appendHistoryEntry checks the schema.
+    const [unreadable] = await db
+      .insert(historyEntries)
+      .values({
+        kind: "classification_changed",
+        source: "manual",
+        transactionId: MISSING_TRANSACTION,
+        details: { before: [], after: [], note: "opis 1" },
+        recordedAt: new Date("2026-04-03T08:16:00Z"),
+      })
+      .returning({ id: historyEntries.id });
+    const after = await insertEntry(MIGRATED, "2026-04-03T08:17:00Z");
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    try {
+      const { items, total } = await listHistoryEntries(db, {}, 1);
+      expect(total).toBe(3);
+      expect(items.map((item) => [item.id, item.kind])).toEqual([
+        [after, "legacy_data_migrated"],
+        [unreadable.id, null],
+        [before, "classification_assigned"],
+      ]);
+      expect(items[1]).toEqual({
+        id: unreadable.id,
+        recordedAt: new Date("2026-04-03T08:16:00Z"),
+        kind: null,
+        transactionId: MISSING_TRANSACTION,
+        transaction: null,
+      });
+      // The problem is logged with the entry's ID and the path, never the value.
+      expect(logged).toHaveBeenCalledOnce();
+      const [message] = logged.mock.calls[0];
+      expect(message).toContain(unreadable.id);
+      expect(message).toContain("unrecognized_keys");
+      expect(message).not.toContain("opis 1");
+    } finally {
+      logged.mockRestore();
+    }
+  });
+
   it("fits exactly one page size on one page", async () => {
     for (let i = 0; i < HISTORY_PAGE_SIZE; i += 1) {
       await insertEntry(MIGRATED, "2026-03-01T10:00:00Z");
@@ -293,6 +336,38 @@ describe("listHistoryEntries", () => {
     const filtered = await listHistoryEntries(db, { kind: "classification_assigned" }, 2);
     expect(filtered).toMatchObject({ total: 1, page: 1, pageCount: 1 });
     expect(filtered.items.map((item) => item.id)).toEqual([match]);
+  });
+
+  it("reads the page from history_entries_recorded_at_id_idx instead of sorting", async () => {
+    // The statements listHistoryEntries sends, caught by a logger, so the plan
+    // is the one of its real page query.
+    const sent: { query: string; params: unknown[] }[] = [];
+    const logged = drizzle({
+      client: pool,
+      logger: { logQuery: (query, params) => sent.push({ query, params }) },
+    });
+    await listHistoryEntries(logged, {}, 1);
+    const pageQuery = sent.find(({ query }) => /order by/i.test(query));
+    expect(pageQuery).toBeDefined();
+
+    // Without sequential scans and sorts, so the plan shows whether the index
+    // can give the order at all, whatever the size of the table.
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
+      await client.query("SET LOCAL enable_seqscan = off");
+      await client.query("SET LOCAL enable_sort = off");
+      const { rows } = await client.query<{ "QUERY PLAN": string }>(
+        `EXPLAIN ${pageQuery!.query}`,
+        pageQuery!.params,
+      );
+      const plan = rows.map((row) => row["QUERY PLAN"]).join("\n");
+      expect(plan).toContain("history_entries_recorded_at_id_idx");
+      expect(plan).not.toMatch(/\bSort\b/);
+    } finally {
+      await client.query("ROLLBACK");
+      client.release();
+    }
   });
 
   it("shows one empty page when there are no entries", async () => {
@@ -440,16 +515,31 @@ describe("getHistoryTransaction", () => {
     });
 
     expect(await getHistoryTransaction(db, id)).toEqual({
-      id,
-      bookingDate: "2026-04-02",
-      amountMinor: 4200n,
-      accountName: "konto 1",
-      currency: "EUR",
+      status: "found",
+      transaction: {
+        id,
+        bookingDate: "2026-04-02",
+        amountMinor: 4200n,
+        accountName: "konto 1",
+        currency: "EUR",
+      },
     });
   });
 
-  it("gives null for a transaction that does not exist", async () => {
-    expect(await getHistoryTransaction(db, MISSING_TRANSACTION)).toBeNull();
+  it("names a transaction that is gone but has entries deleted", async () => {
+    const account = await insertAccount();
+    const transaction = await insertTransaction(account);
+    await insertEntry(assigned(transaction), "2026-04-03T08:15:00Z");
+    await db.delete(transactions).where(eq(transactions.id, transaction));
+
+    expect(await getHistoryTransaction(db, transaction)).toEqual({ status: "deleted" });
+  });
+
+  it("names a transaction without a row or an entry unknown", async () => {
+    // An entry about another transaction does not make this one known.
+    await insertEntry(assigned(null), "2026-04-03T08:15:00Z");
+
+    expect(await getHistoryTransaction(db, MISSING_TRANSACTION)).toEqual({ status: "unknown" });
   });
 });
 

@@ -25,6 +25,7 @@ import {
   NoHistoryEntries,
   NoMatchingHistoryEntries,
   NoTransactionHistory,
+  UnknownTransactionHistory,
 } from "@/components/history/history-list";
 import { MonthOverviewSkeleton, MonthOverviewView } from "@/components/month-overview/month-overview";
 import { NoAccounts } from "@/components/no-accounts";
@@ -47,7 +48,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import type { AccountListItem, RootCategoryNode } from "@/lib/catalog/queries";
 import type { HistoryFilters } from "@/lib/history/filters";
-import type { HistoryTransaction } from "@/lib/history/queries";
+import type { HistoryTransactionLookup } from "@/lib/history/queries";
 import { AccountIdSchema, CategoryIdSchema, TransactionIdSchema } from "@/lib/ids";
 import { emptyMonthTotals, type MonthTotals } from "@/lib/reporting/month-totals";
 import {
@@ -286,6 +287,10 @@ function FilteredList({ filters, children }: { filters: TransactionFilters; chil
 const sampleHistoryTransactionFilters: HistoryFilters = {
   transactionId: sampleHistoryTransaction.id,
 };
+const sampleHistoryTransactionFound: HistoryTransactionLookup = {
+  status: "found",
+  transaction: sampleHistoryTransaction,
+};
 const sampleHistoryNoMatchFilters: HistoryFilters = {
   kind: "classification_assigned",
   from: "2026-02-01",
@@ -299,7 +304,7 @@ function FilteredHistory({
   children,
 }: {
   filters: HistoryFilters;
-  transaction?: HistoryTransaction | null;
+  transaction?: HistoryTransactionLookup;
   children: ReactNode;
 }) {
   return (
@@ -747,7 +752,7 @@ export default function KitchenSinkPage() {
       <Section title="Historia zmian — filtr transakcji">
         <FilteredHistory
           filters={sampleHistoryTransactionFilters}
-          transaction={sampleHistoryTransaction}
+          transaction={sampleHistoryTransactionFound}
         >
           <HistoryList
             items={sampleTransactionHistoryItems}
@@ -782,9 +787,18 @@ export default function KitchenSinkPage() {
       <Section title="Historia zmian — transakcja bez wpisów">
         <FilteredHistory
           filters={sampleHistoryTransactionFilters}
-          transaction={sampleHistoryTransaction}
+          transaction={sampleHistoryTransactionFound}
         >
           <NoTransactionHistory />
+        </FilteredHistory>
+      </Section>
+
+      <Section title="Historia zmian — nieznana transakcja">
+        <FilteredHistory
+          filters={sampleHistoryTransactionFilters}
+          transaction={{ status: "unknown" }}
+        >
+          <UnknownTransactionHistory />
         </FilteredHistory>
       </Section>
 

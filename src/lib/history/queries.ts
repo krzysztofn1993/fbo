@@ -7,16 +7,20 @@
 // the database tests can load it. Enum values stay the English identifiers and
 // amounts stay bigint in minor units; the page translates and formats them.
 // The details of every entry are read through the strict schema of its kind
-// (`parseHistoryDetails`), the same one they were written with. Imports only
-// packages and relative `.ts` paths.
+// (`parseHistoryDetails`), the same one they were written with. An entry this
+// version cannot read (a kind, a source or a field written by a newer version,
+// still there after the deployment is rolled back) is listed as unreadable and
+// its problem logged, so one entry does not take the whole history down.
+// Imports only packages and relative `.ts` paths.
 
-import { and, count, desc, eq, type SQL, sql } from "drizzle-orm";
+import { and, count, eq, type SQL, sql } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
+import { z } from "zod";
 
 import { categoryFilterOptions } from "../catalog/category-options.ts";
 import type { RootCategoryNode } from "../catalog/queries.ts";
 import { APP_TIME_ZONE } from "../dates/time-zone.ts";
-import { accounts, historyEntries, transactions } from "../db/schema.ts";
+import { accounts, historyEntries, historySource, transactions } from "../db/schema.ts";
 import type { CategoryId, HistoryEntryId, TransactionId } from "../ids.ts";
 import {
   type HistoryDetails,
@@ -30,6 +34,8 @@ type Transaction = typeof transactions.$inferSelect;
 
 export const HISTORY_PAGE_SIZE = 50;
 
+const HistorySourceSchema = z.enum(historySource.enumValues);
+
 /**
  * The transaction an entry is about, as the history shows it; its description
  * is shown only in its details.
@@ -40,20 +46,33 @@ export type HistoryTransaction = Pick<Transaction, "id" | "bookingDate" | "amoun
   currency: string;
 };
 
+/** What every entry of the list has, whether it can be read or not. */
+type HistoryListItemBase = {
+  id: HistoryEntryId;
+  recordedAt: Date;
+  /** The transaction the entry is about, kept when the transaction is gone. */
+  transactionId: TransactionId | null;
+  /** Null for an entry about no transaction and for a transaction that no longer exists. */
+  transaction: HistoryTransaction | null;
+};
+
 /** One entry of the history, its details typed by its kind. */
-export type HistoryListItem = {
-  [K in HistoryEntryKind]: {
-    id: HistoryEntryId;
-    recordedAt: Date;
+export type ReadableHistoryListItem = {
+  [K in HistoryEntryKind]: HistoryListItemBase & {
     kind: K;
     source: HistorySource;
     details: HistoryDetails<K>;
-    /** The transaction the entry is about, kept when the transaction is gone. */
-    transactionId: TransactionId | null;
-    /** Null for an entry about no transaction and for a transaction that no longer exists. */
-    transaction: HistoryTransaction | null;
   };
 }[HistoryEntryKind];
+
+/**
+ * An entry whose kind, source or details do not match what this version
+ * knows; it keeps only what every entry has, and `kind` is null.
+ */
+export type UnreadableHistoryListItem = HistoryListItemBase & { kind: null };
+
+/** One entry of the list: readable, or unreadable and shown as such. */
+export type HistoryListItem = ReadableHistoryListItem | UnreadableHistoryListItem;
 
 export type HistoryList = {
   items: HistoryListItem[];
@@ -131,8 +150,13 @@ export async function listHistoryEntries(
     .leftJoin(transactions, eq(transactions.id, historyEntries.transactionId))
     .leftJoin(accounts, eq(accounts.id, transactions.accountId))
     .where(where)
-    // Matches history_entries_recorded_at_id_idx.
-    .orderBy(desc(historyEntries.recordedAt), desc(historyEntries.id))
+    // NULLS LAST matches history_entries_recorded_at_id_idx, so the page is read
+    // from the index; a plain DESC means NULLS FIRST, which PostgreSQL does not
+    // take as the same order even on NOT NULL columns, and sorts every entry.
+    .orderBy(
+      sql`${historyEntries.recordedAt} DESC NULLS LAST`,
+      sql`${historyEntries.id} DESC NULLS LAST`,
+    )
     .limit(HISTORY_PAGE_SIZE)
     .offset((shown - 1) * HISTORY_PAGE_SIZE);
 
@@ -146,29 +170,52 @@ export async function listHistoryEntries(
       currency === null
         ? null
         : { id: foundTransactionId, bookingDate, amountMinor, accountName, currency };
-    // The details are typed by the kind of the same row, which TypeScript cannot follow.
-    return {
+    const base = {
       id: row.id,
       recordedAt: row.recordedAt,
-      kind: row.kind,
-      source: row.source,
-      details: parseHistoryDetails(row.kind, row.details),
       transactionId: row.transactionId,
       transaction,
-    } as HistoryListItem;
+    };
+    try {
+      // The details are typed by the kind of the same row, which TypeScript cannot follow.
+      return {
+        ...base,
+        kind: row.kind,
+        source: HistorySourceSchema.parse(row.source),
+        details: parseHistoryDetails(row.kind, row.details),
+      } as ReadableHistoryListItem;
+    } catch (error) {
+      // The problem names the kind, paths and codes, never a value.
+      const problem =
+        error instanceof z.ZodError
+          ? "its source is not known"
+          : error instanceof Error
+            ? error.message
+            : "unknown problem";
+      console.error(`History entry ${row.id} cannot be read: ${problem}`);
+      return { ...base, kind: null } satisfies UnreadableHistoryListItem;
+    }
   });
 
   return { items, total, page: shown, pageCount };
 }
 
 /**
- * The transaction a transaction filter is about, also when it has no entries,
- * or null when there is none with this ID.
+ * The transaction of a transaction filter: found, gone but with entries about
+ * it (so it was deleted), or unknown, with neither the transaction nor an
+ * entry about it (an address with a typo, or a transaction deleted before it
+ * had any entry, which the history cannot tell apart).
  */
+export type HistoryTransactionLookup =
+  | { status: "found"; transaction: HistoryTransaction }
+  | { status: "deleted" }
+  | { status: "unknown" };
+
+/** The transaction a transaction filter is about, also when it has no entries. */
 export async function getHistoryTransaction(
   db: NodePgDatabase,
   id: TransactionId,
-): Promise<HistoryTransaction | null> {
+): Promise<HistoryTransactionLookup> {
   const [row] = await db
     .select({
       id: transactions.id,
@@ -180,7 +227,15 @@ export async function getHistoryTransaction(
     .from(transactions)
     .innerJoin(accounts, eq(accounts.id, transactions.accountId))
     .where(eq(transactions.id, id));
-  return row ?? null;
+  if (row !== undefined) {
+    return { status: "found", transaction: row };
+  }
+  const [entry] = await db
+    .select({ id: historyEntries.id })
+    .from(historyEntries)
+    .where(eq(historyEntries.transactionId, id))
+    .limit(1);
+  return entry === undefined ? { status: "unknown" } : { status: "deleted" };
 }
 
 /**

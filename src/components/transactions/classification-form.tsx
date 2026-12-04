@@ -34,6 +34,7 @@ import {
   initialApprovalActionState,
   NOT_REAPPROVABLE_MESSAGE,
 } from "@/lib/transactions/approval-action-state";
+import { pickClass, startClassChoice, suggestClass } from "@/lib/transactions/class-choice";
 import {
   approvalActions,
   approveAsIsProblem,
@@ -52,12 +53,9 @@ import { CategoryCombobox } from "./category-combobox";
 import {
   FieldError,
   FieldWarning,
-  pickClass,
   REFUND_WARNING,
   ReportingClassSelect,
   SplitEditor,
-  startClassChoice,
-  suggestClass,
 } from "./split-editor";
 
 /** What the form needs of a transaction. */
@@ -608,12 +606,12 @@ function CategoryForm({
   const suggests = (option: CategoryApprovalOption | undefined, text: string) =>
     suggestsBusinessTax(taxLabelSet, option?.id ?? null, option?.type === "labeled" ? text : null);
   // A part not yet approved takes the suggestion from the start; an approved
-  // one keeps the class it was approved with.
+  // one keeps the class it was approved with, as picked (`startClassChoice`).
   const [reportingClass, setReportingClass] = useState(() =>
-    startClassChoice(
-      only?.reportingClass ?? "standard",
-      only !== undefined && !only.approved && suggests(preset, only.label ?? ""),
-    ),
+    startClassChoice(only?.reportingClass ?? "standard", {
+      approved: only?.approved ?? false,
+      suggests: only !== undefined && suggests(preset, only.label ?? ""),
+    }),
   );
 
   const categoryErrorId = `${id}-category-error`;

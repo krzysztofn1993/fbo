@@ -1,7 +1,7 @@
 // Made-up entries of the history of decisions for the kitchen sink: every kind
 // of entry, one part and two, a label, the business tax class, an amount that
 // changed, a suggestion approved, an approval withdrawn (of one part and of a
-// split), a category deleted since, a transaction deleted since (also with
+// split), a split saved, a category deleted since, a transaction deleted since (also with
 // only its amount changed, and with a split), an entry this version cannot
 // read and the data migration about no transaction. Then the current
 // names of the categories they point at, and the transaction of a
@@ -115,6 +115,28 @@ export const sampleHistoryItems: HistoryListItem[] = [
     },
     transactionId: sampleHistoryTransaction.id,
     transaction: sampleHistoryTransaction,
+  },
+  {
+    id: entryId(13),
+    recordedAt: new Date("2026-01-17T12:10:00Z"),
+    kind: "split_saved",
+    source: "manual",
+    // One part to review split into two approved ones, one with the business tax class.
+    details: {
+      before: [part(CATEGORY_A, -10000n, { approved: false })],
+      after: [
+        part(CATEGORY_A, -7000n),
+        part(LABELED, -3000n, { label: "etykieta 4", reportingClass: "business_tax" }),
+      ],
+    },
+    transactionId: transactionId(8),
+    transaction: {
+      id: transactionId(8),
+      bookingDate: "2026-01-16",
+      amountMinor: -10000n,
+      accountName: "bank 1",
+      currency: "PLN",
+    },
   },
   {
     id: entryId(3),

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { formatAmountInput, parseAmountInput } from "@/lib/money/parse";
+import { AMOUNT_INPUT_MAX_LENGTH, formatAmountInput, parseAmountInput } from "@/lib/money/parse";
 
 const NBSP = " ";
 const NNBSP = " ";
@@ -42,6 +42,24 @@ describe("parseAmountInput", () => {
     const result = parseAmountInput(text, "PLN");
     expect(result).toEqual({ ok: true, minor: 9007199254740993107n });
     expect(BigInt(Number.MAX_SAFE_INTEGER)).toBeLessThan(9007199254740993107n);
+  });
+
+  it("reads a text of the longest length and refuses a longer one before parsing it", () => {
+    const longest = `${"1".repeat(AMOUNT_INPUT_MAX_LENGTH - 3)},00`;
+    expect(longest).toHaveLength(AMOUNT_INPUT_MAX_LENGTH);
+    expect(parseAmountInput(longest, "PLN")).toEqual({
+      ok: true,
+      minor: BigInt(`${"1".repeat(AMOUNT_INPUT_MAX_LENGTH - 3)}00`),
+    });
+    expect(parseAmountInput(` ${longest}`, "PLN")).toEqual({
+      ok: false,
+      reason: "amount-invalid",
+    });
+    // A million digits, as a form could send them: refused without a bigint.
+    expect(parseAmountInput("9".repeat(1_000_000), "PLN")).toEqual({
+      ok: false,
+      reason: "amount-invalid",
+    });
   });
 
   it.each(["", "   ", `${NBSP}`])("is amount-missing for %j", (text) => {

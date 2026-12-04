@@ -24,8 +24,11 @@ import { transactionVersion } from "@/lib/transactions/approval-sql";
 import {
   approveCategory,
   approveParts,
+  saveSplit,
+  type SplitPartInput,
   withdrawApproval,
 } from "@/lib/transactions/classification-write";
+import type { ReportingClass } from "@/lib/transactions/filters";
 import { getTransaction } from "@/lib/transactions/queries";
 
 const pool = new pg.Pool({ connectionString: testDatabaseUrl(), max: 1 });
@@ -139,7 +142,7 @@ function recorded(
   amountMinor: bigint,
   values: {
     label?: string | null;
-    reportingClass?: "standard" | "business_tax" | "savings_investment";
+    reportingClass?: ReportingClass;
     approved?: boolean;
   } = {},
 ) {
@@ -159,7 +162,8 @@ function manualEntry(
     | "classification_assigned"
     | "classification_changed"
     | "classification_approved"
-    | "approval_withdrawn",
+    | "approval_withdrawn"
+    | "split_saved",
   before: ReturnType<typeof recorded>[],
   after: ReturnType<typeof recorded>[],
 ) {
@@ -189,6 +193,7 @@ describe("approveCategory", () => {
       version: await versionOf(id),
       categoryId: category,
       label: null,
+      reportingClass: "standard",
     });
 
     expect(result).toEqual({ ok: true, changed: true });
@@ -208,7 +213,7 @@ describe("approveCategory", () => {
     ]);
   });
 
-  it("changes the category of an approved part in place and keeps its reporting class", async () => {
+  it("changes the category of an approved part in place with the class the form sends", async () => {
     const account = await insertAccount();
     const labeled = await insertCategory({ type: "labeled" });
     const root = await insertCategory();
@@ -229,6 +234,7 @@ describe("approveCategory", () => {
       version: await versionOf(id),
       categoryId: child,
       label: "etykieta 1",
+      reportingClass: "business_tax",
     });
     expect(toStandard).toEqual({ ok: true, changed: true });
     expect(await partsOf(id)).toEqual([
@@ -248,6 +254,7 @@ describe("approveCategory", () => {
       version: unchanged.version,
       categoryId: labeled,
       label: "   ",
+      reportingClass: "business_tax",
     });
     expect(withoutLabel).toEqual({ ok: false, reason: "label-required" });
     expect(await snapshot(id)).toEqual(unchanged);
@@ -257,6 +264,7 @@ describe("approveCategory", () => {
       version: unchanged.version,
       categoryId: labeled,
       label: "a".repeat(201),
+      reportingClass: "business_tax",
     });
     expect(tooLong).toEqual({ ok: false, reason: "label-too-long" });
     expect(await snapshot(id)).toEqual(unchanged);
@@ -266,6 +274,7 @@ describe("approveCategory", () => {
       version: unchanged.version,
       categoryId: labeled,
       label: "  etykieta 2  ",
+      reportingClass: "business_tax",
     });
     expect(toLabeled).toEqual({ ok: true, changed: true });
     expect(await partsOf(id)).toEqual([
@@ -284,6 +293,7 @@ describe("approveCategory", () => {
       version: await versionOf(id),
       categoryId: labeled,
       label: "etykieta 3",
+      reportingClass: "business_tax",
     });
     expect(labelOnly).toEqual({ ok: true, changed: true });
 
@@ -328,15 +338,21 @@ describe("approveCategory", () => {
       { categoryId: standard, amountMinor: 800n, approved: true },
     ]);
 
-    for (const [id, categoryId, label] of [
-      [withLabel, labeled, "etykieta 1"],
-      [withLabel, labeled, "  etykieta 1  "],
+    for (const [id, categoryId, label, reportingClass] of [
+      [withLabel, labeled, "etykieta 1", "business_tax"],
+      [withLabel, labeled, "  etykieta 1  ", "business_tax"],
       // A standard category drops whatever label comes with it.
-      [withoutLabel, standard, "etykieta 1"],
+      [withoutLabel, standard, "etykieta 1", "standard"],
     ] as const) {
       const before = await snapshot(id);
       expect(
-        await approveCategory(db, { transactionId: id, version: before.version, categoryId, label }),
+        await approveCategory(db, {
+          transactionId: id,
+          version: before.version,
+          categoryId,
+          label,
+          reportingClass,
+        }),
       ).toEqual({ ok: true, changed: false });
       expect(await snapshot(id)).toEqual(before);
     }
@@ -357,6 +373,7 @@ describe("approveCategory", () => {
         version: await versionOf(id),
         categoryId: second,
         label: null,
+        reportingClass: "standard",
       }),
     ).toEqual({ ok: true, changed: true });
     expect(await historyOf()).toEqual([
@@ -381,6 +398,7 @@ describe("approveCategory", () => {
       version: await versionOf(id),
       categoryId: category,
       label: null,
+      reportingClass: "standard",
     });
 
     expect(result).toEqual({ ok: true, changed: true });
@@ -411,6 +429,7 @@ describe("approveCategory", () => {
         version: before.version,
         categoryId: root,
         label: null,
+        reportingClass: "standard",
       }),
     ).toEqual({ ok: false, reason: "category-not-selectable" });
     expect(
@@ -419,6 +438,7 @@ describe("approveCategory", () => {
         version: before.version,
         categoryId: missingCategory,
         label: null,
+        reportingClass: "standard",
       }),
     ).toEqual({ ok: false, reason: "category-not-found" });
     expect(await snapshot(id)).toEqual(before);
@@ -433,7 +453,13 @@ describe("approveCategory", () => {
 
     for (const version of [String(BigInt(before.version) - 1n), "", "abc", ` ${before.version}`]) {
       expect(
-        await approveCategory(db, { transactionId: id, version, categoryId: first, label: null }),
+        await approveCategory(db, {
+          transactionId: id,
+          version,
+          categoryId: first,
+          label: null,
+          reportingClass: "standard",
+        }),
       ).toEqual({ ok: false, reason: "stale" });
     }
     expect(await snapshot(id)).toEqual(before);
@@ -444,6 +470,7 @@ describe("approveCategory", () => {
         version: before.version,
         categoryId: first,
         label: null,
+        reportingClass: "standard",
       }),
     ).toEqual({ ok: true, changed: true });
     const afterFirst = await snapshot(id);
@@ -455,6 +482,7 @@ describe("approveCategory", () => {
         version: before.version,
         categoryId: second,
         label: null,
+        reportingClass: "standard",
       }),
     ).toEqual({ ok: false, reason: "stale" });
     expect(
@@ -473,9 +501,15 @@ describe("approveCategory", () => {
     const concurrentPool = new pg.Pool({ connectionString: testDatabaseUrl(), max: 2 });
     try {
       const concurrentDb = drizzle({ client: concurrentPool });
+      const concurrent = {
+        transactionId: id,
+        version,
+        label: null,
+        reportingClass: "standard",
+      } as const;
       const results = await Promise.all([
-        approveCategory(concurrentDb, { transactionId: id, version, categoryId: first, label: null }),
-        approveCategory(concurrentDb, { transactionId: id, version, categoryId: second, label: null }),
+        approveCategory(concurrentDb, { ...concurrent, categoryId: first }),
+        approveCategory(concurrentDb, { ...concurrent, categoryId: second }),
       ]);
       expect(results).toContainEqual({ ok: true, changed: true });
       expect(results).toContainEqual({ ok: false, reason: "stale" });
@@ -513,6 +547,7 @@ describe("approveCategory", () => {
           version: before.version,
           categoryId: second,
           label: null,
+          reportingClass: "standard",
         }),
       ).rejects.toThrow();
       expect(await snapshot(id)).toEqual(before);
@@ -541,6 +576,7 @@ describe("approveCategory", () => {
         version: before.version,
         categoryId: category,
         label: null,
+        reportingClass: "standard",
       }),
     ).toEqual({ ok: false, reason: "split-not-editable" });
     expect(await snapshot(id)).toEqual(before);
@@ -560,6 +596,7 @@ describe("approveCategory", () => {
         version: await versionOf(id),
         categoryId: child,
         label: null,
+        reportingClass: "standard",
       }),
     ).toEqual({ ok: true, changed: true });
     expect(await partsOf(id)).toEqual([
@@ -582,6 +619,7 @@ describe("approveCategory", () => {
         version: before.version,
         categoryId: category,
         label: null,
+        reportingClass: "standard",
       }),
     ).toEqual({ ok: true, changed: true });
     const after = await snapshot(id);
@@ -607,9 +645,64 @@ describe("approveCategory", () => {
         version: "0",
         categoryId: category,
         label: null,
+        reportingClass: "standard",
       }),
     ).toEqual({ ok: false, reason: "not-found" });
     expect(await historyOf()).toEqual([]);
+  });
+});
+
+describe("approveCategory with a reporting class", () => {
+  it("writes the class on a new part, and changes it on the existing part in place", async () => {
+    const account = await insertAccount();
+    const category = await insertCategory();
+    const id = await insertTransaction(account, -1250n);
+
+    expect(
+      await approveCategory(db, {
+        transactionId: id,
+        version: await versionOf(id),
+        categoryId: category,
+        label: null,
+        reportingClass: "savings_investment",
+      }),
+    ).toEqual({ ok: true, changed: true });
+    const [created] = await partsOf(id);
+    expect(created).toMatchObject({ reportingClass: "savings_investment", approved: true });
+
+    // The class alone is a change of the classification.
+    expect(
+      await approveCategory(db, {
+        transactionId: id,
+        version: await versionOf(id),
+        categoryId: category,
+        label: null,
+        reportingClass: "business_tax",
+      }),
+    ).toEqual({ ok: true, changed: true });
+    expect(await partsOf(id)).toEqual([
+      expect.objectContaining({
+        id: created.id,
+        categoryId: category,
+        amountMinor: -1250n,
+        reportingClass: "business_tax",
+        approved: true,
+      }),
+    ]);
+
+    const saved = { reportingClass: "savings_investment" } as const;
+    const taxed = { reportingClass: "business_tax" } as const;
+    expect(await historyOf()).toEqual([
+      manualEntry(id, "classification_assigned", [], [recorded(category, -1250n, saved)]),
+      manualEntry(
+        id,
+        "classification_changed",
+        [recorded(category, -1250n, saved)],
+        [recorded(category, -1250n, taxed)],
+      ),
+    ]);
+    const [row] = await monthTotals(db, { month: "2026-03", currency: "PLN", view: "personal" });
+    expect(row).toMatchObject({ expense: 1250n, businessTax: 1250n, savingsInvestment: 0n });
   });
 });
 
@@ -1057,5 +1150,457 @@ describe("withdrawApproval", () => {
       changed: true,
     });
     expect(await march()).toEqual(counted);
+  });
+});
+
+/** A part of a split as the editor sends it: a standard class unless given. */
+function splitPart(
+  categoryId: CategoryId | null,
+  amount: string,
+  values: { label?: string | null; reportingClass?: ReportingClass } = {},
+): SplitPartInput {
+  return {
+    categoryId,
+    amount,
+    label: values.label ?? null,
+    reportingClass: values.reportingClass ?? "standard",
+  };
+}
+
+/** Saves `parts` as the split of transaction `id` from its current version. */
+async function saveParts(id: TransactionId, parts: SplitPartInput[]) {
+  return saveSplit(db, { transactionId: id, version: await versionOf(id), parts });
+}
+
+/** What the details show of the parts, in their order. */
+async function detailParts(id: TransactionId) {
+  const details = await getTransaction(db, id);
+  return details?.parts.map((part) => ({
+    categoryId: part.categoryId,
+    amountMinor: part.amountMinor,
+    label: part.label,
+    reportingClass: part.reportingClass,
+    approved: part.approved,
+  }));
+}
+
+describe("saveSplit", () => {
+  it("splits an unclassified expense into three approved parts in the order given", async () => {
+    const account = await insertAccount();
+    const first = await insertCategory();
+    const second = await insertCategory();
+    const third = await insertCategory();
+    const id = await insertTransaction(account, -10000n);
+    const before = await snapshot(id);
+
+    // One insert: the three parts get their IDs within the same statement.
+    const result = await saveSplit(db, {
+      transactionId: id,
+      version: before.version,
+      parts: [splitPart(third, "50"), splitPart(first, "20,5"), splitPart(second, "29,50")],
+    });
+
+    expect(result).toEqual({ ok: true, outcome: "saved" });
+    const after = [
+      recorded(third, -5000n),
+      recorded(first, -2050n),
+      recorded(second, -2950n),
+    ];
+    expect(await detailParts(id)).toEqual(after);
+    expect((await partsOf(id)).map((part) => part.categoryId)).toEqual([third, first, second]);
+    expect(await stateOf(id)).toBe("approved");
+    const saved = await snapshot(id);
+    expect(BigInt(saved.version)).toBeGreaterThan(BigInt(before.version));
+    expect(saved.history).toEqual([manualEntry(id, "split_saved", [], after)]);
+  });
+
+  it("splits a part that needs review into two and records the part it replaced", async () => {
+    const account = await insertAccount();
+    const first = await insertCategory();
+    const second = await insertCategory();
+    const id = await insertTransaction(account, -10000n, [
+      { categoryId: first, amountMinor: -10000n, approved: false },
+    ]);
+
+    expect(await saveParts(id, [splitPart(second, "30"), splitPart(first, "70")])).toEqual({
+      ok: true,
+      outcome: "saved",
+    });
+
+    const after = [recorded(second, -3000n), recorded(first, -7000n)];
+    expect(await detailParts(id)).toEqual(after);
+    expect(await stateOf(id)).toBe("approved");
+    expect(await historyOf()).toEqual([
+      manualEntry(id, "split_saved", [recorded(first, -10000n, { approved: false })], after),
+    ]);
+  });
+
+  it("changes a split into another one and then into one part, each with new parts", async () => {
+    const account = await insertAccount();
+    const first = await insertCategory();
+    const second = await insertCategory();
+    const third = await insertCategory();
+    const id = await insertTransaction(account, -10000n, [
+      { categoryId: first, amountMinor: -7000n, approved: true },
+      { categoryId: second, amountMinor: -3000n, approved: true },
+    ]);
+    const oldIds = (await partsOf(id)).map((part) => part.id);
+
+    expect(await saveParts(id, [splitPart(second, "40"), splitPart(third, "60")])).toEqual({
+      ok: true,
+      outcome: "saved",
+    });
+    const regrouped = await partsOf(id);
+    expect(regrouped.map((part) => part.id)).not.toContain(oldIds[0]);
+    expect(regrouped.map((part) => part.id)).not.toContain(oldIds[1]);
+    expect(await detailParts(id)).toEqual([recorded(second, -4000n), recorded(third, -6000n)]);
+
+    expect(await saveParts(id, [splitPart(first, "100,00")])).toEqual({
+      ok: true,
+      outcome: "saved",
+    });
+    expect(await detailParts(id)).toEqual([recorded(first, -10000n)]);
+    expect(await stateOf(id)).toBe("approved");
+
+    expect(await historyOf()).toEqual([
+      manualEntry(
+        id,
+        "split_saved",
+        [recorded(first, -7000n), recorded(second, -3000n)],
+        [recorded(second, -4000n), recorded(third, -6000n)],
+      ),
+      manualEntry(
+        id,
+        "split_saved",
+        [recorded(second, -4000n), recorded(third, -6000n)],
+        [recorded(first, -10000n)],
+      ),
+    ]);
+  });
+
+  it("splits an inflow in a labeled category, the amounts positive and the labels trimmed", async () => {
+    const account = await insertAccount();
+    const refunds = await insertCategory({ type: "labeled", kind: "income" });
+    const id = await insertTransaction(account, 10000n);
+
+    expect(
+      await saveParts(id, [
+        splitPart(refunds, "60", { label: "  etykieta 1 " }),
+        splitPart(refunds, "40", { label: "etykieta 2" }),
+      ]),
+    ).toEqual({ ok: true, outcome: "saved" });
+
+    const after = [
+      recorded(refunds, 6000n, { label: "etykieta 1" }),
+      recorded(refunds, 4000n, { label: "etykieta 2" }),
+    ];
+    expect(await detailParts(id)).toEqual(after);
+    expect(await stateOf(id)).toBe("approved");
+    expect(await historyOf()).toEqual([manualEntry(id, "split_saved", [], after)]);
+    const [row] = await monthTotals(db, { month: "2026-03", currency: "PLN", view: "personal" });
+    expect(row).toMatchObject({ income: 10000n, expense: 0n, approvedCount: 1 });
+  });
+
+  it("refuses a split that breaks a rule and changes nothing", async () => {
+    const account = await insertAccount();
+    const standard = await insertCategory();
+    const other = await insertCategory();
+    const income = await insertCategory({ kind: "income" });
+    const transfer = await insertCategory({ kind: "transfer" });
+    const labeled = await insertCategory({ type: "labeled" });
+    const root = await insertCategory();
+    await insertCategory({ parentId: root, name: "Podkategoria 1" });
+    const id = await insertTransaction(account, -10000n, [
+      { categoryId: standard, amountMinor: -10000n, approved: false },
+    ]);
+    const before = await snapshot(id);
+
+    const cases: [SplitPartInput[], unknown][] = [
+      [
+        [splitPart(standard, "70"), splitPart(missingCategory, "30")],
+        [{ part: 1, field: "categoryId", reason: "category-not-selectable" }],
+      ],
+      [
+        [splitPart(root, "70"), splitPart(other, "30")],
+        [{ part: 0, field: "categoryId", reason: "category-not-selectable" }],
+      ],
+      [
+        [splitPart(null, "70"), splitPart(other, "30")],
+        [{ part: 0, field: "categoryId", reason: "category-missing" }],
+      ],
+      [[splitPart(standard, "70"), splitPart(other, "29,99")], [{ reason: "total-mismatch" }]],
+      [
+        [splitPart(standard, "100"), splitPart(other, "0,00")],
+        [{ part: 1, field: "amount", reason: "amount-zero" }],
+      ],
+      [[splitPart(standard, "70"), splitPart(income, "30")], [{ reason: "kinds-mixed" }]],
+      [[splitPart(standard, "70"), splitPart(transfer, "30")], [{ reason: "kinds-mixed" }]],
+      [
+        [splitPart(standard, "70"), splitPart(labeled, "30", { label: "  " })],
+        [{ part: 1, field: "label", reason: "label-required" }],
+      ],
+      [
+        [splitPart(standard, "70,505"), splitPart(other, "30")],
+        [{ part: 0, field: "amount", reason: "amount-too-precise" }],
+      ],
+      [[], [{ reason: "no-parts" }]],
+    ];
+    for (const [parts, problems] of cases) {
+      expect(await saveSplit(db, { transactionId: id, version: before.version, parts })).toEqual({
+        ok: false,
+        reason: "invalid-split",
+        problems,
+        currency: "PLN",
+      });
+      expect(await snapshot(id)).toEqual(before);
+    }
+
+    const valid = [splitPart(standard, "70"), splitPart(other, "30")];
+    for (const version of [String(BigInt(before.version) - 1n), "", "abc"]) {
+      expect(await saveSplit(db, { transactionId: id, version, parts: valid })).toEqual({
+        ok: false,
+        reason: "stale",
+      });
+    }
+    expect(
+      await saveSplit(db, { transactionId: missingTransaction, version: "0", parts: valid }),
+    ).toEqual({ ok: false, reason: "not-found" });
+    expect(await snapshot(id)).toEqual(before);
+    expect(await stateOf(id)).toBe("needs_review");
+  });
+
+  it("refuses a stale version after a save, and a stale version comes before the rule", async () => {
+    const account = await insertAccount();
+    const first = await insertCategory();
+    const second = await insertCategory();
+    const id = await insertTransaction(account, -10000n);
+    const old = await versionOf(id);
+
+    expect(await saveParts(id, [splitPart(first, "70"), splitPart(second, "30")])).toEqual({
+      ok: true,
+      outcome: "saved",
+    });
+    const saved = await snapshot(id);
+    for (const parts of [[splitPart(first, "100")], [splitPart(first, "1")]]) {
+      expect(await saveSplit(db, { transactionId: id, version: old, parts })).toEqual({
+        ok: false,
+        reason: "stale",
+      });
+    }
+    expect(await snapshot(id)).toEqual(saved);
+  });
+
+  it("writes nothing for the same approved parts in another order", async () => {
+    const account = await insertAccount();
+    const first = await insertCategory();
+    const labeled = await insertCategory({ type: "labeled" });
+    const id = await insertTransaction(account, -10000n, [
+      { categoryId: first, amountMinor: -7000n, approved: true },
+      {
+        categoryId: labeled,
+        amountMinor: -3000n,
+        label: "etykieta 1",
+        reportingClass: "business_tax",
+        approved: true,
+      },
+    ]);
+    const before = await snapshot(id);
+
+    expect(
+      await saveParts(id, [
+        splitPart(labeled, "30,00", { label: " etykieta 1 ", reportingClass: "business_tax" }),
+        splitPart(first, "70"),
+      ]),
+    ).toEqual({ ok: true, outcome: "unchanged" });
+    expect(await snapshot(id)).toEqual(before);
+    expect(before.history).toEqual([]);
+  });
+
+  it("writes another layout of the same classification without a history entry", async () => {
+    const account = await insertAccount();
+    const labeled = await insertCategory({ type: "labeled" });
+    const same = { label: "etykieta 1", reportingClass: "business_tax" } as const;
+    const id = await insertTransaction(account, -10000n, [
+      { categoryId: labeled, amountMinor: -10000n, approved: true, ...same },
+    ]);
+    const start = await snapshot(id);
+
+    // X 100 → X 70 + X 30: more parts, the same classification.
+    expect(
+      await saveParts(id, [splitPart(labeled, "70", same), splitPart(labeled, "30", same)]),
+    ).toEqual({ ok: true, outcome: "parts-regrouped" });
+    const regrouped = await snapshot(id);
+    expect(await detailParts(id)).toEqual([
+      recorded(labeled, -7000n, same),
+      recorded(labeled, -3000n, same),
+    ]);
+    expect(BigInt(regrouped.version)).toBeGreaterThan(BigInt(start.version));
+    expect(regrouped.history).toEqual([]);
+    expect(await stateOf(id)).toBe("approved");
+
+    // X 70 + X 30 → X 100: fewer parts.
+    expect(await saveParts(id, [splitPart(labeled, "100", same)])).toEqual({
+      ok: true,
+      outcome: "parts-merged",
+    });
+    const merged = await snapshot(id);
+    expect(await detailParts(id)).toEqual([recorded(labeled, -10000n, same)]);
+    expect(BigInt(merged.version)).toBeGreaterThan(BigInt(regrouped.version));
+    expect(merged.history).toEqual([]);
+
+    // X 100 → X 60 + X 40, then X 50 + X 50: another layout with as many parts.
+    await saveParts(id, [splitPart(labeled, "60", same), splitPart(labeled, "40", same)]);
+    expect(
+      await saveParts(id, [splitPart(labeled, "50", same), splitPart(labeled, "50", same)]),
+    ).toEqual({ ok: true, outcome: "parts-regrouped" });
+    expect(await historyOf()).toEqual([]);
+  });
+
+  it("records the same layout on a transaction that needs review as a saved split", async () => {
+    const account = await insertAccount();
+    const category = await insertCategory();
+    const id = await insertTransaction(account, -10000n, [
+      { categoryId: category, amountMinor: -10000n, approved: false },
+    ]);
+
+    expect(await saveParts(id, [splitPart(category, "70"), splitPart(category, "30")])).toEqual({
+      ok: true,
+      outcome: "saved",
+    });
+    const after = [recorded(category, -7000n), recorded(category, -3000n)];
+    expect(await detailParts(id)).toEqual(after);
+    expect(await historyOf()).toEqual([
+      manualEntry(id, "split_saved", [recorded(category, -10000n, { approved: false })], after),
+    ]);
+  });
+
+  it("records one part saved in place of one part with the kind of the comparison", async () => {
+    const account = await insertAccount();
+    const first = await insertCategory();
+    const second = await insertCategory();
+    const unclassified = await insertTransaction(account, -10000n);
+    const toReview = await insertTransaction(account, -10000n, [
+      { categoryId: first, amountMinor: -10000n, approved: false },
+    ]);
+    const approved = await insertTransaction(account, -10000n, [
+      { categoryId: first, amountMinor: -10000n, approved: true },
+    ]);
+
+    for (const id of [unclassified, toReview]) {
+      expect(await saveParts(id, [splitPart(first, "100")])).toEqual({ ok: true, outcome: "saved" });
+    }
+    expect(
+      await saveParts(approved, [splitPart(second, "100", { reportingClass: "business_tax" })]),
+    ).toEqual({ ok: true, outcome: "saved" });
+
+    expect(await historyOf()).toEqual([
+      manualEntry(unclassified, "classification_assigned", [], [recorded(first, -10000n)]),
+      manualEntry(
+        toReview,
+        "classification_approved",
+        [recorded(first, -10000n, { approved: false })],
+        [recorded(first, -10000n)],
+      ),
+      manualEntry(
+        approved,
+        "classification_changed",
+        [recorded(first, -10000n)],
+        [recorded(second, -10000n, { reportingClass: "business_tax" })],
+      ),
+    ]);
+  });
+
+  it("leaves parts that the month totals count by their category and class", async () => {
+    const account = await insertAccount();
+    const standard = await insertCategory();
+    const taxes = await insertCategory({ type: "labeled" });
+    const savings = await insertCategory();
+    const id = await insertTransaction(account, -10000n);
+    expect(await marchTotals()).toEqual({ expense: 0n, approvedCount: 0 });
+
+    expect(
+      await saveParts(id, [
+        splitPart(standard, "60"),
+        splitPart(taxes, "25", { label: "etykieta 1", reportingClass: "business_tax" }),
+        splitPart(savings, "15", { reportingClass: "savings_investment" }),
+      ]),
+    ).toEqual({ ok: true, outcome: "saved" });
+
+    const [row] = await monthTotals(db, { month: "2026-03", currency: "PLN", view: "personal" });
+    expect(row).toMatchObject({
+      expense: 10000n,
+      businessTax: 2500n,
+      savingsInvestment: 1500n,
+      expenseWithoutBusinessTax: 7500n,
+      pendingAmountMinor: 0n,
+      approvedCount: 1,
+      needsReviewCount: 0,
+    });
+  });
+
+  it("lets only one of two concurrent saves from the same version through", async () => {
+    const account = await insertAccount();
+    const first = await insertCategory();
+    const second = await insertCategory();
+    const id = await insertTransaction(account, -10000n);
+    const version = await versionOf(id);
+
+    const concurrentPool = new pg.Pool({ connectionString: testDatabaseUrl(), max: 2 });
+    try {
+      const concurrentDb = drizzle({ client: concurrentPool });
+      const results = await Promise.all([
+        saveSplit(concurrentDb, {
+          transactionId: id,
+          version,
+          parts: [splitPart(first, "70"), splitPart(second, "30")],
+        }),
+        saveSplit(concurrentDb, {
+          transactionId: id,
+          version,
+          parts: [splitPart(second, "50"), splitPart(first, "50")],
+        }),
+      ]);
+      expect(results).toContainEqual({ ok: true, outcome: "saved" });
+      expect(results).toContainEqual({ ok: false, reason: "stale" });
+    } finally {
+      await concurrentPool.end();
+    }
+    expect(await partsOf(id)).toHaveLength(2);
+    expect(await historyOf()).toEqual([
+      expect.objectContaining({ kind: "split_saved", transactionId: id }),
+    ]);
+  });
+
+  it("writes neither the parts nor the version when the history entry cannot be inserted", async () => {
+    const account = await insertAccount();
+    const first = await insertCategory();
+    const second = await insertCategory();
+    const id = await insertTransaction(account, -10000n, [
+      { categoryId: first, amountMinor: -10000n, approved: false },
+    ]);
+    const before = await snapshot(id);
+
+    await pool.query(`
+      CREATE FUNCTION fail_history_insert() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN
+        RAISE EXCEPTION 'injected history failure';
+      END
+      $$`);
+    await pool.query(`
+      CREATE TRIGGER fail_history_insert BEFORE INSERT ON history_entries
+      FOR EACH STATEMENT EXECUTE FUNCTION fail_history_insert()`);
+    try {
+      await expect(
+        saveSplit(db, {
+          transactionId: id,
+          version: before.version,
+          parts: [splitPart(first, "70"), splitPart(second, "30")],
+        }),
+      ).rejects.toThrow();
+      expect(await snapshot(id)).toEqual(before);
+    } finally {
+      await pool.query("DROP TRIGGER fail_history_insert ON history_entries");
+      await pool.query("DROP FUNCTION fail_history_insert()");
+    }
   });
 });

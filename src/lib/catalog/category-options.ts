@@ -3,13 +3,21 @@
 // them too. Imports only packages and relative `.ts` paths.
 
 import type { CategoryId } from "../ids.ts";
-import { type CategoryType, isSelectableCategory } from "../transactions/classification-approval.ts";
+import {
+  type CategoryKind,
+  type CategoryType,
+  isSelectableCategory,
+} from "../transactions/classification-approval.ts";
 import type { RootCategoryNode } from "./queries.ts";
 
 export type CategoryOption = { id: CategoryId; label: string };
 
-/** A category a part can be approved in, with its type: a `labeled` one needs a label. */
-export type CategoryApprovalOption = CategoryOption & { type: CategoryType };
+/**
+ * A category a part can be approved in, with its type (a `labeled` one needs a
+ * label) and its kind (the kinds of a split must agree, and an expense
+ * category for income may be a refund).
+ */
+export type CategoryApprovalOption = CategoryOption & { type: CategoryType; kind: CategoryKind };
 
 /**
  * Every category of the tree for the list filter, in the order of the tree: a
@@ -27,7 +35,7 @@ export function categoryFilterOptions(tree: readonly RootCategoryNode[]): Catego
  * The categories a part can be put in when it is approved, in the order of the
  * tree, by `isSelectableCategory`: a root without subcategories as "Root", the
  * subcategories of a root as "Root / Subcategory", and a root with
- * subcategories left out.
+ * subcategories left out. Each keeps its own type and kind.
  */
 export function categoryApprovalOptions(
   tree: readonly RootCategoryNode[],
@@ -38,9 +46,10 @@ export function categoryApprovalOptions(
       id: child.id,
       label: `${root.name} / ${child.name}`,
       type: child.type,
+      kind: child.kind,
     }));
     return isSelectableCategory({ parentId: null, hasChildren: children.length > 0 })
-      ? [{ id: root.id, label: root.name, type: root.type }, ...children]
+      ? [{ id: root.id, label: root.name, type: root.type, kind: root.kind }, ...children]
       : children;
   });
 }

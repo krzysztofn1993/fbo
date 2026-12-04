@@ -19,6 +19,7 @@ import { approveCategory } from "@/lib/transactions/classification-write";
 import type { TransactionFilters } from "@/lib/transactions/filters";
 import {
   getTransaction,
+  listTaxLabels,
   listTransactions,
   TRANSACTIONS_PAGE_SIZE,
 } from "@/lib/transactions/queries";
@@ -662,6 +663,7 @@ describe("getTransaction", () => {
           categoryName: "Podkategoria 1",
           parentCategoryName: "Kategoria B",
           categoryType: "standard",
+          categoryKind: "expense",
           categorySelectable: true,
           amountMinor: -2000n,
           label: null,
@@ -674,6 +676,7 @@ describe("getTransaction", () => {
           categoryName: "Kategoria A",
           parentCategoryName: null,
           categoryType: "labeled",
+          categoryKind: "mixed",
           categorySelectable: true,
           amountMinor: -1000n,
           label: "etykieta 1",
@@ -849,7 +852,7 @@ describe("getTransaction", () => {
     expect(fromBank?.possibleDuplicates.map((other) => other.id)).toEqual([target]);
   });
 
-  it("gives the category, its type and selectability of each part for the approval form", async () => {
+  it("gives the category, its type, kind and selectability of each part for the form", async () => {
     const account = await insertAccount();
     const rootWithChildren = await insertCategory({
       name: "Kategoria B",
@@ -883,16 +886,37 @@ describe("getTransaction", () => {
 
     const details = await getTransaction(db, id);
     expect(
-      details?.parts.map(({ categoryId, categoryType, categorySelectable }) => ({
+      details?.parts.map(({ categoryId, categoryType, categoryKind, categorySelectable }) => ({
         categoryId,
         categoryType,
+        categoryKind,
         categorySelectable,
       })),
     ).toEqual([
-      { categoryId: rootWithChildren, categoryType: "standard", categorySelectable: false },
-      { categoryId: child, categoryType: "standard", categorySelectable: true },
-      { categoryId: labeled, categoryType: "labeled", categorySelectable: true },
-      { categoryId: plainRoot, categoryType: "standard", categorySelectable: true },
+      {
+        categoryId: rootWithChildren,
+        categoryType: "standard",
+        categoryKind: "expense",
+        categorySelectable: false,
+      },
+      {
+        categoryId: child,
+        categoryType: "standard",
+        categoryKind: "expense",
+        categorySelectable: true,
+      },
+      {
+        categoryId: labeled,
+        categoryType: "labeled",
+        categoryKind: "mixed",
+        categorySelectable: true,
+      },
+      {
+        categoryId: plainRoot,
+        categoryType: "standard",
+        categoryKind: "expense",
+        categorySelectable: true,
+      },
     ]);
   });
 
@@ -912,7 +936,12 @@ describe("getTransaction", () => {
       .where(eq(transactions.id, id));
     expect(before?.version).toBe(row.version);
 
-    const input = { transactionId: id, categoryId: category, label: null };
+    const input = {
+      transactionId: id,
+      categoryId: category,
+      label: null,
+      reportingClass: "standard",
+    } as const;
     expect(await approveCategory(db, { ...input, version: before?.version ?? "" })).toEqual({
       ok: true,
       changed: true,
@@ -938,5 +967,51 @@ describe("getTransaction", () => {
 
     const unknown = TransactionIdSchema.parse("01900000-0000-7000-8000-000000000000");
     expect(await getTransaction(db, unknown)).toBeNull();
+  });
+});
+
+describe("listTaxLabels", () => {
+  it("keys the labels of approved business tax parts by category, once per label", async () => {
+    const account = await insertAccount();
+    const first = await insertCategory({
+      name: "Kategoria A",
+      kind: "expense",
+      type: "labeled",
+      position: 0,
+    });
+    const second = await insertCategory({
+      name: "Kategoria B",
+      kind: "expense",
+      type: "labeled",
+      position: 1,
+    });
+    const tax = { reportingClass: "business_tax", approved: true } as const;
+    await insertTransaction(account, first, { bookingDate: "2026-08-01", amountMinor: -400n }, [
+      { amountMinor: -100n, label: "Etykieta 1", ...tax },
+      // The same label in other letter case and with spaces: one key.
+      { amountMinor: -100n, label: "etykieta 1", ...tax },
+      { amountMinor: -100n, label: " ETYKIETA 1 ", ...tax },
+      // The same label in another category: its own key.
+      { categoryId: second, amountMinor: -100n, label: "Etykieta 1", ...tax },
+    ]);
+    await insertTransaction(account, first, { bookingDate: "2026-08-02", amountMinor: -300n }, [
+      // Not approved: no key.
+      { amountMinor: -100n, label: "etykieta 2", reportingClass: "business_tax", approved: false },
+      // Another class: no key.
+      { amountMinor: -100n, label: "etykieta 3", reportingClass: "business_expense", approved: true },
+      { amountMinor: -100n, label: "etykieta 4", reportingClass: "standard", approved: true },
+    ]);
+    await insertTransaction(account, second, { bookingDate: "2026-08-03", amountMinor: -100n }, [
+      // No label: no key.
+      { amountMinor: -100n, label: null, ...tax },
+    ]);
+
+    expect(await listTaxLabels(db)).toEqual(
+      [`${first}:etykieta 1`, `${second}:etykieta 1`].sort(),
+    );
+  });
+
+  it("gives no keys without parts", async () => {
+    expect(await listTaxLabels(db)).toEqual([]);
   });
 });

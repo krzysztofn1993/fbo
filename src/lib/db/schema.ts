@@ -83,6 +83,7 @@ export const historyEntryKind = pgEnum("history_entry_kind", [
   "classification_approved",
   "legacy_data_migrated",
   "approval_withdrawn",
+  "split_saved",
 ]);
 
 /** Who or what made the decision a history entry records. */

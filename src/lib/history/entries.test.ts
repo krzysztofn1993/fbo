@@ -175,6 +175,49 @@ describe("parseHistoryDetails", () => {
     expect(parseHistoryDetails("approval_withdrawn", stored)).toEqual(details);
   });
 
+  it("reads back the details of a saved split: each part with its amount, label and class", () => {
+    const OTHER_CATEGORY_ID = CategoryIdSchema.parse("019a1b2c-3d4e-7f00-8a00-0000000000c2");
+    const details = {
+      before: [part({ amountMinor: -10000n, approved: false })],
+      after: [
+        part({ amountMinor: -7000n }),
+        part({
+          categoryId: OTHER_CATEGORY_ID,
+          amountMinor: -LARGE_AMOUNT,
+          label: "etykieta 1",
+          reportingClass: "business_tax",
+        }),
+        part({ amountMinor: -1n, reportingClass: "savings_investment" }),
+      ],
+    };
+    const values = historyEntryValues({
+      kind: "split_saved",
+      source: "manual",
+      transactionId: TRANSACTION_ID,
+      details,
+    });
+    const stored = throughJson(values.details);
+
+    expect(values.kind).toBe("split_saved");
+    expect(stored).toEqual({
+      before: [storedPart({ amountMinor: "-10000", approved: false })],
+      after: [
+        storedPart({ amountMinor: "-7000" }),
+        storedPart({
+          categoryId: OTHER_CATEGORY_ID,
+          amountMinor: (-LARGE_AMOUNT).toString(),
+          label: "etykieta 1",
+          reportingClass: "business_tax",
+        }),
+        storedPart({ amountMinor: "-1", reportingClass: "savings_investment" }),
+      ],
+    });
+    expect(parseHistoryDetails("split_saved", stored)).toEqual(details);
+    expect(() =>
+      parseHistoryDetails("split_saved", { before: [], after: [storedPart({ id: "x" })] }),
+    ).toThrow(/"split_saved".*unrecognized_keys/);
+  });
+
   it("rejects an extra field next to the parts", () => {
     expect(() =>
       parseHistoryDetails("classification_changed", { before: [], after: [], note: "x" }),

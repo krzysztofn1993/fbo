@@ -19,7 +19,7 @@ import {
   type TransactionFilters,
   transactionsHref,
 } from "@/lib/transactions/filters";
-import { getTransaction } from "@/lib/transactions/queries";
+import { getTransaction, listTaxLabels } from "@/lib/transactions/queries";
 
 // No generateStaticParams: the IDs are known only at request time, and with
 // Cache Components an empty list fails the build.
@@ -89,9 +89,10 @@ async function TransactionDetails({
   if (!id.success) {
     notFound();
   }
-  const [transaction, tree, returnTo] = await Promise.all([
+  const [transaction, tree, taxLabels, returnTo] = await Promise.all([
     getTransaction(result.db, id.data),
     listCategoryTree(result.db),
+    listTaxLabels(result.db),
     readReturnTo(searchParams),
   ]);
   if (transaction === null) {
@@ -103,7 +104,11 @@ async function TransactionDetails({
       transaction={transaction}
       returnFilters={returnTo.filters}
       classification={
-        <ClassificationForm transaction={transaction} options={categoryApprovalOptions(tree)} />
+        <ClassificationForm
+          transaction={transaction}
+          options={categoryApprovalOptions(tree)}
+          taxLabels={taxLabels}
+        />
       }
     />
   );

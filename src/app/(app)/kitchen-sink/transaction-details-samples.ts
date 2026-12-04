@@ -8,15 +8,19 @@
 // approved in, and transactions for the approval form alone: one part waiting
 // for review, one in a labeled category, a split that does not sum to its
 // amount, an approved split, and an approved transaction whose approval cannot
-// be withdrawn.
+// be withdrawn. Last, the rows of the split editor in each of its states, a
+// part whose label suggests the business tax class, and an approved part that
+// two equal parts were merged into.
 
 import type { ClassificationTransaction } from "@/components/transactions/classification-form";
+import type { SplitRowDraft } from "@/components/transactions/split-editor";
 import {
   type CategoryApprovalOption,
   categoryApprovalOptions,
 } from "@/lib/catalog/category-options";
 import type { RootCategoryNode } from "@/lib/catalog/queries";
 import { CategoryIdSchema, TransactionIdSchema, TransactionPartIdSchema } from "@/lib/ids";
+import { taxLabelKey } from "@/lib/transactions/classification-approval";
 import type { TransactionDetails } from "@/lib/transactions/queries";
 
 const transactionId = (n: number) =>
@@ -56,6 +60,7 @@ export const sampleTransactionDetails: TransactionDetails = {
       id: partId(1),
       categoryId: categoryId(1),
       categoryType: "standard",
+      categoryKind: "expense",
       categorySelectable: true,
       categoryName: "Ubezpieczenie odpowiedzialności cywilnej",
       parentCategoryName: "Ubezpieczenia i zabezpieczenia długoterminowe",
@@ -68,6 +73,7 @@ export const sampleTransactionDetails: TransactionDetails = {
       id: partId(2),
       categoryId: categoryId(2),
       categoryType: "standard",
+      categoryKind: "expense",
       categorySelectable: true,
       categoryName: "Kategoria A",
       parentCategoryName: null,
@@ -80,6 +86,7 @@ export const sampleTransactionDetails: TransactionDetails = {
       id: partId(3),
       categoryId: categoryId(3),
       categoryType: "standard",
+      categoryKind: "expense",
       categorySelectable: true,
       categoryName: "Podkategoria 3",
       parentCategoryName: "Kategoria C",
@@ -142,6 +149,7 @@ export const sampleApprovedTransactionDetails: TransactionDetails = {
       id: partId(4),
       categoryId: categoryId(4),
       categoryType: "standard",
+      categoryKind: "mixed",
       categorySelectable: true,
       categoryName: "Kategoria D",
       parentCategoryName: null,
@@ -186,6 +194,7 @@ export const sampleManualTransactionDetails: TransactionDetails = {
       id: partId(5),
       categoryId: categoryId(4),
       categoryType: "standard",
+      categoryKind: "mixed",
       categorySelectable: true,
       categoryName: "Kategoria D",
       parentCategoryName: null,
@@ -246,6 +255,9 @@ const sampleApprovalTree: RootCategoryNode[] = [
     children: [{ id: categoryId(3), name: "Podkategoria 3", kind: "expense", type: "standard" }],
   },
   { id: categoryId(4), name: "Kategoria D", kind: "mixed", type: "standard", children: [] },
+  { id: categoryId(6), name: "Kategoria E", kind: "expense", type: "labeled", children: [] },
+  { id: categoryId(7), name: "Kategoria F", kind: "transfer", type: "standard", children: [] },
+  { id: categoryId(8), name: "Kategoria G", kind: "income", type: "standard", children: [] },
 ];
 
 export const sampleApprovalOptions: CategoryApprovalOption[] =
@@ -256,16 +268,19 @@ export const sampleNeedsReviewClassification: ClassificationTransaction = {
   id: transactionId(7),
   state: "needs_review",
   amountMinor: -4500n,
+  currency: "PLN",
   version: "1775000000000000",
   parts: [
     {
       categoryId: categoryId(3),
       categoryType: "standard",
+      categoryKind: "expense",
       categorySelectable: true,
       categoryName: "Podkategoria 3",
       parentCategoryName: "Kategoria C",
       label: null,
       amountMinor: -4500n,
+      reportingClass: "standard",
       approved: false,
     },
   ],
@@ -276,16 +291,19 @@ export const sampleLabeledClassification: ClassificationTransaction = {
   id: transactionId(8),
   state: "needs_review",
   amountMinor: -12000n,
+  currency: "PLN",
   version: "1776000000000000",
   parts: [
     {
       categoryId: categoryId(5),
       categoryType: "labeled",
+      categoryKind: "mixed",
       categorySelectable: true,
       categoryName: "Kategoria B",
       parentCategoryName: null,
       label: "etykieta 1",
       amountMinor: -12000n,
+      reportingClass: "standard",
       approved: false,
     },
   ],
@@ -310,26 +328,31 @@ export const sampleUnapprovableSplitClassification: ClassificationTransaction = 
   id: transactionId(9),
   state: "needs_review",
   amountMinor: -10000n,
+  currency: "PLN",
   version: "1777000000000000",
   parts: [
     {
       categoryId: categoryId(2),
       categoryType: "standard",
+      categoryKind: "expense",
       categorySelectable: true,
       categoryName: "Kategoria A",
       parentCategoryName: null,
       label: null,
       amountMinor: -6000n,
+      reportingClass: "standard",
       approved: false,
     },
     {
       categoryId: categoryId(4),
       categoryType: "standard",
+      categoryKind: "mixed",
       categorySelectable: true,
       categoryName: "Kategoria D",
       parentCategoryName: null,
       label: null,
       amountMinor: -3000n,
+      reportingClass: "standard",
       approved: false,
     },
   ],
@@ -340,6 +363,7 @@ export const sampleApprovedSplitClassification: ClassificationTransaction = {
   id: transactionId(11),
   state: "approved",
   amountMinor: -10000n,
+  currency: "PLN",
   version: "1778000000000000",
   parts: sampleUnapprovableSplitClassification.parts.map((part, index) => ({
     ...part,
@@ -357,16 +381,127 @@ export const sampleUnwithdrawableClassification: ClassificationTransaction = {
   id: transactionId(12),
   state: "approved",
   amountMinor: -6400n,
+  currency: "PLN",
   version: "1779000000000000",
   parts: [
     {
       categoryId: categoryId(11),
       categoryType: "standard",
+      categoryKind: "expense",
       categorySelectable: false,
       categoryName: "Kategoria C",
       parentCategoryName: null,
       label: null,
       amountMinor: -6400n,
+      reportingClass: "standard",
+      approved: true,
+    },
+  ],
+};
+
+/** An expense without parts, split in the editor samples below. */
+export const sampleSplitClassification: ClassificationTransaction = {
+  id: transactionId(13),
+  state: "unclassified",
+  amountMinor: -10000n,
+  currency: "PLN",
+  version: "1780000000000000",
+  parts: [],
+};
+
+/** An inflow without parts, for the refund warning. */
+export const sampleSplitInflowClassification: ClassificationTransaction = {
+  ...sampleSplitClassification,
+  id: transactionId(14),
+  amountMinor: 10000n,
+  version: "1781000000000000",
+};
+
+/**
+ * The rows of the split editor of `sampleSplitClassification` (100,00 zł),
+ * in categories that are no `mixed` ones: an expense standard category, an
+ * expense subcategory, a labeled expense category and a transfer category.
+ */
+export const sampleSplitRows = {
+  /** 25,00 zł left to split. */
+  remaining: [
+    { categoryId: categoryId(2), amount: "40,00" },
+    { categoryId: categoryId(3), amount: "35", reportingClass: "savings_investment" },
+  ],
+  /** The whole amount split: the save is offered. */
+  complete: [
+    { categoryId: categoryId(2), amount: "70,00" },
+    { categoryId: categoryId(6), amount: "30,00", label: "etykieta 2" },
+  ],
+  /** 10,00 zł too much. */
+  exceeded: [
+    { categoryId: categoryId(2), amount: "80,00" },
+    { categoryId: categoryId(3), amount: "30,00" },
+  ],
+  /** No category on the first part, no label on the second. */
+  missing: [
+    { categoryId: null, amount: "60,00" },
+    { categoryId: categoryId(6), amount: "40,00" },
+  ],
+  /** An expense with a transfer. */
+  kindsMixed: [
+    { categoryId: categoryId(2), amount: "60,00" },
+    { categoryId: categoryId(7), amount: "40,00" },
+  ],
+  /** An inflow in an expense category. */
+  refund: [{ categoryId: categoryId(2), amount: "100,00" }],
+  /** The first and the third part with the same category, label and class. */
+  duplicates: [
+    { categoryId: categoryId(2), amount: "50,00" },
+    { categoryId: categoryId(3), amount: "20,00" },
+    { categoryId: categoryId(2), amount: "30,00" },
+  ],
+} satisfies Record<string, SplitRowDraft[]>;
+
+/** One part to review whose label has the business tax class in its category. */
+export const sampleTaxLabelClassification: ClassificationTransaction = {
+  id: transactionId(15),
+  state: "needs_review",
+  amountMinor: -23000n,
+  currency: "PLN",
+  version: "1782000000000000",
+  parts: [
+    {
+      categoryId: categoryId(6),
+      categoryType: "labeled",
+      categoryKind: "expense",
+      categorySelectable: true,
+      categoryName: "Kategoria E",
+      parentCategoryName: null,
+      label: "podatek 1",
+      amountMinor: -23000n,
+      reportingClass: "standard",
+      approved: false,
+    },
+  ],
+};
+
+/** The labels with the business tax class: the one of `sampleTaxLabelClassification`. */
+export const sampleTaxLabels: string[] = [taxLabelKey(categoryId(6), "podatek 1")];
+
+/** One approved part that two equal parts were merged into. */
+export const sampleMergedClassification: ClassificationTransaction = {
+  id: transactionId(16),
+  state: "approved",
+  amountMinor: -10000n,
+  currency: "PLN",
+  version: "1783000000000000",
+  parts: [
+    {
+      categoryId: categoryId(2),
+      categoryType: "standard",
+      categoryKind: "expense",
+      categorySelectable: true,
+      categoryName: "Kategoria A",
+      parentCategoryName: null,
+      label: null,
+      amountMinor: -10000n,
+      reportingClass: "standard",
       approved: true,
     },
   ],

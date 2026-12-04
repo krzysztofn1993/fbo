@@ -64,6 +64,8 @@ export const historyDetailsSchemas = {
   legacy_data_migrated: LegacyDataMigratedDetailsSchema,
   // The parts when the approval was withdrawn, and the same parts not approved.
   approval_withdrawn: ClassificationChangeDetailsSchema,
+  // A split saved and approved: two or more parts on either side.
+  split_saved: ClassificationChangeDetailsSchema,
 } satisfies Record<HistoryEntryKind, z.ZodType>;
 
 /** The details of an entry of kind `K`, as code works with them. */

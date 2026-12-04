@@ -1,16 +1,18 @@
 "use client";
 
-// The approval of a transaction's classification in its parts card, and the
-// withdrawal of an approval. Split like the sign-in form: `ClassificationForm`
-// runs the three Server Actions, `ClassificationFormPreview` shows made-up
-// states in the kitchen sink, and both render the same view.
+// The approval of a transaction's classification in its parts card, the
+// withdrawal of an approval, and the split editor. Split like the sign-in
+// form: `ClassificationForm` runs the four Server Actions,
+// `ClassificationFormPreview` shows made-up states in the kitchen sink, and
+// both render the same view.
 //
 // Every action state and the message live in `ClassificationForm`, which the
-// details keep mounted in one place of the parts card: an approval or its
-// withdrawal changes the state of the transaction and with it the forms below
-// the message, and the message must outlast them.
+// details keep mounted in one place of the parts card: an approval, its
+// withdrawal or a saved split changes the state of the transaction and with it
+// the forms below the message, and the message must outlast them. The split
+// editor opens in place of the forms and closes once a split is saved.
 
-import { ChevronDown, ChevronUp, CircleAlert, CircleCheck, Loader2 } from "lucide-react";
+import { ChevronDown, ChevronUp, CircleAlert, CircleCheck, Loader2, Split } from "lucide-react";
 import { type FormEvent, type ReactNode, useActionState, useId, useState } from "react";
 
 import { Alert, AlertTitle } from "@/components/ui/alert";
@@ -23,6 +25,7 @@ import { cn } from "@/lib/utils";
 import {
   approveCategoryAction,
   approvePartsAction,
+  saveSplitAction,
   withdrawApprovalAction,
 } from "@/lib/transactions/actions";
 import {
@@ -34,28 +37,45 @@ import {
 import {
   approvalActions,
   approveAsIsProblem,
-  type CategoryType,
   LABEL_MAX_LENGTH,
   type LabelProblem,
+  refundWarning,
+  suggestsBusinessTax,
 } from "@/lib/transactions/classification-approval";
 import type { TransactionDetails, TransactionPartDetails } from "@/lib/transactions/queries";
+import {
+  initialSplitActionState,
+  type SplitActionState,
+} from "@/lib/transactions/split-action-state";
 
 import { CategoryCombobox } from "./category-combobox";
+import {
+  FieldError,
+  FieldWarning,
+  pickClass,
+  REFUND_WARNING,
+  ReportingClassSelect,
+  SplitEditor,
+  startClassChoice,
+  suggestClass,
+} from "./split-editor";
 
 /** What the form needs of a transaction. */
 export type ClassificationTransaction = Pick<
   TransactionDetails,
-  "id" | "state" | "amountMinor" | "version"
+  "id" | "state" | "amountMinor" | "currency" | "version"
 > & {
   parts: readonly Pick<
     TransactionPartDetails,
     | "categoryId"
     | "categoryType"
+    | "categoryKind"
     | "categorySelectable"
     | "categoryName"
     | "parentCategoryName"
     | "label"
     | "amountMinor"
+    | "reportingClass"
     | "approved"
   >[];
 };
@@ -64,9 +84,17 @@ type ClassificationFormProps = {
   transaction: ClassificationTransaction;
   /** The categories a part can be approved in (`categoryApprovalOptions`). */
   options: readonly CategoryApprovalOption[];
+  /**
+   * The labels with the business tax class in their category (`listTaxLabels`),
+   * keys by `taxLabelKey`, for suggesting that class.
+   */
+  taxLabels: readonly string[];
 };
 
-export function ClassificationForm({ transaction, options }: ClassificationFormProps) {
+/** The forms of the card: the three approval actions and the save of a split. */
+type FormKind = ApprovalActionKind | "save-split";
+
+export function ClassificationForm({ transaction, options, taxLabels }: ClassificationFormProps) {
   const [categoryState, categoryAction, categoryPending] = useActionState(
     approveCategoryAction.bind(null, transaction.id),
     initialApprovalActionState,
@@ -79,8 +107,22 @@ export function ClassificationForm({ transaction, options }: ClassificationFormP
     withdrawApprovalAction.bind(null, transaction.id),
     initialApprovalActionState,
   );
+  const [splitState, splitAction, splitPending] = useActionState(
+    saveSplitAction.bind(null, transaction.id),
+    initialSplitActionState,
+  );
   // The action sent last, whose outcome the message shows.
-  const [last, setLast] = useState<ApprovalActionKind | null>(null);
+  const [last, setLast] = useState<FormKind | null>(null);
+  const [editing, setEditing] = useState(false);
+  // The answer to the last save of a split seen so far: a new answer that
+  // saved closes the editor, which leaves the message to the card.
+  const [splitAnswer, setSplitAnswer] = useState(splitState);
+  if (splitState !== splitAnswer) {
+    setSplitAnswer(splitState);
+    if (splitState.status === "saved") {
+      setEditing(false);
+    }
+  }
 
   // By kind, so a new action cannot show the state or the progress of another.
   const states: Record<ApprovalActionKind, ApprovalActionState> = {
@@ -88,21 +130,36 @@ export function ClassificationForm({ transaction, options }: ClassificationFormP
     "approve-parts": partsState,
     "withdraw-approval": withdrawState,
   };
-  const running: Record<ApprovalActionKind, boolean> = {
+  const running: Record<FormKind, boolean> = {
     "approve-category": categoryPending,
     "approve-parts": partsPending,
     "withdraw-approval": withdrawPending,
+    "save-split": splitPending,
   };
-  const pending =
-    (Object.keys(running) as ApprovalActionKind[]).find((kind) => running[kind]) ?? null;
-  const outcome = last === null ? null : { kind: last, state: states[last] };
+  const pending = (Object.keys(running) as FormKind[]).find((kind) => running[kind]) ?? null;
+  const outcome: Outcome | null =
+    last === null
+      ? null
+      : last === "save-split"
+        ? { kind: last, state: splitState }
+        : { kind: last, state: states[last] };
 
   return (
     <ClassificationFormView
       transaction={transaction}
       options={options}
+      taxLabels={taxLabels}
       outcome={outcome}
       pending={pending}
+      editing={editing}
+      onEdit={() => setEditing(true)}
+      onCancelEdit={() => {
+        setEditing(false);
+        // The refusal of a split left unsaved goes with the editor.
+        if (last === "save-split") {
+          setLast(null);
+        }
+      }}
       forms={{
         "approve-category": {
           action: categoryAction,
@@ -113,40 +170,67 @@ export function ClassificationForm({ transaction, options }: ClassificationFormP
           action: withdrawAction,
           onSubmit: () => setLast("withdraw-approval"),
         },
+        "save-split": { action: splitAction, onSubmit: () => setLast("save-split") },
       }}
     />
   );
 }
 
+/** A made-up answer for the kitchen sink: to an approval action, or to the save of a split. */
+type PreviewOutcome =
+  | { kind?: ApprovalActionKind; state?: ApprovalActionState }
+  | { kind: "save-split"; state?: SplitActionState };
+
+function previewOutcome(preview: PreviewOutcome): { kind: FormKind; outcome: Outcome | null } {
+  if (preview.kind === "save-split") {
+    const state = preview.state ?? initialSplitActionState;
+    return {
+      kind: "save-split",
+      outcome: state.status === "idle" ? null : { kind: "save-split", state },
+    };
+  }
+  const kind = preview.kind ?? "approve-category";
+  const state = preview.state ?? initialApprovalActionState;
+  return { kind, outcome: state.status === "idle" ? null : { kind, state } };
+}
+
 /**
  * The form with a made-up outcome for the kitchen sink: `state` as the answer
  * to the action `kind`, or that action still running with `pending`. It never
- * submits: the fields keep what is chosen, and the buttons do nothing.
+ * submits: the fields keep what is chosen, and the buttons do nothing but open
+ * and close the split editor.
  */
 export function ClassificationFormPreview({
   transaction,
   options,
-  state = initialApprovalActionState,
-  kind = "approve-category",
+  taxLabels = [],
   pending = false,
-}: ClassificationFormProps & {
-  state?: ApprovalActionState;
-  kind?: ApprovalActionKind;
+  ...preview
+}: Omit<ClassificationFormProps, "taxLabels"> & {
+  /** None unless a sample needs the class suggested. */
+  taxLabels?: readonly string[];
   pending?: boolean;
-}) {
+} & PreviewOutcome) {
+  const [editing, setEditing] = useState(false);
   const preventSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
   };
+  const { kind, outcome } = previewOutcome(preview);
   return (
     <ClassificationFormView
       transaction={transaction}
       options={options}
-      outcome={state.status === "idle" ? null : { kind, state }}
+      taxLabels={taxLabels}
+      outcome={outcome}
       pending={pending ? kind : null}
+      editing={editing}
+      onEdit={() => setEditing(true)}
+      onCancelEdit={() => setEditing(false)}
       forms={{
         "approve-category": { onSubmit: preventSubmit },
         "approve-parts": { onSubmit: preventSubmit },
         "withdraw-approval": { onSubmit: preventSubmit },
+        "save-split": { onSubmit: preventSubmit },
       }}
     />
   );
@@ -157,35 +241,47 @@ type FormBinding = {
   onSubmit: (event: FormEvent<HTMLFormElement>) => void;
 };
 
-type Outcome = { kind: ApprovalActionKind; state: ApprovalActionState };
+type Outcome =
+  | { kind: ApprovalActionKind; state: ApprovalActionState }
+  | { kind: "save-split"; state: SplitActionState };
 
 type ViewProps = {
   transaction: ClassificationTransaction;
   options: readonly CategoryApprovalOption[];
+  taxLabels: readonly string[];
   /** The outcome of the action sent last; none before the first. */
   outcome: Outcome | null;
   /** The action running, if any. */
-  pending: ApprovalActionKind | null;
-  forms: Record<ApprovalActionKind, FormBinding>;
+  pending: FormKind | null;
+  /** The split editor is open in place of the forms. */
+  editing: boolean;
+  onEdit: () => void;
+  onCancelEdit: () => void;
+  forms: Record<FormKind, FormBinding>;
 };
 
 /**
- * Why "Approve" is missing when only the label of a part stands in the way (a
- * label of the old version may be longer than a label may be now): with one
- * part it is fixed in the field below, a split cannot be changed here.
+ * Why "Approve" is missing for one part when only its label stands in the way
+ * (a label of the old version may be longer than a label may be now): it is
+ * fixed in the field below. A split is changed in the split editor.
  */
-function labelHint(problem: LabelProblem, split: boolean): string {
-  if (problem === "label-too-long") {
-    return split
-      ? `Etykieta jednej z części jest dłuższa niż ${LABEL_MAX_LENGTH} znaków i nie da się jej tu skrócić, więc tej transakcji nie można tu zatwierdzić.`
-      : `Etykieta jest dłuższa niż ${LABEL_MAX_LENGTH} znaków. Skróć ją w polu „Etykieta” i zatwierdź kategorię.`;
-  }
-  return split
-    ? "Jednej z części brakuje etykiety i nie da się jej tu uzupełnić, więc tej transakcji nie można tu zatwierdzić."
+function labelHint(problem: LabelProblem): string {
+  return problem === "label-too-long"
+    ? `Etykieta jest dłuższa niż ${LABEL_MAX_LENGTH} znaków. Skróć ją w polu „Etykieta” i zatwierdź kategorię.`
     : "Ta kategoria wymaga etykiety. Wpisz ją w polu „Etykieta” i zatwierdź kategorię.";
 }
 
-function ClassificationFormView({ transaction, options, outcome, pending, forms }: ViewProps) {
+function ClassificationFormView({
+  transaction,
+  options,
+  taxLabels,
+  outcome,
+  pending,
+  editing,
+  onEdit,
+  onCancelEdit,
+  forms,
+}: ViewProps) {
   const { parts } = transaction;
   const actions = approvalActions(transaction.amountMinor, parts);
   const asIsProblem = approveAsIsProblem(transaction.amountMinor, parts);
@@ -195,8 +291,16 @@ function ClassificationFormView({ transaction, options, outcome, pending, forms 
   const shown = pending === null ? outcome : null;
   const categoryOutcome =
     shown?.kind === "approve-category" && shown.state.status === "error" ? shown.state : null;
+  const splitOutcome =
+    shown?.kind === "save-split" && shown.state.status === "error" ? shown.state : null;
+  // The editor shows the general refusal of a split itself, above its parts.
   const generalError =
-    shown?.state.status === "error" && shown.state.field === undefined ? shown.state.message : null;
+    shown !== null &&
+    shown.kind !== "save-split" &&
+    shown.state.status === "error" &&
+    shown.state.field === undefined
+      ? shown.state.message
+      : null;
 
   const approveForm = (
     <ApproveForm
@@ -217,35 +321,57 @@ function ClassificationFormView({ transaction, options, outcome, pending, forms 
     ) : (
       <p className="text-sm text-muted-foreground">{NOT_REAPPROVABLE_MESSAGE}</p>
     );
-  const categoryForm = (primary: boolean) => (
+  // Opens the split editor: a split of the whole amount, or a change of one.
+  const splitButton = (
+    <Button
+      type="button"
+      variant="outline"
+      className="w-full sm:w-auto"
+      disabled={pending !== null}
+      onClick={onEdit}
+    >
+      <Split aria-hidden="true" data-icon="inline-start" />
+      {parts.length >= 2 ? "Zmień podział" : "Podziel"}
+    </Button>
+  );
+  const categoryForm = (primary: boolean, extra?: ReactNode) => (
     <CategoryForm
       transaction={transaction}
       options={options}
+      taxLabels={taxLabels}
       binding={forms["approve-category"]}
       pending={pending}
       error={categoryOutcome}
       primary={primary}
+      extra={extra}
     />
   );
 
   let body: ReactNode;
-  if (!actions.assignCategory) {
-    // A split: approved as it is, or not here at all (S-06); an approved one
-    // can have its approval withdrawn.
-    const note = (
-      <p className="text-sm text-muted-foreground">
-        {labelProblem === null ? "Podziału nie można tu zmienić." : labelHint(labelProblem, true)}
-      </p>
+  if (editing) {
+    body = (
+      <SplitEditor
+        transaction={transaction}
+        options={options}
+        taxLabels={taxLabels}
+        action={forms["save-split"].action}
+        onSubmit={forms["save-split"].onSubmit}
+        error={splitOutcome}
+        pending={pending === "save-split"}
+        onCancel={onCancelEdit}
+      />
     );
-    body = actions.approveAsIs ? (
-      approveForm
-    ) : withdrawal === null ? (
-      note
-    ) : (
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-6">
-        {note}
-        {withdrawal}
-      </div>
+  } else if (!actions.assignCategory) {
+    // A split: approved as it is when it can be, changed in the editor, and
+    // when approved its approval withdrawn.
+    body = (
+      <>
+        {actions.approveAsIs && approveForm}
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+          {splitButton}
+          {withdrawal}
+        </div>
+      </>
     );
   } else if (transaction.state === "approved") {
     body = (
@@ -267,6 +393,7 @@ function ClassificationFormView({ transaction, options, outcome, pending, forms 
               Zmień kategorię
             </Button>
           </CollapsibleTrigger>
+          {splitButton}
           {withdrawal}
         </div>
         <CollapsibleContent>{categoryForm(true)}</CollapsibleContent>
@@ -274,13 +401,13 @@ function ClassificationFormView({ transaction, options, outcome, pending, forms 
     );
   } else if (actions.approveAsIs) {
     // One part waiting for review: its category approved as it is first, a
-    // change below.
+    // change or a split below.
     body = (
       <>
         {approveForm}
         <div className="flex flex-col gap-4">
           <h3 className="font-heading text-base font-medium">Zmień kategorię</h3>
-          {categoryForm(false)}
+          {categoryForm(false, splitButton)}
         </div>
       </>
     );
@@ -288,12 +415,12 @@ function ClassificationFormView({ transaction, options, outcome, pending, forms 
     // One part waiting for review whose label cannot be approved as it is.
     body = (
       <>
-        <p className="text-sm text-muted-foreground">{labelHint(labelProblem, false)}</p>
-        {categoryForm(true)}
+        <p className="text-sm text-muted-foreground">{labelHint(labelProblem)}</p>
+        {categoryForm(true, splitButton)}
       </>
     );
   } else {
-    body = categoryForm(true);
+    body = categoryForm(true, splitButton);
   }
 
   return (
@@ -373,7 +500,7 @@ function ApproveForm({
 }: {
   transaction: ClassificationTransaction;
   binding: FormBinding;
-  pending: ApprovalActionKind | null;
+  pending: FormKind | null;
 }) {
   const only = transaction.parts.length === 1 ? transaction.parts[0] : undefined;
   return (
@@ -417,7 +544,7 @@ function WithdrawForm({
 }: {
   transaction: ClassificationTransaction;
   binding: FormBinding;
-  pending: ApprovalActionKind | null;
+  pending: FormKind | null;
 }) {
   return (
     <form
@@ -441,38 +568,62 @@ function WithdrawForm({
 
 /**
  * "Approve category": the whole amount in the chosen category, with a label
- * for a labeled one. Starts at the category of the only part when it can be
- * chosen. The label is checked by the server only, so its message reaches the
- * field; a refused label comes back in `error`, as React empties the fields
- * after an action.
+ * for a labeled one and a reporting class. Starts at the category, label and
+ * class of the only part when its category can be chosen. The label is checked
+ * by the server only, so its message reaches the field; a refused label comes
+ * back in `error`, as React empties the fields after an action. An inflow in an
+ * expense category gets the refund warning, and a label with the business tax
+ * class in its category suggests that class until a class is picked.
  */
 function CategoryForm({
   transaction,
   options,
+  taxLabels,
   binding,
   pending,
   error,
   primary,
+  extra,
 }: {
   transaction: ClassificationTransaction;
   options: readonly CategoryApprovalOption[];
+  taxLabels: readonly string[];
   binding: FormBinding;
-  pending: ApprovalActionKind | null;
+  pending: FormKind | null;
   /** The refusal of the last "approve category", if that was the last action. */
   error: Extract<ApprovalActionState, { status: "error" }> | null;
   /** The main action of the card; otherwise next to "Approve". */
   primary: boolean;
+  /** Next to the submit button, such as the button that opens the split editor. */
+  extra?: ReactNode;
 }) {
   const id = useId();
   const only = transaction.parts.length === 1 ? transaction.parts[0] : undefined;
   const preset = options.find((option) => option.id === only?.categoryId);
-  const [type, setType] = useState<CategoryType | undefined>(preset?.type);
+  const [chosen, setChosen] = useState<CategoryApprovalOption | undefined>(preset);
+  // The label as typed, for the class suggestion; the field itself is reset
+  // by React after an action and shows `error.label` then.
+  const [label, setLabel] = useState(error?.label ?? only?.label ?? "");
+  const taxLabelSet = new Set(taxLabels);
+  const suggests = (option: CategoryApprovalOption | undefined, text: string) =>
+    suggestsBusinessTax(taxLabelSet, option?.id ?? null, option?.type === "labeled" ? text : null);
+  // A part not yet approved takes the suggestion from the start; an approved
+  // one keeps the class it was approved with.
+  const [reportingClass, setReportingClass] = useState(() =>
+    startClassChoice(
+      only?.reportingClass ?? "standard",
+      only !== undefined && !only.approved && suggests(preset, only.label ?? ""),
+    ),
+  );
 
   const categoryErrorId = `${id}-category-error`;
   const labelId = `${id}-label`;
   const labelErrorId = `${id}-label-error`;
+  const classId = `${id}-class`;
+  const classErrorId = `${id}-class-error`;
   const categoryError = error?.field === "categoryId" ? error.message : null;
   const labelError = error?.field === "label" ? error.message : null;
+  const classError = error?.field === "reportingClass" ? error.message : null;
 
   return (
     <form
@@ -492,11 +643,17 @@ function CategoryForm({
             emptyChoosable={false}
             invalid={categoryError !== null}
             describedBy={categoryError !== null ? categoryErrorId : undefined}
-            onValueChange={(option) => setType(option?.type)}
+            onValueChange={(option) => {
+              setChosen(option);
+              setReportingClass((current) => suggestClass(current, suggests(option, label)));
+            }}
           />
           {categoryError !== null && <FieldError id={categoryErrorId}>{categoryError}</FieldError>}
+          {chosen !== undefined && refundWarning(transaction.amountMinor, chosen.kind) && (
+            <FieldWarning>{REFUND_WARNING}</FieldWarning>
+          )}
         </div>
-        {type === "labeled" && (
+        {chosen?.type === "labeled" && (
           <div className="flex min-w-0 flex-col gap-2">
             <Label htmlFor={labelId} className="leading-snug text-muted-foreground">
               Etykieta
@@ -508,32 +665,43 @@ function CategoryForm({
               autoComplete="off"
               maxLength={LABEL_MAX_LENGTH}
               defaultValue={error?.label ?? only?.label ?? ""}
+              onChange={(event) => {
+                const text = event.target.value;
+                setLabel(text);
+                setReportingClass((current) => suggestClass(current, suggests(chosen, text)));
+              }}
               aria-invalid={labelError !== null || undefined}
               aria-describedby={labelError !== null ? labelErrorId : undefined}
             />
             {labelError !== null && <FieldError id={labelErrorId}>{labelError}</FieldError>}
           </div>
         )}
+        <div className="flex min-w-0 flex-col gap-2">
+          <Label htmlFor={classId} className="leading-snug text-muted-foreground">
+            Klasa
+          </Label>
+          <ReportingClassSelect
+            id={classId}
+            name="reportingClass"
+            value={reportingClass.reportingClass}
+            onValueChange={(value) => setReportingClass(pickClass(value))}
+            invalid={classError !== null}
+            describedBy={classError !== null ? classErrorId : undefined}
+          />
+          {classError !== null && <FieldError id={classErrorId}>{classError}</FieldError>}
+        </div>
       </div>
       <input type="hidden" name="version" value={transaction.version} />
-      <SubmitButton
-        pending={pending === "approve-category"}
-        disabled={pending !== null}
-        variant={primary ? "default" : "outline"}
-        className="sm:self-start"
-      >
-        Zatwierdź kategorię
-      </SubmitButton>
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+        <SubmitButton
+          pending={pending === "approve-category"}
+          disabled={pending !== null}
+          variant={primary ? "default" : "outline"}
+        >
+          Zatwierdź kategorię
+        </SubmitButton>
+        {extra}
+      </div>
     </form>
-  );
-}
-
-/** Why a field was refused, below it; the field points here with `aria-describedby`. */
-function FieldError({ id, children }: { id: string; children: ReactNode }) {
-  return (
-    <p id={id} role="alert" className="flex items-start gap-2 text-sm text-warning-foreground">
-      <CircleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-      {children}
-    </p>
   );
 }

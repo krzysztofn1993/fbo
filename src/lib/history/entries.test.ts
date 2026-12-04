@@ -1,0 +1,227 @@
+import { describe, expect, it } from "vitest";
+
+import { historyEntryKind } from "@/lib/db/schema";
+import {
+  historyDetailsSchemas,
+  type NewHistoryEntry,
+  type PartSnapshot,
+  parseHistoryDetails,
+  serializePartSnapshot,
+} from "@/lib/history/entries";
+import { historyEntryValues } from "@/lib/history/write";
+import { CategoryIdSchema, TransactionIdSchema } from "@/lib/ids";
+
+const CATEGORY_ID = CategoryIdSchema.parse("019a1b2c-3d4e-7f00-8a00-0000000000c1");
+const TRANSACTION_ID = TransactionIdSchema.parse("019a1b2c-3d4e-7f00-8a00-0000000000d1");
+
+// Beyond Number.MAX_SAFE_INTEGER, so a JSON number would lose the last digit.
+const LARGE_AMOUNT = 2n ** 53n + 1n;
+
+function part(overrides: Partial<PartSnapshot> = {}): PartSnapshot {
+  return {
+    categoryId: CATEGORY_ID,
+    amountMinor: -1250n,
+    label: null,
+    reportingClass: "standard",
+    approved: true,
+    ...overrides,
+  };
+}
+
+function storedPart(overrides: Record<string, unknown> = {}) {
+  return {
+    categoryId: CATEGORY_ID,
+    amountMinor: "-1250",
+    label: null,
+    reportingClass: "standard",
+    approved: true,
+    ...overrides,
+  };
+}
+
+/** Through JSON, as the details go to `jsonb` and come back. */
+function throughJson(value: unknown): unknown {
+  return JSON.parse(JSON.stringify(value));
+}
+
+describe("historyDetailsSchemas", () => {
+  it("has a schema for every kind of the database enum", () => {
+    expect(Object.keys(historyDetailsSchemas).sort()).toEqual(
+      [...historyEntryKind.enumValues].sort(),
+    );
+  });
+});
+
+describe("part snapshots", () => {
+  it.each([LARGE_AMOUNT, -LARGE_AMOUNT, 0n, -1250n])(
+    "keeps the amount %s exactly through JSON",
+    (amountMinor) => {
+      const snapshot = part({ amountMinor, label: "etykieta 1", reportingClass: "business_tax" });
+      const stored = throughJson(serializePartSnapshot(snapshot));
+
+      expect(stored).toEqual(
+        storedPart({
+          amountMinor: amountMinor.toString(),
+          label: "etykieta 1",
+          reportingClass: "business_tax",
+        }),
+      );
+      expect(
+        parseHistoryDetails("classification_changed", { before: [], after: [stored] }),
+      ).toEqual({ before: [], after: [snapshot] });
+    },
+  );
+
+  it.each(["1.5", "", "12a", "+5", " 5", "5 ", "--5", "1e3"])(
+    "rejects the stored amount %j",
+    (amountMinor) => {
+      expect(() =>
+        parseHistoryDetails("classification_changed", {
+          before: [storedPart({ amountMinor })],
+          after: [],
+        }),
+      ).toThrow(/"classification_changed".*before\.0\.amountMinor: invalid_format/);
+    },
+  );
+
+  it("rejects an amount stored as a JSON number", () => {
+    expect(() =>
+      parseHistoryDetails("classification_assigned", {
+        before: [],
+        after: [storedPart({ amountMinor: -1250 })],
+      }),
+    ).toThrow(/after\.0\.amountMinor/);
+  });
+
+  it("rejects a field the schema does not name, and a missing one", () => {
+    expect(() =>
+      parseHistoryDetails("classification_assigned", {
+        before: [],
+        after: [storedPart({ description: "opis 1" })],
+      }),
+    ).toThrow(/unrecognized_keys/);
+
+    const withoutApproval: Record<string, unknown> = storedPart();
+    delete withoutApproval.approved;
+    expect(() =>
+      parseHistoryDetails("classification_assigned", { before: [], after: [withoutApproval] }),
+    ).toThrow(/after\.0\.approved/);
+  });
+
+  it("rejects an unknown reporting class and a category ID that is not a UUIDv7", () => {
+    expect(() =>
+      parseHistoryDetails("classification_assigned", {
+        before: [],
+        after: [storedPart({ reportingClass: "other" })],
+      }),
+    ).toThrow(/after\.0\.reportingClass/);
+    expect(() =>
+      parseHistoryDetails("classification_assigned", {
+        before: [],
+        after: [storedPart({ categoryId: "a0000000-0000-4000-8000-000000000001" })],
+      }),
+    ).toThrow(/after\.0\.categoryId/);
+  });
+});
+
+describe("parseHistoryDetails", () => {
+  it("reads the details of a migration", () => {
+    expect(
+      parseHistoryDetails("legacy_data_migrated", { accounts: 3, categories: 12, transactions: 0 }),
+    ).toEqual({ accounts: 3, categories: 12, transactions: 0 });
+  });
+
+  it("rejects counts that are negative, fractional or missing, and extra fields", () => {
+    for (const details of [
+      { accounts: -1, categories: 12, transactions: 0 },
+      { accounts: 1.5, categories: 12, transactions: 0 },
+      { accounts: "3", categories: 12, transactions: 0 },
+      { accounts: 3, categories: 12 },
+      { accounts: 3, categories: 12, transactions: 0, comment: "komentarz 1" },
+    ]) {
+      expect(() => parseHistoryDetails("legacy_data_migrated", details)).toThrow(
+        /legacy_data_migrated/,
+      );
+    }
+  });
+
+  it("rejects an extra field next to the parts", () => {
+    expect(() =>
+      parseHistoryDetails("classification_changed", { before: [], after: [], note: "x" }),
+    ).toThrow(/\(root\): unrecognized_keys/);
+  });
+
+  it("rejects an unknown kind", () => {
+    expect(() =>
+      // @ts-expect-error Not a kind of history entry.
+      parseHistoryDetails("category_renamed", { before: [], after: [] }),
+    ).toThrow('Unknown history entry kind "category_renamed".');
+  });
+});
+
+describe("historyEntryValues", () => {
+  it("gives the row to insert with the details in their stored form", () => {
+    const entry: NewHistoryEntry = {
+      kind: "classification_changed",
+      source: "manual",
+      transactionId: TRANSACTION_ID,
+      details: {
+        before: [part({ approved: false })],
+        after: [part({ amountMinor: LARGE_AMOUNT, label: "etykieta 1" })],
+      },
+    };
+
+    expect(historyEntryValues(entry)).toEqual({
+      kind: "classification_changed",
+      source: "manual",
+      transactionId: TRANSACTION_ID,
+      batchId: null,
+      details: {
+        before: [storedPart({ approved: false })],
+        after: [storedPart({ amountMinor: LARGE_AMOUNT.toString(), label: "etykieta 1" })],
+      },
+    });
+  });
+
+  it("names the kind and the field of a mismatch, never its value", () => {
+    const secret = "etykieta prywatna 1";
+    const entry = {
+      kind: "classification_assigned",
+      source: "manual",
+      transactionId: TRANSACTION_ID,
+      details: { before: [], after: [{ ...part({ label: secret }), comment: secret }] },
+    } as unknown as NewHistoryEntry;
+
+    let message = "";
+    try {
+      historyEntryValues(entry);
+    } catch (error) {
+      message = error instanceof Error ? error.message : "";
+    }
+    expect(message).toMatch(/classification_assigned/);
+    expect(message).toMatch(/after\.0: unrecognized_keys/);
+    expect(message).not.toContain(secret);
+  });
+
+  it("rejects details of another kind", () => {
+    const entry = {
+      kind: "legacy_data_migrated",
+      source: "migration",
+      transactionId: null,
+      details: { before: [], after: [] },
+    } as unknown as NewHistoryEntry;
+
+    expect(() => historyEntryValues(entry)).toThrow(/legacy_data_migrated/);
+  });
+
+  it("rejects a count that is not an integer", () => {
+    expect(() =>
+      historyEntryValues({
+        kind: "legacy_data_migrated",
+        source: "migration",
+        transactionId: null,
+        details: { accounts: 1, categories: 2, transactions: 0.5 },
+      }),
+    ).toThrow(/transactions/);
+  });
+});

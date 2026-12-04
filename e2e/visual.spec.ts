@@ -5,8 +5,8 @@ import { password, username } from "./fixtures/test-account";
 
 // The visual gate of the UI contract: the kitchen sink (every component and
 // state of the views on the theme, made-up data), the transaction list (also
-// filtered), the month overview, the accounts and the category tree with the
-// E2E data, on a desktop and on a phone, plus hover and keyboard focus (on the
+// filtered), the history (also of one transaction), the month overview, the
+// accounts and the category tree with the E2E data, on a desktop and on a phone, plus hover and keyboard focus (on the
 // category tree with a folded group), and at the narrowest tablet width (next
 // to the sidebar) the month overview and the parts table of the details. The
 // full-page captures longer than the screen (desktop and tablet) also show the
@@ -119,6 +119,26 @@ for (const [name, viewport] of [
       await page.goto("/transactions/abc");
       await settled(page, "Nie znaleziono transakcji", "Transakcje");
       await expect(page).toHaveScreenshot(`transaction-not-found-${name}.png`, { fullPage: true });
+    });
+
+    // A fixed period: the entries recorded by other tests have the time of the run.
+    test("the history", async ({ page }) => {
+      await signIn(page);
+      await page.goto("/history?from=2026-01-01&to=2026-01-31");
+      await settled(page, "Historia zmian", "Historia zmian");
+      await expect(page.getByText("Liczba wpisów: 6")).toBeVisible();
+      await expect(page).toHaveScreenshot(`history-${name}.png`, { fullPage: true });
+    });
+
+    // The transaction's ID is given by the database, so the history is reached
+    // from its details.
+    test("the history of one transaction", async ({ page }) => {
+      await signIn(page);
+      await openDetails(page, "Duplikat z banku");
+      await page.getByRole("link", { name: "Historia tej transakcji" }).click();
+      await settled(page, "Historia zmian", "Historia zmian");
+      await expect(page.getByText("Liczba wpisów: 2")).toBeVisible();
+      await expect(page).toHaveScreenshot(`history-transaction-${name}.png`, { fullPage: true });
     });
 
     test("the month overview", async ({ page }) => {

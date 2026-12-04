@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   approvalErrorState,
   approvalSavedState,
+  approvalUnchangedState,
   initialApprovalActionState,
 } from "@/lib/transactions/approval-action-state";
 
@@ -12,6 +13,13 @@ describe("approval action states", () => {
     expect(approvalSavedState()).toEqual({
       status: "saved",
       message: "Klasyfikacja została zatwierdzona.",
+    });
+  });
+
+  it("reports an approval that changed nothing as saved, saying so", () => {
+    expect(approvalUnchangedState()).toEqual({
+      status: "saved",
+      message: "Bez zmian: ta kategoria jest już zatwierdzona.",
     });
   });
 

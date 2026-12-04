@@ -53,7 +53,7 @@ export type TransactionFilters = {
 export type SearchParamValues = Record<string, string | string[] | undefined>;
 
 /** A real date as `YYYY-MM-DD`, in the years the month rules accept (1900–2999). */
-const DateParamSchema = z.iso
+export const DateParamSchema = z.iso
   .date()
   .refine((value) => MonthSchema.safeParse(value.slice(0, 7)).success);
 

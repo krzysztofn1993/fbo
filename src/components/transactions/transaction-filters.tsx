@@ -75,7 +75,12 @@ function FilterFields({ filters, accounts, categories, currencies }: Transaction
   return (
     <Card className="px-4 py-4">
       {/* Keyed by the filters: a page kept hidden after navigation must not keep stale values. */}
-      <FilterForm key={transactionsHref(filters)} className="flex flex-col gap-4">
+      <FilterForm
+        key={transactionsHref(filters)}
+        action="/transactions"
+        label="Filtry transakcji"
+        className="flex flex-col gap-4"
+      >
         <div className={FIELD_GRID}>
           <Field label="Szukaj" className="col-span-2">
             <Input

@@ -1101,6 +1101,51 @@ describe("withdrawApproval", () => {
     ]);
   });
 
+  it("lets only one of a withdrawal and an approval sent at once through", async () => {
+    const account = await insertAccount();
+    const first = await insertCategory();
+    const second = await insertCategory();
+    const id = await insertTransaction(account, -1250n, [
+      { categoryId: first, amountMinor: -1250n, approved: true },
+    ]);
+    const version = await versionOf(id);
+
+    // Two connections, so both writes start before either commits.
+    const concurrentPool = new pg.Pool({ connectionString: testDatabaseUrl(), max: 2 });
+    const concurrentDb = drizzle({ client: concurrentPool });
+    const results = await Promise.all([
+      withdrawApproval(concurrentDb, { transactionId: id, version }),
+      approveCategory(concurrentDb, {
+        transactionId: id,
+        version,
+        categoryId: second,
+        label: null,
+        reportingClass: "standard",
+      }),
+    ]).finally(() => concurrentPool.end());
+
+    const [withdrawal, approval] = results;
+    expect(results.filter((result) => result.ok)).toHaveLength(1);
+    expect(results.filter((result) => !result.ok)).toEqual([{ ok: false, reason: "stale" }]);
+    // The parts and the one history entry are those of the write that went through.
+    const history = await historyOf();
+    expect(history).toHaveLength(1);
+    if (withdrawal.ok) {
+      expect(await partsOf(id)).toEqual([
+        expect.objectContaining({ categoryId: first, approved: false }),
+      ]);
+      expect(await stateOf(id)).toBe("needs_review");
+      expect(history[0]).toMatchObject({ kind: "approval_withdrawn", transactionId: id });
+    } else {
+      expect(approval).toEqual({ ok: true, changed: true });
+      expect(await partsOf(id)).toEqual([
+        expect.objectContaining({ categoryId: second, approved: true }),
+      ]);
+      expect(await stateOf(id)).toBe("approved");
+      expect(history[0]).toMatchObject({ kind: "classification_changed", transactionId: id });
+    }
+  });
+
   it("takes the transaction out of the month totals, and one approval puts it back", async () => {
     const account = await insertAccount();
     const standard = await insertCategory();

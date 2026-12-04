@@ -116,6 +116,9 @@ export const historyEntryKindNames: Record<EnumValue<typeof historyEntryKind>, s
   split_saved: "Zapisano podział",
 };
 
+/** What the history shows as the operation of an entry this version cannot read. */
+export const unreadableHistoryEntryName = "Nie można odczytać wpisu";
+
 /** Where a decision in the history came from. */
 export const historySourceNames: Record<EnumValue<typeof historySource>, string> = {
   manual: "Ręcznie",

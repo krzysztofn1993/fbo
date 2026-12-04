@@ -13,7 +13,8 @@
 // write uses, so the editor never offers a save the rule refuses for its sum.
 //
 // Also the parts the approval form shares with it: the reporting class field
-// and its tax class suggestion, the refund warning and the field messages.
+// (its tax class suggestion is the rule of `class-choice.ts`), the refund
+// warning and the field messages.
 
 import { CircleAlert, Loader2, Plus, Trash2, TriangleAlert } from "lucide-react";
 import { type FormEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
@@ -28,7 +29,7 @@ import { reportingClassNames } from "@/i18n/pl";
 import type { CategoryApprovalOption } from "@/lib/catalog/category-options";
 import type { CategoryId } from "@/lib/ids";
 import { formatAmount } from "@/lib/money/format";
-import { formatAmountInput, parseAmountInput } from "@/lib/money/parse";
+import { AMOUNT_INPUT_MAX_LENGTH, formatAmountInput, parseAmountInput } from "@/lib/money/parse";
 import {
   duplicateParts,
   LABEL_MAX_LENGTH,
@@ -37,6 +38,12 @@ import {
   splitRemaining,
   suggestsBusinessTax,
 } from "@/lib/transactions/classification-approval";
+import {
+  type ClassChoice,
+  pickClass,
+  startClassChoice,
+  suggestClass,
+} from "@/lib/transactions/class-choice";
 import type { ReportingClass } from "@/lib/transactions/filters";
 import {
   type SplitActionState,
@@ -53,45 +60,6 @@ const REPORTING_CLASSES = Object.keys(reportingClassNames) as ReportingClass[];
 
 /** The warning under the category of an inflow put in an expense category. */
 export const REFUND_WARNING = "Jeśli to zwrot, wybierz „Zwroty”.";
-
-/**
- * The reporting class of a part being edited, and how the tax class
- * suggestion may change it: until the user picks a class, a label with the
- * business tax class in its category sets that class, and a label that no
- * longer matches restores the class from before; once the user picks one, the
- * suggestion leaves it alone.
- */
-export type ClassChoice = {
-  reportingClass: ReportingClass;
-  /** Picked by the user: the suggestion no longer changes it. */
-  picked: boolean;
-  /** The class before the suggestion set the business tax class; null while it has not. */
-  beforeSuggestion: ReportingClass | null;
-};
-
-/** The class a part starts with, the suggestion applied when it matches. */
-export function startClassChoice(reportingClass: ReportingClass, suggests: boolean): ClassChoice {
-  return suggestClass({ reportingClass, picked: false, beforeSuggestion: null }, suggests);
-}
-
-/** The class after the category or the label changed, `suggests` telling whether they match a tax label. */
-export function suggestClass(choice: ClassChoice, suggests: boolean): ClassChoice {
-  if (choice.picked) {
-    return choice;
-  }
-  if (suggests && choice.beforeSuggestion === null && choice.reportingClass !== "business_tax") {
-    return { ...choice, reportingClass: "business_tax", beforeSuggestion: choice.reportingClass };
-  }
-  if (!suggests && choice.beforeSuggestion !== null) {
-    return { ...choice, reportingClass: choice.beforeSuggestion, beforeSuggestion: null };
-  }
-  return choice;
-}
-
-/** The class the user picked. */
-export function pickClass(reportingClass: ReportingClass): ClassChoice {
-  return { reportingClass, picked: true, beforeSuggestion: null };
-}
 
 /**
  * The reporting class field, a native select as in the filters of the list. It
@@ -197,7 +165,9 @@ function rowLabel(option: CategoryApprovalOption | undefined, label: string): st
  * The rows the editor starts with: the parts of a split; one part with the
  * whole amount for a transaction with one part or none. A category that can
  * no longer be chosen starts empty. The tax class suggestion applies to parts
- * not yet approved; an approved part keeps the class it was approved with.
+ * not yet approved; an approved part keeps the class it was approved with, as
+ * picked, so no later change of its label or category moves it
+ * (`startClassChoice`).
  */
 function startRows(
   transaction: ClassificationTransaction,
@@ -213,17 +183,16 @@ function startRows(
     amount: string,
     label: string,
     reportingClass: ReportingClass,
-    suggest: boolean,
+    approved: boolean,
   ): Row => {
     const option = optionOf(categoryId);
-    const suggests =
-      suggest && suggestsBusinessTax(taxLabels, option?.id ?? null, rowLabel(option, label));
+    const suggests = suggestsBusinessTax(taxLabels, option?.id ?? null, rowLabel(option, label));
     return {
       key: `part-${index}`,
       categoryId: option?.id ?? null,
       amount,
       label,
-      reportingClass: startClassChoice(reportingClass, suggests),
+      reportingClass: startClassChoice(reportingClass, { approved, suggests }),
       amountLeft: false,
     };
   };
@@ -237,7 +206,7 @@ function startRows(
         draft.amount,
         draft.label ?? "",
         draft.reportingClass ?? "standard",
-        true,
+        false,
       ),
     );
   } else if (parts.length <= 1) {
@@ -249,7 +218,7 @@ function startRows(
         formatAmountInput(amountMinor, currency),
         only?.label ?? "",
         only?.reportingClass ?? "standard",
-        only !== undefined && !only.approved,
+        only?.approved ?? false,
       ),
     ];
   } else {
@@ -260,7 +229,7 @@ function startRows(
         formatAmountInput(part.amountMinor, currency),
         part.label ?? "",
         part.reportingClass,
-        !part.approved,
+        part.approved,
       ),
     );
   }
@@ -395,7 +364,7 @@ export function SplitEditor({
             categoryId: null,
             amount,
             label: "",
-            reportingClass: startClassChoice("standard", false),
+            reportingClass: startClassChoice("standard", { approved: false, suggests: false }),
             amountLeft: false,
           },
         ],
@@ -512,6 +481,7 @@ export function SplitEditor({
                       type="text"
                       inputMode="decimal"
                       autoComplete="off"
+                      maxLength={AMOUNT_INPUT_MAX_LENGTH}
                       value={row.amount}
                       onChange={(event) => {
                         const amount = event.target.value;

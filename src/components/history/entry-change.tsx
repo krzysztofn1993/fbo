@@ -9,6 +9,7 @@ import type { ReactNode } from "react";
 import { Amount } from "@/components/amount";
 import { reportingClassNames } from "@/i18n/pl";
 import type { HistoryDetails, HistoryEntryKind, PartSnapshot } from "@/lib/history/entries";
+import { onePartChangeView } from "@/lib/history/part-change-view";
 import type { CategoryId } from "@/lib/ids";
 
 /** The current "Root / Subcategory" name of every category, by ID (`historyCategoryPaths`). */
@@ -63,6 +64,11 @@ function PartText({
   );
 }
 
+/** Said in place of the amounts of a transaction that is gone. */
+function AmountsUnknown() {
+  return <span className="text-sm text-muted-foreground">Bez kwot: transakcja usunięta.</span>;
+}
+
 /** Several parts, one per line, with their amounts. */
 function PartList({
   title,
@@ -93,11 +99,28 @@ function PartList({
   );
 }
 
+/** One list of parts, titled "Części", and why it has no amounts when the transaction is gone. */
+function PartsWithAmounts({
+  parts,
+  context,
+}: {
+  parts: readonly PartSnapshot[];
+  context: ChangeContext;
+}) {
+  return (
+    <div className="flex flex-col gap-2">
+      <PartList title="Części" parts={parts} context={context} markSuggestion={false} />
+      {context.currency === null && <AmountsUnknown />}
+    </div>
+  );
+}
+
 /**
  * The parts before and after a decision about the classification. An
  * assignment shows the parts after it only; one part before and one after read
- * "before → after", with the amounts only when they differ; any other case
- * lists the parts before and after with their amounts.
+ * "before → after", with the amounts only when they differ (`onePartChangeView`,
+ * which also covers a transaction that is gone); any other case lists the
+ * parts before and after with their amounts, or says why there are none.
  */
 function ClassificationChange({
   details,
@@ -111,16 +134,29 @@ function ClassificationChange({
     return after.length === 1 ? (
       <PartText part={after[0]} context={context} showAmount={false} markSuggestion={false} />
     ) : (
-      <PartList title="Części" parts={after} context={context} markSuggestion={false} />
+      <PartsWithAmounts parts={after} context={context} />
     );
   }
   if (before.length === 1 && after.length === 1) {
-    const showAmount = before[0].amountMinor !== after[0].amountMinor;
+    const view = onePartChangeView(before[0], after[0], context.currency !== null);
+    const showAmount = view.amounts === "shown";
     return (
       <span className="fbo-label">
-        <PartText part={before[0]} context={context} showAmount={showAmount} markSuggestion />
-        {" → "}
-        <PartText part={after[0]} context={context} showAmount={showAmount} markSuggestion={false} />
+        {view.showBefore && (
+          <>
+            <PartText part={before[0]} context={context} showAmount={showAmount} markSuggestion />
+            {" → "}
+          </>
+        )}
+        <PartText
+          part={after[0]}
+          context={context}
+          showAmount={showAmount}
+          markSuggestion={false}
+        />
+        {view.amounts === "noted" && (
+          <span className="text-muted-foreground"> · zmieniono kwotę</span>
+        )}
       </span>
     );
   }
@@ -128,6 +164,7 @@ function ClassificationChange({
     <div className="flex flex-col gap-2">
       <PartList title="Przed" parts={before} context={context} markSuggestion />
       <PartList title="Po" parts={after} context={context} markSuggestion={false} />
+      {context.currency === null && <AmountsUnknown />}
     </div>
   );
 }
@@ -148,7 +185,7 @@ function WithdrawnApproval({
   return before.length === 1 ? (
     <PartText part={before[0]} context={context} showAmount markSuggestion={false} />
   ) : (
-    <PartList title="Części" parts={before} context={context} markSuggestion={false} />
+    <PartsWithAmounts parts={before} context={context} />
   );
 }
 

@@ -85,11 +85,12 @@ function insertedId(): TransactionId {
   return transactionId;
 }
 
-/** One part on the whole amount, written without a history entry. */
+/** One part, on the whole amount unless given, written without a history entry. */
 async function addPart(
   subcategory: string,
   approved: boolean,
   label: string | null,
+  amountMinor: bigint = AMOUNT_MINOR,
 ): Promise<void> {
   const db = database();
   const [category] = await db
@@ -99,7 +100,7 @@ async function addPart(
   await db.insert(transactionParts).values({
     transactionId: insertedId(),
     categoryId: category.id,
-    amountMinor: AMOUNT_MINOR,
+    amountMinor,
     label,
     approved,
   });
@@ -589,4 +590,98 @@ test("a withdrawal from a tab that shows an older state is refused", async ({ pa
   await openHistoryFromDetails(second);
   await expectEntries(second, [["Cofnięto zatwierdzenie", `${category} ${AMOUNT}`]]);
   await second.close();
+});
+
+test("a withdrawal sent after signing out leads to the sign-in page and changes nothing", async ({
+  page,
+}) => {
+  await addApprovedPart("Podkategoria 1");
+  await signIn(page);
+  // A second tab of the same browser shows the approved transaction.
+  const second = await page.context().newPage();
+  await second.goto(`/transactions/${insertedId()}`);
+  await expect(withdrawButton(second)).toBeVisible();
+
+  // The first tab signs out, which ends the session of the whole browser.
+  await page.getByRole("button", { name: "Wyloguj" }).click();
+  await expect(page).toHaveURL("/login");
+
+  // The second tab still shows the button and sends it without a session.
+  await withdrawButton(second).click();
+  await expect(second).toHaveURL("/login");
+  await expect(second.getByRole("heading", { level: 1, name: "Logowanie" })).toBeVisible();
+  await expect(second.getByText("Coś poszło nie tak")).toHaveCount(0);
+
+  // The part is still approved.
+  const parts = await database()
+    .select({ approved: transactionParts.approved })
+    .from(transactionParts)
+    .where(eq(transactionParts.transactionId, insertedId()));
+  expect(parts).toEqual([{ approved: true }]);
+  await second.close();
+});
+
+test("a withdrawn approval of a split keeps its parts and one approval brings it back", async ({
+  page,
+}) => {
+  const first = "Kategoria B / Podkategoria 1";
+  const second = "Kategoria B / Podkategoria 2";
+  const firstAmount = `-200,00${NBSP}zł`;
+  const secondAmount = `-46,80${NBSP}zł`;
+  await addPart("Podkategoria 1", true, null, -20000n);
+  await addPart("Podkategoria 2", true, null, AMOUNT_MINOR + 20000n);
+  await signIn(page);
+  await page.goto(OVERVIEW_URL);
+  await expectOverview(page, AFTER_APPROVAL);
+
+  const details = `/transactions/${insertedId()}`;
+  await page.goto(details);
+  await expect(field(page, "Stan")).toHaveText("Zatwierdzona");
+  await expect(partsCard(page).getByRole("button", { name: "Zmień podział" })).toBeVisible();
+  await withdrawButton(page).click();
+
+  await expect(partsCard(page).getByRole("status")).toHaveText(WITHDRAWN_MESSAGE);
+  await expect(field(page, "Stan")).toHaveText("Do przeglądu");
+  await expect(withdrawButton(page)).toHaveCount(0);
+  // Both parts stay, in their order, only their approval goes.
+  await expect(partRows(page)).toHaveCount(2);
+  await expect(partRows(page).nth(0).getByRole("cell")).toHaveText([
+    first,
+    firstAmount,
+    "—",
+    "Zwykła",
+    "nie",
+  ]);
+  await expect(partRows(page).nth(1).getByRole("cell")).toHaveText([
+    second,
+    secondAmount,
+    "—",
+    "Zwykła",
+    "nie",
+  ]);
+  await expect(approveButton(page)).toBeVisible();
+  await expect(partsCard(page).getByRole("button", { name: "Zmień podział" })).toBeVisible();
+
+  await page.goto(OVERVIEW_URL);
+  await expectOverview(page, TO_REVIEW);
+
+  await page.goto(details);
+  await openHistoryFromDetails(page);
+  await expect(page.getByText("Liczba wpisów: 1", { exact: true })).toBeVisible();
+  const withdrawn = historyRows(page).first().getByRole("cell");
+  await expect(withdrawn.nth(1)).toHaveText("Cofnięto zatwierdzenie");
+  await expect(withdrawn.nth(3).getByRole("listitem")).toHaveText([
+    `${first} ${firstAmount}`,
+    `${second} ${secondAmount}`,
+  ]);
+
+  await page.goto(details);
+  await approveButton(page).click();
+  await expect(partsCard(page).getByRole("status")).toHaveText(SAVED_MESSAGE);
+  await expect(field(page, "Stan")).toHaveText("Zatwierdzona");
+  await expect(partRows(page)).toHaveCount(2);
+  await expect(withdrawButton(page)).toBeVisible();
+
+  await page.goto(OVERVIEW_URL);
+  await expectOverview(page, AFTER_APPROVAL);
 });

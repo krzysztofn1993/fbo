@@ -10,8 +10,9 @@
 // batches, since PostgreSQL takes at most 65 535 parameters per statement.
 // The history of decisions starts with the migration: its entry, with the
 // counts of the accounts, categories and transactions moved, is the last
-// insert. Its table is locked and checked with the others, so a second run is
-// refused because of the data, never because of the entry alone.
+// insert of the same transaction, so it never exists without the data. Its
+// table is locked and checked with the others, so a non-empty history alone
+// also refuses a second run.
 //
 // Loaded by the `legacy:migrate` script under plain `node`, so it imports only
 // packages and relative `.ts` paths and uses only erasable syntax.

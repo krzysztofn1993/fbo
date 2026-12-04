@@ -9,6 +9,7 @@ import {
   NoHistoryEntries,
   NoMatchingHistoryEntries,
   NoTransactionHistory,
+  UnknownTransactionHistory,
 } from "@/components/history/history-list";
 import { verifySession } from "@/lib/auth/dal";
 import { listCategoryTree } from "@/lib/catalog/queries";
@@ -83,6 +84,8 @@ async function HistoryEntries({ searchParams }: { searchParams: SearchParams }) 
       <HistoryFiltersView filters={filters} transaction={transaction} />
       {list.total > 0 ? (
         <HistoryList {...list} filters={filters} categoryPaths={historyCategoryPaths(tree)} />
+      ) : transaction?.status === "unknown" ? (
+        <UnknownTransactionHistory />
       ) : onlyTransactionFilter(filters) ? (
         <NoTransactionHistory />
       ) : (

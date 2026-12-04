@@ -4,7 +4,9 @@ import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import pg from "pg";
 
-import { accounts, transactions } from "../src/lib/db/schema.ts";
+import { accounts, categories, historyEntries, transactions } from "../src/lib/db/schema.ts";
+import type { PartSnapshot } from "../src/lib/history/entries.ts";
+import { historyEntryValues } from "../src/lib/history/write.ts";
 import type { TransactionId } from "../src/lib/ids.ts";
 import { password, username } from "./fixtures/test-account";
 import { e2eDatabaseUrl } from "./global-setup";
@@ -28,6 +30,8 @@ const AMOUNT_MINOR = -13579n;
 const AMOUNT = "-135,79\u00a0zł";
 
 const FIRST_CATEGORY = "Kategoria B / Podkategoria 1";
+/** A valid UUIDv7 that no transaction and no history entry has. */
+const NEVER_EXISTED = "019a1b2c-3d4e-7f00-8a00-0000000000d9";
 const SECOND_CATEGORY = "Kategoria B / Podkategoria 2";
 
 const SAVED_MESSAGE = "Klasyfikacja została zatwierdzona.";
@@ -261,6 +265,31 @@ test("the decisions about a transaction are recorded in its history", async ({ p
     await expect(own).toHaveCount(2);
   });
 
+  await test.step("on a phone the links to the transaction are touch targets", async () => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(historyUrl(`transaction=${insertedId()}`));
+    // On a phone the entries are cards; the table is hidden.
+    const cardLinks = page
+      .getByRole("list", { name: "Wpisy historii" })
+      .getByRole("link", { name: BOOKING_DATE, exact: true });
+    await expect(cardLinks).toHaveCount(2);
+    for (const link of [filteredTransactionLink(page), cardLinks.first()]) {
+      await link.scrollIntoViewIfNeeded();
+      // A tap 21 px above or below the middle of the text still lands on the link.
+      const hits = await link.evaluate((element) => {
+        const box = element.getBoundingClientRect();
+        const x = box.left + box.width / 2;
+        const middle = box.top + box.height / 2;
+        return [-21, 21].map(
+          (offset) => document.elementFromPoint(x, middle + offset)?.closest("a") === element,
+        );
+      });
+      expect(hits).toEqual([true, true]);
+    }
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.goto(historyUrl(""));
+  });
+
   await test.step("the transaction of an entry leads to its details", async () => {
     await historyRows(page)
       .getByRole("link", { name: BOOKING_DATE, exact: true })
@@ -269,5 +298,62 @@ test("the decisions about a transaction are recorded in its history", async ({ p
     await expect(page).toHaveURL(`/transactions/${insertedId()}`);
     await expect(field(page, "Stan")).toHaveText("Zatwierdzona");
     await expect(partsCard(page).getByText(SECOND_CATEGORY).first()).toBeVisible();
+  });
+});
+
+// A transaction that is gone. Its entries stay and show without amounts, as
+// the currency comes from the transaction; an ID without a transaction or an
+// entry is not taken for a deleted transaction.
+
+test("the history tells a deleted transaction from one that never existed", async ({ page }) => {
+  const id = insertedId();
+  const [category] = await database()
+    .select({ id: categories.id })
+    .from(categories)
+    .where(eq(categories.name, "Podkategoria 1"));
+  const historyPart = (amountMinor: bigint): PartSnapshot => ({
+    categoryId: category.id,
+    amountMinor,
+    label: null,
+    reportingClass: "standard",
+    approved: true,
+  });
+  // Only the amount of the part changed, written as appendHistoryEntry would.
+  await database()
+    .insert(historyEntries)
+    .values(
+      historyEntryValues({
+        kind: "classification_changed",
+        source: "manual",
+        transactionId: id,
+        details: {
+          before: [historyPart(AMOUNT_MINOR - 100n)],
+          after: [historyPart(AMOUNT_MINOR)],
+        },
+      }),
+    );
+  await database().delete(transactions).where(eq(transactions.id, id));
+  transactionId = undefined;
+
+  await signIn(page);
+
+  await test.step("a deleted transaction keeps its entries, its changed amount noted", async () => {
+    await page.goto(historyUrl(`transaction=${id}`));
+    await expect(page.getByText("Transakcja usunięta", { exact: true }).first()).toBeVisible();
+    await expect(historyRows(page)).toHaveCount(1);
+    const cells = historyRows(page).first().getByRole("cell");
+    await expect(cells.nth(1)).toHaveText("Zmieniono klasyfikację");
+    await expect(cells.nth(2)).toHaveText("Transakcja usunięta");
+    // Not "A → A": the part once, and that its amount changed.
+    await expect(cells.nth(3)).toHaveText(`${FIRST_CATEGORY} · zmieniono kwotę`);
+  });
+
+  await test.step("an ID of no transaction and no entry is unknown", async () => {
+    await page.goto(historyUrl(`transaction=${NEVER_EXISTED}`));
+    // Named so in the filter and in the empty state, which is not a heading.
+    await expect(page.getByText("Nie ma takiej transakcji", { exact: true })).toHaveCount(2);
+    await expect(page.getByText("Sprawdź adres albo pokaż całą historię.")).toBeVisible();
+    await expect(page.getByText("Transakcja usunięta", { exact: true })).toHaveCount(0);
+    await expect(page.getByText("Ta transakcja nie ma jeszcze wpisów w historii")).toHaveCount(0);
   });
 });

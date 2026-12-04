@@ -1,8 +1,9 @@
 // Made-up entries of the history of decisions for the kitchen sink: every kind
 // of entry, one part and two, a label, the business tax class, an amount that
 // changed, a suggestion approved, an approval withdrawn (of one part and of a
-// split), a category deleted since, a transaction deleted since and the data
-// migration about no transaction. Then the current
+// split), a split saved, a category deleted since, a transaction deleted since (also with
+// only its amount changed, and with a split), an entry this version cannot
+// read and the data migration about no transaction. Then the current
 // names of the categories they point at, and the transaction of a
 // transaction filter.
 
@@ -116,6 +117,28 @@ export const sampleHistoryItems: HistoryListItem[] = [
     transaction: sampleHistoryTransaction,
   },
   {
+    id: entryId(13),
+    recordedAt: new Date("2026-01-17T12:10:00Z"),
+    kind: "split_saved",
+    source: "manual",
+    // One part to review split into two approved ones, one with the business tax class.
+    details: {
+      before: [part(CATEGORY_A, -10000n, { approved: false })],
+      after: [
+        part(CATEGORY_A, -7000n),
+        part(LABELED, -3000n, { label: "etykieta 4", reportingClass: "business_tax" }),
+      ],
+    },
+    transactionId: transactionId(8),
+    transaction: {
+      id: transactionId(8),
+      bookingDate: "2026-01-16",
+      amountMinor: -10000n,
+      accountName: "bank 1",
+      currency: "PLN",
+    },
+  },
+  {
     id: entryId(3),
     recordedAt: new Date("2026-01-16T22:45:00Z"),
     kind: "classification_changed",
@@ -185,6 +208,39 @@ export const sampleHistoryItems: HistoryListItem[] = [
     transactionId: transactionId(5),
     // Deleted since, for example as a duplicate.
     transaction: null,
+  },
+  {
+    id: entryId(10),
+    recordedAt: new Date("2026-01-12T16:30:00Z"),
+    kind: "classification_changed",
+    source: "manual",
+    // Only the amount changed; the transaction is gone, so it cannot be shown.
+    details: {
+      before: [part(CATEGORY_A, -4000n)],
+      after: [part(CATEGORY_A, -3500n)],
+    },
+    transactionId: transactionId(7),
+    transaction: null,
+  },
+  {
+    id: entryId(11),
+    recordedAt: new Date("2026-01-12T16:20:00Z"),
+    kind: "classification_changed",
+    source: "manual",
+    details: {
+      before: [part(CATEGORY_A, -4000n)],
+      after: [part(CATEGORY_A, -2500n), part(SUBCATEGORY_2, -1500n)],
+    },
+    transactionId: transactionId(7),
+    transaction: null,
+  },
+  {
+    // Written by a newer version, for example, and read after a rollback.
+    id: entryId(12),
+    recordedAt: new Date("2026-01-08T12:00:00Z"),
+    kind: null,
+    transactionId: sampleHistoryTransaction.id,
+    transaction: sampleHistoryTransaction,
   },
   {
     id: entryId(7),

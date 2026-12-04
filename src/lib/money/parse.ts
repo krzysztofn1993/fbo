@@ -18,6 +18,14 @@ export type ParsedAmountInput =
   | { ok: false; reason: AmountInputProblem };
 
 /**
+ * The longest text read as an amount, ends included. Longer than any amount a
+ * transaction can have (at most 19 digits in a PostgreSQL bigint, with their
+ * group separators and decimal places), so the parser never turns an
+ * arbitrarily long run of digits into a `bigint`.
+ */
+export const AMOUNT_INPUT_MAX_LENGTH = 40;
+
+/**
  * Digits, optionally in groups of three after the first group of one to three
  * separated by a space, a no-break space (U+00A0) or a narrow no-break space
  * (U+202F); then optionally one decimal separator, a comma or a dot, followed
@@ -33,12 +41,16 @@ const GROUP_SEPARATORS = /[   ]/g;
  * PLN → 7050n and "1 234,56" PLN → 123456n. The ends are trimmed. A comma or a
  * dot separates the decimal places, never both; spaces group the digits of the
  * whole part by three. `amount-missing` for an empty text, `amount-invalid` for
- * anything else that is not such an amount ("-5", "1e3", "1.234,56", ",50"),
+ * anything else that is not such an amount ("-5", "1e3", "1.234,56", ",50")
+ * and for a text longer than `AMOUNT_INPUT_MAX_LENGTH`, checked first,
  * `amount-too-precise` for more decimal places than the currency has (any
  * decimal places for a currency without them). Zero is an amount here; whether
  * a part may be zero is the rule of the split.
  */
 export function parseAmountInput(text: string, currency: string): ParsedAmountInput {
+  if (text.length > AMOUNT_INPUT_MAX_LENGTH) {
+    return { ok: false, reason: "amount-invalid" };
+  }
   const trimmed = text.trim();
   if (trimmed === "") {
     return { ok: false, reason: "amount-missing" };

@@ -20,7 +20,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { historyEntryKindNames } from "@/i18n/pl";
 import { historyEntryKind } from "@/lib/db/schema";
 import { type HistoryFilters, historyHref } from "@/lib/history/filters";
-import type { HistoryTransaction } from "@/lib/history/queries";
+import type { HistoryTransactionLookup } from "@/lib/history/queries";
 import { transactionDetailsHref } from "@/lib/transactions/filters";
 
 // Two columns on a phone (the kind takes a whole row); from `sm` as many as fit at 12rem each.
@@ -44,29 +44,41 @@ function Field({
   );
 }
 
+/** What the history knows of a transaction it is narrowed to, but cannot show. */
+const missingTransactionText = {
+  deleted: "Transakcja usunięta",
+  unknown: "Nie ma takiej transakcji",
+} as const;
+
 /**
  * Which transaction the history is narrowed to: its booking date as the link
- * to its details, its account and amount, or "Transakcja usunięta" when it is
- * gone; and "Pokaż całą historię", which drops every filter.
+ * to its details, its account and amount, or what the history knows of it
+ * when it cannot be shown (deleted, or unknown); and "Pokaż całą historię",
+ * which drops every filter.
  */
-function TransactionFilter({ transaction }: { transaction: HistoryTransaction | null }) {
+function TransactionFilter({ lookup }: { lookup: HistoryTransactionLookup }) {
   return (
     <Card className="px-4 py-4">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <p className="fbo-label">
-          {transaction === null ? (
-            <span className="text-muted-foreground">Transakcja usunięta</span>
-          ) : (
+          {lookup.status === "found" ? (
             <>
+              {/* A band 44 px high on a phone (40 px from md) around the text is the
+                  touch target, as the buttons are, without spacing out the line. */}
               <Link
-                href={transactionDetailsHref(transaction.id, {})}
-                className="font-medium text-foreground underline-offset-4 hover:text-primary hover:underline"
+                href={transactionDetailsHref(lookup.transaction.id, {})}
+                className="relative inline-block font-medium text-foreground underline-offset-4 hover:text-primary hover:underline after:absolute after:inset-x-0 after:top-1/2 after:h-11 after:-translate-y-1/2 md:after:h-10"
               >
-                Transakcja z <DateText value={transaction.bookingDate} />
+                Transakcja z <DateText value={lookup.transaction.bookingDate} />
               </Link>
-              <span className="text-muted-foreground"> · {transaction.accountName} · </span>
-              <Amount amountMinor={transaction.amountMinor} currency={transaction.currency} />
+              <span className="text-muted-foreground"> · {lookup.transaction.accountName} · </span>
+              <Amount
+                amountMinor={lookup.transaction.amountMinor}
+                currency={lookup.transaction.currency}
+              />
             </>
+          ) : (
+            <span className="text-muted-foreground">{missingTransactionText[lookup.status]}</span>
           )}
         </p>
         <Button variant="outline" asChild>
@@ -123,19 +135,20 @@ function FilterFields({ filters }: { filters: HistoryFilters }) {
 
 /**
  * The filters above the history. `transaction` is the transaction of the
- * transaction filter (null when it is gone), left out without that filter.
+ * transaction filter as `getHistoryTransaction` found it, left out without
+ * that filter.
  */
 export function HistoryFiltersView({
   filters,
   transaction,
 }: {
   filters: HistoryFilters;
-  transaction?: HistoryTransaction | null;
+  transaction?: HistoryTransactionLookup;
 }) {
   return (
     <div className="flex flex-col gap-4">
       {filters.transactionId !== undefined && (
-        <TransactionFilter transaction={transaction ?? null} />
+        <TransactionFilter lookup={transaction ?? { status: "unknown" }} />
       )}
       <FilterFields filters={filters} />
     </div>

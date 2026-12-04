@@ -114,6 +114,23 @@ for (const [name, viewport] of [
       await expect(page).toHaveScreenshot(`transaction-details-${name}.png`, { fullPage: true });
     });
 
+    // Opened on a split of the E2E data and closed unsaved, so the data stays.
+    test("the split editor on the transaction details", async ({ page }) => {
+      await signIn(page);
+      await page.goto("/transactions?q=Zakupy+podzielone");
+      await page.getByRole("link", { name: "Zakupy podzielone", exact: true }).click();
+      await settled(page, "Transakcja", "Transakcje");
+      const parts = page.getByRole("region", { name: "Części" });
+      await parts.getByRole("button", { name: "Zmień podział", exact: true }).click();
+      await expect(parts.getByRole("group", { name: "Część 2" })).toBeVisible();
+      await expect(parts.getByText("Podzielono całą kwotę.", { exact: true })).toBeVisible();
+      // Away from the fields, which show a hover state.
+      await page.mouse.move(0, 0);
+      await expect(page).toHaveScreenshot(`transaction-split-editor-${name}.png`, {
+        fullPage: true,
+      });
+    });
+
     test("the 404 of a transaction that does not exist", async ({ page }) => {
       await signIn(page);
       await page.goto("/transactions/abc");

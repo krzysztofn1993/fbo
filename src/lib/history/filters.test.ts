@@ -57,6 +57,7 @@ describe("parseHistoryFilters", () => {
       "classification_approved",
       "legacy_data_migrated",
       "approval_withdrawn",
+      "split_saved",
     ] as const) {
       expect(parseHistoryFilters({ kind })).toEqual({ kind });
     }

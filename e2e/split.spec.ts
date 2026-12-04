@@ -710,3 +710,47 @@ test("an inflow in an expense category gets the refund warning and is saved", as
     "tak",
   ]);
 });
+
+test("the tax class suggestion never changes the class of an approved part", async ({ page }) => {
+  // "VAT" has the business tax class in the labeled category on one
+  // transaction, and was approved with the standard class on another.
+  const taxed = await addTransaction(-5000n);
+  await addApprovedParts(taxed, [
+    {
+      category: LABELED_CATEGORY,
+      amountMinor: -5000n,
+      label: "VAT",
+      reportingClass: "business_tax",
+    },
+  ]);
+  const id = await addTransaction(-8000n);
+  await addApprovedParts(id, [{ category: LABELED_CATEGORY, amountMinor: -8000n, label: "VAT" }]);
+  await signIn(page);
+  await page.goto(`/transactions/${id}`);
+
+  // In the quick form: the label typed again and the category chosen again.
+  await partsCard(page).getByRole("button", { name: "Zmień kategorię", exact: true }).click();
+  await expect(classField(partsCard(page))).toHaveValue("standard");
+  await labelField(partsCard(page)).fill("VA");
+  await labelField(partsCard(page)).fill("VAT");
+  await chooseCategory(page, partsCard(page), LABELED_CATEGORY);
+  await expect(classField(partsCard(page))).toHaveValue("standard");
+
+  // In the split editor, the same for the approved part.
+  await openEditor(page, "Podziel");
+  await expect(labelField(part(page, 1))).toHaveValue("VAT");
+  await expect(classField(part(page, 1))).toHaveValue("standard");
+  await labelField(part(page, 1)).fill("VA");
+  await labelField(part(page, 1)).fill("VAT");
+  await chooseCategory(page, part(page, 1), LABELED_CATEGORY);
+  await expect(classField(part(page, 1))).toHaveValue("standard");
+
+  // A new part still takes the suggestion, and gives it back with the label.
+  await editor(page).getByRole("button", { name: "Dodaj część", exact: true }).click();
+  await chooseCategory(page, part(page, 2), LABELED_CATEGORY);
+  await expect(classField(part(page, 2))).toHaveValue("standard");
+  await labelField(part(page, 2)).fill("vat");
+  await expect(classField(part(page, 2))).toHaveValue("business_tax");
+  await labelField(part(page, 2)).fill("vat 2");
+  await expect(classField(part(page, 2))).toHaveValue("standard");
+});

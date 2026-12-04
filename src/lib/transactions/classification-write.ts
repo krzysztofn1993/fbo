@@ -370,17 +370,22 @@ export async function approveParts(
       return failure(problem);
     }
 
-    // Only a transaction that needs review gets here, so some part is not
-    // approved yet and the approval always changes something.
+    // The kind comes from the parts, as in `approveCategory`: today only a
+    // transaction that needs review gets here, so it is always an approval,
+    // but should the rule let approved parts through, nothing is written.
     const before = rows.map((row) => row.snapshot);
     const after = before.map((part) => ({ ...part, approved: true }));
+    const kind = classificationEntryKind(before, after);
+    if (kind === null) {
+      return { ok: true, changed: false };
+    }
     await tx
       .update(transactionParts)
       .set({ approved: true, updatedAt: sql`now()` })
       .where(eq(transactionParts.transactionId, input.transactionId));
     await touchTransaction(tx, input.transactionId);
     await appendHistoryEntry(tx, {
-      kind: "classification_approved",
+      kind,
       source: "manual",
       transactionId: input.transactionId,
       details: { before, after },

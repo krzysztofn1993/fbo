@@ -1,11 +1,15 @@
-// Formats a calendar date for display, in the Polish order DD.MM.YYYY.
+// Formats a calendar date, and a moment as its day and time in Poland, for
+// display in the Polish order: DD.MM.YYYY and DD.MM.YYYY HH:mm.
 //
 // Dates stay ISO 8601 (`YYYY-MM-DD`, as PostgreSQL returns a `date` in string
 // mode) wherever they are values: URLs, query parameters, form values,
 // `datetime` attributes and CSV. Only text shown to the user goes through
-// here. The date is rearranged as text, never parsed into a `Date`, so no time
-// zone can move it to another day. Imports nothing, so plain `node` scripts
-// and tests can load it.
+// here. A calendar date is rearranged as text, never parsed into a `Date`, so
+// no time zone can move it to another day; a moment is read in
+// `APP_TIME_ZONE`, whatever the time zone of the server. Imports only a
+// relative `.ts` path, so plain `node` scripts and tests can load it.
+
+import { APP_TIME_ZONE } from "./time-zone.ts";
 
 const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
 
@@ -17,4 +21,30 @@ export function formatDate(isoDate: string): string {
   }
   const [, year, month, day] = match;
   return `${day}.${month}.${year}`;
+}
+
+// The parts are put together below, so the locale only has to give digits;
+// `h23` makes midnight "00", never "24".
+const polishDateTime = new Intl.DateTimeFormat("en-GB", {
+  timeZone: APP_TIME_ZONE,
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+  hour: "2-digit",
+  minute: "2-digit",
+  hourCycle: "h23",
+});
+
+/**
+ * `2026-07-05T22:30:00Z` → "06.07.2026 00:30", the day and time in Poland on
+ * a 24-hour clock. Throws on an invalid date.
+ */
+export function formatDateTime(instant: Date): string {
+  if (Number.isNaN(instant.getTime())) {
+    throw new Error("formatDateTime: expected a valid date");
+  }
+  const parts = polishDateTime.formatToParts(instant);
+  const part = (type: Intl.DateTimeFormatPartTypes) =>
+    parts.find((each) => each.type === type)?.value ?? "";
+  return `${part("day")}.${part("month")}.${part("year").padStart(4, "0")} ${part("hour")}:${part("minute")}`;
 }

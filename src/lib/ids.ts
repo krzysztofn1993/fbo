@@ -21,6 +21,13 @@ export type TransactionId = z.infer<typeof TransactionIdSchema>;
 export const TransactionPartIdSchema = z.uuid({ version: "v7" }).brand<"TransactionPartId">();
 export type TransactionPartId = z.infer<typeof TransactionPartIdSchema>;
 
+export const HistoryEntryIdSchema = z.uuid({ version: "v7" }).brand<"HistoryEntryId">();
+export type HistoryEntryId = z.infer<typeof HistoryEntryIdSchema>;
+
+/** Groups the history entries of one decision about several transactions. */
+export const HistoryBatchIdSchema = z.uuid({ version: "v7" }).brand<"HistoryBatchId">();
+export type HistoryBatchId = z.infer<typeof HistoryBatchIdSchema>;
+
 // The old columns are of type `uuid`, which accepts any 8-4-4-4-12 hex value
 // regardless of version or variant, so old IDs are checked for that form only.
 

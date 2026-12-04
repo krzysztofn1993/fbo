@@ -5,6 +5,8 @@ import {
   AccountIdSchema,
   type CategoryId,
   CategoryIdSchema,
+  HistoryBatchIdSchema,
+  HistoryEntryIdSchema,
   type LegacyAccountId,
   LegacyAccountIdSchema,
   LegacyBankConnectionIdSchema,
@@ -31,6 +33,8 @@ const NEW_ID_SCHEMAS = {
   CategoryIdSchema,
   TransactionIdSchema,
   TransactionPartIdSchema,
+  HistoryEntryIdSchema,
+  HistoryBatchIdSchema,
 };
 
 const LEGACY_ID_SCHEMAS = {

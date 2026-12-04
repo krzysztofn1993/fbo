@@ -3,8 +3,8 @@
 // The approval of a transaction's classification as Server Actions, for the
 // form of the details page: the session first, the database, the form parsed,
 // the write of `classification-write.ts`, a Polish message, and after a write
-// every page refreshed. They never navigate, so the address of the details,
-// with the filters of the list it came from, stays.
+// that changed something every page refreshed. They never navigate, so the
+// address of the details, with the filters of the list it came from, stays.
 //
 // The ID of the transaction is bound by the form (`action.bind(null, id)`);
 // like every other argument it comes from the browser and is parsed here.
@@ -29,6 +29,7 @@ import {
   type ApprovalActionState,
   approvalErrorState,
   approvalSavedState,
+  approvalUnchangedState,
 } from "@/lib/transactions/approval-action-state";
 import {
   type ApprovalResult,
@@ -79,7 +80,9 @@ function refreshPages(): void {
 /**
  * Puts the whole amount of a transaction with at most one part in the chosen
  * category and approves it. Fields: `version`, `categoryId`, `label` (needed
- * for a labeled category). An error sends the typed label back.
+ * for a labeled category). An error sends the typed label back. Approving the
+ * category and label the transaction already has changes nothing, so it
+ * answers "no change" and refreshes no page.
  */
 export async function approveCategoryAction(
   transactionId: string,
@@ -118,6 +121,9 @@ export async function approveCategoryAction(
   }
   if (!result.ok) {
     return approvalErrorState("approve-category", result.reason, label);
+  }
+  if (!result.changed) {
+    return approvalUnchangedState();
   }
   refreshPages();
   return approvalSavedState();

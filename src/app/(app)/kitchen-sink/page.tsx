@@ -49,7 +49,11 @@ import type { HistoryFilters } from "@/lib/history/filters";
 import type { HistoryTransaction } from "@/lib/history/queries";
 import { AccountIdSchema, CategoryIdSchema, TransactionIdSchema } from "@/lib/ids";
 import { emptyMonthTotals, type MonthTotals } from "@/lib/reporting/month-totals";
-import { approvalErrorState, approvalSavedState } from "@/lib/transactions/approval-action-state";
+import {
+  approvalErrorState,
+  approvalSavedState,
+  withdrawalSavedState,
+} from "@/lib/transactions/approval-action-state";
 import type { TransactionFilters } from "@/lib/transactions/filters";
 import type { TransactionListItem } from "@/lib/transactions/queries";
 
@@ -61,6 +65,7 @@ import {
 } from "./history-samples";
 import {
   sampleApprovalOptions,
+  sampleApprovedSplitClassification,
   sampleApprovedTransactionDetails,
   sampleBareTransactionDetails,
   sampleLabeledClassification,
@@ -69,6 +74,7 @@ import {
   sampleNeedsReviewClassification,
   sampleTransactionDetails,
   sampleUnapprovableSplitClassification,
+  sampleUnwithdrawableClassification,
 } from "./transaction-details-samples";
 
 export const metadata: Metadata = { title: "Stany komponentów — FBO" };
@@ -559,6 +565,47 @@ export default function KitchenSinkPage() {
         <ClassificationSample
           transaction={sampleUnapprovableSplitClassification}
           options={sampleApprovalOptions}
+        />
+      </Section>
+
+      <Section title="Cofanie zatwierdzenia — zatwierdzony podział">
+        <ClassificationSample
+          transaction={sampleApprovedSplitClassification}
+          options={sampleApprovalOptions}
+        />
+      </Section>
+
+      <Section title="Cofanie zatwierdzenia — nie można cofnąć">
+        <ClassificationSample
+          transaction={sampleUnwithdrawableClassification}
+          options={sampleApprovalOptions}
+        />
+      </Section>
+
+      <Section title="Cofanie zatwierdzenia — transakcja zmieniła się w międzyczasie">
+        <ClassificationSample
+          transaction={sampleApprovedTransactionDetails}
+          options={sampleApprovalOptions}
+          kind="withdraw-approval"
+          state={approvalErrorState("withdraw-approval", "stale")}
+        />
+      </Section>
+
+      <Section title="Cofanie zatwierdzenia — cofnięto">
+        <ClassificationSample
+          transaction={sampleNeedsReviewClassification}
+          options={sampleApprovalOptions}
+          kind="withdraw-approval"
+          state={withdrawalSavedState()}
+        />
+      </Section>
+
+      <Section title="Cofanie zatwierdzenia — wysyłanie">
+        <ClassificationSample
+          transaction={sampleApprovedTransactionDetails}
+          options={sampleApprovalOptions}
+          kind="withdraw-approval"
+          pending
         />
       </Section>
 

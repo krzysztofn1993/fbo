@@ -5,9 +5,10 @@
 // name and raw value), one entered by hand in the old version (a trace with no
 // fields), and one with nothing (no parts, description, operation date or
 // source trace), in another currency. Then the categories their parts can be
-// approved in, and three transactions for the approval form alone: one part
-// waiting for review, one in a labeled category, and a split that does not sum
-// to its amount.
+// approved in, and transactions for the approval form alone: one part waiting
+// for review, one in a labeled category, a split that does not sum to its
+// amount, an approved split, and an approved transaction whose approval cannot
+// be withdrawn.
 
 import type { ClassificationTransaction } from "@/components/transactions/classification-form";
 import {
@@ -330,6 +331,43 @@ export const sampleUnapprovableSplitClassification: ClassificationTransaction = 
       label: null,
       amountMinor: -3000n,
       approved: false,
+    },
+  ],
+};
+
+/** An approved split: its approval can be withdrawn, the split stays. */
+export const sampleApprovedSplitClassification: ClassificationTransaction = {
+  id: transactionId(11),
+  state: "approved",
+  amountMinor: -10000n,
+  version: "1778000000000000",
+  parts: sampleUnapprovableSplitClassification.parts.map((part, index) => ({
+    ...part,
+    amountMinor: index === 0 ? -7000n : -3000n,
+    approved: true,
+  })),
+};
+
+/**
+ * One approved part in a root category that has subcategories (from the old
+ * version): it could not be approved again unchanged, so its approval cannot
+ * be withdrawn; a word on why.
+ */
+export const sampleUnwithdrawableClassification: ClassificationTransaction = {
+  id: transactionId(12),
+  state: "approved",
+  amountMinor: -6400n,
+  version: "1779000000000000",
+  parts: [
+    {
+      categoryId: categoryId(11),
+      categoryType: "standard",
+      categorySelectable: false,
+      categoryName: "Kategoria C",
+      parentCategoryName: null,
+      label: null,
+      amountMinor: -6400n,
+      approved: true,
     },
   ],
 };

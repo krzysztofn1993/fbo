@@ -1,9 +1,12 @@
 "use server";
 
 // The approval of a transaction's classification as Server Actions, for the
-// form of the details page: the session first, the database, the form parsed,
-// the write of `classification-write.ts`, a Polish message, and after a write
-// that changed something every page refreshed. They never navigate, so the
+// form of the details page: approving a category for the whole amount,
+// approving the existing parts as they are, and withdrawing the approval of an
+// approved transaction (its parts kept). Each takes the session first, then
+// the database, the form parsed, the write of `classification-write.ts`, a
+// Polish message, and after a write that changed something every page
+// refreshed. They never navigate, so the
 // address of the details, with the filters of the list it came from, stays.
 //
 // The ID of the transaction is bound by the form (`action.bind(null, id)`);
@@ -30,11 +33,12 @@ import {
   approvalErrorState,
   approvalSavedState,
   approvalUnchangedState,
+  withdrawalSavedState,
 } from "@/lib/transactions/approval-action-state";
 import {
-  type ApprovalResult,
   approveCategory,
   approveParts,
+  withdrawApproval,
 } from "@/lib/transactions/classification-write";
 
 // A missing field, a file in place of a text field, or a malformed value is
@@ -55,22 +59,24 @@ function readApprovalForm(formData: FormData): z.infer<typeof ApprovalFormSchema
 }
 
 /**
- * Runs a write; a failure is logged and given as null. Drizzle puts the
- * parameters of the failed query, the typed label among them, into its
- * message, so only the database error under it is logged.
+ * Runs a write; a failure is logged after the words `failure` and given as
+ * null. Drizzle puts the parameters of the failed query, the typed label among
+ * them, into its message, so only the database error under it is logged.
  */
-async function tryWrite(write: () => Promise<ApprovalResult>): Promise<ApprovalResult | null> {
+async function tryWrite<Result>(
+  write: () => Promise<Result>,
+  failure: string,
+): Promise<Result | null> {
   try {
     return await write();
   } catch (error) {
     unstable_rethrow(error);
-    console.error(
-      "Approving a classification failed:",
-      error instanceof DrizzleQueryError ? error.cause : error,
-    );
+    console.error(failure, error instanceof DrizzleQueryError ? error.cause : error);
     return null;
   }
 }
+
+const APPROVAL_FAILED = "Approving a classification failed:";
 
 /** Every page shows the state or the totals, so all of them are refreshed. */
 function refreshPages(): void {
@@ -108,13 +114,15 @@ export async function approveCategoryAction(
     return approvalErrorState("approve-category", "category-missing", label);
   }
 
-  const result = await tryWrite(() =>
-    approveCategory(db.db, {
-      transactionId: id.data,
-      version,
-      categoryId,
-      label,
-    }),
+  const result = await tryWrite(
+    () =>
+      approveCategory(db.db, {
+        transactionId: id.data,
+        version,
+        categoryId,
+        label,
+      }),
+    APPROVAL_FAILED,
   );
   if (result === null) {
     return approvalErrorState("approve-category", "write-failed", label);
@@ -153,8 +161,9 @@ export async function approvePartsAction(
     return approvalErrorState("approve-parts", "stale");
   }
 
-  const result = await tryWrite(() =>
-    approveParts(db.db, { transactionId: id.data, version }),
+  const result = await tryWrite(
+    () => approveParts(db.db, { transactionId: id.data, version }),
+    APPROVAL_FAILED,
   );
   if (result === null) {
     return approvalErrorState("approve-parts", "write-failed");
@@ -164,4 +173,43 @@ export async function approvePartsAction(
   }
   refreshPages();
   return approvalSavedState();
+}
+
+/**
+ * Withdraws the approval of an approved transaction and keeps its parts, so
+ * it needs review again with its classification as the suggestion. Field:
+ * `version`.
+ */
+export async function withdrawApprovalAction(
+  transactionId: string,
+  _prev: ApprovalActionState,
+  formData: FormData,
+): Promise<ApprovalActionState> {
+  await verifySession();
+
+  const { version } = readApprovalForm(formData);
+  const id = TransactionIdSchema.safeParse(transactionId);
+  if (!id.success) {
+    return approvalErrorState("withdraw-approval", "not-found");
+  }
+  const db = getDb();
+  if (!db.ok) {
+    return approvalErrorState("withdraw-approval", "database-not-configured");
+  }
+  if (version === null) {
+    return approvalErrorState("withdraw-approval", "stale");
+  }
+
+  const result = await tryWrite(
+    () => withdrawApproval(db.db, { transactionId: id.data, version }),
+    "Withdrawing an approval failed:",
+  );
+  if (result === null) {
+    return approvalErrorState("withdraw-approval", "write-failed");
+  }
+  if (!result.ok) {
+    return approvalErrorState("withdraw-approval", result.reason);
+  }
+  refreshPages();
+  return withdrawalSavedState();
 }

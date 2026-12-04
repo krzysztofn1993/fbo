@@ -7,7 +7,7 @@
 // `.ts` paths, and from the write module only a type.
 
 import { LABEL_MAX_LENGTH } from "./classification-approval.ts";
-import type { ApprovalFailure } from "./classification-write.ts";
+import type { ApprovalFailure, WithdrawalFailure } from "./classification-write.ts";
 
 /** The form field an error belongs to, for `aria-invalid` and its description. */
 export type ApprovalField = "categoryId" | "label";
@@ -28,8 +28,11 @@ export type ApprovalActionState =
 
 export const initialApprovalActionState: ApprovalActionState = { status: "idle" };
 
-/** The two actions: a category for the whole amount, or the parts as they are. */
-export type ApprovalActionKind = "approve-category" | "approve-parts";
+/**
+ * The three actions: a category for the whole amount, the parts as they are,
+ * or the approval withdrawn with the parts kept.
+ */
+export type ApprovalActionKind = "approve-category" | "approve-parts" | "withdraw-approval";
 
 /**
  * Why an action did not write: a refusal of the write, no category chosen in
@@ -38,6 +41,7 @@ export type ApprovalActionKind = "approve-category" | "approve-parts";
  */
 export type ApprovalActionProblem =
   | ApprovalFailure
+  | WithdrawalFailure
   | "category-missing"
   | "database-not-configured"
   | "write-failed";
@@ -46,6 +50,12 @@ export const APPROVAL_SAVED_MESSAGE = "Klasyfikacja została zatwierdzona.";
 
 export function approvalSavedState(): ApprovalActionState {
   return { status: "saved", message: APPROVAL_SAVED_MESSAGE };
+}
+
+export const WITHDRAWAL_SAVED_MESSAGE = "Zatwierdzenie zostało cofnięte.";
+
+export function withdrawalSavedState(): ApprovalActionState {
+  return { status: "saved", message: WITHDRAWAL_SAVED_MESSAGE };
 }
 
 export const APPROVAL_UNCHANGED_MESSAGE = "Bez zmian: ta kategoria jest już zatwierdzona.";
@@ -69,7 +79,7 @@ const ECHOED_LABEL_MAX_LENGTH = LABEL_MAX_LENGTH + 1;
  * The error state of an action for this problem. `label` is the label typed in
  * the form, sent back as it was (cut after `ECHOED_LABEL_MAX_LENGTH`); only the
  * form of `approve-category` has one. The fields belong to that form too, so
- * the errors of `approve-parts` name none.
+ * the errors of `approve-parts` and `withdraw-approval` name none.
  */
 export function approvalErrorState(
   kind: ApprovalActionKind,
@@ -84,6 +94,13 @@ export function approvalErrorState(
     ...(label !== undefined ? { label: label.slice(0, ECHOED_LABEL_MAX_LENGTH) } : {}),
   };
 }
+
+/**
+ * Why the approval of an approved transaction cannot be withdrawn; also shown
+ * by the form in place of the button.
+ */
+export const NOT_REAPPROVABLE_MESSAGE =
+  "Tej transakcji nie da się tu ponownie zatwierdzić bez zmian, więc nie można cofnąć jej zatwierdzenia.";
 
 function describeProblem(
   kind: ApprovalActionKind,
@@ -107,6 +124,10 @@ function describeProblem(
     case "not-approvable":
     case "split-not-editable":
       return { message: "Tej transakcji nie da się zatwierdzić bez zmiany podziału." };
+    case "not-approved":
+      return { message: "Ta transakcja nie jest już zatwierdzona. Odśwież stronę." };
+    case "not-reapprovable":
+      return { message: NOT_REAPPROVABLE_MESSAGE };
     case "database-not-configured":
       // The text of <DatabaseNotConfigured>.
       return { message: "Baza danych nie jest skonfigurowana." };

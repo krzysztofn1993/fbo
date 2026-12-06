@@ -6,7 +6,8 @@ your own machine.
 The project is at an early stage: this repository holds the application
 scaffold, sign-in for the single administrator, a first domain rule, the
 database schema for accounts, categories and transactions, a one-time command
-that moves them from the old version, pages that list the accounts, the
+that moves them from the old version, a page where the people the accounts
+belong to are added, renamed and deleted, pages that list the accounts, the
 category tree and the transactions with their details, their tests, and a CI
 check.
 
@@ -168,7 +169,22 @@ layout file. Transactions are described [below](#transactions).
    name move over unchanged. An old name that matches no active account, an
    old account in two entries and a new name that collides with another
    account's name, regardless of case and spacing, are errors. The summary
-   lists the renamed and merged accounts. A made-up example:
+   lists the renamed and merged accounts.
+
+   Every account belongs to a person. The optional `"people"` list names the
+   people the command creates, and `"person"` in an account entry names the
+   person of that account: one of `"people"` or a person the new database
+   already has, such as the starter person "Wspólne" of a fresh database. To
+   give an account a person without renaming it, write an entry whose
+   `"name"` is its one old name. People are matched regardless of case and
+   spacing; a person of `"people"` the database already has is not created
+   again. A person listed twice, an empty name and a `"person"` that is
+   neither in `"people"` nor in the database are errors. An account without a
+   person in the file gets the oldest person of the database, and the summary
+   warns about it, as it does about a person of `"people"` with no account;
+   with no person in the database such an account is an error. The summary
+   lists the people created and the person of each account. A made-up
+   example:
 
    ```json
    {
@@ -177,9 +193,11 @@ layout file. Transactions are described [below](#transactions).
        { "name": "Category B", "type": "labeled" },
        { "name": "Earnings", "legacyName": "Income", "children": ["Salary", "Bonus"] }
      ],
+     "people": ["person A", "person B"],
      "accounts": [
-       { "name": "Shared account", "legacyNames": ["bank 1", "bank 2"] },
-       { "name": "Cash", "legacyNames": ["cash 1"] }
+       { "name": "Shared account", "legacyNames": ["bank 1", "bank 2"], "person": "person A" },
+       { "name": "bank 3", "legacyNames": ["bank 3"], "person": "person B" },
+       { "name": "Cash", "legacyNames": ["cash 1"], "person": "Wspólne" }
      ]
    }
    ```
@@ -201,7 +219,8 @@ still refer to, a third category level, an unknown value), it lists every
 problem and writes nothing. The transactions are checked once the accounts and
 categories pass, so fixing those can bring up a second round of problems. The
 write is one transaction into tables that must all be empty, accounts,
-categories, transactions, the tables that hang off them and the history alike,
+categories, transactions, the tables that hang off them and the history alike
+(the people may already hold the starter person),
 so a second run refuses and changes nothing. Its last write, in the same
 transaction, is one entry in the history of decisions (`/history`) with the
 numbers of accounts, categories (root categories and subcategories) and

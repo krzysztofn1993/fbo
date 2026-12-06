@@ -230,6 +230,25 @@ describe("parseHistoryDetails", () => {
       parseHistoryDetails("category_renamed", { before: [], after: [] }),
     ).toThrow('Unknown history entry kind "category_renamed".');
   });
+
+  it("reads the ID of a person, and the name only of a deleted one", () => {
+    const personId = "019a1b2c-3d4e-7f00-8a00-0000000000e1";
+    expect(parseHistoryDetails("person_created", { personId })).toEqual({ personId });
+    expect(parseHistoryDetails("person_deleted", { personId, removedName: "osoba A" })).toEqual({
+      personId,
+      removedName: "osoba A",
+    });
+    // A name is no field of a person added or renamed: no history of names.
+    expect(() =>
+      parseHistoryDetails("person_renamed", { personId, name: "osoba A" }),
+    ).toThrow('(root): unrecognized_keys');
+    expect(() => parseHistoryDetails("person_deleted", { personId })).toThrow(
+      "removedName: invalid_type",
+    );
+    expect(() =>
+      parseHistoryDetails("person_created", { personId: "019a1b2c-3d4e-4f00-8a00-0000000000e1" }),
+    ).toThrow("personId: invalid_format");
+  });
 });
 
 describe("historyEntryValues", () => {

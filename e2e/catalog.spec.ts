@@ -14,14 +14,14 @@ async function signIn(page: Page): Promise<void> {
   await expect(page).toHaveURL("/");
 }
 
-test("the accounts and categories pages need a session", async ({ page }) => {
-  for (const path of ["/accounts", "/categories"]) {
+test("the accounts, people and categories pages need a session", async ({ page }) => {
+  for (const path of ["/accounts", "/people", "/categories"]) {
     await page.goto(path);
     await expect(page).toHaveURL("/login");
   }
 });
 
-test("the accounts page lists the accounts by name with Polish type and scope names", async ({
+test("the accounts page lists the accounts by name with their person and Polish type and scope names", async ({
   page,
 }) => {
   await signIn(page);
@@ -31,16 +31,17 @@ test("the accounts page lists the accounts by name with Polish type and scope na
   const rows = page.getByRole("table").getByRole("row");
   await expect(rows.first().getByRole("columnheader")).toHaveText([
     "Nazwa",
+    "Osoba",
     "Typ",
     "Waluta",
     "Zakres",
   ]);
 
   const expected = [
-    ["bank 1", "Konto bankowe", "PLN", "Prywatne"],
-    ["Cyfrowe konto", "Zobowiązanie", "PLN", "Wyłączone"],
-    ["Ćwiczebne konto", "Inwestycje", "EUR", "Firmowe"],
-    ["Dom", "Gotówka", "PLN", "Prywatne"],
+    ["bank 1", "osoba A", "Konto bankowe", "PLN", "Prywatne"],
+    ["Cyfrowe konto", "osoba A", "Zobowiązanie", "PLN", "Wyłączone"],
+    ["Ćwiczebne konto", "osoba B", "Inwestycje", "EUR", "Firmowe"],
+    ["Dom", "Wspólne", "Gotówka", "PLN", "Prywatne"],
   ];
   await expect(rows).toHaveCount(expected.length + 1);
   for (const [index, cells] of expected.entries()) {

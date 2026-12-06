@@ -15,13 +15,19 @@ import {
   type MigrationReport as AccountsCategoriesReport,
   translateAccountsAndCategories,
 } from "./accounts-categories.ts";
-import { readCategoryLayoutFile } from "./category-layout.ts";
+import { type PeopleReport, readCategoryLayoutFile } from "./category-layout.ts";
 import { type LegacySnapshotResult, readLegacySnapshot } from "./read.ts";
 import { type TransactionReport, translateTransactions } from "./transactions.ts";
-import { AlreadyMigratedError, writeMigrationPlan } from "./write.ts";
+import { AlreadyMigratedError, LayoutPeopleError, writeMigrationPlan } from "./write.ts";
 
-/** What a run moved: the accounts and categories, and the transactions on them. */
-export type MigrationReport = AccountsCategoriesReport & { transactions: TransactionReport };
+/**
+ * What a run moved: the accounts and categories, the transactions on them,
+ * and the people of the accounts.
+ */
+export type MigrationReport = AccountsCategoriesReport & {
+  transactions: TransactionReport;
+  people: PeopleReport;
+};
 
 export type MigrationOptions = {
   newDatabaseUrl: string;
@@ -143,8 +149,9 @@ export async function runLegacyMigration(options: MigrationOptions): Promise<Mig
   // the transaction emits them itself, so it gets the listener as well.
   pool.on("error", writeErrors.listener);
   pool.on("connect", (client) => client.on("error", writeErrors.listener));
+  let people: PeopleReport;
   try {
-    await writeMigrationPlan(drizzle({ client: pool }), {
+    people = await writeMigrationPlan(drizzle({ client: pool }), {
       ...translation.plan,
       transactions: transactions.transactions,
       duplicates: transactions.duplicates,
@@ -152,6 +159,10 @@ export async function runLegacyMigration(options: MigrationOptions): Promise<Mig
   } catch (error) {
     if (error instanceof AlreadyMigratedError) {
       return { status: "refused", message: error.message };
+    }
+    // Found under the lock of the write, against the people of the database.
+    if (error instanceof LayoutPeopleError) {
+      return { status: "invalid", problems: error.problems };
     }
     return {
       status: "failed",
@@ -163,6 +174,6 @@ export async function runLegacyMigration(options: MigrationOptions): Promise<Mig
 
   return {
     status: "migrated",
-    report: { ...translation.report, transactions: transactions.report },
+    report: { ...translation.report, transactions: transactions.report, people },
   };
 }

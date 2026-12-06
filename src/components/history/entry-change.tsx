@@ -10,6 +10,7 @@ import { Amount } from "@/components/amount";
 import { historyMissingSubjectNames, reportingClassNames } from "@/i18n/pl";
 import type { HistoryDetails, HistoryEntryKind, PartSnapshot } from "@/lib/history/entries";
 import { onePartChangeView } from "@/lib/history/part-change-view";
+import type { HistorySubjectItem } from "@/lib/history/queries";
 import type { CategoryId } from "@/lib/ids";
 
 /** The current "Root / Subcategory" name of every category, by ID (`historyCategoryPaths`). */
@@ -20,7 +21,26 @@ type ChangeContext = {
   categoryPaths: CategoryPaths;
   /** The currency of the transaction, or null when it is gone and its amounts cannot be shown. */
   currency: string | null;
+  /** The records the entry is about, with the names the query resolved. */
+  subjects: readonly HistorySubjectItem[];
 };
+
+/** A subject whose name the query resolves. */
+type NamedSubjectItem = Extract<HistorySubjectItem, { name: string | null }>;
+
+/**
+ * The name a record of the entry has now, found by its kind and ID among the
+ * subjects; a record that is gone, or not among them, was deleted.
+ */
+function subjectName(
+  context: ChangeContext,
+  kind: NamedSubjectItem["kind"],
+  id: string,
+): string {
+  const subject = context.subjects.find((item) => item.kind === kind && item.id === id);
+  const name = subject !== undefined && "name" in subject ? subject.name : null;
+  return name ?? historyMissingSubjectNames[kind];
+}
 
 /** The name a category has now; a category that is no longer there was deleted. */
 function categoryName(categoryPaths: CategoryPaths, id: CategoryId): string {
@@ -209,6 +229,17 @@ const entryChangeRenderers: {
   ),
   // Two or more parts on one side at least, so always the lists of parts.
   split_saved: (details, context) => <ClassificationChange details={details} context={context} />,
+  // The name a person has now; the history keeps no names of the past.
+  person_created: (details, context) => (
+    <span className="fbo-label">Nazwa: {subjectName(context, "person", details.personId)}</span>
+  ),
+  person_renamed: (details, context) => (
+    <span className="fbo-label">
+      Obecna nazwa: {subjectName(context, "person", details.personId)}
+    </span>
+  ),
+  // The person is gone, so its entry keeps the name it had.
+  person_deleted: (details) => <span className="fbo-label">Nazwa: {details.removedName}</span>,
 };
 
 /** The change recorded by an entry, by the renderer of its kind. */
@@ -216,10 +247,12 @@ export function EntryChange<K extends HistoryEntryKind>({
   entry,
   categoryPaths,
   currency,
+  subjects,
 }: {
   entry: { kind: K; details: HistoryDetails<K> };
   categoryPaths: CategoryPaths;
   currency: string | null;
+  subjects: readonly HistorySubjectItem[];
 }) {
-  return entryChangeRenderers[entry.kind](entry.details, { categoryPaths, currency });
+  return entryChangeRenderers[entry.kind](entry.details, { categoryPaths, currency, subjects });
 }

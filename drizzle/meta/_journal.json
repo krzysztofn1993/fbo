@@ -85,6 +85,27 @@
       "when": 1796561608338,
       "tag": "0011_history_entry_subjects_append_only",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1796586059461,
+      "tag": "0012_persons",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1796586061924,
+      "tag": "0013_persons_starter",
+      "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1796586070375,
+      "tag": "0014_accounts_person_required",
+      "breakpoints": true
     }
   ]
 }

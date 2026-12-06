@@ -3,8 +3,9 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import pg from "pg";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 
-import { accounts, categories, transactionParts, transactions } from "@/lib/db/schema";
+import { categories, transactionParts, transactions } from "@/lib/db/schema";
 import { testDatabaseUrl, truncateTables } from "@/lib/db/test-database";
+import { insertAccount } from "@/lib/db/test-rows";
 import type { AccountId, CategoryId, TransactionId } from "@/lib/ids";
 import { type ClassifiedPart, classificationState } from "@/lib/transactions/classification-state";
 import { CLASSIFICATION_STATE_CASES } from "@/lib/transactions/classification-state-cases";
@@ -20,14 +21,6 @@ beforeEach(async () => {
 afterAll(async () => {
   await pool.end();
 });
-
-async function insertAccount(): Promise<AccountId> {
-  const [row] = await db
-    .insert(accounts)
-    .values({ name: "bank 1", type: "bank", currency: "PLN", reportingScope: "personal" })
-    .returning({ id: accounts.id });
-  return row.id;
-}
 
 async function insertCategory(): Promise<CategoryId> {
   const [row] = await db
@@ -58,7 +51,7 @@ describe("classificationStates", () => {
   it.each(CLASSIFICATION_STATE_CASES)(
     "agrees with classificationState: $name",
     async ({ amountMinor, parts, expected }) => {
-      const account = await insertAccount();
+      const account = await insertAccount(db);
       const category = await insertCategory();
       const id = await insertTransaction(account, category, amountMinor, parts);
 
@@ -73,7 +66,7 @@ describe("classificationStates", () => {
   );
 
   it("gives exactly one row per transaction, with several parts and with none", async () => {
-    const account = await insertAccount();
+    const account = await insertAccount(db);
     const category = await insertCategory();
     const several = await insertTransaction(account, category, -3000n, [
       { amountMinor: -1000n, approved: true },
@@ -103,7 +96,7 @@ describe("classificationStates", () => {
   });
 
   it("joins into a query on transactions", async () => {
-    const account = await insertAccount();
+    const account = await insertAccount(db);
     const category = await insertCategory();
     const id = await insertTransaction(account, category, -1250n, [
       { amountMinor: -1250n, approved: true },

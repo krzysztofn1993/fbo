@@ -81,14 +81,22 @@ describe("the coverage of the history", () => {
   });
 });
 
+/** The files of src/ but the tests that import the module named `module`. */
+function importersOutsideTests(module: string): string[] {
+  const sources = globSync("src/**/*.{ts,tsx,mts}", { cwd: ROOT, exclude: ["**/*.test.ts"] });
+  const pattern = new RegExp(`(from|import)\\s*\\(?\\s*["'][^"']*\\/${module}(\\.ts)?["']`);
+  return sources.filter((source) => pattern.test(readFileSync(`${ROOT}${source}`, "utf8")));
+}
+
 describe("insertFixtureHistoryEntry", () => {
   it("is imported only by tests", () => {
-    const sources = globSync("src/**/*.{ts,tsx,mts}", { cwd: ROOT, exclude: ["**/*.test.ts"] });
-    const importers = sources.filter((source) =>
-      /(from|import)\s*\(?\s*["'][^"']*\/fixture-insert(\.ts)?["']/.test(
-        readFileSync(`${ROOT}${source}`, "utf8"),
-      ),
-    );
-    expect(importers).toEqual([]);
+    expect(importersOutsideTests("fixture-insert")).toEqual([]);
+  });
+});
+
+describe("the rows the tests insert", () => {
+  // They write without a history entry, which only tests and fixtures may do.
+  it("are imported only by tests", () => {
+    expect(importersOutsideTests("test-rows")).toEqual([]);
   });
 });

@@ -1,0 +1,1 @@
+ALTER TABLE "accounts" ALTER COLUMN "person_id" SET NOT NULL;

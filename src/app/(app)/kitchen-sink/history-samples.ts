@@ -7,7 +7,8 @@
 // names of the categories they point at, and the transaction of a
 // transaction filter. Last, entries about an account or a category instead of
 // a transaction (also deleted since), entries of a batch, and the records and
-// batches of the filter cards.
+// batches of the filter cards. Last of all, the entries about people: added,
+// renamed and deleted.
 
 import type { CategoryPaths } from "@/components/history/entry-change";
 import type { PartSnapshot } from "@/lib/history/entries";
@@ -18,6 +19,7 @@ import {
   CategoryIdSchema,
   HistoryBatchIdSchema,
   HistoryEntryIdSchema,
+  PersonIdSchema,
   TransactionIdSchema,
 } from "@/lib/ids";
 
@@ -412,4 +414,53 @@ export const sampleSubjectHistoryItems: HistoryListItem[] = [
     transaction: null,
   },
   ...sampleHistoryItems.filter((item) => item.kind === "legacy_data_migrated"),
+];
+
+const personId = (n: number) =>
+  PersonIdSchema.parse(`01900000-0000-7000-8000-0000000009${String(n).padStart(2, "0")}`);
+
+const SAMPLE_PERSON = personId(1);
+const DELETED_PERSON = personId(9);
+
+/** A person the entries below are about, named "osoba A". */
+export const sampleHistoryPerson: HistorySubject = { kind: "person", id: SAMPLE_PERSON };
+
+/**
+ * The entries about people: one added and renamed since, shown by the name
+ * it has now, and one deleted, shown by the name its entry kept.
+ */
+export const samplePersonHistoryItems: HistoryListItem[] = [
+  {
+    id: entryId(42),
+    batch: null,
+    subjects: [{ kind: "person", id: DELETED_PERSON, name: null }],
+    recordedAt: new Date("2026-03-02T10:15:00Z"),
+    kind: "person_deleted",
+    source: "manual",
+    details: { personId: DELETED_PERSON, removedName: "osoba C" },
+    transactionId: null,
+    transaction: null,
+  },
+  {
+    id: entryId(41),
+    batch: null,
+    subjects: [{ kind: "person", id: SAMPLE_PERSON, name: "osoba A" }],
+    recordedAt: new Date("2026-03-01T09:30:00Z"),
+    kind: "person_renamed",
+    source: "manual",
+    details: { personId: SAMPLE_PERSON },
+    transactionId: null,
+    transaction: null,
+  },
+  {
+    id: entryId(40),
+    batch: null,
+    subjects: [{ kind: "person", id: SAMPLE_PERSON, name: "osoba A" }],
+    recordedAt: new Date("2026-03-01T09:00:00Z"),
+    kind: "person_created",
+    source: "manual",
+    details: { personId: SAMPLE_PERSON },
+    transactionId: null,
+    transaction: null,
+  },
 ];

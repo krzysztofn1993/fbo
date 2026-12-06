@@ -8,6 +8,7 @@ import {
   normalizeCategoryName,
   parseCategoryLayout,
   readCategoryLayoutFile,
+  resolveLayoutPeople,
 } from "@/lib/legacy/category-layout";
 
 function problemsOf(value: unknown): string[] {
@@ -277,6 +278,145 @@ describe("parseCategoryLayout", () => {
       }),
     );
     expect(result.ok).toBe(true);
+  });
+});
+
+describe("parseCategoryLayout with people", () => {
+  it("reads the people and the person of each account entry", () => {
+    const result = parseCategoryLayout(
+      JSON.stringify({
+        roots: [],
+        people: ["osoba A", "osoba B", "osoba C"],
+        accounts: [
+          { name: "bank 1 konto", legacyNames: ["bank 1 konto"], person: "osoba A" },
+          { name: "gotówka", legacyNames: ["gotówka"], person: "Wspólne" },
+          { name: "bank 2", legacyNames: ["bank 2"] },
+        ],
+      }),
+    );
+    expect(result).toEqual({
+      ok: true,
+      layout: {
+        roots: [],
+        people: ["osoba A", "osoba B", "osoba C"],
+        accounts: [
+          { name: "bank 1 konto", legacyNames: ["bank 1 konto"], person: "osoba A" },
+          { name: "gotówka", legacyNames: ["gotówka"], person: "Wspólne" },
+          { name: "bank 2", legacyNames: ["bank 2"] },
+        ],
+      },
+    });
+  });
+
+  it("rejects a person listed twice, regardless of case and spacing", () => {
+    expect(problemsOf({ roots: [], people: ["osoba A", "osoba B", " OSOBA  a"] })).toEqual([
+      'people[2] " OSOBA  a" repeats the name of people[0].',
+    ]);
+  });
+
+  it("rejects empty names of people and of the person of an account", () => {
+    expect(
+      problemsOf({
+        roots: [],
+        people: ["osoba A", " ", 3],
+        accounts: [
+          { name: "bank 1", legacyNames: ["bank 1"], person: "" },
+          { name: "bank 2", legacyNames: ["bank 2"], person: null },
+        ],
+      }),
+    ).toEqual([
+      'accounts[0] "bank 1": "person" must be a non-empty string when present.',
+      'accounts[1] "bank 2": "person" must be a non-empty string when present.',
+      "people[1] must be a non-empty string.",
+      "people[2] must be a non-empty string.",
+    ]);
+    expect(problemsOf({ roots: [], people: "osoba A" })).toEqual([
+      '"people" must be an array of names.',
+    ]);
+  });
+});
+
+describe("resolveLayoutPeople", () => {
+  const STARTER = { id: "id-1", name: "Wspólne" };
+
+  it("creates the people the database lacks and reuses those it has", () => {
+    const result = resolveLayoutPeople({
+      people: [" osoba A ", "wspólne", "osoba B", "osoba C"],
+      accounts: [
+        { account: "bank 1", person: "OSOBA A" },
+        { account: "gotówka", person: "Wspólne" },
+        { account: "bank 2", person: "osoba b" },
+        { account: "bank 3", person: null },
+      ],
+      existing: [STARTER, { id: "id-2", name: "osoba D" }],
+    });
+
+    expect(result).toEqual({
+      ok: true,
+      create: ["osoba A", "osoba B", "osoba C"],
+      people: [
+        { create: "osoba A" },
+        { existing: "id-1" },
+        { create: "osoba B" },
+        { existing: "id-1" },
+      ],
+      report: {
+        created: ["osoba A", "osoba B", "osoba C"],
+        reused: ["Wspólne"],
+        assigned: [
+          { account: "bank 1", person: "osoba A" },
+          { account: "gotówka", person: "Wspólne" },
+          { account: "bank 2", person: "osoba B" },
+        ],
+        defaulted: [{ account: "bank 3", person: "Wspólne" }],
+        unused: ["osoba C"],
+      },
+    });
+  });
+
+  it("assigns a person the database has without listing it in people", () => {
+    const result = resolveLayoutPeople({
+      people: [],
+      accounts: [{ account: "bank 1", person: "osoba D" }],
+      existing: [STARTER, { id: "id-2", name: "osoba D" }],
+    });
+    expect(result).toMatchObject({ ok: true, create: [], people: [{ existing: "id-2" }] });
+  });
+
+  it("rejects an assignment to an unknown person", () => {
+    expect(
+      resolveLayoutPeople({
+        people: ["osoba A"],
+        accounts: [
+          { account: "bank 1", person: "osoba A" },
+          { account: "bank 2", person: "osoba X" },
+        ],
+        existing: [STARTER],
+      }),
+    ).toEqual({
+      ok: false,
+      problems: [
+        'Layout account "bank 2" names the person "osoba X", who is neither in "people" nor in the database.',
+      ],
+    });
+  });
+
+  it("rejects an account without a person when the database has no person", () => {
+    expect(
+      resolveLayoutPeople({
+        people: ["osoba A"],
+        accounts: [
+          { account: "bank 1", person: "osoba A" },
+          { account: "bank 2", person: null },
+        ],
+        existing: [],
+      }),
+    ).toEqual({
+      ok: false,
+      problems: [
+        'There is no person to assign account "bank 2" to: the layout file gives it none and the database has no person.',
+      ],
+    });
   });
 });
 

@@ -21,9 +21,7 @@
 
 import "server-only";
 
-import { DrizzleQueryError } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
-import { unstable_rethrow } from "next/navigation";
 import { z } from "zod";
 
 import { verifySession } from "@/lib/auth/dal";
@@ -50,6 +48,7 @@ import {
   splitSavedState,
 } from "@/lib/transactions/split-action-state";
 import { readSplitForm } from "@/lib/transactions/split-form";
+import { tryWrite } from "@/lib/write-attempt";
 
 // A missing field, a file in place of a text field, or a malformed value is
 // null (the label: empty), and the action answers with its message.
@@ -69,24 +68,6 @@ function readApprovalForm(formData: FormData): z.infer<typeof ApprovalFormSchema
     label: formData.get("label"),
     reportingClass: formData.get("reportingClass"),
   });
-}
-
-/**
- * Runs a write; a failure is logged after the words `failure` and given as
- * null. Drizzle puts the parameters of the failed query, the typed label among
- * them, into its message, so only the database error under it is logged.
- */
-async function tryWrite<Result>(
-  write: () => Promise<Result>,
-  failure: string,
-): Promise<Result | null> {
-  try {
-    return await write();
-  } catch (error) {
-    unstable_rethrow(error);
-    console.error(failure, error instanceof DrizzleQueryError ? error.cause : error);
-    return null;
-  }
 }
 
 const APPROVAL_FAILED = "Approving a classification failed:";

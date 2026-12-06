@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { historyEntryCountName, subcategoryCountName } from "@/i18n/pl";
+import {
+  accountCountName,
+  historyEntryCountName,
+  personInUseText,
+  subcategoryCountName,
+} from "@/i18n/pl";
 
 describe("subcategoryCountName", () => {
   it.each([
@@ -31,5 +36,31 @@ describe("historyEntryCountName", () => {
     [25, "25 wpisów"],
   ])("names %i entries in the Polish plural form", (count, name) => {
     expect(historyEntryCountName(count)).toBe(name);
+  });
+});
+
+describe("accountCountName", () => {
+  it.each([
+    [0, "Bez kont"],
+    [1, "1 konto"],
+    [2, "2 konta"],
+    [4, "4 konta"],
+    [5, "5 kont"],
+    [12, "12 kont"],
+    [21, "21 kont"],
+    [22, "22 konta"],
+  ])("names %i accounts %j", (count, name) => {
+    expect(accountCountName(count)).toBe(name);
+  });
+});
+
+describe("personInUseText", () => {
+  it.each([
+    [1, "do 1 konta,"],
+    [2, "do 2 kont,"],
+    [5, "do 5 kont,"],
+    [22, "do 22 kont,"],
+  ])("names %i accounts in the genitive", (count, fragment) => {
+    expect(personInUseText(count)).toContain(fragment);
   });
 });

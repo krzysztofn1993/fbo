@@ -15,10 +15,17 @@
 // checked with the others, so any trace of history alone also refuses a
 // second run.
 //
+// The people are locked with them but not checked: a fresh database has the
+// starter person. Under the lock the people of the layout file are resolved
+// against those the database has (`resolveLayoutPeople`); a person the
+// database has is not created again, an account without a person in the file
+// gets the oldest person of the database, and a problem ends the transaction
+// before any write. The new people go in before the accounts.
+//
 // Loaded by the `legacy:migrate` script under plain `node`, so it imports only
 // packages and relative `.ts` paths and uses only erasable syntax.
 
-import { sql } from "drizzle-orm";
+import { asc, sql } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 
 import {
@@ -31,6 +38,7 @@ import {
   legacyClassificationResults,
   legacyTransactionMap,
   legacyTransactionSources,
+  persons,
   possibleDuplicates,
   transactionParts,
   transactions,
@@ -42,9 +50,11 @@ import type {
   LegacyAccountId,
   LegacyCategoryId,
   LegacyTransactionId,
+  PersonId,
   TransactionId,
 } from "../ids.ts";
 import type { MigrationPlan, NewCategory } from "./accounts-categories.ts";
+import { type PeopleReport, resolveLayoutPeople } from "./category-layout.ts";
 import type { NewDuplicatePair } from "./duplicates.ts";
 import type { NewTransaction } from "./transactions.ts";
 
@@ -71,6 +81,20 @@ export class AlreadyMigratedError extends Error {
   }
 }
 
+/**
+ * Thrown when the people of the layout file do not fit the people of the
+ * database; every problem is listed.
+ */
+export class LayoutPeopleError extends Error {
+  readonly problems: string[];
+
+  constructor(problems: string[]) {
+    super(`The people of the category layout file do not fit the database:\n${problems.join("\n")}`);
+    this.name = "LayoutPeopleError";
+    this.problems = problems;
+  }
+}
+
 function batches<T>(rows: readonly T[]): T[][] {
   const result: T[][] = [];
   for (let start = 0; start < rows.length; start += BATCH_SIZE) {
@@ -87,11 +111,12 @@ function lookup<K, V>(map: ReadonlyMap<K, V>, key: K, what: string): V {
   return value;
 }
 
+/** Writes the plan; gives what was done about people, for the summary. */
 export async function writeMigrationPlan(
   db: NodePgDatabase,
   plan: MigrationWritePlan,
-): Promise<void> {
-  await db.transaction(async (tx) => {
+): Promise<PeopleReport> {
+  return db.transaction(async (tx) => {
     const tables = [
       accounts,
       categories,
@@ -108,7 +133,7 @@ export async function writeMigrationPlan(
     ];
     await tx.execute(
       sql`LOCK TABLE ${sql.join(
-        tables.map((table) => sql`${table}`),
+        [...tables, persons].map((table) => sql`${table}`),
         sql`, `,
       )} IN EXCLUSIVE MODE`,
     );
@@ -122,10 +147,32 @@ export async function writeMigrationPlan(
       throw new AlreadyMigratedError();
     }
 
+    const existingPeople = await tx
+      .select({ id: persons.id, name: persons.name })
+      .from(persons)
+      .orderBy(asc(persons.id));
+    const people = resolveLayoutPeople({
+      people: plan.people,
+      accounts: plan.accounts.map((account) => ({
+        account: account.name,
+        person: account.person,
+      })),
+      existing: existingPeople,
+    });
+    if (!people.ok) {
+      throw new LayoutPeopleError(people.problems);
+    }
+    const createdIds = new Map<string, PersonId>();
+    for (const name of people.create) {
+      const [row] = await tx.insert(persons).values({ name }).returning({ id: persons.id });
+      createdIds.set(name, row.id);
+    }
+
     // The IDs given back by `RETURNING` carry their brands from the schema.
     const accountIds = new Map<LegacyAccountId, AccountId>();
     const accountMap: { legacyId: LegacyAccountId; accountId: AccountId }[] = [];
-    for (const account of plan.accounts) {
+    for (const [index, account] of plan.accounts.entries()) {
+      const person = people.people[index];
       const [row] = await tx
         .insert(accounts)
         .values({
@@ -133,6 +180,8 @@ export async function writeMigrationPlan(
           type: account.type,
           currency: account.currency,
           reportingScope: account.reportingScope,
+          personId:
+            "existing" in person ? person.existing : lookup(createdIds, person.create, "person"),
           createdAt: account.createdAt,
           updatedAt: account.updatedAt,
         })
@@ -283,5 +332,6 @@ export async function writeMigrationPlan(
         transactions: plan.transactions.length,
       },
     });
+    return people.report;
   });
 }

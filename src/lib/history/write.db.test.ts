@@ -5,6 +5,7 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vites
 
 import { accounts, historyEntries, historyEntrySubjects } from "@/lib/db/schema";
 import { testDatabaseUrl, truncateTables } from "@/lib/db/test-database";
+import { insertAccount } from "@/lib/db/test-rows";
 import { type NewHistoryEntry, parseHistoryDetails } from "@/lib/history/entries";
 import { insertFixtureHistoryEntry } from "@/lib/history/fixture-insert";
 import { type HistorySubject, HistorySubjectSchema, historyKinds } from "@/lib/history/kinds";
@@ -189,12 +190,7 @@ describe("appendHistoryEntry", () => {
 
     await expect(
       db.transaction(async (tx) => {
-        await tx.insert(accounts).values({
-          name: "konto 1",
-          type: "bank",
-          currency: "PLN",
-          reportingScope: "personal",
-        });
+        await insertAccount(tx, { name: "konto 1" });
         await appendHistoryEntry(tx, invalid);
       }),
     ).rejects.toThrow(/"classification_assigned"/);
@@ -216,7 +212,7 @@ describe("appendHistoryEntry", () => {
   });
 
   it("writes the subjects the registry derives from the details, with the entry", async () => {
-    // No kind derives subjects yet, so the registry entry of one is replaced for this test.
+    // No kind derives several subjects yet, so the registry entry of one is replaced for this test.
     const subjects = vi
       .spyOn(historyKinds.legacy_data_migrated, "subjects")
       .mockReturnValue(SUBJECTS);
@@ -236,12 +232,7 @@ describe("appendHistoryEntry", () => {
     ]);
 
     await db.transaction(async (tx) => {
-      await tx.insert(accounts).values({
-        name: "konto 1",
-        type: "bank",
-        currency: "PLN",
-        reportingScope: "personal",
-      });
+      await insertAccount(tx, { name: "konto 1" });
       await appendHistoryEntry(tx, MIGRATED);
     });
 

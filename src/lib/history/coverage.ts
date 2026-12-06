@@ -27,6 +27,7 @@ export type HistoryExemption = {
 };
 
 const CLASSIFICATION_WRITE = "src/lib/transactions/classification-write.ts";
+const PERSON_WRITE = "src/lib/catalog/person-write.ts";
 
 export const historyCoverage: readonly HistoryCoverage[] = [
   {
@@ -61,6 +62,10 @@ export const historyCoverage: readonly HistoryCoverage[] = [
       "classification_approved",
     ],
   },
+  { module: PERSON_WRITE, fn: "createPerson", kinds: ["person_created"] },
+  // A rename to the very same name writes nothing.
+  { module: PERSON_WRITE, fn: "renamePerson", kinds: ["person_renamed"] },
+  { module: PERSON_WRITE, fn: "deletePerson", kinds: ["person_deleted"] },
   {
     module: "src/lib/legacy/write.ts",
     fn: "writeMigrationPlan",

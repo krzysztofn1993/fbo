@@ -9,9 +9,11 @@ import {
   categories,
   historyEntries,
   historyEntrySubjects,
+  persons,
   transactions,
 } from "@/lib/db/schema";
 import { testDatabaseUrl, truncateTables } from "@/lib/db/test-database";
+import { insertAccount, insertPerson } from "@/lib/db/test-rows";
 import type { NewHistoryEntry } from "@/lib/history/entries";
 import type { HistoryFilters } from "@/lib/history/filters";
 import { insertFixtureHistoryEntry } from "@/lib/history/fixture-insert";
@@ -35,6 +37,7 @@ import {
   HistoryBatchIdSchema,
   type HistoryEntryId,
   HistoryEntryIdSchema,
+  PersonIdSchema,
   type TransactionId,
   TransactionIdSchema,
 } from "@/lib/ids";
@@ -67,22 +70,8 @@ const CATEGORY_B = CategoryIdSchema.parse("019a1b2c-3d4e-7f00-8a00-0000000000c2"
 const MISSING_TRANSACTION = TransactionIdSchema.parse("019a1b2c-3d4e-7f00-8a00-0000000000d9");
 const MISSING_ACCOUNT = AccountIdSchema.parse("019a1b2c-3d4e-7f00-8a00-0000000000a9");
 const MISSING_CATEGORY = CategoryIdSchema.parse("019a1b2c-3d4e-7f00-8a00-0000000000c9");
+const MISSING_PERSON = PersonIdSchema.parse("019a1b2c-3d4e-7f00-8a00-0000000000e9");
 
-async function insertAccount(
-  values: Partial<typeof accounts.$inferInsert> = {},
-): Promise<AccountId> {
-  const [row] = await db
-    .insert(accounts)
-    .values({
-      name: "bank 1",
-      type: "bank",
-      currency: "PLN",
-      reportingScope: "personal",
-      ...values,
-    })
-    .returning({ id: accounts.id });
-  return row.id;
-}
 
 async function insertTransaction(
   accountId: AccountId,
@@ -222,7 +211,7 @@ describe("listHistoryEntries", () => {
   });
 
   it("returns the entry with its details and its transaction with the account", async () => {
-    const account = await insertAccount({ name: "konto 1", currency: "EUR" });
+    const account = await insertAccount(db, { name: "konto 1", currency: "EUR" });
     const transaction = await insertTransaction(account, {
       bookingDate: "2026-04-02",
       amountMinor: -1250n,
@@ -283,7 +272,7 @@ describe("listHistoryEntries", () => {
   });
 
   it("keeps the entries of a deleted transaction, with its ID but without its data", async () => {
-    const account = await insertAccount();
+    const account = await insertAccount(db);
     const transaction = await insertTransaction(account);
     await insertEntry(assigned(transaction), "2026-04-03T08:15:00Z");
     await insertEntry(changed(MISSING_TRANSACTION), "2026-04-03T08:16:00Z");
@@ -430,7 +419,7 @@ describe("listHistoryEntries", () => {
 
 describe("listHistoryEntries filters", () => {
   it("narrows to the entries of one transaction", async () => {
-    const account = await insertAccount();
+    const account = await insertAccount(db);
     const mine = await insertTransaction(account);
     const other = await insertTransaction(account);
     const first = await insertEntry(assigned(mine), "2026-03-01T10:00:00Z");
@@ -442,7 +431,7 @@ describe("listHistoryEntries filters", () => {
   });
 
   it("gives an empty list for a transaction without entries", async () => {
-    const account = await insertAccount();
+    const account = await insertAccount(db);
     const quiet = await insertTransaction(account);
     const other = await insertTransaction(account);
     await insertEntry(assigned(other), "2026-03-01T10:00:00Z");
@@ -483,7 +472,7 @@ describe("listHistoryEntries filters", () => {
   });
 
   it("combines all the filters", async () => {
-    const account = await insertAccount();
+    const account = await insertAccount(db);
     const mine = await insertTransaction(account);
     const other = await insertTransaction(account);
     const match = await insertEntry(changed(mine), "2026-04-10T10:00:00Z");
@@ -555,7 +544,7 @@ describe("listHistoryEntries filters", () => {
 
 describe("listHistoryEntries subjects and batches", () => {
   it("gives every entry its subjects, an account with its current name", async () => {
-    const account = await insertAccount({ name: "konto 1" });
+    const account = await insertAccount(db, { name: "konto 1" });
     const id = await insertWith(MIGRATED, "2026-04-03T08:15:00Z", {
       subjects: [
         { kind: "category", id: CATEGORY_A },
@@ -588,7 +577,7 @@ describe("listHistoryEntries subjects and batches", () => {
   });
 
   it("names an account by its current name, and null once it is deleted", async () => {
-    const account = await insertAccount({ name: "konto 1" });
+    const account = await insertAccount(db, { name: "konto 1" });
     await insertWith(MIGRATED, "2026-04-03T08:15:00Z", {
       subjects: [{ kind: "account", id: account }],
     });
@@ -601,6 +590,29 @@ describe("listHistoryEntries subjects and batches", () => {
     await db.delete(accounts).where(eq(accounts.id, account));
     expect((await listHistoryEntries(db, {}, 1)).items[0].subjects).toEqual([
       { kind: "account", id: account, name: null },
+    ]);
+  });
+
+  it("names a person by its current name, and null once it is deleted", async () => {
+    const person = await insertPerson(db, "osoba A");
+    const account = await insertAccount(db, { name: "konto 1" });
+    await insertWith(MIGRATED, "2026-04-03T08:15:00Z", {
+      subjects: [
+        { kind: "account", id: account },
+        { kind: "person", id: person },
+      ],
+    });
+
+    await db.update(persons).set({ name: "osoba B" }).where(eq(persons.id, person));
+    expect((await listHistoryEntries(db, {}, 1)).items[0].subjects).toEqual([
+      { kind: "account", id: account, name: "konto 1" },
+      { kind: "person", id: person, name: "osoba B" },
+    ]);
+
+    await db.delete(persons).where(eq(persons.id, person));
+    expect((await listHistoryEntries(db, {}, 1)).items[0].subjects).toEqual([
+      { kind: "account", id: account, name: "konto 1" },
+      { kind: "person", id: person, name: null },
     ]);
   });
 
@@ -623,7 +635,7 @@ describe("listHistoryEntries subjects and batches", () => {
   });
 
   it("gives an unreadable entry its subjects and batch", async () => {
-    const account = await insertAccount({ name: "konto 1" });
+    const account = await insertAccount(db, { name: "konto 1" });
     const batch = await newBatchId();
     // As a newer version would write it: a field this version does not know.
     const [unreadable] = await db
@@ -724,7 +736,7 @@ describe("listHistoryEntries filters of S-10", () => {
   });
 
   it("narrows to the entries about one subject, by its kind and ID", async () => {
-    const account = await insertAccount();
+    const account = await insertAccount(db);
     // The same UUID as an account and as a category must not match each other.
     const sameAsAccount = CategoryIdSchema.parse(account);
     const both = await insertWith(MIGRATED, "2026-03-01T10:00:00Z", {
@@ -824,7 +836,7 @@ describe("readHistorySubjects", () => {
 
 describe("getHistorySubject", () => {
   it("gives an account with its current name, and a category, also without entries", async () => {
-    const account = await insertAccount({ name: "konto 1" });
+    const account = await insertAccount(db, { name: "konto 1" });
     const category = await insertCategory({ name: "Kategoria A", kind: "expense", position: 0 });
 
     expect(await getHistorySubject(db, { kind: "account", id: account })).toEqual({
@@ -874,6 +886,31 @@ describe("getHistorySubject", () => {
   });
 });
 
+describe("getHistorySubject of a person", () => {
+  it("gives a person with its current name, deleted once gone with entries, else unknown", async () => {
+    const person = await insertPerson(db, "osoba A");
+    expect(await getHistorySubject(db, { kind: "person", id: person })).toEqual({
+      kind: "person",
+      status: "found",
+      name: "osoba A",
+    });
+
+    await insertWith(MIGRATED, "2026-04-03T08:15:00Z", {
+      subjects: [{ kind: "person", id: person }],
+    });
+    await db.delete(persons).where(eq(persons.id, person));
+    expect(await getHistorySubject(db, { kind: "person", id: person })).toEqual({
+      kind: "person",
+      status: "deleted",
+    });
+
+    expect(await getHistorySubject(db, { kind: "person", id: MISSING_PERSON })).toEqual({
+      kind: "person",
+      status: "unknown",
+    });
+  });
+});
+
 describe("getHistoryBatch", () => {
   it("gives the number of entries of a batch", async () => {
     const batch = await newBatchId();
@@ -893,7 +930,7 @@ describe("getHistoryBatch", () => {
 
 describe("getHistoryTransaction", () => {
   it("gives the transaction with its account, also without entries", async () => {
-    const account = await insertAccount({ name: "konto 1", currency: "EUR" });
+    const account = await insertAccount(db, { name: "konto 1", currency: "EUR" });
     const id = await insertTransaction(account, {
       bookingDate: "2026-04-02",
       amountMinor: 4200n,
@@ -913,7 +950,7 @@ describe("getHistoryTransaction", () => {
   });
 
   it("names a transaction that is gone but has entries deleted", async () => {
-    const account = await insertAccount();
+    const account = await insertAccount(db);
     const transaction = await insertTransaction(account);
     await insertEntry(assigned(transaction), "2026-04-03T08:15:00Z");
     await db.delete(transactions).where(eq(transactions.id, transaction));

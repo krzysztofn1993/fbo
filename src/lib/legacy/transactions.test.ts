@@ -55,6 +55,7 @@ function category(
 }
 
 const PLAN: MigrationPlan = {
+  people: [],
   accounts: [
     {
       key: BANK,
@@ -63,6 +64,7 @@ const PLAN: MigrationPlan = {
       type: "bank",
       currency: "PLN",
       reportingScope: "personal",
+      person: null,
       createdAt: day(1),
       updatedAt: day(1),
     },
@@ -73,6 +75,7 @@ const PLAN: MigrationPlan = {
       type: "cash",
       currency: "EUR",
       reportingScope: "business",
+      person: null,
       createdAt: day(1),
       updatedAt: day(1),
     },

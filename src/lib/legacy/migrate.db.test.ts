@@ -17,10 +17,12 @@ import {
   legacyClassificationResults,
   legacyTransactionMap,
   legacyTransactionSources,
+  persons,
   transactionParts,
   transactions,
 } from "@/lib/db/schema";
 import { testDatabaseUrl, testLegacyDatabaseUrl, truncateTables } from "@/lib/db/test-database";
+import { insertAccount, insertPerson, starterPersonId } from "@/lib/db/test-rows";
 import { parseHistoryDetails } from "@/lib/history/entries";
 import { appendHistoryEntry } from "@/lib/history/write";
 import { LegacyCategoryIdSchema } from "@/lib/ids";
@@ -131,7 +133,8 @@ async function rowCounts() {
            (SELECT count(*)::int FROM legacy_classification_results) AS classification_results,
            (SELECT count(*)::int FROM possible_duplicates) AS possible_duplicates,
            (SELECT count(*)::int FROM history_entries) AS history_entries,
-           (SELECT count(*)::int FROM history_entry_subjects) AS history_entry_subjects`);
+           (SELECT count(*)::int FROM history_entry_subjects) AS history_entry_subjects,
+           (SELECT count(*)::int FROM persons) AS persons`);
   return result.rows[0];
 }
 
@@ -148,6 +151,8 @@ const NO_ROWS = {
   possible_duplicates: 0,
   history_entries: 0,
   history_entry_subjects: 0,
+  // The starter person of a fresh database.
+  persons: 1,
 };
 
 /** The marked pairs by old IDs, the first and the second transaction, with the source kinds. */
@@ -327,6 +332,7 @@ describe("runLegacyMigration", () => {
       possible_duplicates: 1,
       history_entries: 1,
       history_entry_subjects: 0,
+      persons: 1,
     });
 
     const accountIdOf = new Map(
@@ -608,13 +614,10 @@ describe("runLegacyMigration", () => {
     [
       "an account with a transaction",
       async () => {
-        const [account] = await db
-          .insert(accounts)
-          .values({ name: "bank 9", type: "bank", currency: "PLN", reportingScope: "personal" })
-          .returning({ id: accounts.id });
+        const accountId = await insertAccount(db, { name: "bank 9" });
         await db
           .insert(transactions)
-          .values({ accountId: account.id, bookingDate: "2024-05-01", amountMinor: -100n });
+          .values({ accountId, bookingDate: "2024-05-01", amountMinor: -100n });
       },
     ],
     [
@@ -686,6 +689,7 @@ describe("runLegacyMigration", () => {
       possible_duplicates: 1,
       history_entries: 1,
       history_entry_subjects: 0,
+      persons: 1,
     });
     const linked = await newPool.query<{ parts: number; sources: number }>(`
       SELECT (SELECT count(*)::int FROM transactions t
@@ -893,6 +897,130 @@ describe("runLegacyMigration", () => {
         ]);
       }
       expect(await rowCounts()).toEqual(NO_ROWS);
+    });
+  });
+
+  describe("with the people of the layout file", () => {
+    beforeEach(async () => {
+      await insertLegacyAccounts(legacyPool, [LEGACY_ACCOUNT_BANK_2]);
+    });
+
+    /** The person of each new account by account name, and the people by name. */
+    async function peopleOfAccounts() {
+      const people = await db.select().from(persons).orderBy(asc(persons.id));
+      const nameOf = new Map(people.map((person) => [person.id, person.name]));
+      const accountRows = await db.select().from(accounts);
+      return {
+        people: people.map((person) => person.name),
+        accounts: Object.fromEntries(
+          accountRows.map((row) => [row.name, nameOf.get(row.personId)]),
+        ),
+      };
+    }
+
+    it("creates the people of the file and gives each account its person, the starter one too", async () => {
+      const starter = await starterPersonId(db);
+      await writeFile(
+        layoutFile,
+        JSON.stringify({
+          ...LEGACY_LAYOUT,
+          people: ["osoba A", " WSPÓLNE ", "osoba B", "osoba C"],
+          accounts: [
+            { name: "bank 1", legacyNames: ["bank 1"], person: "osoba A" },
+            { name: "bank 2", legacyNames: ["bank 2"], person: "wspólne" },
+          ],
+        }),
+      );
+
+      const outcome = await migrate();
+      expect(outcome.status).toBe("migrated");
+      if (outcome.status === "migrated") {
+        expect(outcome.report.people).toEqual({
+          created: ["osoba A", "osoba B", "osoba C"],
+          reused: ["Wspólne"],
+          assigned: [
+            { account: "bank 2", person: "Wspólne" },
+            { account: "bank 1", person: "osoba A" },
+          ],
+          defaulted: [{ account: "cash 1", person: "Wspólne" }],
+          unused: ["osoba B", "osoba C"],
+        });
+      }
+      expect(await peopleOfAccounts()).toEqual({
+        people: ["Wspólne", "osoba A", "osoba B", "osoba C"],
+        accounts: { "bank 1": "osoba A", "bank 2": "Wspólne", "cash 1": "Wspólne" },
+      });
+      // The starter person stays the same record.
+      expect(await starterPersonId(db)).toBe(starter);
+      // People made by the migration are part of it: no entry of their own.
+      expect((await db.select().from(historyEntries)).map((entry) => entry.kind)).toEqual([
+        "legacy_data_migrated",
+      ]);
+    });
+
+    it("gives every account the starter person when the file names no people", async () => {
+      const outcome = await migrate();
+      expect(outcome.status).toBe("migrated");
+      if (outcome.status === "migrated") {
+        expect(outcome.report.people).toEqual({
+          created: [],
+          reused: [],
+          assigned: [],
+          defaulted: [
+            { account: "bank 2", person: "Wspólne" },
+            { account: "bank 1", person: "Wspólne" },
+            { account: "cash 1", person: "Wspólne" },
+          ],
+          unused: [],
+        });
+      }
+      expect((await peopleOfAccounts()).people).toEqual(["Wspólne"]);
+    });
+
+    it("writes nothing when an account names a person neither in the file nor in the database", async () => {
+      await insertPerson(db, "osoba D");
+      await writeFile(
+        layoutFile,
+        JSON.stringify({
+          ...LEGACY_LAYOUT,
+          people: ["osoba A"],
+          accounts: [
+            { name: "bank 1", legacyNames: ["bank 1"], person: "osoba D" },
+            { name: "bank 2", legacyNames: ["bank 2"], person: "osoba X" },
+          ],
+        }),
+      );
+      const before = await rowCounts();
+
+      expect(await migrate()).toEqual({
+        status: "invalid",
+        problems: [
+          'Layout account "bank 2" names the person "osoba X", who is neither in "people" nor in the database.',
+        ],
+      });
+      expect(await rowCounts()).toEqual(before);
+    });
+
+    it("refuses an account without a person when the database has no person", async () => {
+      await db.delete(persons);
+      await writeFile(
+        layoutFile,
+        JSON.stringify({
+          ...LEGACY_LAYOUT,
+          people: ["osoba A"],
+          accounts: [{ name: "bank 1", legacyNames: ["bank 1"], person: "osoba A" }],
+        }),
+      );
+
+      const outcome = await migrate();
+      expect(outcome.status).toBe("invalid");
+      if (outcome.status === "invalid") {
+        expect(outcome.problems).toEqual([
+          expect.stringContaining('There is no person to assign account "bank 2" to'),
+          expect.stringContaining('There is no person to assign account "cash 1" to'),
+        ]);
+      }
+      expect(await rowCounts()).toEqual({ ...NO_ROWS, persons: 0 });
     });
   });
 

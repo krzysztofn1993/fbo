@@ -67,7 +67,21 @@ function subjectsOfKind<K extends HistoryEntryKind>(
   return historyKinds[kind].subjects(details);
 }
 
-/** The subjects of `entry`, as the registry derives them from its details. */
+/**
+ * The subjects of `entry`, as the registry derives them from its details, each
+ * record once, in the order of its first mention. Details may name a record
+ * twice (an account as both the source and the target of a move), while
+ * `history_entry_subjects` holds a record once per entry: a repeat would break
+ * its primary key and roll back the whole change.
+ */
 export function subjectsOf(entry: NewHistoryEntry): HistorySubject[] {
-  return subjectsOfKind(entry.kind, entry.details);
+  const seen = new Set<string>();
+  return subjectsOfKind(entry.kind, entry.details).filter((subject) => {
+    const key = `${subject.kind}:${subject.id}`;
+    if (seen.has(key)) {
+      return false;
+    }
+    seen.add(key);
+    return true;
+  });
 }

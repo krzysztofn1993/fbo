@@ -229,6 +229,27 @@ describe("appendHistoryEntry", () => {
     expect(await storedSubjects(entry.id)).toEqual(SUBJECTS);
   });
 
+  it("writes a record named twice by the details once, and keeps the change", async () => {
+    vi.spyOn(historyKinds.legacy_data_migrated, "subjects").mockReturnValue([
+      ...SUBJECTS,
+      ...SUBJECTS,
+    ]);
+
+    await db.transaction(async (tx) => {
+      await tx.insert(accounts).values({
+        name: "konto 1",
+        type: "bank",
+        currency: "PLN",
+        reportingScope: "personal",
+      });
+      await appendHistoryEntry(tx, MIGRATED);
+    });
+
+    const [entry] = await db.select().from(historyEntries);
+    expect(await storedSubjects(entry.id)).toEqual(SUBJECTS);
+    expect(await db.select().from(accounts)).toHaveLength(1);
+  });
+
   it("writes no subjects when the database transaction is rolled back", async () => {
     vi.spyOn(historyKinds.legacy_data_migrated, "subjects").mockReturnValue(SUBJECTS);
 

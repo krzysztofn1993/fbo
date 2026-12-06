@@ -3,12 +3,17 @@
 //
 // The database gives the IDs, so an entry names its transaction by its
 // description in `transactions.ts` and its categories as "Root" or "Root /
-// Subcategory", as in `catalog.ts`; the global setup turns them into IDs. Each
-// entry has a fixed time in January 2026, which the application never gives
-// (the database does), so the screenshots of the history do not follow the
-// clock. The entries of "Duplikat z banku" lead to its parts in
-// `transactions.ts`; the last entry falls on 1 February in Poland, though on
-// 31 January in UTC, so a January period leaves it out.
+// Subcategory", as in `catalog.ts`, and the records it is about besides its
+// transaction by their names too; the global setup turns them into IDs. The
+// entries of one batch share a batch name, for which the setup takes one ID
+// from the database. Each entry has a fixed time, which the application never
+// gives (the database does), so the screenshots of the history do not follow
+// the clock. The entries of "Duplikat z banku" lead to its parts in
+// `transactions.ts`. The entries up to the one of "Lokata" are in January
+// 2026; that one falls on 1 February in Poland, though on 31 January in UTC,
+// so a January period leaves it out. The entries after it, from 10 February
+// (a batch and an entry about an account instead of a transaction), are
+// outside the January period of the history screenshot as well.
 
 import { fixtureAccounts, fixtureCategories } from "./catalog.ts";
 import { fixtureTransactions } from "./transactions.ts";
@@ -22,24 +27,42 @@ export type FixturePartSnapshot = {
   approved: boolean;
 };
 
-export type FixtureHistoryEntry =
+/** A record an entry is about, by its name in `catalog.ts`. */
+export type FixtureHistorySubject =
+  | { kind: "account"; account: string }
   | {
-      kind: "classification_assigned" | "classification_changed" | "classification_approved";
-      source: "manual";
-      /** The description of a transaction in `transactions.ts`. */
-      transaction: string;
-      /** An ISO timestamp with its offset. */
-      recordedAt: string;
-      before: FixturePartSnapshot[];
-      after: FixturePartSnapshot[];
-    }
-  | {
-      kind: "legacy_data_migrated";
-      source: "migration";
-      transaction: null;
-      recordedAt: string;
-      details: { accounts: number; categories: number; transactions: number };
+      kind: "category";
+      /** "Root" or "Root / Subcategory". */
+      category: string;
     };
+
+/** What any entry may have besides its kind and details. */
+type FixtureHistoryEntryBase = {
+  /** An ISO timestamp with its offset. */
+  recordedAt: string;
+  /** The same name for every entry of one batch; none for an entry of no batch. */
+  batch?: string;
+  /** The records the entry is about besides its transaction; none when left out. */
+  subjects?: FixtureHistorySubject[];
+};
+
+export type FixtureHistoryEntry = FixtureHistoryEntryBase &
+  (
+    | {
+        kind: "classification_assigned" | "classification_changed" | "classification_approved";
+        source: "manual";
+        /** The description of a transaction in `transactions.ts`; null for none. */
+        transaction: string | null;
+        before: FixturePartSnapshot[];
+        after: FixturePartSnapshot[];
+      }
+    | {
+        kind: "legacy_data_migrated";
+        source: "migration";
+        transaction: null;
+        details: { accounts: number; categories: number; transactions: number };
+      }
+  );
 
 const categoryCount = fixtureCategories.reduce(
   (sum, root) => sum + 1 + (root.children?.length ?? 0),
@@ -127,5 +150,35 @@ export const fixtureHistoryEntries: FixtureHistoryEntry[] = [
         approved: true,
       },
     ],
+  },
+  // Two suggestions approved together, at one moment, as one batch.
+  {
+    kind: "classification_approved",
+    source: "manual",
+    transaction: "Pensja",
+    recordedAt: "2026-02-10T09:00:00Z",
+    batch: "approved together",
+    before: [{ category: "Kategoria C / Podkategoria 3", amountMinor: 800000n, approved: false }],
+    after: [{ category: "Kategoria C / Podkategoria 3", amountMinor: 800000n, approved: true }],
+  },
+  {
+    kind: "classification_approved",
+    source: "manual",
+    transaction: "Zwrot za zakupy",
+    recordedAt: "2026-02-10T09:00:00Z",
+    batch: "approved together",
+    before: [{ category: "Kategoria B / Podkategoria 2", amountMinor: 1200n, approved: false }],
+    after: [{ category: "Kategoria B / Podkategoria 2", amountMinor: 1200n, approved: true }],
+  },
+  // About an account instead of a transaction. Made up: no area writes entries
+  // about accounts yet, so it stands for the first one that will.
+  {
+    kind: "classification_changed",
+    source: "manual",
+    transaction: null,
+    recordedAt: "2026-02-12T11:30:00Z",
+    subjects: [{ kind: "account", account: "bank 1" }],
+    before: [{ category: "Kategoria A", amountMinor: -1000n, approved: true }],
+    after: [{ category: "Kategoria B / Podkategoria 1", amountMinor: -1000n, approved: true }],
   },
 ];

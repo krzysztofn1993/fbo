@@ -5,12 +5,21 @@
 // only its amount changed, and with a split), an entry this version cannot
 // read and the data migration about no transaction. Then the current
 // names of the categories they point at, and the transaction of a
-// transaction filter.
+// transaction filter. Last, entries about an account or a category instead of
+// a transaction (also deleted since), entries of a batch, and the records and
+// batches of the filter cards.
 
 import type { CategoryPaths } from "@/components/history/entry-change";
 import type { PartSnapshot } from "@/lib/history/entries";
-import type { HistoryListItem, HistoryTransaction } from "@/lib/history/queries";
-import { CategoryIdSchema, HistoryEntryIdSchema, TransactionIdSchema } from "@/lib/ids";
+import type { HistorySubject } from "@/lib/history/kinds";
+import type { HistoryBatch, HistoryListItem, HistoryTransaction } from "@/lib/history/queries";
+import {
+  AccountIdSchema,
+  CategoryIdSchema,
+  HistoryBatchIdSchema,
+  HistoryEntryIdSchema,
+  TransactionIdSchema,
+} from "@/lib/ids";
 
 const entryId = (n: number) =>
   HistoryEntryIdSchema.parse(`01900000-0000-7000-8000-0000000004${String(n).padStart(2, "0")}`);
@@ -283,3 +292,124 @@ export const sampleHistoryItems: HistoryListItem[] = [
 export const sampleTransactionHistoryItems: HistoryListItem[] = sampleHistoryItems.filter(
   (item) => item.transactionId === sampleHistoryTransaction.id,
 );
+
+const accountId = (n: number) =>
+  AccountIdSchema.parse(`01900000-0000-7000-8000-0000000007${String(n).padStart(2, "0")}`);
+const batchId = (n: number) =>
+  HistoryBatchIdSchema.parse(`01900000-0000-7000-8000-0000000008${String(n).padStart(2, "0")}`);
+
+const SAMPLE_ACCOUNT = accountId(1);
+
+/** An account the entries below are about, named "bank 1". */
+export const sampleHistoryAccount: HistorySubject = { kind: "account", id: SAMPLE_ACCOUNT };
+/** A category the entries below are about, "Kategoria B / Podkategoria 1". */
+export const sampleHistoryCategory: HistorySubject = { kind: "category", id: SUBCATEGORY_1 };
+
+/** A batch of three entries, all of them below. */
+export const sampleHistoryBatch: HistoryBatch = { id: batchId(1), size: 3 };
+/** A batch of five entries, one of them below. */
+const LARGER_BATCH: HistoryBatch = { id: batchId(2), size: 5 };
+
+const sampleBatchTransaction = (n: number, amountMinor: bigint): HistoryTransaction => ({
+  id: transactionId(20 + n),
+  bookingDate: `2026-02-0${n}`,
+  amountMinor,
+  accountName: "bank 1",
+  currency: "PLN",
+});
+
+/** The entries of `sampleHistoryBatch`: suggestions approved together, at one moment. */
+export const sampleBatchHistoryItems: HistoryListItem[] = [
+  sampleBatchTransaction(1, -2500n),
+  sampleBatchTransaction(2, -4100n),
+  sampleBatchTransaction(3, 15000n),
+].map((transaction, index): HistoryListItem => {
+  const category = transaction.amountMinor < 0n ? SUBCATEGORY_2 : CATEGORY_A;
+  return {
+    id: entryId(30 + index),
+    batch: sampleHistoryBatch,
+    subjects: [],
+    recordedAt: new Date("2026-02-10T09:00:00Z"),
+    kind: "classification_approved",
+    source: "manual",
+    details: {
+      before: [part(category, transaction.amountMinor, { approved: false })],
+      after: [part(category, transaction.amountMinor)],
+    },
+    transactionId: transaction.id,
+    transaction,
+  };
+});
+
+/** The entry about `sampleHistoryAccount`, about no transaction. */
+export const sampleAccountHistoryItem: HistoryListItem = {
+  id: entryId(20),
+  batch: null,
+  subjects: [{ kind: "account", id: SAMPLE_ACCOUNT, name: "bank 1" }],
+  recordedAt: new Date("2026-02-12T11:30:00Z"),
+  kind: "classification_changed",
+  source: "manual",
+  details: {
+    before: [part(CATEGORY_A, -1000n)],
+    after: [part(SUBCATEGORY_1, -1000n)],
+  },
+  transactionId: null,
+  transaction: null,
+};
+
+/**
+ * Entries about records instead of a transaction (an account and a category,
+ * each also deleted since), entries of batches (also one this version cannot
+ * read, which keeps its record and batch), and the data migration, about
+ * nothing.
+ */
+export const sampleSubjectHistoryItems: HistoryListItem[] = [
+  sampleAccountHistoryItem,
+  {
+    id: entryId(21),
+    batch: null,
+    // Deleted since: the query finds no name.
+    subjects: [{ kind: "account", id: accountId(9), name: null }],
+    recordedAt: new Date("2026-02-11T15:45:00Z"),
+    kind: "classification_changed",
+    source: "manual",
+    details: { before: [part(SUBCATEGORY_2, -1000n)], after: [part(CATEGORY_A, -1000n)] },
+    transactionId: null,
+    transaction: null,
+  },
+  {
+    id: entryId(22),
+    batch: null,
+    subjects: [sampleHistoryCategory],
+    recordedAt: new Date("2026-02-11T10:00:00Z"),
+    kind: "classification_changed",
+    source: "manual",
+    details: { before: [part(SUBCATEGORY_1, -1000n)], after: [part(SUBCATEGORY_2, -1000n)] },
+    transactionId: null,
+    transaction: null,
+  },
+  {
+    id: entryId(23),
+    batch: null,
+    // Not in `sampleHistoryCategoryPaths`: deleted since.
+    subjects: [{ kind: "category", id: DELETED_CATEGORY }],
+    recordedAt: new Date("2026-02-10T18:20:00Z"),
+    kind: "classification_changed",
+    source: "manual",
+    details: { before: [part(DELETED_CATEGORY, -1000n)], after: [part(CATEGORY_A, -1000n)] },
+    transactionId: null,
+    transaction: null,
+  },
+  ...sampleBatchHistoryItems,
+  {
+    // Written by a newer version, for example, and read after a rollback.
+    id: entryId(24),
+    batch: LARGER_BATCH,
+    subjects: [{ kind: "account", id: SAMPLE_ACCOUNT, name: "bank 1" }],
+    recordedAt: new Date("2026-02-09T08:00:00Z"),
+    kind: null,
+    transactionId: null,
+    transaction: null,
+  },
+  ...sampleHistoryItems.filter((item) => item.kind === "legacy_data_migrated"),
+];

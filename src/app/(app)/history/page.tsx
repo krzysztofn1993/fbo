@@ -2,13 +2,16 @@ import { Suspense } from "react";
 
 import { PageHeader } from "@/components/app-shell/page-header";
 import { DatabaseNotConfigured } from "@/components/database-not-configured";
-import { HistoryFiltersView } from "@/components/history/history-filters";
+import { HistoryFiltersView, type HistoryLookups } from "@/components/history/history-filters";
 import {
   HistoryList,
   HistoryListSkeleton,
   NoHistoryEntries,
   NoMatchingHistoryEntries,
+  NoSubjectHistory,
   NoTransactionHistory,
+  UnknownBatchHistory,
+  UnknownSubjectHistory,
   UnknownTransactionHistory,
 } from "@/components/history/history-list";
 import { verifySession } from "@/lib/auth/dal";
@@ -16,11 +19,15 @@ import { listCategoryTree } from "@/lib/catalog/queries";
 import { getDb } from "@/lib/db/client";
 import {
   hasHistoryFilters,
+  hasHistoryFormFilters,
+  historyCardFilters,
   type HistoryFilters,
   parseHistoryFilters,
   parseHistoryPage,
 } from "@/lib/history/filters";
 import {
+  getHistoryBatch,
+  getHistorySubject,
   getHistoryTransaction,
   historyCategoryPaths,
   listHistoryEntries,
@@ -45,14 +52,42 @@ export default function HistoryPage({ searchParams }: PageProps<"/history">) {
   );
 }
 
-/** Whether the transaction filter is the only filter set. */
-function onlyTransactionFilter(filters: HistoryFilters): boolean {
+/** Whether exactly one filter of the cards is set, and no field of the form. */
+function onlyOneCardFilter(filters: HistoryFilters): boolean {
   return (
-    filters.transactionId !== undefined &&
-    filters.kind === undefined &&
-    filters.from === undefined &&
-    filters.to === undefined
+    !hasHistoryFormFilters(filters) && Object.keys(historyCardFilters(filters)).length === 1
   );
+}
+
+/**
+ * Why a filtered history is empty: a filter of a card names something that is
+ * not there; the one filter set is a record that has no entries yet; or
+ * nothing matches all the filters. A batch that exists always has entries.
+ */
+function EmptyFilteredHistory({
+  filters,
+  transaction,
+  batch,
+  subject,
+}: HistoryLookups & { filters: HistoryFilters }) {
+  if (transaction?.status === "unknown") {
+    return <UnknownTransactionHistory />;
+  }
+  if (batch?.status === "unknown") {
+    return <UnknownBatchHistory />;
+  }
+  if (subject?.status === "unknown") {
+    return <UnknownSubjectHistory kind={subject.kind} />;
+  }
+  if (onlyOneCardFilter(filters)) {
+    if (filters.transactionId !== undefined) {
+      return <NoTransactionHistory />;
+    }
+    if (subject?.status === "found") {
+      return <NoSubjectHistory kind={subject.kind} />;
+    }
+  }
+  return <NoMatchingHistoryEntries filters={filters} />;
 }
 
 async function HistoryEntries({ searchParams }: { searchParams: SearchParams }) {
@@ -68,28 +103,33 @@ async function HistoryEntries({ searchParams }: { searchParams: SearchParams }) 
   const filters = parseHistoryFilters(params);
   const requested = parseHistoryPage(params);
 
-  const [list, tree, transaction] = await Promise.all([
+  // What the cards of the filters show, read only for the filters that are set.
+  const [list, tree, transaction, batch, subject] = await Promise.all([
     listHistoryEntries(db, filters, requested),
     listCategoryTree(db),
     filters.transactionId === undefined
       ? Promise.resolve(undefined)
       : getHistoryTransaction(db, filters.transactionId),
+    filters.batchId === undefined
+      ? Promise.resolve(undefined)
+      : getHistoryBatch(db, filters.batchId),
+    filters.subject === undefined
+      ? Promise.resolve(undefined)
+      : getHistorySubject(db, filters.subject),
   ]);
 
   if (list.total === 0 && !hasHistoryFilters(filters)) {
     return <NoHistoryEntries />;
   }
+  const categoryPaths = historyCategoryPaths(tree);
+  const lookups: HistoryLookups = { transaction, batch, subject };
   return (
     <div className="flex flex-col gap-4">
-      <HistoryFiltersView filters={filters} transaction={transaction} />
+      <HistoryFiltersView filters={filters} categoryPaths={categoryPaths} {...lookups} />
       {list.total > 0 ? (
-        <HistoryList {...list} filters={filters} categoryPaths={historyCategoryPaths(tree)} />
-      ) : transaction?.status === "unknown" ? (
-        <UnknownTransactionHistory />
-      ) : onlyTransactionFilter(filters) ? (
-        <NoTransactionHistory />
+        <HistoryList {...list} filters={filters} categoryPaths={categoryPaths} />
       ) : (
-        <NoMatchingHistoryEntries filters={filters} />
+        <EmptyFilteredHistory filters={filters} {...lookups} />
       )}
     </div>
   );

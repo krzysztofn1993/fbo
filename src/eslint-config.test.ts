@@ -46,3 +46,48 @@ describe("the rule against literal styles", { timeout: 60_000 }, () => {
     expect(await literalStyleProblems(className)).toBe(0);
   });
 });
+
+// The rule against data writes outside the write functions, on made-up code.
+
+/** The data-write problems ESLint reports for `code` at `filePath`; the file does not need to exist. */
+async function dataWriteProblems(code: string, filePath: string): Promise<number> {
+  const [result] = await eslint.lintText(code, { filePath });
+  return (result?.messages ?? []).filter(
+    (message) => message.ruleId === "no-restricted-properties" && message.message.includes("AGENTS.md"),
+  ).length;
+}
+
+const TX_INSERT = "export async function example(tx: any) {\n  await tx.insert({}).values({});\n}\n";
+
+describe("the rule against data writes outside the write functions", { timeout: 60_000 }, () => {
+  it.each([
+    ["tx.insert in a query module", TX_INSERT, "src/lib/example/queries.ts"],
+    ["tx.insert in a write file outside src/lib", TX_INSERT, "src/app/example-write.ts"],
+    [
+      "db.update in a page",
+      "export async function example(db: any) {\n  await db.update({}).set({});\n}\n",
+      "src/app/example/page.tsx",
+    ],
+    ["db.delete in an action", "export async function example(db: any) {\n  await db.delete({});\n}\n", "src/lib/example/actions.ts"],
+    ["tx.execute in a query module", "export async function example(tx: any) {\n  await tx.execute('');\n}\n", "src/lib/example/queries.ts"],
+  ])("reports %s", async (_name, code, filePath) => {
+    expect(await dataWriteProblems(code, filePath)).toBe(1);
+  });
+
+  it.each([
+    ["tx.insert in a write file", TX_INSERT, "src/lib/example/example-write.ts"],
+    ["tx.insert in a test", TX_INSERT, "src/lib/example/example.db.test.ts"],
+    [
+      "cookieStore.delete",
+      "export function example(cookieStore: any) {\n  cookieStore.delete('session');\n}\n",
+      "src/lib/example/actions.ts",
+    ],
+    [
+      "createHash().update",
+      "import { createHash } from 'node:crypto';\nexport function example(text: string) {\n  return createHash('sha256').update(text).digest();\n}\n",
+      "src/lib/example/queries.ts",
+    ],
+  ])("allows %s", async (_name, code, filePath) => {
+    expect(await dataWriteProblems(code, filePath)).toBe(0);
+  });
+});

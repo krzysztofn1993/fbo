@@ -52,6 +52,13 @@ import {
 } from "@/components/transactions/transaction-details";
 import { TransactionFiltersView } from "@/components/transactions/transaction-filters";
 import {
+  MixedCurrencies,
+  MoveConfirmationSkeleton,
+  MoveTransactionsFormPreview,
+  NothingToMove,
+} from "@/components/transactions/move-confirmation";
+import {
+  MovedNotice,
   NoMatchingTransactions,
   NoTransactions,
   TransactionList,
@@ -86,6 +93,8 @@ import {
   withdrawalSavedState,
 } from "@/lib/transactions/approval-action-state";
 import type { TransactionFilters } from "@/lib/transactions/filters";
+import { moveErrorState } from "@/lib/transactions/move-action-state";
+import type { MoveGroup } from "@/lib/transactions/move-impact";
 import type { TransactionListItem } from "@/lib/transactions/queries";
 import { settingsErrorState, settingsSavedState } from "@/lib/transactions/settings-action-state";
 import { splitProblemsState, splitSavedState } from "@/lib/transactions/split-action-state";
@@ -280,6 +289,66 @@ const sampleAccounts: AccountListItem[] = [
     personName: "Wspólne",
   },
 ];
+
+// Made-up groups of a move: transactions of "Dom" (approved, to review, one
+// with its own scope and person) and of "bank 1", all in PLN; then the same
+// with transactions in EUR, which cannot be moved together.
+const sampleMoveGroups: MoveGroup[] = [
+  {
+    accountId: accountId(4),
+    currency: "PLN",
+    accountScope: "personal",
+    accountPersonId: personId(4),
+    ownScope: false,
+    ownPerson: false,
+    approved: true,
+    count: 9,
+  },
+  {
+    accountId: accountId(4),
+    currency: "PLN",
+    accountScope: "personal",
+    accountPersonId: personId(4),
+    ownScope: false,
+    ownPerson: false,
+    approved: false,
+    count: 2,
+  },
+  {
+    accountId: accountId(4),
+    currency: "PLN",
+    accountScope: "personal",
+    accountPersonId: personId(4),
+    ownScope: true,
+    ownPerson: true,
+    approved: true,
+    count: 1,
+  },
+  {
+    accountId: accountId(1),
+    currency: "PLN",
+    accountScope: "personal",
+    accountPersonId: personId(1),
+    ownScope: false,
+    ownPerson: false,
+    approved: true,
+    count: 3,
+  },
+];
+const sampleMixedMoveGroups: MoveGroup[] = [
+  ...sampleMoveGroups,
+  {
+    accountId: accountId(2),
+    currency: "EUR",
+    accountScope: "business",
+    accountPersonId: personId(1),
+    ownScope: false,
+    ownPerson: false,
+    approved: true,
+    count: 4,
+  },
+];
+const sampleMoveTargets = sampleAccounts.filter((account) => account.currency === "PLN");
 
 // Made-up counts for the edit page: an account with transactions, two of them
 // with their scope set by hand, and an account nothing points at.
@@ -530,6 +599,75 @@ export default function KitchenSinkPage() {
         </FilteredList>
       </Section>
 
+      <Section title="Lista transakcji — zaznaczone wiersze">
+        <TransactionList
+          items={sampleItems}
+          total={54}
+          page={1}
+          pageCount={2}
+          filters={{}}
+          selection={[sampleItems[0].id, sampleItems[2].id]}
+        />
+      </Section>
+
+      <Section title="Lista transakcji — wszystkie z filtra, po przeniesieniu">
+        <div className="flex flex-col gap-4">
+          <MovedNotice moved={12} alreadyThere={2} accountName="bank 1" />
+          <TransactionList
+            items={sampleItems.slice(0, 2)}
+            total={54}
+            page={1}
+            pageCount={2}
+            filters={{}}
+            selection="filter"
+          />
+        </div>
+      </Section>
+
+      <Section title="Przeniesienie na inne konto — wybrane konto">
+        <MoveTransactionsFormPreview
+          groups={sampleMoveGroups}
+          targets={sampleMoveTargets}
+          initialTarget={accountId(3)}
+        />
+      </Section>
+
+      <Section title="Przeniesienie na inne konto — liczba się zmieniła, konto nie wybrane">
+        <MoveTransactionsFormPreview
+          groups={sampleMoveGroups}
+          targets={sampleMoveTargets}
+          state={moveErrorState("count-changed")}
+        />
+      </Section>
+
+      <Section title="Przeniesienie na inne konto — wszystkie już na koncie">
+        <MoveTransactionsFormPreview
+          groups={sampleMoveGroups.slice(0, 1)}
+          targets={sampleMoveTargets}
+          initialTarget={accountId(4)}
+        />
+      </Section>
+
+      <Section title="Przeniesienie na inne konto — konto spoza listy">
+        <MoveTransactionsFormPreview
+          groups={sampleMoveGroups}
+          targets={sampleMoveTargets}
+          state={moveErrorState("account-missing")}
+        />
+      </Section>
+
+      <Section title="Przeniesienie na inne konto — różne waluty">
+        <MixedCurrencies groups={sampleMixedMoveGroups} filters={{}} />
+      </Section>
+
+      <Section title="Przeniesienie na inne konto — brak transakcji">
+        <NothingToMove backHref="/transactions" />
+      </Section>
+
+      <Section title="Przeniesienie na inne konto — ładowanie">
+        <MoveConfirmationSkeleton />
+      </Section>
+
       <Section title="Lista transakcji — filtry">
         <FilteredList filters={sampleFilters}>
           <TransactionList
@@ -619,6 +757,7 @@ export default function KitchenSinkPage() {
           settings={
             <TransactionSettingsFormPreview
               transaction={sampleTransactionDetails}
+              accounts={sampleAccounts}
               people={samplePeople}
             />
           }
@@ -638,6 +777,7 @@ export default function KitchenSinkPage() {
           settings={
             <TransactionSettingsFormPreview
               transaction={sampleApprovedTransactionDetails}
+              accounts={sampleAccounts}
               people={samplePeople}
             />
           }
@@ -647,6 +787,7 @@ export default function KitchenSinkPage() {
       <Section title="Ustawienia transakcji — zapisane">
         <TransactionSettingsFormPreview
           transaction={sampleApprovedTransactionDetails}
+          accounts={sampleAccounts}
           people={samplePeople}
           state={settingsSavedState(false)}
         />
@@ -655,6 +796,7 @@ export default function KitchenSinkPage() {
       <Section title="Ustawienia transakcji — komentarz za długi">
         <TransactionSettingsFormPreview
           transaction={sampleApprovedTransactionDetails}
+          accounts={sampleAccounts}
           people={samplePeople}
           state={settingsErrorState(
             "comment-too-long",
@@ -663,9 +805,19 @@ export default function KitchenSinkPage() {
         />
       </Section>
 
+      <Section title="Ustawienia transakcji — konto w innej walucie">
+        <TransactionSettingsFormPreview
+          transaction={sampleApprovedTransactionDetails}
+          accounts={sampleAccounts}
+          people={samplePeople}
+          state={settingsErrorState("currency-mismatch", "")}
+        />
+      </Section>
+
       <Section title="Ustawienia transakcji — transakcja zmieniła się w międzyczasie">
         <TransactionSettingsFormPreview
           transaction={sampleTransactionDetails}
+          accounts={sampleAccounts}
           people={samplePeople}
           state={settingsErrorState("stale", sampleTransactionDetails.comment ?? "")}
         />

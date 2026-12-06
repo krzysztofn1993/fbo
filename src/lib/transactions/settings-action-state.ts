@@ -1,5 +1,5 @@
 // The state the settings action of `actions.ts` gives the settings form of a
-// transaction (its person, reporting scope and comment), and the Polish
+// transaction (its account, person, reporting scope and comment), and the Polish
 // message for each outcome. Apart from the actions because a "use server" file
 // may export async functions only, while the form needs the initial state too;
 // and so the messages can be tested without a request.
@@ -17,7 +17,7 @@ import { COMMENT_MAX_LENGTH } from "./comment.ts";
 import type { TransactionSettingsResult } from "./settings-write.ts";
 
 /** The form field an error belongs to, for `aria-invalid` and its description. */
-export type SettingsField = "personOverrideId" | "scopeOverride" | "comment";
+export type SettingsField = "accountId" | "personOverrideId" | "scopeOverride" | "comment";
 
 export type SettingsActionState =
   | { status: "idle" }
@@ -36,11 +36,13 @@ export type SettingsActionState =
 export const initialSettingsActionState: SettingsActionState = { status: "idle" };
 
 /**
- * Why the action did not write: a refusal of the write, no valid person or
- * scope chosen in the form, no database configured, or the write failing.
+ * Why the action did not write: a refusal of the write, no valid account,
+ * person or scope chosen in the form, no database configured, or the write
+ * failing.
  */
 export type SettingsActionProblem =
   | Extract<TransactionSettingsResult, { ok: false }>["reason"]
+  | "account-missing"
   | "person-missing"
   | "scope-missing"
   | "database-not-configured"
@@ -48,6 +50,9 @@ export type SettingsActionProblem =
 
 export const SETTINGS_SAVED_MESSAGE = "Zapisano ustawienia transakcji.";
 export const SETTINGS_UNCHANGED_MESSAGE = "Bez zmian: ustawienia transakcji są takie same.";
+export const ACCOUNT_FROM_LIST_MESSAGE = "Wybierz konto z listy.";
+export const ACCOUNT_CURRENCY_MESSAGE =
+  "Transakcję można przenieść tylko na konto w tej samej walucie.";
 export const PERSON_FROM_LIST_MESSAGE = "Wybierz osobę z listy.";
 export const SCOPE_FROM_LIST_MESSAGE = "Wybierz zakres z listy.";
 export const COMMENT_TOO_LONG_MESSAGE = `Komentarz może mieć najwyżej ${COMMENT_MAX_LENGTH} znaków.`;
@@ -76,6 +81,11 @@ function describeProblem(problem: SettingsActionProblem): {
       return { message: STALE_MESSAGE };
     case "not-found":
       return { message: NOT_FOUND_MESSAGE };
+    case "account-missing":
+    case "account-not-found":
+      return { message: ACCOUNT_FROM_LIST_MESSAGE, field: "accountId" };
+    case "currency-mismatch":
+      return { message: ACCOUNT_CURRENCY_MESSAGE, field: "accountId" };
     case "person-missing":
     case "person-not-found":
       return { message: PERSON_FROM_LIST_MESSAGE, field: "personOverrideId" };

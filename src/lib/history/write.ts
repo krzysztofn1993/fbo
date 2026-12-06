@@ -7,6 +7,12 @@
 // The subjects of the entry, which the registry in `kinds.ts` derives from its
 // details, are written with it in the same transaction.
 //
+// A decision about many transactions (a move of every transaction of a filter
+// to another account) appends one entry for each of them through
+// `appendHistoryEntries`: every entry is checked first, then the entries go in
+// batches with one insert each, and their subjects after them, also in
+// batches, since PostgreSQL takes at most 65 535 parameters per statement.
+//
 // Loaded by the database tests and by plain `node` scripts, so it imports only
 // packages and relative `.ts` paths.
 
@@ -50,6 +56,57 @@ export function historyEntryValues(entry: NewHistoryEntry): HistoryEntryValues {
   };
 }
 
+/** Entries in one insert: five parameters each. */
+const ENTRY_BATCH_SIZE = 1000;
+/** Subjects in one insert: three parameters each. */
+const SUBJECT_BATCH_SIZE = 5000;
+
+function batches<T>(rows: readonly T[], size: number): T[][] {
+  const result: T[][] = [];
+  for (let start = 0; start < rows.length; start += size) {
+    result.push(rows.slice(start, start + size));
+  }
+  return result;
+}
+
+/**
+ * Appends `entries` to the history inside the open database transaction `tx`,
+ * each with the subjects the registry derives from its details, in the order
+ * given; it takes no database handle outside a transaction. Every entry is
+ * checked before anything is inserted, so details that do not match their
+ * schema throw before the first insert and the transaction, rolled back by the
+ * throw, keeps none of them. The entries are inserted in batches, and the ID
+ * of each, given by the database, is matched to its subjects by its place in
+ * the batch, the order in which `RETURNING` gives the rows of one insert.
+ */
+export async function appendHistoryEntries(
+  tx: DbTransaction,
+  entries: readonly NewHistoryEntry[],
+): Promise<void> {
+  const values = entries.map(historyEntryValues);
+  const subjects = entries.map(subjectsOf);
+  for (let start = 0; start < values.length; start += ENTRY_BATCH_SIZE) {
+    const batch = values.slice(start, start + ENTRY_BATCH_SIZE);
+    const ids = await tx
+      .insert(historyEntries)
+      .values(batch)
+      .returning({ id: historyEntries.id });
+    if (ids.length !== batch.length) {
+      throw new Error("The database returned another number of history entries than inserted.");
+    }
+    const rows = ids.flatMap(({ id }, index) =>
+      subjects[start + index].map((subject) => ({
+        entryId: id,
+        subjectKind: subject.kind,
+        subjectId: subject.id,
+      })),
+    );
+    for (const subjectBatch of batches(rows, SUBJECT_BATCH_SIZE)) {
+      await tx.insert(historyEntrySubjects).values(subjectBatch);
+    }
+  }
+}
+
 /**
  * Appends `entry` to the history inside the open database transaction `tx`,
  * with the subjects the registry derives from its details; it takes no
@@ -57,15 +114,5 @@ export function historyEntryValues(entry: NewHistoryEntry): HistoryEntryValues {
  * database's. The batch ID is stored as given.
  */
 export async function appendHistoryEntry(tx: DbTransaction, entry: NewHistoryEntry): Promise<void> {
-  const values = historyEntryValues(entry);
-  const subjects = subjectsOf(entry);
-  const [{ id }] = await tx
-    .insert(historyEntries)
-    .values(values)
-    .returning({ id: historyEntries.id });
-  if (subjects.length > 0) {
-    await tx.insert(historyEntrySubjects).values(
-      subjects.map((subject) => ({ entryId: id, subjectKind: subject.kind, subjectId: subject.id })),
-    );
-  }
+  await appendHistoryEntries(tx, [entry]);
 }

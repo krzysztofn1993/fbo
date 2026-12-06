@@ -717,6 +717,7 @@ describe("getTransaction", () => {
       reportingScopeOverride: "personal",
       personOverrideId: null,
       comment: "notatka 1",
+      accountId: account,
       accountName: "konto 1",
       currency: "PLN",
       accountReportingScope: "business",

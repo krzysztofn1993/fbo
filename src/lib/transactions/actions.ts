@@ -3,12 +3,15 @@
 // The approval of a transaction's classification as Server Actions, for the
 // form of the details page: approving a category for the whole amount,
 // approving the existing parts as they are, saving and approving a split, and
-// withdrawing the approval of an approved transaction (its parts kept); and
-// the settings of a transaction (its person, reporting scope and comment).
-// Each takes the session first, then the database, the form parsed, the write
-// of `classification-write.ts` or `settings-write.ts`, a Polish message, and
-// after a write that changed something every page refreshed. They never navigate, so the
-// address of the details, with the filters of the list it came from, stays.
+// withdrawing the approval of an approved transaction (its parts kept); the
+// settings of a transaction (its account, person, reporting scope and
+// comment); and the move of transactions chosen on the list to another
+// account. Each takes the session first, then the database, the form parsed,
+// the write of `classification-write.ts`, `settings-write.ts` or
+// `account-move-write.ts`, a Polish message, and after a write that changed
+// something every page refreshed. Those of the details never navigate, so the
+// address of the details, with the filters of the list it came from, stays;
+// the move goes back to the list it came from.
 //
 // The ID of the transaction is bound by the form (`action.bind(null, id)`);
 // like every other argument it comes from the browser and is parsed here.
@@ -22,6 +25,7 @@
 import "server-only";
 
 import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
 import { z } from "zod";
 
 import { verifySession } from "@/lib/auth/dal";
@@ -30,7 +34,13 @@ import {
   reportingClass as reportingClassEnum,
   reportingScope as reportingScopeEnum,
 } from "@/lib/db/schema";
-import { CategoryIdSchema, PersonIdSchema, TransactionIdSchema } from "@/lib/ids";
+import {
+  AccountIdSchema,
+  CategoryIdSchema,
+  PersonIdSchema,
+  TransactionIdSchema,
+} from "@/lib/ids";
+import { moveTransactionsToAccount } from "@/lib/transactions/account-move-write";
 import {
   type ApprovalActionState,
   approvalErrorState,
@@ -55,6 +65,13 @@ import {
   settingsErrorState,
   settingsSavedState,
 } from "@/lib/transactions/settings-action-state";
+import { parseTransactionFilters } from "@/lib/transactions/filters";
+import { type MoveActionState, moveErrorState } from "@/lib/transactions/move-action-state";
+import {
+  parseMoveSelection,
+  searchParamValues,
+  transactionsMovedHref,
+} from "@/lib/transactions/move-selection";
 import { AS_ACCOUNT, updateTransactionSettings } from "@/lib/transactions/settings-write";
 import { readSplitForm } from "@/lib/transactions/split-form";
 import { tryWrite } from "@/lib/write-attempt";
@@ -279,6 +296,8 @@ export async function saveSplitAction(
 const SettingsFormSchema = z.object({
   /** The version the form was shown with: digits only. */
   version: z.string().regex(/^\d+$/).nullable().catch(null),
+  /** The account of the transaction, the one it has or another to move it to. */
+  accountId: AccountIdSchema.nullable().catch(null),
   /** A person, or the person of the account. */
   personOverrideId: z.union([z.literal(AS_ACCOUNT), PersonIdSchema]).nullable().catch(null),
   /** A reporting scope, or the scope of the account. */
@@ -290,11 +309,12 @@ const SettingsFormSchema = z.object({
 });
 
 /**
- * Saves the person, the reporting scope and the comment of a transaction.
- * Fields: `version`, `personOverrideId` (a person, or `account` for the
- * person of the account), `scopeOverride` (a scope, or `account`) and
- * `comment` (empty for none). An error sends the typed comment back. A save
- * that changes nothing answers "no change" and refreshes no page.
+ * Saves the account, the person, the reporting scope and the comment of a
+ * transaction. Fields: `version`, `accountId` (an account of the currency of
+ * the transaction), `personOverrideId` (a person, or `account` for the person
+ * of the account), `scopeOverride` (a scope, or `account`) and `comment`
+ * (empty for none). An error sends the typed comment back. A save that
+ * changes nothing answers "no change" and refreshes no page.
  */
 export async function updateTransactionSettingsAction(
   transactionId: string,
@@ -303,8 +323,9 @@ export async function updateTransactionSettingsAction(
 ): Promise<SettingsActionState> {
   await verifySession();
 
-  const { version, personOverrideId, scopeOverride, comment } = SettingsFormSchema.parse({
+  const { version, accountId, personOverrideId, scopeOverride, comment } = SettingsFormSchema.parse({
     version: formData.get("version"),
+    accountId: formData.get("accountId"),
     personOverrideId: formData.get("personOverrideId"),
     scopeOverride: formData.get("scopeOverride"),
     comment: formData.get("comment"),
@@ -320,6 +341,9 @@ export async function updateTransactionSettingsAction(
   if (version === null) {
     return settingsErrorState("stale", comment);
   }
+  if (accountId === null) {
+    return settingsErrorState("account-missing", comment);
+  }
   if (personOverrideId === null) {
     return settingsErrorState("person-missing", comment);
   }
@@ -332,6 +356,7 @@ export async function updateTransactionSettingsAction(
       updateTransactionSettings(db.db, {
         transactionId: id.data,
         version,
+        accountId,
         personOverrideId,
         scopeOverride,
         comment,
@@ -348,4 +373,86 @@ export async function updateTransactionSettingsAction(
     refreshPages();
   }
   return settingsSavedState(result.unchanged);
+}
+
+// A missing field, a file in place of a text field, or a malformed value is
+// null, and the action answers with its message.
+const MoveFormSchema = z.object({
+  /**
+   * The query string of the confirmation page: the filters of the list it came
+   * from and the selection, read as the page read them.
+   */
+  query: z.string().catch(""),
+  /** The number of transactions the page showed. */
+  expectedCount: z
+    .string()
+    .regex(/^\d{1,9}$/)
+    .transform(Number)
+    .nullable()
+    .catch(null),
+  targetAccountId: AccountIdSchema.nullable().catch(null),
+});
+
+/**
+ * Moves the transactions of the confirmation page to the chosen account and
+ * goes back to the list, with its filters, saying how many were moved. Fields:
+ * `query` (the query string of the page: the filters, and `all=1` or the `id`
+ * of each chosen transaction), `expectedCount` and `targetAccountId`. A set
+ * that changed since the page was shown is refused, and the page is refreshed
+ * to show the new count.
+ */
+export async function moveTransactionsAction(
+  _prev: MoveActionState,
+  formData: FormData,
+): Promise<MoveActionState> {
+  await verifySession();
+
+  const form = MoveFormSchema.parse({
+    query: formData.get("query"),
+    expectedCount: formData.get("expectedCount"),
+    targetAccountId: formData.get("targetAccountId"),
+  });
+  const params = searchParamValues(new URLSearchParams(form.query));
+  const filters = parseTransactionFilters(params);
+  const selection = parseMoveSelection(params);
+  if (selection === null) {
+    return moveErrorState("nothing-selected");
+  }
+  const db = getDb();
+  if (!db.ok) {
+    return moveErrorState("database-not-configured");
+  }
+  if (form.targetAccountId === null) {
+    return moveErrorState("account-missing");
+  }
+  if (form.expectedCount === null) {
+    return moveErrorState("count-changed");
+  }
+
+  const targetAccountId = form.targetAccountId;
+  const expectedCount = form.expectedCount;
+  const result = await tryWrite(
+    () => moveTransactionsToAccount(db.db, { selection, targetAccountId, expectedCount }),
+    "Moving transactions to another account failed:",
+  );
+  if (result === null) {
+    return moveErrorState("write-failed");
+  }
+  if (!result.ok) {
+    if (result.reason === "count-changed") {
+      // The page counts again, so the form shows the new number.
+      refreshPages();
+    }
+    return moveErrorState(result.reason);
+  }
+  if (result.moved > 0) {
+    refreshPages();
+  }
+  redirect(
+    transactionsMovedHref(filters, {
+      moved: result.moved,
+      alreadyThere: result.alreadyThere,
+      accountId: targetAccountId,
+    }),
+  );
 }

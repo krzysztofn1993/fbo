@@ -20,6 +20,7 @@ import {
 } from "@/lib/catalog/category-options";
 import type { RootCategoryNode } from "@/lib/catalog/queries";
 import {
+  AccountIdSchema,
   CategoryIdSchema,
   PersonIdSchema,
   TransactionIdSchema,
@@ -34,6 +35,9 @@ const partId = (n: number) =>
   TransactionPartIdSchema.parse(`01900000-0000-7000-8000-0000000002${String(n).padStart(2, "0")}`);
 const categoryId = (n: number) =>
   CategoryIdSchema.parse(`01900000-0000-7000-8000-0000000003${String(n).padStart(2, "0")}`);
+/** The made-up accounts of the kitchen sink (`sampleAccounts` there, 1–4) and of these transactions. */
+export const sampleAccountId = (n: number) =>
+  AccountIdSchema.parse(`01900000-0000-7000-8000-00000000010${n}`);
 /** The made-up people of the kitchen sink (`samplePeople` there). */
 export const samplePersonId = (n: number) =>
   PersonIdSchema.parse(`01900000-0000-7000-8000-00000000020${n}`);
@@ -54,6 +58,7 @@ export const sampleTransactionDetails: TransactionDetails = {
   operationDate: "2026-03-05",
   description: "Zakupy podzielone na trzy części, z długim opisem, który musi się zawinąć",
   amountMinor: -250000n,
+  accountId: sampleAccountId(5),
   accountName: "Oszczędności i inwestycje osoby A",
   accountReportingScope: "business",
   reportingScopeOverride: "personal",
@@ -147,6 +152,7 @@ export const sampleApprovedTransactionDetails: TransactionDetails = {
   operationDate: "2026-03-10",
   description: "Wynagrodzenie za marzec",
   amountMinor: 900000n,
+  accountId: sampleAccountId(6),
   accountName: "Konto osoby A",
   accountReportingScope: "personal",
   reportingScopeOverride: null,
@@ -195,6 +201,7 @@ export const sampleManualTransactionDetails: TransactionDetails = {
   operationDate: null,
   description: "Wpisana ręcznie",
   amountMinor: -3500n,
+  accountId: sampleAccountId(6),
   accountName: "Konto osoby A",
   accountReportingScope: "personal",
   reportingScopeOverride: null,
@@ -242,6 +249,7 @@ export const sampleBareTransactionDetails: TransactionDetails = {
   operationDate: null,
   description: null,
   amountMinor: 4200n,
+  accountId: sampleAccountId(2),
   accountName: "Ćwiczebne konto",
   accountReportingScope: "excluded",
   reportingScopeOverride: null,

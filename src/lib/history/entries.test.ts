@@ -290,6 +290,20 @@ describe("parseHistoryDetails", () => {
     );
   });
 
+  it("reads the accounts a transaction moved between, and nothing more", () => {
+    const moved = {
+      fromAccountId: "019a1b2c-3d4e-7f00-8a00-0000000000a1",
+      toAccountId: "019a1b2c-3d4e-7f00-8a00-0000000000a2",
+    };
+    expect(parseHistoryDetails("transaction_account_changed", moved)).toEqual(moved);
+    expect(() =>
+      parseHistoryDetails("transaction_account_changed", { ...moved, name: "bank 1" }),
+    ).toThrow("(root): unrecognized_keys");
+    expect(() =>
+      parseHistoryDetails("transaction_account_changed", { fromAccountId: moved.fromAccountId }),
+    ).toThrow("toAccountId: invalid_type");
+  });
+
   it("reads the person and scope of a transaction before and after, null for the account's", () => {
     const personId = "019a1b2c-3d4e-7f00-8a00-0000000000e1";
     const person = { before: null, after: personId };

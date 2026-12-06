@@ -91,6 +91,16 @@ function transactionPersonSubjects(
   );
 }
 
+/** A move of a transaction is about the account it left and the account it went to. */
+function transactionAccountSubjects(
+  details: HistoryDetails<"transaction_account_changed">,
+): HistorySubject[] {
+  return [
+    { kind: "account", id: details.fromAccountId },
+    { kind: "account", id: details.toAccountId },
+  ];
+}
+
 export const historyKinds: { [K in HistoryEntryKind]: HistoryKindDefinition<K> } = {
   classification_assigned: { area: "classification", subjects: noSubjects },
   classification_changed: { area: "classification", subjects: noSubjects },
@@ -107,6 +117,7 @@ export const historyKinds: { [K in HistoryEntryKind]: HistoryKindDefinition<K> }
   transaction_person_changed: { area: "transactions", subjects: transactionPersonSubjects },
   transaction_scope_changed: { area: "transactions", subjects: noSubjects },
   transaction_comment_changed: { area: "transactions", subjects: noSubjects },
+  transaction_account_changed: { area: "transactions", subjects: transactionAccountSubjects },
 };
 
 /**

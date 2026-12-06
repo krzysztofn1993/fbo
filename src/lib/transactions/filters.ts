@@ -142,7 +142,7 @@ export function hasFilters(filters: TransactionFilters): boolean {
  * the filters that are set, always in the same order, and `page` only beyond
  * the first page. Empty without filters on the first page.
  */
-function transactionsQuery(filters: TransactionFilters, page?: number): string {
+export function transactionsQuery(filters: TransactionFilters, page?: number): string {
   const entries: [string, string | undefined][] = [
     ["q", filters.q],
     ["from", filters.from],

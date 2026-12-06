@@ -1,7 +1,9 @@
 // The lock and the version of a transaction, shared by every write that
 // changes a transaction or its parts: the approval, the split, the withdrawal
-// (`classification-write.ts`) and the settings of a transaction
-// (`settings-write.ts`).
+// (`classification-write.ts`), the settings of a transaction
+// (`settings-write.ts`) and the move to another account
+// (`account-move-write.ts`, which moves the version of many transactions in
+// the same update that moves them, with `NEXT_VERSION`).
 //
 // A write first locks the transaction row (`SELECT … FOR UPDATE`) and compares
 // its version, so of two concurrent writes from the same version only the
@@ -50,18 +52,19 @@ export async function lockTransaction(
 }
 
 /**
- * Moves the version of the transaction on: `now()`, or one microsecond past
- * the previous version when the clock has not moved past it, so a write always
- * changes the version and never takes it back.
+ * The next version of a transaction, for the `updated_at` of an update: `now()`,
+ * or one microsecond past the previous version when the clock has not moved
+ * past it, so a write always changes the version and never takes it back.
  */
+export const NEXT_VERSION = sql`greatest(now(), ${transactions.updatedAt} + interval '1 microsecond')`;
+
+/** Moves the version of the transaction on (`NEXT_VERSION`). */
 export async function touchTransaction(
   tx: DbTransaction,
   transactionId: TransactionId,
 ): Promise<void> {
   await tx
     .update(transactions)
-    .set({
-      updatedAt: sql`greatest(now(), ${transactions.updatedAt} + interval '1 microsecond')`,
-    })
+    .set({ updatedAt: NEXT_VERSION })
     .where(eq(transactions.id, transactionId));
 }

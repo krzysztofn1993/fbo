@@ -1,0 +1,200 @@
+"use client";
+
+// The selection of the transaction list and the bar above it that moves the
+// selection to another account. A checkbox on every row chooses transactions
+// of the page shown, "Zaznacz stronę" chooses or clears the whole page, and
+// "Wszystkie z filtra (N)" chooses every transaction of the filters, on every
+// page. "Przenieś na konto…" leads to the confirmation page with the filters
+// and the selection in its address; nothing is written before it is
+// confirmed there. The selection lives in the browser only, so it starts
+// empty on every page of the list.
+//
+// The checkboxes of the rows are in the table and in the cards of a phone
+// alike: both read the same selection. On a phone a card is one link to the
+// details, so the checkbox sits above that link, in its own 44 px target.
+
+import { ArrowRightLeft, Check } from "lucide-react";
+import Link from "next/link";
+import { createContext, type ReactNode, useContext, useId, useState } from "react";
+
+import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import type { TransactionId } from "@/lib/ids";
+import type { TransactionFilters } from "@/lib/transactions/filters";
+import { transactionMoveHref } from "@/lib/transactions/move-selection";
+
+/** What is chosen: transactions of the page, or every transaction of the filters. */
+export type TransactionSelectionState = readonly TransactionId[] | "filter";
+
+type Selection = {
+  /** Chosen on the page; every transaction of the page when `all` is on. */
+  chosen: ReadonlySet<TransactionId>;
+  /** Every transaction of the filters, on every page. */
+  all: boolean;
+  pageIds: readonly TransactionId[];
+  filters: TransactionFilters;
+  /** The number of transactions of the filters. */
+  total: number;
+  toggle: (id: TransactionId, checked: boolean) => void;
+  togglePage: (checked: boolean) => void;
+  toggleAll: () => void;
+};
+
+const SelectionContext = createContext<Selection | null>(null);
+
+function useSelection(): Selection {
+  const selection = useContext(SelectionContext);
+  if (selection === null) {
+    throw new Error("A checkbox of the list is outside its TransactionSelection.");
+  }
+  return selection;
+}
+
+/**
+ * Holds the selection of one page of the list. `initial` sets it, for the
+ * kitchen sink; the list starts with nothing chosen.
+ */
+export function TransactionSelection({
+  pageIds,
+  filters,
+  total,
+  initial = [],
+  children,
+}: {
+  pageIds: readonly TransactionId[];
+  filters: TransactionFilters;
+  total: number;
+  initial?: TransactionSelectionState;
+  children: ReactNode;
+}) {
+  const [all, setAll] = useState(initial === "filter");
+  const [chosen, setChosen] = useState<ReadonlySet<TransactionId>>(
+    () => new Set(initial === "filter" ? pageIds : initial),
+  );
+
+  const selection: Selection = {
+    chosen: all ? new Set(pageIds) : chosen,
+    all,
+    pageIds,
+    filters,
+    total,
+    toggle: (id, checked) => {
+      // Clearing one row of "every transaction of the filters" keeps the rest of the page.
+      const base = all ? new Set(pageIds) : new Set(chosen);
+      if (checked) {
+        base.add(id);
+      } else {
+        base.delete(id);
+      }
+      setAll(false);
+      setChosen(base);
+    },
+    togglePage: (checked) => {
+      setAll(false);
+      setChosen(checked ? new Set(pageIds) : new Set());
+    },
+    toggleAll: () => {
+      setChosen(all ? new Set() : new Set(pageIds));
+      setAll(!all);
+    },
+  };
+  return <SelectionContext.Provider value={selection}>{children}</SelectionContext.Provider>;
+}
+
+/**
+ * The checkbox of one transaction, named by its description, in a target of
+ * the button sizes. `className` places the target in its row.
+ */
+export function SelectTransaction({
+  id,
+  name,
+  className,
+}: {
+  id: TransactionId;
+  name: string;
+  className?: string;
+}) {
+  const selection = useSelection();
+  return (
+    <label className={className ?? "flex size-11 shrink-0 items-center justify-center md:size-10"}>
+      <Checkbox
+        checked={selection.chosen.has(id)}
+        onCheckedChange={(checked) => selection.toggle(id, checked === true)}
+        aria-label={`Zaznacz: ${name}`}
+      />
+    </label>
+  );
+}
+
+/** The bar above the list: the page checkbox, the count, every transaction of the filters and the move. */
+export function BulkMoveBar() {
+  const selection = useSelection();
+  const pageCheckbox = useId();
+  const chosenOnPage = selection.pageIds.filter((id) => selection.chosen.has(id)).length;
+  const pageState =
+    chosenOnPage === 0
+      ? false
+      : chosenOnPage === selection.pageIds.length
+        ? true
+        : ("indeterminate" as const);
+  const count = selection.all ? selection.total : selection.chosen.size;
+  const href =
+    count === 0
+      ? null
+      : transactionMoveHref(
+          selection.filters,
+          selection.all ? "filter" : { ids: [...selection.chosen] },
+        );
+
+  return (
+    <div
+      role="group"
+      aria-label="Zaznaczone transakcje"
+      className="flex flex-col gap-3 border-b px-4 py-3 sm:flex-row sm:items-center sm:justify-between"
+    >
+      <div className="flex items-center gap-1">
+        <label
+          htmlFor={pageCheckbox}
+          className="-ml-3 flex size-11 shrink-0 items-center justify-center md:size-10"
+        >
+          <Checkbox
+            id={pageCheckbox}
+            checked={pageState}
+            onCheckedChange={(checked) => selection.togglePage(checked === true)}
+          />
+        </label>
+        <label htmlFor={pageCheckbox} className="text-sm font-medium">
+          Zaznacz stronę
+        </label>
+        <p aria-live="polite" className="ml-3 text-sm text-muted-foreground tabular-nums">
+          {selection.all
+            ? `Zaznaczono wszystkie z filtra: ${selection.total}`
+            : `Zaznaczone: ${selection.chosen.size}`}
+        </p>
+      </div>
+      <div className="flex flex-col gap-3 sm:flex-row">
+        <Button
+          variant={selection.all ? "secondary" : "outline"}
+          aria-pressed={selection.all}
+          onClick={selection.toggleAll}
+        >
+          {selection.all && <Check aria-hidden="true" data-icon="inline-start" />}
+          Wszystkie z filtra ({selection.total})
+        </Button>
+        {href === null ? (
+          <Button disabled>
+            <ArrowRightLeft aria-hidden="true" data-icon="inline-start" />
+            Przenieś na konto…
+          </Button>
+        ) : (
+          <Button asChild>
+            <Link href={href}>
+              <ArrowRightLeft aria-hidden="true" data-icon="inline-start" />
+              Przenieś na konto…
+            </Link>
+          </Button>
+        )}
+      </div>
+    </div>
+  );
+}

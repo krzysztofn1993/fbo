@@ -31,6 +31,7 @@ const PERSON_WRITE = "src/lib/catalog/person-write.ts";
 const ACCOUNT_WRITE = "src/lib/catalog/account-write.ts";
 const SETTINGS_WRITE = "src/lib/transactions/settings-write.ts";
 const TRANSACTION_VERSION_WRITE = "src/lib/transactions/transaction-version-write.ts";
+const ACCOUNT_MOVE_WRITE = "src/lib/transactions/account-move-write.ts";
 
 export const historyCoverage: readonly HistoryCoverage[] = [
   {
@@ -78,10 +79,24 @@ export const historyCoverage: readonly HistoryCoverage[] = [
     fn: "updateTransactionSettings",
     // One entry for each field that changed; a save that changes no field writes nothing.
     kinds: [
+      "transaction_account_changed",
       "transaction_person_changed",
       "transaction_scope_changed",
       "transaction_comment_changed",
     ],
+  },
+  // One entry for each transaction moved, with the batch of the move when
+  // several move; a transaction already on the account gets none.
+  {
+    module: ACCOUNT_MOVE_WRITE,
+    fn: "moveTransactionsToAccount",
+    kinds: ["transaction_account_changed"],
+  },
+  // The core of every move, which the caller runs on rows it has locked.
+  {
+    module: ACCOUNT_MOVE_WRITE,
+    fn: "moveLockedTransactions",
+    kinds: ["transaction_account_changed"],
   },
   {
     module: "src/lib/legacy/write.ts",

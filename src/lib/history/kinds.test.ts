@@ -26,6 +26,7 @@ const PERSON_ID = "019a1b2c-3d4e-7f00-8a00-0000000000e1";
 const PERSON = PersonIdSchema.parse(PERSON_ID);
 const OTHER_PERSON = PersonIdSchema.parse("019a1b2c-3d4e-7f00-8a00-0000000000e2");
 const ACCOUNT = AccountIdSchema.parse(ACCOUNT_ID);
+const OTHER_ACCOUNT = AccountIdSchema.parse("019a1b2c-3d4e-7f00-8a00-0000000000a2");
 const TRANSACTION_ID = TransactionIdSchema.parse("019a1b2c-3d4e-7f00-8a00-0000000000d1");
 
 const PART = {
@@ -145,6 +146,12 @@ const ENTRIES: { [K in NewHistoryEntry["kind"]]: Extract<NewHistoryEntry, { kind
     transactionId: TRANSACTION_ID,
     details: { change: "added" },
   },
+  transaction_account_changed: {
+    kind: "transaction_account_changed",
+    source: "manual",
+    transactionId: TRANSACTION_ID,
+    details: { fromAccountId: ACCOUNT, toAccountId: OTHER_ACCOUNT },
+  },
 };
 
 /** The kinds whose entries are about one person, named in their details. */
@@ -158,6 +165,7 @@ const KINDS_WITH_SUBJECTS: readonly string[] = [
   ...PERSON_KINDS,
   ...ACCOUNT_KINDS,
   "transaction_person_changed",
+  "transaction_account_changed",
 ];
 
 describe("historyKinds", () => {
@@ -193,6 +201,7 @@ describe("historyKinds", () => {
       transaction_person_changed: "transactions",
       transaction_scope_changed: "transactions",
       transaction_comment_changed: "transactions",
+      transaction_account_changed: "transactions",
     });
   });
 });
@@ -271,12 +280,28 @@ describe("subjectsOf", () => {
     ]);
   });
 
+  it("gives the account a transaction left and the account it went to", () => {
+    expect(subjectsOf(ENTRIES.transaction_account_changed)).toEqual([
+      { kind: "account", id: ACCOUNT },
+      { kind: "account", id: OTHER_ACCOUNT },
+    ]);
+  });
+
+  it("gives an account named twice by a real kind once", () => {
+    const sameAccount = {
+      ...ENTRIES.transaction_account_changed,
+      details: { fromAccountId: ACCOUNT, toAccountId: ACCOUNT },
+    };
+    expect(subjectsOf(sameAccount)).toEqual([{ kind: "account", id: ACCOUNT }]);
+  });
+
   it("gives each record once, in the order of its first mention", () => {
     const account = { kind: "account", id: AccountIdSchema.parse(ACCOUNT_ID) } as const;
     const category = { kind: "category", id: CategoryIdSchema.parse(CATEGORY_ID) } as const;
     // An account and a category with the same ID are different records.
     const sameIdCategory = { kind: "category", id: CategoryIdSchema.parse(ACCOUNT_ID) } as const;
-    // No kind derives a record twice yet, so the registry entry of one is replaced for this test.
+    // No kind derives records of two kinds with the same ID, so the registry
+    // entry of one is replaced for this test.
     vi.spyOn(historyKinds.legacy_data_migrated, "subjects").mockReturnValue([
       account,
       category,

@@ -11,6 +11,7 @@ import {
   accounts,
   categories,
   historyEntries,
+  historyEntrySubjects,
   legacyAccountMap,
   legacyCategoryMap,
   legacyClassificationResults,
@@ -129,7 +130,8 @@ async function rowCounts() {
            (SELECT count(*)::int FROM legacy_transaction_sources) AS transaction_sources,
            (SELECT count(*)::int FROM legacy_classification_results) AS classification_results,
            (SELECT count(*)::int FROM possible_duplicates) AS possible_duplicates,
-           (SELECT count(*)::int FROM history_entries) AS history_entries`);
+           (SELECT count(*)::int FROM history_entries) AS history_entries,
+           (SELECT count(*)::int FROM history_entry_subjects) AS history_entry_subjects`);
   return result.rows[0];
 }
 
@@ -145,6 +147,7 @@ const NO_ROWS = {
   classification_results: 0,
   possible_duplicates: 0,
   history_entries: 0,
+  history_entry_subjects: 0,
 };
 
 /** The marked pairs by old IDs, the first and the second transaction, with the source kinds. */
@@ -296,6 +299,10 @@ describe("runLegacyMigration", () => {
       transactions: LEGACY_TRANSACTIONS.length,
     });
 
+    // The entry is about the data as a whole: no subjects and no batch.
+    expect(entry.batchId).toBeNull();
+    expect(await db.select().from(historyEntrySubjects)).toEqual([]);
+
     // Written after the transactions, so its UUIDv7 ID is past theirs.
     const order = await newPool.query<{ entry_is_latest: boolean }>(`
       SELECT (SELECT id FROM history_entries) >
@@ -319,6 +326,7 @@ describe("runLegacyMigration", () => {
       classification_results: 3,
       possible_duplicates: 1,
       history_entries: 1,
+      history_entry_subjects: 0,
     });
 
     const accountIdOf = new Map(
@@ -677,6 +685,7 @@ describe("runLegacyMigration", () => {
       classification_results: 3,
       possible_duplicates: 1,
       history_entries: 1,
+      history_entry_subjects: 0,
     });
     const linked = await newPool.query<{ parts: number; sources: number }>(`
       SELECT (SELECT count(*)::int FROM transactions t

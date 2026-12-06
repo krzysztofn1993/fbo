@@ -6,7 +6,6 @@ import { useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
   Command,
-  CommandEmpty,
   CommandGroup,
   CommandInput,
   CommandItem,
@@ -80,7 +79,20 @@ function SearchList({
     <Command shouldFilter={false} {...highlight} label={searchLabel}>
       <CommandInput value={search} onValueChange={onSearchChange} placeholder={searchPlaceholder} />
       <CommandList label={listLabel}>
-        <CommandEmpty>{noResult}</CommandEmpty>
+        {/* Shown by the search itself, not by the command menu's own empty row, which
+            counts the options only after hydration: so the page from the server
+            does not say "nothing found" above a list that has options. Same
+            element, attributes and classes as that row. */}
+        {shown.length === 0 && (
+          <div
+            data-slot="command-empty"
+            cmdk-empty=""
+            role="presentation"
+            className="py-6 text-center text-sm text-muted-foreground"
+          >
+            {noResult}
+          </div>
+        )}
         {/* Without a match the list keeps its one empty group, as a plain list always has. */}
         {(shown.length === 0 ? [{ options: [] }] : shown).map((group, index) => (
           <CommandGroup key={group.heading ?? index} heading={group.heading}>

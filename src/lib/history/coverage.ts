@@ -1,0 +1,71 @@
+// What history entries each write function leaves. Data is written only in the
+// write functions of `src/lib/<area>/*-write.ts` and of the migration from the
+// old version (`src/lib/legacy/write.ts`); ESLint keeps inserts, updates,
+// deletes and raw SQL through `db` and `tx` out of other files. Every function
+// those modules export is declared here, with the kinds of entries it may
+// append, or exempted with the reason it records no decision. The test next to
+// this file checks that every exported function is listed, that every listed
+// function exists and that every kind of entry has a function that writes it.
+// That a function really appends its entry is checked by its database test.
+//
+// Modules are named by their path from the root of the repository.
+
+import type { HistoryEntryKind } from "./entries.ts";
+
+/** A write function and every kind of entry it may append. */
+export type HistoryCoverage = {
+  module: string;
+  fn: string;
+  kinds: readonly HistoryEntryKind[];
+};
+
+/** An exported function of a write module that records no decision, and why. */
+export type HistoryExemption = {
+  module: string;
+  fn: string;
+  reason: string;
+};
+
+const CLASSIFICATION_WRITE = "src/lib/transactions/classification-write.ts";
+
+export const historyCoverage: readonly HistoryCoverage[] = [
+  {
+    module: CLASSIFICATION_WRITE,
+    fn: "approveCategory",
+    kinds: ["classification_assigned", "classification_changed", "classification_approved"],
+  },
+  {
+    module: CLASSIFICATION_WRITE,
+    fn: "approveParts",
+    // The kind comes from `classificationEntryKind`, but under today's rule of
+    // approving the parts as they are only a transaction that needs review gets
+    // through, so the entry is always an approval. A change of that rule
+    // updates this list.
+    kinds: ["classification_approved"],
+  },
+  {
+    module: CLASSIFICATION_WRITE,
+    fn: "withdrawApproval",
+    kinds: ["approval_withdrawn"],
+  },
+  {
+    module: CLASSIFICATION_WRITE,
+    fn: "saveSplit",
+    // `split_saved` when either side has two or more parts, otherwise the kind
+    // of the comparison. A save that changes only the layout of the parts
+    // appends no entry, the one exception AGENTS.md allows.
+    kinds: [
+      "split_saved",
+      "classification_assigned",
+      "classification_changed",
+      "classification_approved",
+    ],
+  },
+  {
+    module: "src/lib/legacy/write.ts",
+    fn: "writeMigrationPlan",
+    kinds: ["legacy_data_migrated"],
+  },
+];
+
+export const historyExempt: readonly HistoryExemption[] = [];

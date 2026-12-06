@@ -1,0 +1,73 @@
+// The registry of history entry kinds: for every kind, the area it belongs to
+// and the records it is about, derived from its details. The shape of the
+// details stays in `historyDetailsSchemas` (`entries.ts`). The type of the
+// registry requires an entry for every value of `history_entry_kind`, so a
+// kind without one does not compile.
+//
+// Subjects are the records an entry is about besides its transaction, which
+// lives in `transaction_id`. `appendHistoryEntry` writes them with the entry,
+// from `subjectsOf`. Reading never derives them again: the history takes them
+// from the table, so an entry this version cannot read keeps its subjects.
+//
+// Loaded by plain `node` scripts, so it imports only packages and relative
+// `.ts` paths.
+
+import { z } from "zod";
+
+import type { historySubjectKind } from "../db/schema.ts";
+import { AccountIdSchema, CategoryIdSchema } from "../ids.ts";
+import type { HistoryArea } from "./areas.ts";
+import type {
+  HistoryDetails,
+  HistoryEntryKind,
+  NewHistoryEntry,
+} from "./entries.ts";
+
+export type HistorySubjectKind = (typeof historySubjectKind.enumValues)[number];
+
+/**
+ * A record an entry is about, its ID branded by the kind of the record. An
+ * area that adds a value to `history_subject_kind` adds its branch here.
+ */
+export const HistorySubjectSchema = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("account"), id: AccountIdSchema }),
+  z.strictObject({ kind: z.literal("category"), id: CategoryIdSchema }),
+]);
+export type HistorySubject = z.output<typeof HistorySubjectSchema>;
+
+/** What the registry knows about entries of kind `K`. */
+export type HistoryKindDefinition<K extends HistoryEntryKind> = {
+  area: HistoryArea;
+  /** The subjects of an entry, from its details already parsed by the schema of the kind. */
+  subjects: (details: HistoryDetails<K>) => HistorySubject[];
+};
+
+/** For a kind whose entries are about their transaction only, or about no record. */
+function noSubjects(): HistorySubject[] {
+  return [];
+}
+
+export const historyKinds: { [K in HistoryEntryKind]: HistoryKindDefinition<K> } = {
+  classification_assigned: { area: "classification", subjects: noSubjects },
+  classification_changed: { area: "classification", subjects: noSubjects },
+  classification_approved: { area: "classification", subjects: noSubjects },
+  legacy_data_migrated: { area: "migration", subjects: noSubjects },
+  approval_withdrawn: { area: "classification", subjects: noSubjects },
+  split_saved: { area: "classification", subjects: noSubjects },
+};
+
+/**
+ * The subjects of an entry of kind `K`. Generic in the kind, so the registry
+ * entry and the details belong to the same kind.
+ */
+function subjectsOfKind<K extends HistoryEntryKind>(
+  kind: K,
+  details: HistoryDetails<K>,
+): HistorySubject[] {
+  return historyKinds[kind].subjects(details);
+}
+
+/** The subjects of `entry`, as the registry derives them from its details. */
+export function subjectsOf(entry: NewHistoryEntry): HistorySubject[] {
+  return subjectsOfKind(entry.kind, entry.details);
+}

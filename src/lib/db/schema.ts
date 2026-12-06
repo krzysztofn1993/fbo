@@ -89,6 +89,12 @@ export const historyEntryKind = pgEnum("history_entry_kind", [
 /** Who or what made the decision a history entry records. */
 export const historySource = pgEnum("history_entry_source", ["manual", "migration"]);
 
+/**
+ * The kind of record a history entry is about besides its transaction. An
+ * area that adds a kind gives it a name and a way to look its name up.
+ */
+export const historySubjectKind = pgEnum("history_subject_kind", ["account", "category"]);
+
 /** Where a transaction of the old version came from. */
 export const legacySourceKind = pgEnum("legacy_source_kind", [
   "legacy_excel",
@@ -402,5 +408,35 @@ export const historyEntries = pgTable(
   (t) => [
     index("history_entries_recorded_at_id_idx").on(t.recordedAt.desc(), t.id.desc()),
     index("history_entries_transaction_id_idx").on(t.transactionId),
+    index("history_entries_batch_id_idx").on(t.batchId),
+  ],
+);
+
+/**
+ * The records a history entry is about besides its transaction (an entry
+ * about a merge of two accounts has both), derived from its details by the
+ * registry in `src/lib/history/kinds.ts` and written with the entry by
+ * `appendHistoryEntry`. `subject_id` has no foreign key on purpose, like
+ * `transaction_id` of the entry: the record may be merged or deleted and the
+ * entry stays. Append-only like the entries: a trigger from a custom migration
+ * in drizzle/ refuses UPDATE and DELETE (TRUNCATE still works).
+ */
+export const historyEntrySubjects = pgTable(
+  "history_entry_subjects",
+  {
+    entryId: uuid("entry_id")
+      .$type<HistoryEntryId>()
+      .notNull()
+      .references(() => historyEntries.id, { onDelete: "restrict" }),
+    subjectKind: historySubjectKind("subject_kind").notNull(),
+    subjectId: uuid("subject_id").notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.entryId, t.subjectKind, t.subjectId] }),
+    index("history_entry_subjects_subject_kind_subject_id_entry_id_idx").on(
+      t.subjectKind,
+      t.subjectId,
+      t.entryId.desc(),
+    ),
   ],
 );

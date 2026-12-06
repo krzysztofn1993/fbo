@@ -1,13 +1,21 @@
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import pg from "pg";
-import { afterAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { historyEntries } from "@/lib/db/schema";
+import { accounts, historyEntries, historyEntrySubjects } from "@/lib/db/schema";
 import { testDatabaseUrl, truncateTables } from "@/lib/db/test-database";
 import { type NewHistoryEntry, parseHistoryDetails } from "@/lib/history/entries";
+import { insertFixtureHistoryEntry } from "@/lib/history/fixture-insert";
+import { type HistorySubject, HistorySubjectSchema, historyKinds } from "@/lib/history/kinds";
 import { appendHistoryEntry } from "@/lib/history/write";
-import { CategoryIdSchema, HistoryBatchIdSchema, TransactionIdSchema } from "@/lib/ids";
+import {
+  AccountIdSchema,
+  CategoryIdSchema,
+  HistoryBatchIdSchema,
+  type HistoryEntryId,
+  TransactionIdSchema,
+} from "@/lib/ids";
 
 const pool = new pg.Pool({ connectionString: testDatabaseUrl(), max: 1 });
 const db = drizzle({ client: pool });
@@ -18,6 +26,13 @@ const UUID_V7 = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f
 const CATEGORY_ID = CategoryIdSchema.parse("019a1b2c-3d4e-7f00-8a00-0000000000c1");
 const TRANSACTION_ID = TransactionIdSchema.parse("019a1b2c-3d4e-7f00-8a00-0000000000d1");
 const BATCH_ID = HistoryBatchIdSchema.parse("019a1b2c-3d4e-7f00-8a00-0000000000e1");
+const ACCOUNT_ID = AccountIdSchema.parse("019a1b2c-3d4e-7f00-8a00-0000000000a1");
+
+// Made-up subjects: no kind derives subjects yet, and they have no foreign key.
+const SUBJECTS: HistorySubject[] = [
+  { kind: "account", id: ACCOUNT_ID },
+  { kind: "category", id: CATEGORY_ID },
+];
 
 // Beyond Number.MAX_SAFE_INTEGER, so a JSON number would lose the last digit.
 const LARGE_AMOUNT = -(2n ** 53n + 1n);
@@ -51,9 +66,23 @@ beforeEach(async () => {
   await truncateTables(pool);
 });
 
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
 afterAll(async () => {
   await pool.end();
 });
+
+/** The subjects stored for the entry `id`, accounts first. */
+async function storedSubjects(id: HistoryEntryId): Promise<HistorySubject[]> {
+  const rows = await db
+    .select({ kind: historyEntrySubjects.subjectKind, id: historyEntrySubjects.subjectId })
+    .from(historyEntrySubjects)
+    .where(eq(historyEntrySubjects.entryId, id))
+    .orderBy(historyEntrySubjects.subjectKind, historyEntrySubjects.subjectId);
+  return rows.map((row) => HistorySubjectSchema.parse(row));
+}
 
 /** Awaits a statement that must fail and returns the message of the PostgreSQL error. */
 async function databaseError(statement: PromiseLike<unknown>): Promise<string> {
@@ -151,6 +180,69 @@ describe("appendHistoryEntry", () => {
     expect(await db.select().from(historyEntries)).toEqual([]);
   });
 
+  it("rolls back the change it records when the details do not match", async () => {
+    const invalid = {
+      ...ASSIGNED,
+      details: { before: [], after: [{ ...ASSIGNED.details.after[0], amountMinor: "12,50" }] },
+    } as unknown as NewHistoryEntry;
+    const subjects = vi.spyOn(historyKinds.classification_assigned, "subjects");
+
+    await expect(
+      db.transaction(async (tx) => {
+        await tx.insert(accounts).values({
+          name: "konto 1",
+          type: "bank",
+          currency: "PLN",
+          reportingScope: "personal",
+        });
+        await appendHistoryEntry(tx, invalid);
+      }),
+    ).rejects.toThrow(/"classification_assigned"/);
+
+    expect(subjects).not.toHaveBeenCalled();
+    expect(await db.select().from(accounts)).toEqual([]);
+    expect(await db.select().from(historyEntries)).toEqual([]);
+    expect(await db.select().from(historyEntrySubjects)).toEqual([]);
+  });
+
+  it("writes no subjects for the kinds that derive none", async () => {
+    await db.transaction(async (tx) => {
+      await appendHistoryEntry(tx, ASSIGNED);
+      await appendHistoryEntry(tx, MIGRATED);
+    });
+
+    expect(await db.select().from(historyEntries)).toHaveLength(2);
+    expect(await db.select().from(historyEntrySubjects)).toEqual([]);
+  });
+
+  it("writes the subjects the registry derives from the details, with the entry", async () => {
+    // No kind derives subjects yet, so the registry entry of one is replaced for this test.
+    const subjects = vi
+      .spyOn(historyKinds.legacy_data_migrated, "subjects")
+      .mockReturnValue(SUBJECTS);
+
+    await db.transaction((tx) => appendHistoryEntry(tx, { ...MIGRATED, batchId: BATCH_ID }));
+
+    expect(subjects).toHaveBeenCalledWith(MIGRATED.details);
+    const [entry] = await db.select().from(historyEntries);
+    expect(entry.batchId).toBe(BATCH_ID);
+    expect(await storedSubjects(entry.id)).toEqual(SUBJECTS);
+  });
+
+  it("writes no subjects when the database transaction is rolled back", async () => {
+    vi.spyOn(historyKinds.legacy_data_migrated, "subjects").mockReturnValue(SUBJECTS);
+
+    await expect(
+      db.transaction(async (tx) => {
+        await appendHistoryEntry(tx, MIGRATED);
+        throw new Error("the change failed");
+      }),
+    ).rejects.toThrow("the change failed");
+
+    expect(await db.select().from(historyEntries)).toEqual([]);
+    expect(await db.select().from(historyEntrySubjects)).toEqual([]);
+  });
+
   it("takes only the handle of a database transaction", () => {
     // Never called: the check is the type error.
     const outsideTransaction = () =>
@@ -186,9 +278,79 @@ describe("history entries", () => {
       await appendHistoryEntry(tx, ASSIGNED);
       await appendHistoryEntry(tx, MIGRATED);
     });
+    await insertFixtureHistoryEntry(db, { entry: MIGRATED, subjects: SUBJECTS });
 
     await truncateTables(pool);
 
     expect(await db.select().from(historyEntries)).toEqual([]);
+    expect(await db.select().from(historyEntrySubjects)).toEqual([]);
+  });
+});
+
+describe("history entry subjects", () => {
+  it("cannot be changed or deleted", async () => {
+    const id = await insertFixtureHistoryEntry(db, { entry: MIGRATED, subjects: SUBJECTS });
+    const before = await db.select().from(historyEntrySubjects);
+
+    expect(
+      await databaseError(
+        db
+          .update(historyEntrySubjects)
+          .set({ subjectKind: "category" })
+          .where(eq(historyEntrySubjects.entryId, id)),
+      ),
+    ).toBe("history_entry_subjects is append-only");
+    expect(
+      await databaseError(
+        db.delete(historyEntrySubjects).where(eq(historyEntrySubjects.entryId, id)),
+      ),
+    ).toBe("history_entry_subjects is append-only");
+    expect(await databaseError(db.delete(historyEntrySubjects))).toBe(
+      "history_entry_subjects is append-only",
+    );
+
+    expect(await db.select().from(historyEntrySubjects)).toEqual(before);
+  });
+});
+
+describe("insertFixtureHistoryEntry", () => {
+  it("inserts the entry with its batch, time and the subjects given", async () => {
+    const recordedAt = new Date("2026-01-15T10:30:00Z");
+
+    const id = await db.transaction((tx) =>
+      insertFixtureHistoryEntry(tx, {
+        entry: { ...ASSIGNED, batchId: BATCH_ID },
+        recordedAt,
+        subjects: SUBJECTS,
+      }),
+    );
+
+    const [entry] = await db.select().from(historyEntries);
+    expect(entry.id).toBe(id);
+    expect(entry.id).toMatch(UUID_V7);
+    expect(entry.batchId).toBe(BATCH_ID);
+    expect(entry.transactionId).toBe(TRANSACTION_ID);
+    expect(entry.recordedAt).toEqual(recordedAt);
+    expect(parseHistoryDetails(entry.kind, entry.details)).toEqual(ASSIGNED.details);
+    expect(await storedSubjects(id)).toEqual(SUBJECTS);
+  });
+
+  it("takes the time of the database and no subjects when none are given", async () => {
+    const id = await insertFixtureHistoryEntry(db, { entry: MIGRATED, subjects: [] });
+
+    const [entry] = await db.select().from(historyEntries);
+    expect(entry.id).toBe(id);
+    expect(entry.recordedAt).toBeInstanceOf(Date);
+    expect(await db.select().from(historyEntrySubjects)).toEqual([]);
+  });
+
+  it("refuses details that do not match the schema of the kind", async () => {
+    const invalid = { ...MIGRATED, details: { accounts: -1 } } as unknown as NewHistoryEntry;
+
+    await expect(
+      insertFixtureHistoryEntry(db, { entry: invalid, subjects: SUBJECTS }),
+    ).rejects.toThrow(/"legacy_data_migrated"/);
+    expect(await db.select().from(historyEntries)).toEqual([]);
+    expect(await db.select().from(historyEntrySubjects)).toEqual([]);
   });
 });

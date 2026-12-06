@@ -1,0 +1,133 @@
+// What a move of transactions to another account takes: the transactions
+// chosen on one page of the list, or every transaction of the filters of the
+// list. The list leads to the confirmation page with the selection in its
+// address (`transactionMoveHref` in `filters.ts`), the confirmation form sends
+// the same query back to the action, and both read it here, so the page and
+// the write see the same selection. After the move the list shows how many
+// were moved (`transactionsMovedHref`, read by `parseMoveNotice`).
+//
+// Loaded by the database tests and the browser, so it imports only packages
+// and relative `.ts` paths.
+
+import { z } from "zod";
+
+import { AccountIdSchema, type AccountId, type TransactionId, TransactionIdSchema } from "../ids.ts";
+import {
+  parseTransactionFilters,
+  type SearchParamValues,
+  type TransactionFilters,
+  transactionsHref,
+  transactionsQuery,
+} from "./filters.ts";
+
+/**
+ * The most transactions chosen one by one: one page of the list
+ * (`TRANSACTIONS_PAGE_SIZE`). Every transaction of the filters has no limit.
+ */
+export const MOVE_SELECTION_LIMIT = 50;
+
+/** The transactions a move takes: chosen by ID, or every one of the filters. */
+export type MoveSelection = { ids: readonly TransactionId[] } | { filters: TransactionFilters };
+
+/** The query string parameter that chooses every transaction of the filters. */
+export const MOVE_ALL_PARAM = "all";
+/** The query string parameter of a transaction chosen by ID, repeated for each. */
+export const MOVE_ID_PARAM = "id";
+
+/**
+ * The address of the confirmation of a move: the filters of the list, which it
+ * leads back to, and the transactions chosen on its page, or `"filter"` for
+ * every transaction of the filters.
+ */
+export function transactionMoveHref(
+  filters: TransactionFilters,
+  selection: { ids: readonly TransactionId[] } | "filter",
+): string {
+  const params = new URLSearchParams(transactionsQuery(filters));
+  if (selection === "filter") {
+    params.append(MOVE_ALL_PARAM, "1");
+  } else {
+    for (const id of selection.ids) {
+      params.append(MOVE_ID_PARAM, id);
+    }
+  }
+  return `/transactions/move?${params.toString()}`;
+}
+
+/** A value of the query string as a list: none, one or a repeated key. */
+function values(value: string | string[] | undefined): string[] {
+  if (value === undefined) {
+    return [];
+  }
+  return Array.isArray(value) ? value : [value];
+}
+
+/**
+ * The selection in the query string: every transaction of the filters with
+ * `all=1`, else the transactions of the `id` parameters. Null for none, for an
+ * ID that is not one and for more than `MOVE_SELECTION_LIMIT` IDs, which the
+ * list never sends.
+ */
+export function parseMoveSelection(params: SearchParamValues): MoveSelection | null {
+  if (params[MOVE_ALL_PARAM] === "1") {
+    return { filters: parseTransactionFilters(params) };
+  }
+  const ids = values(params[MOVE_ID_PARAM]);
+  if (ids.length === 0 || ids.length > MOVE_SELECTION_LIMIT) {
+    return null;
+  }
+  const parsed = z.array(TransactionIdSchema).safeParse(ids);
+  return parsed.success ? { ids: [...new Set(parsed.data)] } : null;
+}
+
+/** The query string values of a query, as Next gives them to a page. */
+export function searchParamValues(query: URLSearchParams): SearchParamValues {
+  const result: SearchParamValues = {};
+  for (const key of new Set(query.keys())) {
+    const all = query.getAll(key);
+    result[key] = all.length === 1 ? all[0] : all;
+  }
+  return result;
+}
+
+/** How many transactions a move moved, which the list says after it. */
+export type MoveNotice = {
+  moved: number;
+  /** Those already on the account, which the move left as they were. */
+  alreadyThere: number;
+  accountId: AccountId;
+};
+
+const CountSchema = z.string().regex(/^\d{1,9}$/).transform(Number);
+
+const NoticeSchema = z.object({
+  moved: CountSchema,
+  skipped: CountSchema,
+  movedTo: AccountIdSchema,
+});
+
+/**
+ * The list with the filters it was left with, on its first page, and the
+ * notice of the move after its filters.
+ */
+export function transactionsMovedHref(filters: TransactionFilters, notice: MoveNotice): string {
+  const params = new URLSearchParams(transactionsQuery(filters));
+  params.append("moved", String(notice.moved));
+  params.append("skipped", String(notice.alreadyThere));
+  // Not `to`, which is the last day of the date filter.
+  params.append("movedTo", notice.accountId);
+  return `${transactionsHref({})}?${params.toString()}`;
+}
+
+/** The notice of a move in the query string of the list, or null for none or a malformed one. */
+export function parseMoveNotice(params: SearchParamValues): MoveNotice | null {
+  const parsed = NoticeSchema.safeParse({
+    moved: params.moved,
+    skipped: params.skipped,
+    movedTo: params.movedTo,
+  });
+  if (!parsed.success) {
+    return null;
+  }
+  return { moved: parsed.data.moved, alreadyThere: parsed.data.skipped, accountId: parsed.data.movedTo };
+}

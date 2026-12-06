@@ -1,4 +1,4 @@
-import { asc, eq } from "drizzle-orm";
+import { asc, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import pg from "pg";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
@@ -13,7 +13,12 @@ import {
 import { testDatabaseUrl, truncateTables } from "@/lib/db/test-database";
 import { insertAccount, insertPerson } from "@/lib/db/test-rows";
 import { parseHistoryDetails } from "@/lib/history/entries";
-import { PersonIdSchema, type TransactionId, TransactionIdSchema } from "@/lib/ids";
+import {
+  AccountIdSchema,
+  PersonIdSchema,
+  type TransactionId,
+  TransactionIdSchema,
+} from "@/lib/ids";
 import { monthTotals } from "@/lib/reporting/month-totals";
 import { transactionVersion } from "@/lib/transactions/approval-sql";
 import { COMMENT_MAX_LENGTH } from "@/lib/transactions/comment";
@@ -35,6 +40,7 @@ afterAll(async () => {
 });
 
 /** Made-up IDs that no row has. */
+const missingAccount = AccountIdSchema.parse("0190a000-0000-7000-8000-0000000000a1");
 const missingPerson = PersonIdSchema.parse("0190a000-0000-7000-8000-0000000000e1");
 const missingTransaction = TransactionIdSchema.parse("0190a000-0000-7000-8000-0000000000d1");
 
@@ -56,7 +62,7 @@ async function approvedTransaction() {
     amountMinor: -1250n,
     approved: true,
   });
-  return { id: row.id, accountPerson };
+  return { id: row.id, account, accountPerson };
 }
 
 async function versionOf(id: TransactionId): Promise<string> {
@@ -71,6 +77,7 @@ async function versionOf(id: TransactionId): Promise<string> {
 async function settingsOf(id: TransactionId) {
   const [row] = await db
     .select({
+      accountId: transactions.accountId,
       personOverrideId: transactions.personOverrideId,
       reportingScopeOverride: transactions.reportingScopeOverride,
       comment: transactions.comment,
@@ -99,9 +106,14 @@ async function snapshot(id: TransactionId) {
 
 /** The settings of a transaction that takes everything from its account and has no comment. */
 async function asAccount(id: TransactionId): Promise<TransactionSettingsInput> {
+  const [row] = await db
+    .select({ accountId: transactions.accountId })
+    .from(transactions)
+    .where(eq(transactions.id, id));
   return {
     transactionId: id,
     version: await versionOf(id),
+    accountId: row.accountId,
     personOverrideId: "account",
     scopeOverride: "account",
     comment: "",
@@ -129,7 +141,7 @@ describe("updateTransactionSettings", () => {
       }),
     ).toEqual({ ok: true, unchanged: false });
 
-    expect(await settingsOf(id)).toEqual({
+    expect(await settingsOf(id)).toMatchObject({
       personOverrideId: person,
       reportingScopeOverride: "business",
       comment: "zwrot za bilet",
@@ -188,7 +200,7 @@ describe("updateTransactionSettings", () => {
       ok: true,
       unchanged: false,
     });
-    expect(await settingsOf(id)).toEqual({
+    expect(await settingsOf(id)).toMatchObject({
       personOverrideId: null,
       reportingScopeOverride: null,
       comment: null,
@@ -219,7 +231,7 @@ describe("updateTransactionSettings", () => {
         scopeOverride: "personal",
       }),
     ).toEqual({ ok: true, unchanged: false });
-    expect(await settingsOf(id)).toEqual({
+    expect(await settingsOf(id)).toMatchObject({
       personOverrideId: accountPerson,
       reportingScopeOverride: "personal",
       comment: null,
@@ -328,5 +340,121 @@ describe("updateTransactionSettings", () => {
       accountPersonName: "osoba A",
       comment: "notatka",
     });
+  });
+});
+
+/** Whether the version of the transaction is the time of its history entries: moved once, by `now()`. */
+async function versionIsEntryTime(id: TransactionId): Promise<boolean> {
+  const [row] = await db
+    .select({
+      same: sql<boolean>`bool_and(${transactionVersion} =
+        (extract(epoch from ${historyEntries.recordedAt}) * 1000000)::bigint::text)`,
+    })
+    .from(transactions)
+    .innerJoin(historyEntries, eq(historyEntries.transactionId, transactions.id))
+    .where(eq(transactions.id, id));
+  return row.same;
+}
+
+describe("updateTransactionSettings with another account", () => {
+  it("moves the transaction with its person in one write that moves the version once", async () => {
+    const { id, account } = await approvedTransaction();
+    const otherPerson = await insertPerson(db, "osoba B");
+    const target = await insertAccount(db, {
+      name: "bank 2",
+      reportingScope: "business",
+      personId: otherPerson,
+    });
+    const person = await insertPerson(db, "osoba C");
+    const version = await versionOf(id);
+
+    expect(
+      await updateTransactionSettings(db, {
+        ...(await asAccount(id)),
+        accountId: target,
+        personOverrideId: person,
+      }),
+    ).toEqual({ ok: true, unchanged: false });
+
+    expect(await settingsOf(id)).toEqual({
+      accountId: target,
+      personOverrideId: person,
+      reportingScopeOverride: null,
+      comment: null,
+    });
+    expect(BigInt(await versionOf(id))).toBeGreaterThan(BigInt(version));
+    expect(await versionIsEntryTime(id)).toBe(true);
+    const entry = { source: "manual", transactionId: id, batchId: null } as const;
+    expect(await historyOf()).toEqual([
+      {
+        ...entry,
+        kind: "transaction_account_changed",
+        details: { fromAccountId: account, toAccountId: target },
+      },
+      { ...entry, kind: "transaction_person_changed", details: { before: null, after: person } },
+    ]);
+    expect(
+      await db
+        .select({ kind: historyEntrySubjects.subjectKind, id: historyEntrySubjects.subjectId })
+        .from(historyEntrySubjects)
+        .orderBy(historyEntrySubjects.entryId, historyEntrySubjects.subjectId),
+    ).toEqual([
+      { kind: "account", id: account },
+      { kind: "account", id: target },
+      { kind: "person", id: person },
+    ]);
+    // The scope comes from the new account now: the approved expense moves to the business view.
+    expect(await marchIn("business")).toEqual({ expense: 1250n, approvedCount: 1 });
+    expect((await getTransaction(db, id))?.state).toBe("approved");
+  });
+
+  it("moves the version once when only the account changes", async () => {
+    const { id } = await approvedTransaction();
+    const target = await insertAccount(db, { name: "bank 2" });
+
+    expect(
+      await updateTransactionSettings(db, { ...(await asAccount(id)), accountId: target }),
+    ).toEqual({ ok: true, unchanged: false });
+    expect((await settingsOf(id)).accountId).toBe(target);
+    expect(await versionIsEntryTime(id)).toBe(true);
+    expect((await historyOf()).map((entry) => entry.kind)).toEqual([
+      "transaction_account_changed",
+    ]);
+  });
+
+  it("refuses an account of another currency and writes none of the other fields", async () => {
+    const { id } = await approvedTransaction();
+    const euro = await insertAccount(db, { name: "bank 3", currency: "EUR" });
+    const person = await insertPerson(db, "osoba B");
+    const before = await snapshot(id);
+    const accountBefore = (await settingsOf(id)).accountId;
+
+    expect(
+      await updateTransactionSettings(db, {
+        ...(await asAccount(id)),
+        accountId: euro,
+        personOverrideId: person,
+        scopeOverride: "business",
+        comment: "notatka",
+      }),
+    ).toEqual({ ok: false, reason: "currency-mismatch" });
+
+    expect(await snapshot(id)).toEqual(before);
+    expect((await settingsOf(id)).accountId).toBe(accountBefore);
+    expect(await db.select().from(historyEntrySubjects)).toEqual([]);
+  });
+
+  it("refuses an account that is not there and writes nothing", async () => {
+    const { id } = await approvedTransaction();
+    const before = await snapshot(id);
+
+    expect(
+      await updateTransactionSettings(db, {
+        ...(await asAccount(id)),
+        accountId: missingAccount,
+        comment: "notatka",
+      }),
+    ).toEqual({ ok: false, reason: "account-not-found" });
+    expect(await snapshot(id)).toEqual(before);
   });
 });

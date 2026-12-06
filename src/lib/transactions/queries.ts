@@ -53,6 +53,8 @@ import {
 } from "./classification-state-sql.ts";
 import { categoryHasChildren, transactionVersion } from "./approval-sql.ts";
 import type { ReportingClass, TransactionFilters } from "./filters.ts";
+import type { MoveGroup } from "./move-impact.ts";
+import type { MoveSelection } from "./move-selection.ts";
 import { hasPossibleDuplicate } from "./possible-duplicate-sql.ts";
 
 type Account = typeof accounts.$inferSelect;
@@ -135,7 +137,7 @@ export type SourceTrace = Pick<
 >;
 
 export type TransactionDetails = Omit<TransactionListItem, "parts" | "hasComment"> &
-  Pick<Transaction, "operationDate" | "personOverrideId" | "comment"> & {
+  Pick<Transaction, "accountId" | "operationDate" | "personOverrideId" | "comment"> & {
     accountReportingScope: Account["reportingScope"];
     /** The person of the transaction: `personOverrideId` when set, else the person of its account. */
     personId: PersonId;
@@ -315,6 +317,21 @@ function filterConditions(filters: TransactionFilters): SQL | undefined {
 }
 
 /**
+ * The IDs of the transactions that match the filters, as a subquery with the
+ * joins `filterConditions` needs. The count of the list, the confirmation of a
+ * move and the move itself take the set of a filter from here, so all three
+ * see the same transactions.
+ */
+export function filteredTransactionIds(filters: TransactionFilters) {
+  return new QueryBuilder()
+    .select({ id: transactions.id })
+    .from(transactions)
+    .innerJoin(accounts, eq(accounts.id, transactions.accountId))
+    .innerJoin(classificationStates, eq(classificationStates.transactionId, transactions.id))
+    .where(filterConditions(filters));
+}
+
+/**
  * One page of the transactions that match the filters, newest booking date
  * first and, within a date, the later in the source first (IDs are UUIDv7
  * given in source order). A page outside `1…pageCount` gives the nearest one.
@@ -327,10 +344,7 @@ export async function listTransactions(
   const where = filterConditions(filters);
   const [{ total }] = await db
     .select({ total: count() })
-    .from(transactions)
-    .innerJoin(accounts, eq(accounts.id, transactions.accountId))
-    .innerJoin(classificationStates, eq(classificationStates.transactionId, transactions.id))
-    .where(where);
+    .from(filteredTransactionIds(filters).as("filtered"));
   const pageCount = Math.max(1, Math.ceil(total / TRANSACTIONS_PAGE_SIZE));
   const shown = clamp(Number.isInteger(page) ? page : 1, 1, pageCount);
 
@@ -390,6 +404,54 @@ export async function listTransactions(
   return { items, total, page: shown, pageCount };
 }
 
+/**
+ * The transactions of a move's selection, grouped by what decides what the
+ * move changes (`moveImpact`): the account with its currency, scope and
+ * person, a scope and a person set by hand, and the approval. Chosen IDs that
+ * no transaction has are left out; the set of filters is the set of the list
+ * (`filteredTransactionIds`).
+ */
+export async function listMoveGroups(
+  db: NodePgDatabase,
+  selection: MoveSelection,
+): Promise<MoveGroup[]> {
+  if ("ids" in selection && selection.ids.length === 0) {
+    return [];
+  }
+  const ownScope = sql<boolean>`(${transactions.reportingScopeOverride} is not null)`;
+  const ownPerson = sql<boolean>`(${transactions.personOverrideId} is not null)`;
+  const approved = sql<boolean>`(${classificationStateColumn} = 'approved')`;
+  return db
+    .select({
+      accountId: transactions.accountId,
+      currency: accounts.currency,
+      accountScope: accounts.reportingScope,
+      accountPersonId: accounts.personId,
+      ownScope,
+      ownPerson,
+      approved,
+      count: count(),
+    })
+    .from(transactions)
+    .innerJoin(accounts, eq(accounts.id, transactions.accountId))
+    .innerJoin(classificationStates, eq(classificationStates.transactionId, transactions.id))
+    .where(
+      "ids" in selection
+        ? inArray(transactions.id, [...selection.ids])
+        : inArray(transactions.id, filteredTransactionIds(selection.filters)),
+    )
+    .groupBy(
+      transactions.accountId,
+      accounts.currency,
+      accounts.reportingScope,
+      accounts.personId,
+      ownScope,
+      ownPerson,
+      approved,
+    )
+    .orderBy(asc(transactions.accountId), ownScope, ownPerson, approved);
+}
+
 /** The details of one transaction, or null when there is none with this ID. */
 export async function getTransaction(
   db: NodePgDatabase,
@@ -405,6 +467,7 @@ export async function getTransaction(
       reportingScopeOverride: transactions.reportingScopeOverride,
       personOverrideId: transactions.personOverrideId,
       comment: transactions.comment,
+      accountId: transactions.accountId,
       accountName: accounts.name,
       currency: accounts.currency,
       accountReportingScope: accounts.reportingScope,

@@ -3,6 +3,7 @@ import { PageHeader } from "@/components/app-shell/page-header";
 import { DatabaseNotConfigured } from "@/components/database-not-configured";
 import { TransactionFiltersView } from "@/components/transactions/transaction-filters";
 import {
+  MovedNotice,
   NoMatchingTransactions,
   NoTransactions,
   TransactionList,
@@ -18,6 +19,7 @@ import {
   parseTransactionsPage,
   type TransactionFilters,
 } from "@/lib/transactions/filters";
+import { parseMoveNotice } from "@/lib/transactions/move-selection";
 import { listTransactions } from "@/lib/transactions/queries";
 
 type SearchParams = PageProps<"/transactions">["searchParams"];
@@ -77,12 +79,24 @@ async function Transactions({ searchParams }: { searchParams: SearchParams }) {
         : undefined,
   };
 
+  // What a move to another account did, when the list is where it went back to.
+  const moved = parseMoveNotice(params);
+  const movedTo =
+    moved === null ? undefined : accounts.find((account) => account.id === moved.accountId);
+
   const list = await listTransactions(db, filters, requested);
   if (list.total === 0 && !hasFilters(filters)) {
     return <NoTransactions />;
   }
   return (
     <div className="flex flex-col gap-4">
+      {moved !== null && (
+        <MovedNotice
+          moved={moved.moved}
+          alreadyThere={moved.alreadyThere}
+          accountName={movedTo?.name ?? null}
+        />
+      )}
       <TransactionFiltersView
         filters={filters}
         accounts={accounts}

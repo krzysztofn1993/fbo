@@ -79,7 +79,9 @@ test("the first page lists 50 transactions, newest first, with Polish states and
   await page.goto("/transactions");
 
   await expect(page.getByRole("heading", { level: 1, name: "Transakcje" })).toBeVisible();
+  // The first column holds the checkbox of each row, named for screen readers only.
   await expect(page.getByRole("table").getByRole("columnheader")).toHaveText([
+    "Zaznacz",
     "Data",
     "Opis",
     "Konto",
@@ -93,11 +95,12 @@ test("the first page lists 50 transactions, newest first, with Polish states and
   const firstPage = expectedOrder.slice(0, PAGE_SIZE);
   await expect(bodyRows(page)).toHaveCount(PAGE_SIZE);
   await expect(bodyRows(page).getByRole("link")).toHaveText(descriptions(firstPage));
-  await expect(bodyRows(page).locator("td:first-child")).toHaveText(
+  await expect(bodyRows(page).locator("td:nth-child(2)")).toHaveText(
     firstPage.map((transaction) => shownDate(transaction.bookingDate)),
   );
 
   await expect(rowOf(page, "Wypłata z etykietą").getByRole("cell")).toHaveText([
+    "",
     "10.03.2026",
     "Wypłata z etykietą",
     "bank 1",
@@ -111,6 +114,7 @@ test("the first page lists 50 transactions, newest first, with Polish states and
     "2026-03-10",
   );
   await expect(rowOf(page, "Do sprawdzenia").getByRole("cell")).toHaveText([
+    "",
     "06.03.2026",
     "Do sprawdzenia",
     "Dom",
@@ -119,6 +123,7 @@ test("the first page lists 50 transactions, newest first, with Polish states and
     "Do przeglądu",
   ]);
   await expect(rowOf(page, "Bez opisu").getByRole("cell")).toHaveText([
+    "",
     "12.03.2026",
     "Bez opisu",
     "Cyfrowe konto",
@@ -127,6 +132,7 @@ test("the first page lists 50 transactions, newest first, with Polish states and
     "Niesklasyfikowana",
   ]);
   await expect(rowOf(page, "Wydatek w euro").getByRole("cell")).toHaveText([
+    "",
     "05.03.2026",
     // Its scope is set on the transaction, in place of its account's.
     /^Wydatek w euro\s*Zakres zmieniony$/,
@@ -135,7 +141,7 @@ test("the first page lists 50 transactions, newest first, with Polish states and
     `-42,00${NBSP}€`,
     "Zatwierdzona",
   ]);
-  await expect(rowOf(page, "Zakupy podzielone").getByRole("cell").nth(3)).toHaveText(
+  await expect(rowOf(page, "Zakupy podzielone").getByRole("cell").nth(4)).toHaveText(
     "Podzielona (2)",
   );
 

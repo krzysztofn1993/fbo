@@ -370,6 +370,13 @@ const entryChangeRenderers: {
   transaction_comment_changed: (details) => (
     <span className="fbo-label">{commentChangeNames[details.change]}</span>
   ),
+  // Both accounts by the names they have now.
+  transaction_account_changed: (details, context) => (
+    <span className="fbo-label">
+      Konto: {subjectName(context, "account", details.fromAccountId)} →{" "}
+      {subjectName(context, "account", details.toAccountId)}
+    </span>
+  ),
 };
 
 /** The change recorded by an entry, by the renderer of its kind. */

@@ -149,6 +149,16 @@ export const TransactionCommentChangedDetailsSchema = z.strictObject({
   change: z.enum(COMMENT_CHANGES),
 });
 
+/**
+ * A transaction moved to another account of the same currency: the account
+ * before and after. A move of several transactions at once gives each its
+ * entry, all with the batch of the move.
+ */
+export const TransactionAccountChangedDetailsSchema = z.strictObject({
+  fromAccountId: AccountIdSchema,
+  toAccountId: AccountIdSchema,
+});
+
 /** The details schema of every kind; a kind without one does not compile. */
 export const historyDetailsSchemas = {
   classification_assigned: ClassificationChangeDetailsSchema,
@@ -168,6 +178,7 @@ export const historyDetailsSchemas = {
   transaction_person_changed: TransactionPersonChangedDetailsSchema,
   transaction_scope_changed: TransactionScopeChangedDetailsSchema,
   transaction_comment_changed: TransactionCommentChangedDetailsSchema,
+  transaction_account_changed: TransactionAccountChangedDetailsSchema,
 } satisfies Record<HistoryEntryKind, z.ZodType>;
 
 /** The details of an entry of kind `K`, as code works with them. */

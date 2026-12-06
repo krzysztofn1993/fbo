@@ -81,6 +81,32 @@ for (const [name, viewport] of [
       await expect(page).toHaveScreenshot(`transactions-${name}.png`, { fullPage: true });
     });
 
+    // Two rows of the page chosen, which the bar above the list counts.
+    test("the transaction list with a selection", async ({ page }) => {
+      await signIn(page);
+      await page.goto("/transactions?page=2");
+      await settled(page, "Transakcje", "Transakcje");
+      const rows = page.getByRole("checkbox", { name: /^Zaznacz: / }).filter({ visible: true });
+      await rows.nth(0).check();
+      await rows.nth(1).check();
+      await expect(page.getByText("Zaznaczone: 2")).toBeVisible();
+      await expect(page).toHaveScreenshot(`transactions-selection-${name}.png`, {
+        fullPage: true,
+      });
+    });
+
+    // Every transaction of a filter, an account chosen and what the move changes.
+    test("the confirmation of a move to another account", async ({ page }) => {
+      await signIn(page);
+      await page.goto(`/transactions/move?q=${encodeURIComponent("Ten sam dzień")}&all=1`);
+      await settled(page, "Przeniesienie na inne konto", "Transakcje");
+      await page
+        .getByLabel("Konto docelowe")
+        .selectOption({ label: "Cyfrowe konto — Wyłączone, osoba A" });
+      await expect(page.getByText("Do przeniesienia", { exact: true })).toBeVisible();
+      await expect(page).toHaveScreenshot(`transaction-move-${name}.png`, { fullPage: true });
+    });
+
     // A chosen state and a filter behind "more filters", which therefore starts open.
     test("the transaction list with filters", async ({ page }) => {
       await signIn(page);

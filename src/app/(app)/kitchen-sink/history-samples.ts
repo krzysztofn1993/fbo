@@ -541,11 +541,41 @@ export const sampleAccountEntryHistoryItems: HistoryListItem[] = [
 ];
 
 /**
- * The settings of `sampleHistoryTransaction`: a person set by hand and back to
- * the account's (one of them deleted since), a scope set by hand and changed,
- * and a comment added, changed and removed, never with its text.
+ * The settings of `sampleHistoryTransaction`: a move to another account as one
+ * of a batch, and one alone from an account deleted since; a person set by
+ * hand and back to the account's (one of them deleted since), a scope set by
+ * hand and changed, and a comment added, changed and removed, never with its
+ * text.
  */
 export const sampleTransactionSettingsHistoryItems: HistoryListItem[] = [
+  {
+    id: entryId(68),
+    batch: LARGER_BATCH,
+    subjects: [
+      { kind: "account", id: SAMPLE_ACCOUNT, name: "bank 1" },
+      { kind: "account", id: accountId(2), name: "Dom" },
+    ],
+    recordedAt: new Date("2026-03-06T10:00:00Z"),
+    kind: "transaction_account_changed",
+    source: "manual",
+    details: { fromAccountId: SAMPLE_ACCOUNT, toAccountId: accountId(2) },
+    transactionId: sampleHistoryTransaction.id,
+    transaction: sampleHistoryTransaction,
+  },
+  {
+    id: entryId(67),
+    batch: null,
+    subjects: [
+      { kind: "account", id: accountId(9), name: null },
+      { kind: "account", id: SAMPLE_ACCOUNT, name: "bank 1" },
+    ],
+    recordedAt: new Date("2026-03-05T13:00:00Z"),
+    kind: "transaction_account_changed",
+    source: "manual",
+    details: { fromAccountId: accountId(9), toAccountId: SAMPLE_ACCOUNT },
+    transactionId: sampleHistoryTransaction.id,
+    transaction: sampleHistoryTransaction,
+  },
   {
     id: entryId(66),
     batch: null,

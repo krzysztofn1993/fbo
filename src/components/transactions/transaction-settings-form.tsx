@@ -1,8 +1,10 @@
 "use client";
 
-// The settings card of a transaction: the person and the reporting scope set
-// on it by hand in place of those of its account ("Jak konto" keeps the
-// account's), and its comment. A save writes only what changed and keeps the
+// The settings card of a transaction: its account (any account of its
+// currency, which moves it there), the person and the reporting scope set on
+// it by hand in place of those of its account ("Jak konto" keeps the
+// account's, and names the values of the account chosen), and its comment. A
+// save writes only what changed, all of it or nothing, and keeps the
 // classification as it is, so an approved transaction stays approved when its
 // scope moves it to another view of the month. `TransactionSettingsForm` holds
 // the action state, `TransactionSettingsFormPreview` shows made-up states in
@@ -15,6 +17,7 @@ import {
   type ReactNode,
   useActionState,
   useId,
+  useState,
 } from "react";
 
 import { FieldError } from "@/components/transactions/split-editor";
@@ -25,7 +28,7 @@ import { Label } from "@/components/ui/label";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
 import { asAccountName, reportingScopeNames } from "@/i18n/pl";
-import type { PersonListItem } from "@/lib/catalog/queries";
+import type { AccountListItem, PersonListItem } from "@/lib/catalog/queries";
 import { updateTransactionSettingsAction } from "@/lib/transactions/actions";
 import { COMMENT_MAX_LENGTH } from "@/lib/transactions/comment";
 import type { TransactionDetails } from "@/lib/transactions/queries";
@@ -40,6 +43,9 @@ export type SettingsTransaction = Pick<
   TransactionDetails,
   | "id"
   | "version"
+  | "accountId"
+  | "accountName"
+  | "currency"
   | "personOverrideId"
   | "reportingScopeOverride"
   | "comment"
@@ -49,6 +55,36 @@ export type SettingsTransaction = Pick<
 
 /** A person to choose for the transaction. */
 type PersonOption = Pick<PersonListItem, "id" | "name">;
+
+/** An account to choose for the transaction, with what the transaction takes from it. */
+type AccountOption = Pick<
+  AccountListItem,
+  "id" | "name" | "currency" | "reportingScope" | "personName"
+>;
+
+/**
+ * The accounts of the currency of the transaction, its own among them even
+ * when the list given lacks it.
+ */
+function accountOptions(
+  transaction: SettingsTransaction,
+  accounts: readonly AccountOption[],
+): AccountOption[] {
+  const same = accounts.filter((account) => account.currency === transaction.currency);
+  if (same.some((account) => account.id === transaction.accountId)) {
+    return same;
+  }
+  return [
+    {
+      id: transaction.accountId,
+      name: transaction.accountName,
+      currency: transaction.currency,
+      reportingScope: transaction.accountReportingScope,
+      personName: transaction.accountPersonName,
+    },
+    ...same,
+  ];
+}
 
 /** The value of "as the account" in both lists, as the action reads it. */
 const AS_ACCOUNT = "account";
@@ -154,12 +190,14 @@ function Field({
 
 function SettingsFormView({
   transaction,
+  accounts,
   people,
   state,
   pending,
   submit,
 }: {
   transaction: SettingsTransaction;
+  accounts: readonly AccountOption[];
   people: readonly PersonOption[];
   state: SettingsActionState;
   pending: boolean;
@@ -168,6 +206,12 @@ function SettingsFormView({
   // A message from before a new submit would be stale while it runs.
   const shown = pending ? initialSettingsActionState : state;
   const typedComment = shown.status === "error" ? shown.comment : undefined;
+  const options = accountOptions(transaction, accounts);
+  // The account chosen, so "Jak konto" names its values. The list itself keeps
+  // its choice as the others do (`keepChoice`), which the reset of the form
+  // after a save would otherwise put back to its first option.
+  const [accountId, setAccountId] = useState<string>(transaction.accountId);
+  const account = options.find((option) => option.id === accountId) ?? options[0];
   return (
     <Card>
       <CardHeader>
@@ -188,6 +232,33 @@ function SettingsFormView({
           <input type="hidden" name="version" value={transaction.version} />
           <GeneralError state={shown} />
           <div className="grid gap-5 md:grid-cols-2">
+            <Field
+              label="Konto"
+              error={fieldError(shown, "accountId")}
+              note={`Konta w walucie ${transaction.currency}. Inne konto przenosi transakcję; zakres i osoba ustawione ręcznie zostają, a „Jak konto” bierze je z nowego konta.`}
+              className="flex min-w-0 flex-col gap-2 md:col-span-2"
+            >
+              {({ id, describedBy, invalid }) => (
+                <NativeSelect
+                  id={id}
+                  name="accountId"
+                  defaultValue={transaction.accountId}
+                  onChange={(event) => {
+                    keepChoice(event);
+                    setAccountId(event.currentTarget.value);
+                  }}
+                  aria-invalid={invalid || undefined}
+                  aria-describedby={describedBy}
+                  className="w-full md:w-1/2"
+                >
+                  {options.map((option) => (
+                    <NativeSelectOption key={option.id} value={option.id}>
+                      {option.name}
+                    </NativeSelectOption>
+                  ))}
+                </NativeSelect>
+              )}
+            </Field>
             <Field label="Osoba" error={fieldError(shown, "personOverrideId")}>
               {({ id, describedBy, invalid }) => (
                 <NativeSelect
@@ -200,7 +271,7 @@ function SettingsFormView({
                   className="w-full"
                 >
                   <NativeSelectOption value={AS_ACCOUNT}>
-                    {asAccountName} ({transaction.accountPersonName})
+                    {asAccountName} ({account.personName})
                   </NativeSelectOption>
                   {people.map((person) => (
                     <NativeSelectOption key={person.id} value={person.id}>
@@ -222,7 +293,7 @@ function SettingsFormView({
                   className="w-full"
                 >
                   <NativeSelectOption value={AS_ACCOUNT}>
-                    {asAccountName} ({reportingScopeNames[transaction.accountReportingScope]})
+                    {asAccountName} ({reportingScopeNames[account.reportingScope]})
                   </NativeSelectOption>
                   {REPORTING_SCOPES.map((scope) => (
                     <NativeSelectOption key={scope} value={scope}>
@@ -276,9 +347,11 @@ function SettingsFormView({
 /** The settings card of the details page. */
 export function TransactionSettingsForm({
   transaction,
+  accounts,
   people,
 }: {
   transaction: SettingsTransaction;
+  accounts: readonly AccountOption[];
   people: readonly PersonOption[];
 }) {
   const [state, action, pending] = useActionState(
@@ -288,6 +361,7 @@ export function TransactionSettingsForm({
   return (
     <SettingsFormView
       transaction={transaction}
+      accounts={accounts}
       people={people}
       state={state}
       pending={pending}
@@ -299,16 +373,19 @@ export function TransactionSettingsForm({
 /** The settings card with a made-up state; it never submits. */
 export function TransactionSettingsFormPreview({
   transaction,
+  accounts,
   people,
   state = initialSettingsActionState,
 }: {
   transaction: SettingsTransaction;
+  accounts: readonly AccountOption[];
   people: readonly PersonOption[];
   state?: SettingsActionState;
 }) {
   return (
     <SettingsFormView
       transaction={transaction}
+      accounts={accounts}
       people={people}
       state={state}
       pending={false}

@@ -54,6 +54,7 @@ describe("historyOperationOptions", () => {
           "Zmieniono osobę transakcji",
           "Zmieniono zakres transakcji",
           "Zmieniono komentarz transakcji",
+          "Przeniesiono na inne konto",
         ],
       },
       {

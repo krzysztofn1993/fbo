@@ -11,7 +11,7 @@ import {
 } from "@/components/transactions/transaction-details";
 import { verifySession } from "@/lib/auth/dal";
 import { categoryApprovalOptions } from "@/lib/catalog/category-options";
-import { listCategoryTree, listPeople } from "@/lib/catalog/queries";
+import { listAccounts, listCategoryTree, listPeople } from "@/lib/catalog/queries";
 import { getDb } from "@/lib/db/client";
 import { TransactionIdSchema } from "@/lib/ids";
 import {
@@ -90,10 +90,11 @@ async function TransactionDetails({
   if (!id.success) {
     notFound();
   }
-  const [transaction, tree, taxLabels, people, returnTo] = await Promise.all([
+  const [transaction, tree, taxLabels, accounts, people, returnTo] = await Promise.all([
     getTransaction(result.db, id.data),
     listCategoryTree(result.db),
     listTaxLabels(result.db),
+    listAccounts(result.db),
     listPeople(result.db),
     readReturnTo(searchParams),
   ]);
@@ -112,7 +113,9 @@ async function TransactionDetails({
           taxLabels={taxLabels}
         />
       }
-      settings={<TransactionSettingsForm transaction={transaction} people={people} />}
+      settings={
+        <TransactionSettingsForm transaction={transaction} accounts={accounts} people={people} />
+      }
     />
   );
 }

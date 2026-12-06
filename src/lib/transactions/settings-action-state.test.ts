@@ -7,6 +7,8 @@ import {
 } from "@/lib/transactions/approval-action-state";
 import { COMMENT_MAX_LENGTH } from "@/lib/transactions/comment";
 import {
+  ACCOUNT_CURRENCY_MESSAGE,
+  ACCOUNT_FROM_LIST_MESSAGE,
   COMMENT_TOO_LONG_MESSAGE,
   PERSON_FROM_LIST_MESSAGE,
   SCOPE_FROM_LIST_MESSAGE,
@@ -28,6 +30,18 @@ describe("settingsSavedState", () => {
 
 describe("settingsErrorState", () => {
   it("marks the field a problem belongs to", () => {
+    expect(settingsErrorState("account-not-found")).toEqual({
+      status: "error",
+      message: ACCOUNT_FROM_LIST_MESSAGE,
+      field: "accountId",
+    });
+    expect(settingsErrorState("account-missing")).toMatchObject({ field: "accountId" });
+    expect(settingsErrorState("currency-mismatch", "notatka")).toEqual({
+      status: "error",
+      message: ACCOUNT_CURRENCY_MESSAGE,
+      field: "accountId",
+      comment: "notatka",
+    });
     expect(settingsErrorState("person-not-found")).toEqual({
       status: "error",
       message: PERSON_FROM_LIST_MESSAGE,

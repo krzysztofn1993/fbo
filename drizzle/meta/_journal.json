@@ -120,6 +120,13 @@
       "when": 1796590744677,
       "tag": "0016_transaction_person_comment",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1796592857560,
+      "tag": "0017_history_transaction_account_kind",
+      "breakpoints": true
     }
   ]
 }

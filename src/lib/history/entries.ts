@@ -60,11 +60,16 @@ export const ClassificationChangeDetailsSchema = z.strictObject({
 });
 export type ClassificationChangeDetails = z.output<typeof ClassificationChangeDetailsSchema>;
 
-/** What the one-time migration from the old version moved, as counts. */
+/**
+ * What the one-time migration from the old version moved, as counts, and how
+ * many labels it gave one spelling in their category (a category and a label
+ * key each); entries written before that count have no such field.
+ */
 export const LegacyDataMigratedDetailsSchema = z.strictObject({
   accounts: z.int().nonnegative(),
   categories: z.int().nonnegative(),
   transactions: z.int().nonnegative(),
+  labelSpellingsUnified: z.int().nonnegative().optional(),
 });
 export type LegacyDataMigratedDetails = z.output<typeof LegacyDataMigratedDetailsSchema>;
 
@@ -220,6 +225,23 @@ export const TransactionUpdatedDetailsSchema = z.strictObject({
 });
 export type TransactionUpdatedDetails = z.output<typeof TransactionUpdatedDetailsSchema>;
 
+/**
+ * The labels of a category given one spelling: for each label, the spellings
+ * its parts had (`from`, the old ones), the spelling they have now (`to`) and
+ * how many parts changed. Labels are values of the category, not descriptions.
+ */
+export const LabelSpellingsUnifiedDetailsSchema = z.strictObject({
+  categoryId: CategoryIdSchema,
+  labels: z.array(
+    z.strictObject({
+      from: z.array(z.string()),
+      to: z.string(),
+      parts: z.int().positive(),
+    }),
+  ),
+});
+export type LabelSpellingsUnifiedDetails = z.output<typeof LabelSpellingsUnifiedDetailsSchema>;
+
 /** The details schema of every kind; a kind without one does not compile. */
 export const historyDetailsSchemas = {
   classification_assigned: ClassificationChangeDetailsSchema,
@@ -244,6 +266,7 @@ export const historyDetailsSchemas = {
   transaction_created: TransactionCreatedDetailsSchema,
   transaction_updated: TransactionUpdatedDetailsSchema,
   transaction_deleted: TransactionDeletedDetailsSchema,
+  label_spellings_unified: LabelSpellingsUnifiedDetailsSchema,
 } satisfies Record<HistoryEntryKind, z.ZodType>;
 
 /** The details of an entry of kind `K`, as code works with them. */

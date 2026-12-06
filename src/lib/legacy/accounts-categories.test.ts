@@ -352,12 +352,21 @@ describe("categories", () => {
     expect(problems).toEqual([expect.stringContaining('unknown kind "savings"')]);
   });
 
-  it("accepts every kind of the old version", () => {
-    const kinds = ["income", "expense", "transfer", "mixed"];
+  it("accepts the kinds income, expense and transfer of the old version", () => {
+    const kinds = ["income", "expense", "transfer"];
     const rows = kinds.map((kind, index) => category(`Kategoria ${index}`, null, { kind }));
     const layout: CategoryLayout = { roots: rows.map((row) => root(row.name)) };
     const { plan } = translated(input({ categories: rows, layout }));
     expect(plan.rootCategories.map((r) => r.kind)).toEqual(kinds);
+  });
+
+  it("rejects the kind mixed of the old version, naming the category", () => {
+    const mixed = category("Kategoria A", null, { kind: "mixed" });
+    const problems = problemsOf(
+      input({ categories: [mixed], layout: { roots: [root("Kategoria A")] } }),
+    );
+    expect(problems).toEqual([expect.stringContaining('unknown kind "mixed"')]);
+    expect(problems[0]).toContain("Kategoria A");
   });
 });
 

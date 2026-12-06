@@ -46,6 +46,7 @@ describe("historyOperationOptions", () => {
           "Zmieniono konto",
           "Usunięto konto",
           "Scalono konta",
+          "Ujednolicono pisownię etykiet",
         ],
       },
       {

@@ -15,6 +15,20 @@
 // checked with the others, so any trace of history alone also refuses a
 // second run.
 //
+// The built-in categories (refunds) that a fresh database has are the one
+// exception to empty tables: they stay, and under the lock they move after the
+// roots of the plan, which take the positions from 0 (two updates, the first
+// out of the way of the second, as the positions of siblings are unique at
+// every row). A root of the plan named as a built-in category, in any case,
+// is a problem that ends the transaction before any write: the name is to be
+// changed in the layout file.
+//
+// The labels of the parts come with a capital first letter from the
+// translation; after the parts and the old classification results are in, the
+// labels a category spells in several ways get one spelling
+// (`unifyLabelSpellings`) without entries of their own: their number goes to
+// the entry of the migration.
+//
 // The people are locked with them but not checked: a fresh database has the
 // starter person. Under the lock the people of the layout file are resolved
 // against those the database has (`resolveLayoutPeople`); a person the
@@ -25,7 +39,7 @@
 // Loaded by the `legacy:migrate` script under plain `node`, so it imports only
 // packages and relative `.ts` paths and uses only erasable syntax.
 
-import { asc, sql } from "drizzle-orm";
+import { asc, eq, isNotNull, sql } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 
 import {
@@ -43,6 +57,7 @@ import {
   transactionParts,
   transactions,
 } from "../db/schema.ts";
+import { unifyLabelSpellings } from "../catalog/label-write.ts";
 import { appendHistoryEntry } from "../history/write.ts";
 import type {
   AccountId,
@@ -65,6 +80,18 @@ import type { NewTransaction } from "./transactions.ts";
 export type MigrationWritePlan = MigrationPlan & {
   transactions: readonly NewTransaction[];
   duplicates: readonly NewDuplicatePair[];
+};
+
+/** A built-in category of the database and the position it took among the roots. */
+export type BuiltinCategoryReport = { name: string; position: number };
+
+/** What the write did besides the plan, for the summary. */
+export type MigrationWriteReport = {
+  people: PeopleReport;
+  /** The built-in categories, after the roots of the plan. */
+  builtinCategories: BuiltinCategoryReport[];
+  /** The labels (a category and a label each) given one spelling. */
+  labelSpellingsUnified: number;
 };
 
 /** Rows per multi-row insert; the widest table has about 25 columns. */
@@ -95,6 +122,20 @@ export class LayoutPeopleError extends Error {
   }
 }
 
+/**
+ * Thrown when a root category of the plan has the name of a built-in category
+ * of the database; every such root is listed.
+ */
+export class BuiltinNameError extends Error {
+  readonly problems: string[];
+
+  constructor(problems: string[]) {
+    super(`Root categories of the plan have the names of built-in categories:\n${problems.join("\n")}`);
+    this.name = "BuiltinNameError";
+    this.problems = problems;
+  }
+}
+
 function batches<T>(rows: readonly T[]): T[][] {
   const result: T[][] = [];
   for (let start = 0; start < rows.length; start += BATCH_SIZE) {
@@ -111,11 +152,14 @@ function lookup<K, V>(map: ReadonlyMap<K, V>, key: K, what: string): V {
   return value;
 }
 
-/** Writes the plan; gives what was done about people, for the summary. */
+/**
+ * Writes the plan; gives what was done about people, the built-in categories
+ * and the spellings of labels, for the summary.
+ */
 export async function writeMigrationPlan(
   db: NodePgDatabase,
   plan: MigrationWritePlan,
-): Promise<PeopleReport> {
+): Promise<MigrationWriteReport> {
   return db.transaction(async (tx) => {
     const tables = [
       accounts,
@@ -137,9 +181,14 @@ export async function writeMigrationPlan(
         sql`, `,
       )} IN EXCLUSIVE MODE`,
     );
+    // Every table empty but for the built-in categories.
     const existing = await tx.execute<{ has_rows: boolean }>(
       sql`SELECT ${sql.join(
-        tables.map((table) => sql`EXISTS (SELECT 1 FROM ${table})`),
+        tables.map((table) =>
+          table === categories
+            ? sql`EXISTS (SELECT 1 FROM ${categories} WHERE ${categories.builtinRole} IS NULL)`
+            : sql`EXISTS (SELECT 1 FROM ${table})`,
+        ),
         sql` OR `,
       )} AS has_rows`,
     );
@@ -162,6 +211,25 @@ export async function writeMigrationPlan(
     if (!people.ok) {
       throw new LayoutPeopleError(people.problems);
     }
+    // The built-in categories, all roots: none may share a name with a root
+    // of the plan.
+    const builtins = await tx
+      .select({ id: categories.id, name: categories.name, position: categories.position })
+      .from(categories)
+      .where(isNotNull(categories.builtinRole))
+      .orderBy(asc(categories.position));
+    const builtinNames = new Set(builtins.map((builtin) => builtin.name.toLowerCase()));
+    const collisions = plan.rootCategories
+      .filter((root) => builtinNames.has(root.name.toLowerCase()))
+      .map(
+        (root) =>
+          `Root category "${root.name}" has the name of a built-in category of the database; ` +
+          "give it another name in the layout file.",
+      );
+    if (collisions.length > 0) {
+      throw new BuiltinNameError(collisions);
+    }
+
     const createdIds = new Map<string, PersonId>();
     for (const name of people.create) {
       const [row] = await tx.insert(persons).values({ name }).returning({ id: persons.id });
@@ -220,6 +288,33 @@ export async function writeMigrationPlan(
       }
       return row.id;
     };
+
+    // The built-in categories go after the roots of the plan, first out of
+    // the way of every position either side takes.
+    const firstAfterRoots =
+      plan.rootCategories.reduce((last, root) => Math.max(last, root.position), -1) + 1;
+    const builtinCategories = builtins.map((builtin, index) => ({
+      id: builtin.id,
+      name: builtin.name,
+      position: firstAfterRoots + index,
+    }));
+    const outOfTheWay =
+      firstAfterRoots +
+      builtins.length +
+      builtins.reduce((last, builtin) => Math.max(last, builtin.position), 0) +
+      1;
+    for (const [index, builtin] of builtinCategories.entries()) {
+      await tx
+        .update(categories)
+        .set({ position: outOfTheWay + index })
+        .where(eq(categories.id, builtin.id));
+    }
+    for (const builtin of builtinCategories) {
+      await tx
+        .update(categories)
+        .set({ position: builtin.position })
+        .where(eq(categories.id, builtin.id));
+    }
 
     for (const root of plan.rootCategories) {
       await insertCategory(root, null);
@@ -310,6 +405,9 @@ export async function writeMigrationPlan(
       await tx.insert(legacyClassificationResults).values(batch);
     }
 
+    // One spelling for each label of a category; counted in the entry below.
+    const unified = await unifyLabelSpellings(tx, { history: { kind: "none" } });
+
     // The row from the bank first, the row from the spreadsheet second.
     const transactionIds = new Map(
       transactionMap.map((row) => [row.legacyId, row.transactionId] as const),
@@ -332,8 +430,13 @@ export async function writeMigrationPlan(
         accounts: plan.accounts.length,
         categories: plan.rootCategories.length + plan.subcategories.length,
         transactions: plan.transactions.length,
+        labelSpellingsUnified: unified.labels,
       },
     });
-    return people.report;
+    return {
+      people: people.report,
+      builtinCategories: builtinCategories.map(({ name, position }) => ({ name, position })),
+      labelSpellingsUnified: unified.labels,
+    };
   });
 }

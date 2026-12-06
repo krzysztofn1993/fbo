@@ -15,7 +15,7 @@
 // Loaded by the database tests through `classification-write.ts`, so it
 // imports nothing but relative `.ts` paths and uses erasable TypeScript only.
 
-import { labelKey } from "../catalog/labels.ts";
+import { capitalizeLabel, labelKey } from "../catalog/labels.ts";
 import type { CategoryId } from "../ids.ts";
 import { type AmountInputProblem, parseAmountInput } from "../money/parse.ts";
 import { assertSplitDirection, assertSplitTotal, InvalidSplitError } from "../money/split-total.ts";
@@ -29,38 +29,19 @@ export const LABEL_MAX_LENGTH = 200;
 export type CategoryType = "standard" | "labeled";
 
 /** The kind of a category, as the `category_kind` enum has it. */
-export type CategoryKind = "income" | "expense" | "transfer" | "mixed";
-
-/** The kind a part counts as: a `mixed` category resolved by the direction of the transaction. */
-export type EffectiveCategoryKind = Exclude<CategoryKind, "mixed">;
-
-/**
- * The kind of a category for a part of a transaction of `transactionAmount`:
- * a `mixed` category counts as income on an inflow and as expense otherwise,
- * as the month totals count it; any other kind as it is. (The `mixed` branch
- * goes with the kind itself.)
- */
-export function effectiveKind(
-  kind: CategoryKind,
-  transactionAmount: bigint,
-): EffectiveCategoryKind {
-  if (kind !== "mixed") {
-    return kind;
-  }
-  return transactionAmount > 0n ? "income" : "expense";
-}
+export type CategoryKind = "income" | "expense" | "transfer";
 
 /**
  * Whether parts in categories of these kinds mix kinds: two or more parts of
- * which one is in a transfer category, or whose effective kinds differ. A
- * single part may be of any kind.
+ * which one is in a transfer category, or whose kinds differ. A single part
+ * may be of any kind.
  */
-function kindsMixed(transactionAmount: bigint, kinds: readonly CategoryKind[]): boolean {
+function kindsMixed(kinds: readonly CategoryKind[]): boolean {
   if (kinds.length < 2) {
     return false;
   }
-  const effective = new Set(kinds.map((kind) => effectiveKind(kind, transactionAmount)));
-  return effective.has("transfer") || effective.size > 1;
+  const distinct = new Set(kinds);
+  return distinct.has("transfer") || distinct.size > 1;
 }
 
 /** What selectability needs of a category. */
@@ -80,8 +61,10 @@ export type NormalizedLabel = { ok: true; label: string | null } | { ok: false; 
 
 /**
  * The label a part in a category of this type gets: for a `labeled` category
- * the given label trimmed, which must not be empty nor longer than
- * `LABEL_MAX_LENGTH`; for a `standard` category none, whatever was given.
+ * the given label trimmed and with a capital first letter (`capitalizeLabel`),
+ * which must not be empty nor longer than `LABEL_MAX_LENGTH`; for a `standard`
+ * category none, whatever was given. A write then takes the spelling of the
+ * same label already used in the category (`canonicalLabel`).
  */
 export function normalizeLabel(
   categoryType: CategoryType,
@@ -90,14 +73,14 @@ export function normalizeLabel(
   if (categoryType === "standard") {
     return { ok: true, label: null };
   }
-  const trimmed = (label ?? "").trim();
-  if (trimmed === "") {
+  const normalized = capitalizeLabel((label ?? "").trim());
+  if (normalized === "") {
     return { ok: false, reason: "label-required" };
   }
-  if (trimmed.length > LABEL_MAX_LENGTH) {
+  if (normalized.length > LABEL_MAX_LENGTH) {
     return { ok: false, reason: "label-too-long" };
   }
-  return { ok: true, label: trimmed };
+  return { ok: true, label: normalized };
 }
 
 /** What the actions need of a part. */
@@ -145,7 +128,7 @@ export function approveAsIsProblem(
   if (amounts.some((amount) => amount === 0n)) {
     return "not-approvable";
   }
-  if (kindsMixed(amountMinor, parts.map((part) => part.categoryKind))) {
+  if (kindsMixed(parts.map((part) => part.categoryKind))) {
     return "not-approvable";
   }
   if (!parts.every((part) => part.categorySelectable)) {
@@ -261,8 +244,8 @@ function withSign(transactionAmount: bigint, minor: bigint): bigint {
  * cannot be read (`parseAmountInput`) or is zero; then, for the whole split,
  * `no-parts` (alone), `total-mismatch` when every amount can be read and they
  * do not sum to the size of the amount, and `kinds-mixed` when two or more
- * parts mix kinds (a transfer among them, or income with expense, a `mixed`
- * category by the direction of the transaction). Without problems, the parts
+ * parts mix kinds (a transfer among them, or income with expense). Without
+ * problems, the parts
  * with their amounts signed like the transaction and their labels normalized.
  */
 export function splitProblems(
@@ -323,7 +306,7 @@ export function splitProblems(
   }
 
   const kinds = parts.flatMap((part) => (part.category === null ? [] : [part.category.kind]));
-  if (parts.length >= 2 && kindsMixed(transactionAmount, kinds)) {
+  if (parts.length >= 2 && kindsMixed(kinds)) {
     problems.push({ reason: "kinds-mixed" });
   }
 

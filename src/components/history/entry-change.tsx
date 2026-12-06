@@ -259,6 +259,11 @@ function accountFieldTexts(
 
 const ACCOUNT_FIELDS = Object.keys(accountFieldNames) as AccountField[];
 
+/** "1 część", "3 części": the genitive plural and the plural of "część" are one word. */
+function partCount(parts: number): string {
+  return `${parts} ${parts === 1 ? "część" : "części"}`;
+}
+
 /** Lines of text, one under another. */
 function Lines({ lines }: { lines: readonly string[] }) {
   return (
@@ -423,8 +428,12 @@ const entryChangeRenderers: {
   classification_approved: (details, context) => (
     <ClassificationChange details={details} context={context} />
   ),
+  // An entry written before the migration counted the labels it unified has no such number.
   legacy_data_migrated: (details) =>
-    `Konta: ${details.accounts}, kategorie: ${details.categories}, transakcje: ${details.transactions}`,
+    `Konta: ${details.accounts}, kategorie: ${details.categories}, transakcje: ${details.transactions}` +
+    (details.labelSpellingsUnified === undefined
+      ? ""
+      : `, ujednolicone etykiety: ${details.labelSpellingsUnified}`),
   approval_withdrawn: (details, context) => (
     <WithdrawnApproval details={details} context={context} />
   ),
@@ -490,6 +499,17 @@ const entryChangeRenderers: {
   // description and comment.
   transaction_deleted: (details, context) => (
     <TransactionSnapshot details={details} context={context} />
+  ),
+  // The category by its current name, then each label: its old spellings → the one it has now.
+  label_spellings_unified: (details, context) => (
+    <Lines
+      lines={[
+        `Kategoria: ${categoryName(context.categoryPaths, details.categoryId)}`,
+        ...details.labels.map(
+          (label) => `${label.from.join(", ")} → ${label.to} (${partCount(label.parts)})`,
+        ),
+      ]}
+    />
   ),
 };
 

@@ -12,13 +12,12 @@ import pg from "pg";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
-  categories,
   historyEntries,
   transactionParts,
   transactions,
 } from "@/lib/db/schema";
 import { testDatabaseUrl, truncateTables } from "@/lib/db/test-database";
-import { insertAccount } from "@/lib/db/test-rows";
+import { insertAccount, insertRootCategory } from "@/lib/db/test-rows";
 import { transactionVersion } from "@/lib/transactions/approval-sql";
 import { approveParts } from "@/lib/transactions/classification-write";
 
@@ -51,10 +50,9 @@ async function versionOf(id: (typeof transactions.$inferSelect)["id"]): Promise<
 describe("approveParts", () => {
   it("writes nothing and appends no entry when the parts are approved already", async () => {
     const accountId = await insertAccount(db);
-    const [category] = await db
-      .insert(categories)
-      .values({ name: "Kategoria 1", kind: "expense", position: 1 })
-      .returning({ id: categories.id });
+    const category = {
+      id: await insertRootCategory(db, { name: "Kategoria 1", kind: "expense" }),
+    };
     const [transaction] = await db
       .insert(transactions)
       .values({

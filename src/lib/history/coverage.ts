@@ -35,6 +35,7 @@ const ACCOUNT_MOVE_WRITE = "src/lib/transactions/account-move-write.ts";
 const ACCOUNT_MERGE_WRITE = "src/lib/catalog/account-merge-write.ts";
 const REFERENCE_WRITE = "src/lib/catalog/reference-write.ts";
 const MANUAL_WRITE = "src/lib/transactions/manual-write.ts";
+const LABEL_WRITE = "src/lib/catalog/label-write.ts";
 
 export const historyCoverage: readonly HistoryCoverage[] = [
   {
@@ -110,6 +111,10 @@ export const historyCoverage: readonly HistoryCoverage[] = [
   { module: MANUAL_WRITE, fn: "deleteManualTransaction", kinds: ["transaction_deleted"] },
   // One entry for the whole merge, none for each transaction it moves.
   { module: ACCOUNT_MERGE_WRITE, fn: "mergeAccounts", kinds: ["account_merged"] },
+  // One entry for each category whose labels got one spelling, or none when
+  // the caller (the migration from the old version) counts them in its own.
+  { module: LABEL_WRITE, fn: "unifyLabelSpellings", kinds: ["label_spellings_unified"] },
+  { module: LABEL_WRITE, fn: "unifyAllLabelSpellings", kinds: ["label_spellings_unified"] },
   {
     module: "src/lib/legacy/write.ts",
     fn: "writeMigrationPlan",

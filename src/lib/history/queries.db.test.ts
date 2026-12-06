@@ -16,7 +16,14 @@ import {
   transactions,
 } from "@/lib/db/schema";
 import { testDatabaseUrl, truncateTables } from "@/lib/db/test-database";
-import { insertAccount, insertPerson } from "@/lib/db/test-rows";
+import {
+  insertAccount,
+  insertPerson,
+  insertRootCategory,
+  insertSubcategory,
+  refundsCategoryId,
+  type TestCategoryFields,
+} from "@/lib/db/test-rows";
 import type { NewHistoryEntry } from "@/lib/history/entries";
 import type { HistoryFilters } from "@/lib/history/filters";
 import { insertFixtureHistoryEntry } from "@/lib/history/fixture-insert";
@@ -94,9 +101,18 @@ async function insertTransaction(
   return row.id;
 }
 
-async function insertCategory(values: typeof categories.$inferInsert): Promise<CategoryId> {
-  const [row] = await db.insert(categories).values(values).returning({ id: categories.id });
-  return row.id;
+/**
+ * Inserts a category through the shared helper: a root after the roots there
+ * are (a fresh database starts with the built-in refunds), a subcategory at
+ * `position` or after its siblings.
+ */
+function insertCategory(
+  values: TestCategoryFields & { parentId?: CategoryId | null },
+): Promise<CategoryId> {
+  const { parentId, ...fields } = values;
+  return parentId === undefined || parentId === null
+    ? insertRootCategory(db, fields)
+    : insertSubcategory(db, parentId, fields);
 }
 
 /** An entry assigning category A to the transaction. */
@@ -847,7 +863,7 @@ describe("readHistorySubjects", () => {
 describe("getHistorySubject", () => {
   it("gives an account with its current name, and a category, also without entries", async () => {
     const account = await insertAccount(db, { name: "konto 1" });
-    const category = await insertCategory({ name: "Kategoria A", kind: "expense", position: 0 });
+    const category = await insertCategory({ name: "Kategoria A", kind: "expense" });
 
     expect(await getHistorySubject(db, { kind: "account", id: account })).toEqual({
       kind: "account",
@@ -1116,7 +1132,6 @@ describe("historyCategoryPaths", () => {
     const rootWithChildren = await insertCategory({
       name: "Kategoria A",
       kind: "expense",
-      position: 0,
     });
     const child1 = await insertCategory({
       parentId: rootWithChildren,
@@ -1132,13 +1147,14 @@ describe("historyCategoryPaths", () => {
     });
     const rootAlone = await insertCategory({
       name: "Kategoria B",
-      kind: "mixed",
+      kind: "expense",
       type: "labeled",
-      position: 1,
     });
+    const refunds = await refundsCategoryId(db);
 
     const paths = historyCategoryPaths(await listCategoryTree(db));
     expect(Object.fromEntries(paths)).toEqual({
+      [refunds]: "Zwroty",
       [rootWithChildren]: "Kategoria A",
       [child1]: "Kategoria A / Podkategoria 1",
       [child2]: "Kategoria A / Podkategoria 2",

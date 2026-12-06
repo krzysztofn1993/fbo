@@ -211,7 +211,7 @@ describe("createManualTransaction", () => {
     expect(await march()).toEqual({ expense: 1250n, approvedCount: 1 });
   });
 
-  it("keeps the label of a labeled category and requires one", async () => {
+  it("keeps the label of a labeled category in its spelling there and requires one", async () => {
     const account = await insertAccount(db);
     const labeled = await insertRootCategory(db, {
       name: "Kategoria 2",
@@ -231,9 +231,20 @@ describe("createManualTransaction", () => {
     if (!result.ok) {
       throw new Error(`refused: ${result.reason}`);
     }
+    // Trimmed, with a capital first letter: a label new to the category.
     expect((await getTransaction(db, result.id))?.parts).toMatchObject([
-      { label: "etykieta 1", reportingClass: "business_tax", approved: true },
+      { label: "Etykieta 1", reportingClass: "business_tax", approved: true },
     ]);
+
+    // A second one takes the spelling the category uses now.
+    const second = await createManualTransaction(
+      db,
+      cashExpense(account, { category: { ...category, label: "ETYKIETA 1" } }),
+    );
+    if (!second.ok) {
+      throw new Error(`refused: ${second.reason}`);
+    }
+    expect((await getTransaction(db, second.id))?.parts).toMatchObject([{ label: "Etykieta 1" }]);
   });
 
   it("refuses a category that is not there or has subcategories, writing nothing", async () => {

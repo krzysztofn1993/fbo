@@ -10,7 +10,7 @@ import {
 } from "@/components/transactions/manual-transaction-form";
 import { verifySession } from "@/lib/auth/dal";
 import { categoryApprovalOptions } from "@/lib/catalog/category-options";
-import { listAccounts, listCategoryTree } from "@/lib/catalog/queries";
+import { listAccounts, listCategoryTree, listLabeledCategoryLabels } from "@/lib/catalog/queries";
 import { dayInWarsaw } from "@/lib/dates/day";
 import { getDb } from "@/lib/db/client";
 import { listTaxLabels } from "@/lib/transactions/queries";
@@ -39,9 +39,10 @@ async function NewTransaction() {
     return <DatabaseNotConfigured />;
   }
 
-  const [accounts, tree, taxLabels] = await Promise.all([
+  const [accounts, tree, labels, taxLabels] = await Promise.all([
     listAccounts(result.db),
     listCategoryTree(result.db),
+    listLabeledCategoryLabels(result.db),
     listTaxLabels(result.db),
   ]);
   if (accounts.length === 0) {
@@ -52,7 +53,7 @@ async function NewTransaction() {
   return (
     <NewTransactionForm
       accounts={accounts}
-      options={categoryApprovalOptions(tree)}
+      options={categoryApprovalOptions(tree, labels)}
       taxLabels={taxLabels}
       today={dayInWarsaw(new Date())}
     />

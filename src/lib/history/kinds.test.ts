@@ -198,6 +198,15 @@ const ENTRIES: { [K in NewHistoryEntry["kind"]]: Extract<NewHistoryEntry, { kind
       parts: [],
     },
   },
+  label_spellings_unified: {
+    kind: "label_spellings_unified",
+    source: "migration",
+    transactionId: null,
+    details: {
+      categoryId: CategoryIdSchema.parse(CATEGORY_ID),
+      labels: [{ from: ["etykieta 1", "ETYKIETA 1"], to: "Etykieta 1", parts: 3 }],
+    },
+  },
 };
 
 /** The kinds whose entries are about one person, named in their details. */
@@ -215,6 +224,7 @@ const KINDS_WITH_SUBJECTS: readonly string[] = [
   "account_merged",
   "transaction_created",
   "transaction_deleted",
+  "label_spellings_unified",
 ];
 
 describe("historyKinds", () => {
@@ -255,6 +265,7 @@ describe("historyKinds", () => {
       transaction_created: "transactions",
       transaction_updated: "transactions",
       transaction_deleted: "transactions",
+      label_spellings_unified: "catalog",
     });
   });
 });
@@ -350,6 +361,12 @@ describe("subjectsOf", () => {
   it("gives the account of a transaction added or deleted by hand", () => {
     expect(subjectsOf(ENTRIES.transaction_created)).toEqual([{ kind: "account", id: ACCOUNT }]);
     expect(subjectsOf(ENTRIES.transaction_deleted)).toEqual([{ kind: "account", id: ACCOUNT }]);
+  });
+
+  it("gives the category of a unification of label spellings", () => {
+    expect(subjectsOf(ENTRIES.label_spellings_unified)).toEqual([
+      { kind: "category", id: CategoryIdSchema.parse(CATEGORY_ID) },
+    ]);
   });
 
   it("gives an account named twice by a real kind once", () => {

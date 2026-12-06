@@ -180,11 +180,11 @@ export const sampleApprovedTransactionDetails: TransactionDetails = {
   parts: [
     {
       id: partId(4),
-      categoryId: categoryId(4),
+      categoryId: categoryId(8),
       categoryType: "standard",
-      categoryKind: "mixed",
+      categoryKind: "income",
       categorySelectable: true,
-      categoryName: "Kategoria D",
+      categoryName: "Kategoria G",
       parentCategoryName: null,
       amountMinor: 900000n,
       label: null,
@@ -231,7 +231,7 @@ export const sampleManualTransactionDetails: TransactionDetails = {
       id: partId(5),
       categoryId: categoryId(4),
       categoryType: "standard",
-      categoryKind: "mixed",
+      categoryKind: "expense",
       categorySelectable: true,
       categoryName: "Kategoria D",
       parentCategoryName: null,
@@ -292,7 +292,7 @@ export const sampleAddedByHandTransactionDetails: TransactionDetails = {
       id: partId(6),
       categoryId: categoryId(4),
       categoryType: "standard",
-      categoryKind: "mixed",
+      categoryKind: "expense",
       categorySelectable: true,
       categoryName: "Kategoria D",
       parentCategoryName: null,
@@ -325,7 +325,7 @@ const sampleApprovalTree: RootCategoryNode[] = [
     ],
   },
   { id: categoryId(2), name: "Kategoria A", kind: "expense", type: "standard", children: [] },
-  { id: categoryId(5), name: "Kategoria B", kind: "mixed", type: "labeled", children: [] },
+  { id: categoryId(5), name: "Kategoria B", kind: "expense", type: "labeled", children: [] },
   {
     id: categoryId(11),
     name: "Kategoria C",
@@ -333,14 +333,23 @@ const sampleApprovalTree: RootCategoryNode[] = [
     type: "standard",
     children: [{ id: categoryId(3), name: "Podkategoria 3", kind: "expense", type: "standard" }],
   },
-  { id: categoryId(4), name: "Kategoria D", kind: "mixed", type: "standard", children: [] },
+  { id: categoryId(4), name: "Kategoria D", kind: "expense", type: "standard", children: [] },
   { id: categoryId(6), name: "Kategoria E", kind: "expense", type: "labeled", children: [] },
   { id: categoryId(7), name: "Kategoria F", kind: "transfer", type: "standard", children: [] },
   { id: categoryId(8), name: "Kategoria G", kind: "income", type: "standard", children: [] },
+  { id: categoryId(12), name: "Zwroty", kind: "income", type: "labeled", children: [] },
 ];
 
-export const sampleApprovalOptions: CategoryApprovalOption[] =
-  categoryApprovalOptions(sampleApprovalTree);
+/** The labels the labeled categories use, which their label fields suggest. */
+const sampleCategoryLabels = new Map([
+  [categoryId(5), ["Etykieta 1", "Etykieta 2", "Etykieta z bardzo długą nazwą"]],
+  [categoryId(12), ["Zwrot 1"]],
+]);
+
+export const sampleApprovalOptions: CategoryApprovalOption[] = categoryApprovalOptions(
+  sampleApprovalTree,
+  sampleCategoryLabels,
+);
 
 /** One part waiting for review, its amount the whole amount. */
 export const sampleNeedsReviewClassification: ClassificationTransaction = {
@@ -376,7 +385,7 @@ export const sampleLabeledClassification: ClassificationTransaction = {
     {
       categoryId: categoryId(5),
       categoryType: "labeled",
-      categoryKind: "mixed",
+      categoryKind: "expense",
       categorySelectable: true,
       categoryName: "Kategoria B",
       parentCategoryName: null,
@@ -425,7 +434,7 @@ export const sampleUnapprovableSplitClassification: ClassificationTransaction = 
     {
       categoryId: categoryId(4),
       categoryType: "standard",
-      categoryKind: "mixed",
+      categoryKind: "expense",
       categorySelectable: true,
       categoryName: "Kategoria D",
       parentCategoryName: null,

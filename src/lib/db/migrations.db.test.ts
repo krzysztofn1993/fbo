@@ -222,3 +222,105 @@ describe("the migration of the origin of a transaction", () => {
     expect((await db.query("SELECT origin FROM transactions")).rows).toEqual([{ origin: "manual" }]);
   });
 });
+
+/** The last migration before the category kinds without `mixed` and the built-in refunds. */
+const BEFORE_CATEGORY_KINDS = "0021_transaction_origin_required";
+
+type CategoryRow = { name: string; kind: string; type: string; position: number; builtin_role: string | null };
+
+async function rootCategories(): Promise<CategoryRow[]> {
+  const result = await connect().query<CategoryRow>(
+    "SELECT name, kind::text, type::text, position, builtin_role::text FROM categories" +
+      " WHERE parent_id IS NULL ORDER BY position",
+  );
+  return result.rows;
+}
+
+describe("the migration of the category kinds and the built-in refunds", () => {
+  it("stops with a message that names the categories of the kind mixed", async () => {
+    await prepareTestDatabase(url, { untilMigration: BEFORE_CATEGORY_KINDS });
+    await connect().query(
+      "INSERT INTO categories (name, kind, position) VALUES" +
+        " ('Kategoria B', 'mixed', 0), ('Kategoria A', 'mixed', 1), ('Kategoria C', 'expense', 2)",
+    );
+    await pool?.end();
+    pool = undefined;
+
+    // Drizzle wraps the error of the database, which `npm run db:migrate` prints.
+    await expect(applyMigrations(url)).rejects.toMatchObject({
+      cause: {
+        message:
+          'The category kind "mixed" is no longer supported, but categories "Kategoria A", ' +
+          '"Kategoria B" have it. Give each of them the kind income, expense or transfer, then run ' +
+          "the migrations again.",
+      },
+    });
+    // Nothing of the change went in: the kind is still there to be changed.
+    const kinds = await connect().query<{ kind: string }>(
+      "SELECT DISTINCT kind::text FROM categories ORDER BY 1",
+    );
+    expect(kinds.rows).toEqual([{ kind: "expense" }, { kind: "mixed" }]);
+  });
+
+  it("keeps the kinds of a database without mixed and puts the refunds after its roots", async () => {
+    await prepareTestDatabase(url, { untilMigration: BEFORE_CATEGORY_KINDS });
+    await connect().query(
+      "INSERT INTO categories (name, kind, type, position) VALUES" +
+        " ('Kategoria B', 'income', 'standard', 0), ('Kategoria A', 'expense', 'labeled', 1)",
+    );
+    await pool?.end();
+    pool = undefined;
+
+    await applyMigrations(url);
+
+    expect(await rootCategories()).toEqual([
+      { name: "Kategoria B", kind: "income", type: "standard", position: 0, builtin_role: null },
+      { name: "Kategoria A", kind: "expense", type: "labeled", position: 1, builtin_role: null },
+      { name: "Zwroty", kind: "income", type: "labeled", position: 2, builtin_role: "refunds" },
+    ]);
+    await expect(
+      connect().query("INSERT INTO categories (name, kind, position) VALUES ('Kategoria C', 'mixed', 3)"),
+    ).rejects.toMatchObject({ code: "22P02" });
+  });
+
+  it("stops with a message when a root category already has the name of the refunds", async () => {
+    await prepareTestDatabase(url, { untilMigration: BEFORE_CATEGORY_KINDS });
+    await connect().query(
+      "INSERT INTO categories (name, kind, position) VALUES ('ZWROTY', 'expense', 0)",
+    );
+    await pool?.end();
+    pool = undefined;
+
+    await expect(applyMigrations(url)).rejects.toMatchObject({
+      cause: {
+        message:
+          'A root category is already named "Zwroty", the name of the built-in category of ' +
+          "refunds. Rename that root category, then run the migrations again.",
+      },
+    });
+  });
+
+  it("starts a fresh database with the refunds, again after the tables are emptied, and takes one only", async () => {
+    await prepareTestDatabase(url);
+    const fresh = [
+      { name: "Zwroty", kind: "income", type: "labeled", position: 0, builtin_role: "refunds" },
+    ];
+    expect(await rootCategories()).toEqual(fresh);
+
+    // The function adds none while a category has the role, whatever its name.
+    const db = connect();
+    await db.query("UPDATE categories SET name = 'Kategoria A'");
+    await db.query("SELECT fbo_seed_starter_rows()");
+    expect((await rootCategories()).map((row) => row.name)).toEqual(["Kategoria A"]);
+
+    await expect(
+      db.query(
+        "INSERT INTO categories (name, kind, type, position, builtin_role)" +
+          " VALUES ('Kategoria B', 'income', 'labeled', 1, 'refunds')",
+      ),
+    ).rejects.toMatchObject({ code: "23505", constraint: "categories_builtin_role_key" });
+
+    await truncateTables(db);
+    expect(await rootCategories()).toEqual(fresh);
+  });
+});

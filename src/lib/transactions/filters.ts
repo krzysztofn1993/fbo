@@ -30,6 +30,14 @@ export type ReportingClass = (typeof reportingClass.enumValues)[number];
 export const DIRECTIONS = ["income", "expense"] as const;
 export type Direction = (typeof DIRECTIONS)[number];
 
+/**
+ * Transactions that ask for attention: `income-in-expense` has a part of a
+ * positive amount in an expense category, such as a refund booked there before
+ * the refunds had a category of their own.
+ */
+export const ATTENTION_FILTERS = ["income-in-expense"] as const;
+export type AttentionFilter = (typeof ATTENTION_FILTERS)[number];
+
 export type TransactionFilters = {
   /** Text searched in the description and the comment, trimmed, never empty. */
   q?: string;
@@ -50,6 +58,7 @@ export type TransactionFilters = {
   scope?: ReportingView;
   /** Only transactions in a possible duplicate pair. */
   duplicates?: true;
+  attention?: AttentionFilter;
   state?: ClassificationState;
 };
 
@@ -79,6 +88,7 @@ const ParamsSchema = z.object({
   currency: optional(z.string().regex(/^[A-Z]{3}$/)),
   scope: optional(z.enum(REPORTING_VIEWS)),
   duplicates: optional(z.literal("only")),
+  attention: optional(z.enum(ATTENTION_FILTERS)),
   state: optional(z.enum(CLASSIFICATION_STATES)),
 });
 
@@ -96,6 +106,7 @@ export function parseTransactionFilters(params: SearchParamValues): TransactionF
     currency: params.currency,
     scope: params.scope,
     duplicates: params.duplicates,
+    attention: params.attention,
     state: params.state,
   });
   const filters: TransactionFilters = {
@@ -110,6 +121,7 @@ export function parseTransactionFilters(params: SearchParamValues): TransactionF
     currency: parsed.currency,
     scope: parsed.scope,
     duplicates: parsed.duplicates === "only" ? true : undefined,
+    attention: parsed.attention,
     state: parsed.state,
   };
   // Only the filters that are set, so equal filters compare equal.
@@ -155,6 +167,7 @@ export function transactionsQuery(filters: TransactionFilters, page?: number): s
     ["currency", filters.currency],
     ["scope", filters.scope],
     ["duplicates", filters.duplicates === true ? "only" : undefined],
+    ["attention", filters.attention],
     ["state", filters.state],
     ["page", page !== undefined && Number.isInteger(page) && page > 1 ? String(page) : undefined],
   ];

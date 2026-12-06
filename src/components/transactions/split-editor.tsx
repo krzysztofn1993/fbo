@@ -123,6 +123,38 @@ export function FieldError({ id, children }: { id: string; children: ReactNode }
   );
 }
 
+/**
+ * The labels a labeled category already uses, offered by the browser under a
+ * label field whose `list` is `id`; typing anything else is still allowed.
+ * Nothing without labels, so the field then has no list.
+ */
+export function LabelSuggestions({
+  id,
+  labels,
+}: {
+  id: string;
+  labels: readonly string[] | undefined;
+}) {
+  if (labels === undefined || labels.length === 0) {
+    return null;
+  }
+  return (
+    <datalist id={id}>
+      {labels.map((label) => (
+        <option key={label} value={label} />
+      ))}
+    </datalist>
+  );
+}
+
+/** The `list` of a label field: the ID of its suggestions when there are any. */
+export function labelSuggestionsList(
+  id: string,
+  labels: readonly string[] | undefined,
+): string | undefined {
+  return labels === undefined || labels.length === 0 ? undefined : id;
+}
+
 /** A warning that does not stop a save. */
 export function FieldWarning({ children }: { children: ReactNode }) {
   return (
@@ -516,6 +548,7 @@ export function SplitEditor({
                         type="text"
                         autoComplete="off"
                         maxLength={LABEL_MAX_LENGTH}
+                        list={labelSuggestionsList(fieldId("labels"), option.labels)}
                         value={row.label}
                         onChange={(event) => {
                           const label = event.target.value;
@@ -524,6 +557,7 @@ export function SplitEditor({
                         aria-invalid={labelError !== null || undefined}
                         aria-describedby={labelError !== null ? fieldId("label-error") : undefined}
                       />
+                      <LabelSuggestions id={fieldId("labels")} labels={option.labels} />
                       {labelError !== null && (
                         <FieldError id={fieldId("label-error")}>{labelError}</FieldError>
                       )}

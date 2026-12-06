@@ -19,7 +19,7 @@ import type { HistoryArea } from "@/lib/history/areas";
 import type { CommentChange } from "@/lib/history/entries";
 import type { MonthTotals, ReportingView } from "@/lib/reporting/month-totals";
 import type { ClassificationState } from "@/lib/transactions/classification-state";
-import type { Direction } from "@/lib/transactions/filters";
+import type { AttentionFilter, Direction } from "@/lib/transactions/filters";
 import type { ManualDirection } from "@/lib/transactions/manual-fields";
 import type { SourceTrace } from "@/lib/transactions/queries";
 
@@ -49,7 +49,6 @@ export const categoryKindNames: Record<EnumValue<typeof categoryKind>, string> =
   income: "Przychód",
   expense: "Wydatek",
   transfer: "Transfer",
-  mixed: "Mieszany",
 };
 
 export const categoryTypeNames: Record<EnumValue<typeof categoryType>, string> = {
@@ -123,6 +122,11 @@ export const sourceTraceFieldNames: Record<Exclude<keyof SourceTrace, "importerV
     bankSyncStartedAt: "Pobrano",
   };
 
+/** The transactions a filter of the list picks out for a look. */
+export const attentionFilterNames: Record<AttentionFilter, string> = {
+  "income-in-expense": "Wpływy w kategoriach wydatku",
+};
+
 /** What an entry of the history of decisions records. */
 export const historyEntryKindNames: Record<EnumValue<typeof historyEntryKind>, string> = {
   classification_assigned: "Przypisano kategorię",
@@ -145,6 +149,7 @@ export const historyEntryKindNames: Record<EnumValue<typeof historyEntryKind>, s
   transaction_created: "Dodano transakcję",
   transaction_updated: "Poprawiono transakcję",
   transaction_deleted: "Usunięto transakcję",
+  label_spellings_unified: "Ujednolicono pisownię etykiet",
 };
 
 /** What happened to the comment of a transaction, as the history says it. */

@@ -3,9 +3,9 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import pg from "pg";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 
-import { categories, transactionParts, transactions } from "@/lib/db/schema";
+import { transactionParts, transactions } from "@/lib/db/schema";
 import { testDatabaseUrl, truncateTables } from "@/lib/db/test-database";
-import { insertAccount } from "@/lib/db/test-rows";
+import { insertAccount, insertRootCategory } from "@/lib/db/test-rows";
 import type { AccountId, CategoryId, TransactionId } from "@/lib/ids";
 import { type ClassifiedPart, classificationState } from "@/lib/transactions/classification-state";
 import { CLASSIFICATION_STATE_CASES } from "@/lib/transactions/classification-state-cases";
@@ -22,12 +22,8 @@ afterAll(async () => {
   await pool.end();
 });
 
-async function insertCategory(): Promise<CategoryId> {
-  const [row] = await db
-    .insert(categories)
-    .values({ name: "Kategoria A", kind: "expense", position: 0 })
-    .returning({ id: categories.id });
-  return row.id;
+function insertCategory(): Promise<CategoryId> {
+  return insertRootCategory(db, { name: "Kategoria A", kind: "expense" });
 }
 
 /** Inserts one transaction with the given parts, all in one category. */

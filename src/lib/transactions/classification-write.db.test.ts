@@ -10,7 +10,7 @@ import {
   transactions,
 } from "@/lib/db/schema";
 import { testDatabaseUrl, truncateTables } from "@/lib/db/test-database";
-import { insertAccount } from "@/lib/db/test-rows";
+import { insertAccount, insertRootCategory, insertSubcategory } from "@/lib/db/test-rows";
 import { parseHistoryDetails } from "@/lib/history/entries";
 import {
   type AccountId,
@@ -34,7 +34,7 @@ import { getTransaction } from "@/lib/transactions/queries";
 const pool = new pg.Pool({ connectionString: testDatabaseUrl(), max: 1 });
 const db = drizzle({ client: pool });
 
-/** Makes category names and positions unique within a test. */
+/** Makes category names unique within a test. */
 let categoryCount = 0;
 
 beforeEach(async () => {
@@ -54,19 +54,19 @@ const missingCategory = CategoryIdSchema.parse("0190a000-0000-7000-8000-00000000
 const missingTransaction = TransactionIdSchema.parse("0190a000-0000-7000-8000-0000000000d1");
 
 
-/** An expense category with a unique name and position, under `parentId` when given. */
-async function insertCategory(values: Partial<Category> = {}): Promise<CategoryId> {
+/**
+ * An expense category with a unique name, after its siblings, under
+ * `parentId` when given.
+ */
+function insertCategory(
+  values: Partial<Omit<Category, "id" | "position">> = {},
+): Promise<CategoryId> {
   categoryCount += 1;
-  const [row] = await db
-    .insert(categories)
-    .values({
-      name: `Kategoria ${categoryCount}`,
-      kind: "expense",
-      position: categoryCount,
-      ...values,
-    })
-    .returning({ id: categories.id });
-  return row.id;
+  const { parentId, ...rest } = values;
+  const fields = { name: `Kategoria ${categoryCount}`, kind: "expense" as const, ...rest };
+  return parentId === undefined || parentId === null
+    ? insertRootCategory(db, fields)
+    : insertSubcategory(db, parentId, fields);
 }
 
 /** Inserts one transaction booked on 2026-03-15 with its parts. */
@@ -270,11 +270,12 @@ describe("approveCategory", () => {
       reportingClass: "business_tax",
     });
     expect(toLabeled).toEqual({ ok: true, changed: true });
+    // Trimmed, with a capital first letter: a label new to the category.
     expect(await partsOf(id)).toEqual([
       expect.objectContaining({
         id: before.id,
         categoryId: labeled,
-        label: "etykieta 2",
+        label: "Etykieta 2",
         reportingClass: "business_tax",
         approved: true,
       }),
@@ -303,13 +304,13 @@ describe("approveCategory", () => {
         id,
         "classification_changed",
         [recorded(child, -1250n, taxed)],
-        [recorded(labeled, -1250n, { label: "etykieta 2", ...taxed })],
+        [recorded(labeled, -1250n, { label: "Etykieta 2", ...taxed })],
       ),
       manualEntry(
         id,
         "classification_changed",
-        [recorded(labeled, -1250n, { label: "etykieta 2", ...taxed })],
-        [recorded(labeled, -1250n, { label: "etykieta 3", ...taxed })],
+        [recorded(labeled, -1250n, { label: "Etykieta 2", ...taxed })],
+        [recorded(labeled, -1250n, { label: "Etykieta 3", ...taxed })],
       ),
     ]);
   });
@@ -322,7 +323,7 @@ describe("approveCategory", () => {
       {
         categoryId: labeled,
         amountMinor: -1250n,
-        label: "etykieta 1",
+        label: "Etykieta 1",
         reportingClass: "business_tax",
         approved: true,
       },
@@ -331,9 +332,11 @@ describe("approveCategory", () => {
       { categoryId: standard, amountMinor: 800n, approved: true },
     ]);
 
+    // Another case of the label is the label of the category, so no change.
     for (const [id, categoryId, label, reportingClass] of [
-      [withLabel, labeled, "etykieta 1", "business_tax"],
+      [withLabel, labeled, "Etykieta 1", "business_tax"],
       [withLabel, labeled, "  etykieta 1  ", "business_tax"],
+      [withLabel, labeled, "ETYKIETA 1", "business_tax"],
       // A standard category drops whatever label comes with it.
       [withoutLabel, standard, "etykieta 1", "standard"],
     ] as const) {
@@ -1329,8 +1332,8 @@ describe("saveSplit", () => {
     ).toEqual({ ok: true, outcome: "saved" });
 
     const after = [
-      recorded(refunds, 6000n, { label: "etykieta 1" }),
-      recorded(refunds, 4000n, { label: "etykieta 2" }),
+      recorded(refunds, 6000n, { label: "Etykieta 1" }),
+      recorded(refunds, 4000n, { label: "Etykieta 2" }),
     ];
     expect(await detailParts(id)).toEqual(after);
     expect(await stateOf(id)).toBe("approved");
@@ -1437,7 +1440,7 @@ describe("saveSplit", () => {
       {
         categoryId: labeled,
         amountMinor: -3000n,
-        label: "etykieta 1",
+        label: "Etykieta 1",
         reportingClass: "business_tax",
         approved: true,
       },
@@ -1457,7 +1460,7 @@ describe("saveSplit", () => {
   it("writes another layout of the same classification without a history entry", async () => {
     const account = await insertAccount(db);
     const labeled = await insertCategory({ type: "labeled" });
-    const same = { label: "etykieta 1", reportingClass: "business_tax" } as const;
+    const same = { label: "Etykieta 1", reportingClass: "business_tax" } as const;
     const id = await insertTransaction(account, -10000n, [
       { categoryId: labeled, amountMinor: -10000n, approved: true, ...same },
     ]);
@@ -1640,5 +1643,90 @@ describe("saveSplit", () => {
       await pool.query("DROP TRIGGER fail_history_insert ON history_entries");
       await pool.query("DROP FUNCTION fail_history_insert()");
     }
+  });
+});
+
+describe("the spelling of a label in its category", () => {
+  it("gives the part the spelling the category uses, whatever the case typed", async () => {
+    const account = await insertAccount(db);
+    const labeled = await insertCategory({ type: "labeled" });
+    await insertTransaction(account, -500n, [
+      { categoryId: labeled, amountMinor: -500n, label: "ETYKIETA 1", approved: true },
+    ]);
+    const id = await insertTransaction(account, -1250n);
+
+    expect(
+      await approveCategory(db, {
+        transactionId: id,
+        version: await versionOf(id),
+        categoryId: labeled,
+        label: " etykieta 1 ",
+        reportingClass: "standard",
+      }),
+    ).toEqual({ ok: true, changed: true });
+    expect((await partsOf(id)).map((part) => part.label)).toEqual(["ETYKIETA 1"]);
+    expect(await historyOf()).toEqual([
+      manualEntry(id, "classification_assigned", [], [
+        recorded(labeled, -1250n, { label: "ETYKIETA 1" }),
+      ]),
+    ]);
+  });
+
+  it("writes a label new to the category with a capital first letter, the rest as typed", async () => {
+    const account = await insertAccount(db);
+    const labeled = await insertCategory({ type: "labeled" });
+    const other = await insertCategory({ type: "labeled" });
+    // The same label in another category does not count.
+    await insertTransaction(account, -500n, [
+      { categoryId: other, amountMinor: -500n, label: "ETYKIETA 1", approved: true },
+    ]);
+    const id = await insertTransaction(account, -1250n);
+
+    await approveCategory(db, {
+      transactionId: id,
+      version: await versionOf(id),
+      categoryId: labeled,
+      label: "etykieta 1 payPal",
+      reportingClass: "standard",
+    });
+    expect((await partsOf(id)).map((part) => part.label)).toEqual(["Etykieta 1 payPal"]);
+  });
+
+  it("writes one spelling for the parts of a split that spell one label in two ways", async () => {
+    const account = await insertAccount(db);
+    const labeled = await insertCategory({ type: "labeled" });
+    const id = await insertTransaction(account, -10000n);
+
+    expect(
+      await saveParts(id, [
+        splitPart(labeled, "50", { label: "etykieta 1" }),
+        splitPart(labeled, "30", { label: "ETYKIETA 1" }),
+        splitPart(labeled, "20", { label: "Etykieta 2" }),
+      ]),
+    ).toEqual({ ok: true, outcome: "saved" });
+    // A part each: "Etykieta 1" and "ETYKIETA 1" tie, and upper case goes first.
+    expect((await detailParts(id))?.map((part) => part.label)).toEqual([
+      "ETYKIETA 1",
+      "ETYKIETA 1",
+      "Etykieta 2",
+    ]);
+  });
+
+  it("takes the spelling of the category over the spellings of a split", async () => {
+    const account = await insertAccount(db);
+    const labeled = await insertCategory({ type: "labeled" });
+    await insertTransaction(account, -500n, [
+      { categoryId: labeled, amountMinor: -500n, label: "Etykieta 1", approved: false },
+    ]);
+    const id = await insertTransaction(account, -10000n);
+
+    await saveParts(id, [
+      splitPart(labeled, "50", { label: "ETYKIETA 1" }),
+      splitPart(labeled, "50", { label: "ETYKIETA 1" }),
+    ]);
+    expect((await detailParts(id))?.map((part) => part.label)).toEqual([
+      "Etykieta 1",
+      "Etykieta 1",
+    ]);
   });
 });

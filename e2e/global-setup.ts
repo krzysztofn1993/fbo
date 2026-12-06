@@ -1,11 +1,12 @@
 // Playwright global setup: recreates the `_e2e` database, applies the
-// migrations (which give it the starter person) and writes the made-up people,
+// migrations (which give it the starter person and the built-in refunds
+// category) and writes the made-up people,
 // accounts, categories, transactions and history entries the pages show.
 //
 // Playwright loads this file as CommonJS, so it imports only packages and
 // relative `.ts` paths and never uses `import.meta`.
 
-import { sql } from "drizzle-orm";
+import { isNull, sql } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import pg from "pg";
 
@@ -64,13 +65,27 @@ export default async function globalSetup(): Promise<void> {
       accountIds.set(account.name, await insertAccount(db, { ...account, personId }));
     }
 
-    // Keyed "Root" or "Root / Subcategory", as the transaction fixtures name them.
+    // Keyed "Root" or "Root / Subcategory", as the transaction fixtures name
+    // them. The migrations give the built-in roots (refunds) first; the
+    // fixture roots follow them in their own order.
     const categoryIds = new Map<string, CategoryId>();
+    const builtinRoots = await db
+      .select({ id: categories.id, name: categories.name })
+      .from(categories)
+      .where(isNull(categories.parentId));
+    for (const builtin of builtinRoots) {
+      categoryIds.set(builtin.name, builtin.id);
+    }
     const roots = [...fixtureCategories].sort((a, b) => a.name.localeCompare(b.name));
     for (const root of roots) {
       const [row] = await db
         .insert(categories)
-        .values({ name: root.name, kind: root.kind, type: root.type, position: root.position })
+        .values({
+          name: root.name,
+          kind: root.kind,
+          type: root.type,
+          position: builtinRoots.length + root.position,
+        })
         .returning({ id: categories.id });
       categoryIds.set(root.name, row.id);
       for (const child of root.children ?? []) {

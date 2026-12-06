@@ -131,6 +131,17 @@ describe("parseHistoryDetails", () => {
     ).toEqual({ accounts: 3, categories: 12, transactions: 0 });
   });
 
+  it("reads the number of labels a migration gave one spelling, and an entry written without it", () => {
+    const details = { accounts: 3, categories: 12, transactions: 40, labelSpellingsUnified: 2 };
+    expect(parseHistoryDetails("legacy_data_migrated", details)).toEqual(details);
+    expect(
+      parseHistoryDetails("legacy_data_migrated", { accounts: 3, categories: 12, transactions: 40 }),
+    ).not.toHaveProperty("labelSpellingsUnified");
+    expect(() =>
+      parseHistoryDetails("legacy_data_migrated", { ...details, labelSpellingsUnified: -1 }),
+    ).toThrow("labelSpellingsUnified: too_small");
+  });
+
   it("rejects counts that are negative, fractional or missing, and extra fields", () => {
     for (const details of [
       { accounts: -1, categories: 12, transactions: 0 },
@@ -377,6 +388,29 @@ describe("parseHistoryDetails", () => {
     expect(() => parseHistoryDetails("account_merged", { ...merged, removedName: undefined })).toThrow(
       "removedName: invalid_type",
     );
+  });
+
+  it("reads the labels of a category given one spelling, with their old spellings and parts", () => {
+    const unified = {
+      categoryId: "019a1b2c-3d4e-7f00-8a00-0000000000c1",
+      labels: [
+        { from: ["etykieta 1", "ETYKIETA 1"], to: "Etykieta 1", parts: 3 },
+        { from: ["etykieta 2"], to: "Etykieta 2", parts: 1 },
+      ],
+    };
+    expect(parseHistoryDetails("label_spellings_unified", unified)).toEqual(unified);
+    expect(() =>
+      parseHistoryDetails("label_spellings_unified", { ...unified, description: "opis 1" }),
+    ).toThrow("(root): unrecognized_keys");
+    expect(() =>
+      parseHistoryDetails("label_spellings_unified", {
+        ...unified,
+        labels: [{ from: ["etykieta 1"], to: "Etykieta 1", parts: 0 }],
+      }),
+    ).toThrow("labels.0.parts: too_small");
+    expect(() =>
+      parseHistoryDetails("label_spellings_unified", { ...unified, categoryId: "kategoria" }),
+    ).toThrow("categoryId");
   });
 
   it("reads the person and scope of a transaction before and after, null for the account's", () => {

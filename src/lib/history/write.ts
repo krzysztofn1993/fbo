@@ -4,11 +4,13 @@
 // entry without its change, cannot be committed. The details are checked
 // against the strict schema of the kind before the insert; the database gives
 // the ID and the time of the entry (`now()`, the start of the transaction).
+// The subjects of the entry, which the registry in `kinds.ts` derives from its
+// details, are written with it in the same transaction.
 //
 // Loaded by the database tests and by plain `node` scripts, so it imports only
 // packages and relative `.ts` paths.
 
-import { historyEntries } from "../db/schema.ts";
+import { historyEntries, historyEntrySubjects } from "../db/schema.ts";
 import type { DbTransaction } from "../db/transaction.ts";
 import type { HistoryBatchId, TransactionId } from "../ids.ts";
 import {
@@ -18,6 +20,7 @@ import {
   type HistorySource,
   type NewHistoryEntry,
 } from "./entries.ts";
+import { subjectsOf } from "./kinds.ts";
 
 /** The row to insert for an entry, without the ID and the time the database gives. */
 export type HistoryEntryValues = {
@@ -48,10 +51,21 @@ export function historyEntryValues(entry: NewHistoryEntry): HistoryEntryValues {
 }
 
 /**
- * Appends `entry` to the history inside the open database transaction `tx`;
- * it takes no database handle outside a transaction. The time of the entry is
- * always the database's.
+ * Appends `entry` to the history inside the open database transaction `tx`,
+ * with the subjects the registry derives from its details; it takes no
+ * database handle outside a transaction. The time of the entry is always the
+ * database's. The batch ID is stored as given.
  */
 export async function appendHistoryEntry(tx: DbTransaction, entry: NewHistoryEntry): Promise<void> {
-  await tx.insert(historyEntries).values(historyEntryValues(entry));
+  const values = historyEntryValues(entry);
+  const subjects = subjectsOf(entry);
+  const [{ id }] = await tx
+    .insert(historyEntries)
+    .values(values)
+    .returning({ id: historyEntries.id });
+  if (subjects.length > 0) {
+    await tx.insert(historyEntrySubjects).values(
+      subjects.map((subject) => ({ entryId: id, subjectKind: subject.kind, subjectId: subject.id })),
+    );
+  }
 }

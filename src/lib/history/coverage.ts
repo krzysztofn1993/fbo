@@ -32,6 +32,8 @@ const ACCOUNT_WRITE = "src/lib/catalog/account-write.ts";
 const SETTINGS_WRITE = "src/lib/transactions/settings-write.ts";
 const TRANSACTION_VERSION_WRITE = "src/lib/transactions/transaction-version-write.ts";
 const ACCOUNT_MOVE_WRITE = "src/lib/transactions/account-move-write.ts";
+const ACCOUNT_MERGE_WRITE = "src/lib/catalog/account-merge-write.ts";
+const REFERENCE_WRITE = "src/lib/catalog/reference-write.ts";
 
 export const historyCoverage: readonly HistoryCoverage[] = [
   {
@@ -98,6 +100,8 @@ export const historyCoverage: readonly HistoryCoverage[] = [
     fn: "moveLockedTransactions",
     kinds: ["transaction_account_changed"],
   },
+  // One entry for the whole merge, none for each transaction it moves.
+  { module: ACCOUNT_MERGE_WRITE, fn: "mergeAccounts", kinds: ["account_merged"] },
   {
     module: "src/lib/legacy/write.ts",
     fn: "writeMigrationPlan",
@@ -113,4 +117,7 @@ export const historyExempt: readonly HistoryExemption[] = [
   // transaction or its parts takes and moves.
   { module: TRANSACTION_VERSION_WRITE, fn: "lockTransaction", reason: PART_OF_A_WRITE },
   { module: TRANSACTION_VERSION_WRITE, fn: "touchTransaction", reason: PART_OF_A_WRITE },
+  // The rows of a merged record moved to the record that stays, by the rules
+  // of the registry of references; the merge appends one entry for it all.
+  { module: REFERENCE_WRITE, fn: "repointReferences", reason: PART_OF_A_WRITE },
 ];

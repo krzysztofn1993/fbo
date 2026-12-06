@@ -472,10 +472,27 @@ const OTHER_PERSON = personId(2);
 
 /**
  * The entries about accounts: one added and edited twice since, shown by the
- * names its account and people have now, and one deleted, shown by the name
- * its entry kept.
+ * names its account and people have now, one deleted, shown by the name its
+ * entry kept, and one merged into it, shown once, as the account it went into.
  */
 export const sampleAccountEntryHistoryItems: HistoryListItem[] = [
+  {
+    id: entryId(54),
+    batch: null,
+    subjects: [{ kind: "account", id: SAMPLE_ACCOUNT, name: "bank 1", mergedIds: [accountId(7)] }],
+    recordedAt: new Date("2026-03-04T09:00:00Z"),
+    kind: "account_merged",
+    source: "manual",
+    details: {
+      sourceId: accountId(7),
+      targetId: SAMPLE_ACCOUNT,
+      removedName: "gotówka 3",
+      transactions: 14,
+      legacyMapRows: 1,
+    },
+    transactionId: null,
+    transaction: null,
+  },
   {
     id: entryId(53),
     batch: null,

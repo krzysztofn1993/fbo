@@ -152,6 +152,18 @@ const ENTRIES: { [K in NewHistoryEntry["kind"]]: Extract<NewHistoryEntry, { kind
     transactionId: TRANSACTION_ID,
     details: { fromAccountId: ACCOUNT, toAccountId: OTHER_ACCOUNT },
   },
+  account_merged: {
+    kind: "account_merged",
+    source: "manual",
+    transactionId: null,
+    details: {
+      sourceId: ACCOUNT,
+      targetId: OTHER_ACCOUNT,
+      removedName: "bank 1",
+      transactions: 3,
+      legacyMapRows: 1,
+    },
+  },
 };
 
 /** The kinds whose entries are about one person, named in their details. */
@@ -166,6 +178,7 @@ const KINDS_WITH_SUBJECTS: readonly string[] = [
   ...ACCOUNT_KINDS,
   "transaction_person_changed",
   "transaction_account_changed",
+  "account_merged",
 ];
 
 describe("historyKinds", () => {
@@ -202,6 +215,7 @@ describe("historyKinds", () => {
       transaction_scope_changed: "transactions",
       transaction_comment_changed: "transactions",
       transaction_account_changed: "transactions",
+      account_merged: "catalog",
     });
   });
 });
@@ -282,6 +296,13 @@ describe("subjectsOf", () => {
 
   it("gives the account a transaction left and the account it went to", () => {
     expect(subjectsOf(ENTRIES.transaction_account_changed)).toEqual([
+      { kind: "account", id: ACCOUNT },
+      { kind: "account", id: OTHER_ACCOUNT },
+    ]);
+  });
+
+  it("gives the account merged away and the account it went into", () => {
+    expect(subjectsOf(ENTRIES.account_merged)).toEqual([
       { kind: "account", id: ACCOUNT },
       { kind: "account", id: OTHER_ACCOUNT },
     ]);

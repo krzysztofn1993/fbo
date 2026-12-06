@@ -101,6 +101,14 @@ function transactionAccountSubjects(
   ];
 }
 
+/** A merge of accounts is about the account that went away and the account it went into. */
+function accountMergedSubjects(details: HistoryDetails<"account_merged">): HistorySubject[] {
+  return [
+    { kind: "account", id: details.sourceId },
+    { kind: "account", id: details.targetId },
+  ];
+}
+
 export const historyKinds: { [K in HistoryEntryKind]: HistoryKindDefinition<K> } = {
   classification_assigned: { area: "classification", subjects: noSubjects },
   classification_changed: { area: "classification", subjects: noSubjects },
@@ -118,6 +126,7 @@ export const historyKinds: { [K in HistoryEntryKind]: HistoryKindDefinition<K> }
   transaction_scope_changed: { area: "transactions", subjects: noSubjects },
   transaction_comment_changed: { area: "transactions", subjects: noSubjects },
   transaction_account_changed: { area: "transactions", subjects: transactionAccountSubjects },
+  account_merged: { area: "catalog", subjects: accountMergedSubjects },
 };
 
 /**

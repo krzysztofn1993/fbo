@@ -4,6 +4,12 @@
 // filter card is about; and the current names of the categories the entries
 // point at.
 //
+// A record merged into another is that other record wherever the history
+// shows it (`listMergeRedirects`): a subject of an entry is listed as the
+// record it went into, with that record's name and link, and a subject filter
+// by either record narrows the history to both. Entries and their subjects
+// stay as they were written; the redirect applies only when they are read.
+//
 // Takes the database handle as a parameter and knows nothing about Next, so
 // the database tests can load it. Enum values stay the English identifiers and
 // amounts stay bigint in minor units; the page translates and formats them.
@@ -87,13 +93,34 @@ type ResolvedSubjectNames = {
 };
 
 /**
+ * The kinds of subject whose records can be merged into another record of the
+ * kind, each with its map in `MergeRedirects`.
+ */
+type MergedSubjectKind = "account";
+
+/**
  * A subject of an entry of the list: `{ kind, id }`, and its current `name`
- * for a kind the query resolves (an account or a person, null when it is gone).
+ * for a kind the query resolves (an account or a person, null when it is
+ * gone). A record merged into another is listed as the record it went into,
+ * once however many of its subjects went there; `mergedIds` then holds the
+ * IDs the entry named, so a renderer finds the name by the IDs of its details.
  */
 export type HistorySubjectItem = {
   [K in HistorySubjectKind]: HistorySubjectOf<K> &
-    (K extends keyof ResolvedSubjectNames ? { name: ResolvedSubjectNames[K] } : unknown);
+    (K extends keyof ResolvedSubjectNames ? { name: ResolvedSubjectNames[K] } : unknown) &
+    (K extends MergedSubjectKind
+      ? { mergedIds?: readonly HistorySubjectOf<K>["id"][] }
+      : unknown);
 }[HistorySubjectKind];
+
+/**
+ * Where each merged record went: for an account merged into another, the
+ * account it is now part of, at the end of the chain when that account was
+ * merged in turn (A into B, then B into C: A and B both to C).
+ */
+export type MergeRedirects = {
+  accounts: ReadonlyMap<AccountId, AccountId>;
+};
 
 /** The batch of an entry, with the number of entries in it. */
 export type HistoryBatch = { id: HistoryBatchId; size: number };
@@ -154,7 +181,10 @@ function kindsOfArea(area: HistoryArea): HistoryEntryKind[] {
  * midnight of the day after `to`, in `APP_TIME_ZONE` whatever the time zone of
  * the database session, so a day has 23 or 25 hours when the clocks change.
  */
-function filterConditions(filters: HistoryFilters): SQL | undefined {
+function filterConditions(
+  filters: HistoryFilters,
+  subjectIds: readonly string[],
+): SQL | undefined {
   const conditions: SQL[] = [];
   if (filters.transactionId !== undefined) {
     conditions.push(eq(historyEntries.transactionId, filters.transactionId));
@@ -178,7 +208,7 @@ function filterConditions(filters: HistoryFilters): SQL | undefined {
     conditions.push(
       sql`exists (select 1 from ${historyEntrySubjects} where ${and(
         eq(historyEntrySubjects.subjectKind, filters.subject.kind),
-        eq(historyEntrySubjects.subjectId, filters.subject.id),
+        inArray(historyEntrySubjects.subjectId, [...subjectIds]),
         eq(historyEntrySubjects.entryId, historyEntries.id),
       )})`,
     );
@@ -208,7 +238,11 @@ export async function listHistoryEntries(
   filters: HistoryFilters,
   page: number,
 ): Promise<HistoryList> {
-  const where = filterConditions(filters);
+  const redirects = await listMergeRedirects(db);
+  const where = filterConditions(
+    filters,
+    filters.subject === undefined ? [] : subjectRecordIds(filters.subject, redirects),
+  );
   const [{ total }] = await db.select({ total: count() }).from(historyEntries).where(where);
   const pageCount = Math.max(1, Math.ceil(total / HISTORY_PAGE_SIZE));
   const shown = clamp(Number.isInteger(page) ? page : 1, 1, pageCount);
@@ -249,7 +283,7 @@ export async function listHistoryEntries(
     ...new Set(rows.flatMap((row) => (row.batchId === null ? [] : [row.batchId]))),
   ];
   const [subjects, batchSizes] = await Promise.all([
-    listSubjects(db, entryIds),
+    listSubjects(db, entryIds, redirects),
     countBatchEntries(db, batchIds),
   ]);
 
@@ -328,13 +362,13 @@ export function readHistorySubjects(
   return subjects;
 }
 
-/** The subject with its name, for a kind whose name the query resolves. */
 /** The current names of the records whose names the query resolves, by kind. */
 type SubjectNames = {
   accounts: ReadonlyMap<AccountId, string>;
   persons: ReadonlyMap<PersonId, string>;
 };
 
+/** The subject with its name, for a kind whose name the query resolves. */
 function namedSubject(subject: HistorySubject, names: SubjectNames): HistorySubjectItem {
   switch (subject.kind) {
     case "account":
@@ -347,15 +381,61 @@ function namedSubject(subject: HistorySubject, names: SubjectNames): HistorySubj
 }
 
 /**
+ * The subject as the history shows it: a record merged into another as the
+ * record it went into, with the ID the entry named in `mergedIds`.
+ */
+function redirectedSubject(
+  subject: HistorySubject,
+  redirects: MergeRedirects,
+): { subject: HistorySubject; mergedId: AccountId | null } {
+  if (subject.kind === "account") {
+    const target = redirects.accounts.get(subject.id);
+    if (target !== undefined) {
+      return { subject: { kind: "account", id: target }, mergedId: subject.id };
+    }
+  }
+  return { subject, mergedId: null };
+}
+
+/**
+ * The subjects of one entry as the history shows them: each merged record
+ * replaced by the record it went into, and each record once, in the order of
+ * its first mention, with the merged IDs that led to it.
+ */
+function redirectedSubjects(
+  subjects: readonly HistorySubject[],
+  redirects: MergeRedirects,
+): { subject: HistorySubject; mergedIds: AccountId[] }[] {
+  const shown = new Map<string, { subject: HistorySubject; mergedIds: AccountId[] }>();
+  for (const recorded of subjects) {
+    const { subject, mergedId } = redirectedSubject(recorded, redirects);
+    const key = `${subject.kind}:${subject.id}`;
+    const item = shown.get(key) ?? { subject, mergedIds: [] };
+    if (mergedId !== null && !item.mergedIds.includes(mergedId)) {
+      item.mergedIds.push(mergedId);
+    }
+    shown.set(key, item);
+  }
+  return [...shown.values()];
+}
+
+/**
  * The subjects with the names the query resolves: the current names of the
  * accounts and of the people, in one query for each kind; null for a record
- * that is gone.
+ * that is gone. A merged account is listed as the account it went into.
  */
 async function resolveSubjectNames(
   db: NodePgDatabase,
   subjects: ReadonlyMap<HistoryEntryId, HistorySubject[]>,
+  redirects: MergeRedirects,
 ): Promise<Map<HistoryEntryId, HistorySubjectItem[]>> {
-  const all = [...subjects.values()].flat();
+  const shown = new Map(
+    [...subjects].map(([entryId, entrySubjects]) => [
+      entryId,
+      redirectedSubjects(entrySubjects, redirects),
+    ]),
+  );
+  const all = [...shown.values()].flat().map((item) => item.subject);
   const accountIds = [
     ...new Set(all.flatMap((subject) => (subject.kind === "account" ? [subject.id] : []))),
   ];
@@ -381,9 +461,14 @@ async function resolveSubjectNames(
     persons: new Map(personRows.map((row) => [row.id, row.name])),
   };
   return new Map(
-    [...subjects].map(([entryId, entrySubjects]) => [
+    [...shown].map(([entryId, items]) => [
       entryId,
-      entrySubjects.map((subject) => namedSubject(subject, names)),
+      items.map(({ subject, mergedIds }) => {
+        const item = namedSubject(subject, names);
+        return item.kind === "account" && mergedIds.length > 0
+          ? { ...item, mergedIds }
+          : item;
+      }),
     ]),
   );
 }
@@ -392,6 +477,7 @@ async function resolveSubjectNames(
 async function listSubjects(
   db: NodePgDatabase,
   entryIds: readonly HistoryEntryId[],
+  redirects: MergeRedirects,
 ): Promise<Map<HistoryEntryId, HistorySubjectItem[]>> {
   if (entryIds.length === 0) {
     return new Map();
@@ -410,7 +496,7 @@ async function listSubjects(
       historyEntrySubjects.subjectKind,
       historyEntrySubjects.subjectId,
     );
-  return resolveSubjectNames(db, readHistorySubjects(rows));
+  return resolveSubjectNames(db, readHistorySubjects(rows), redirects);
 }
 
 /** The number of entries of each batch, in one query. */
@@ -498,6 +584,69 @@ export type HistorySubjectLookup = {
     | { kind: K; status: "unknown" };
 }[HistorySubjectKind];
 
+/**
+ * Where each merged record went, from the entries of the merges: one query for
+ * the entries of every kind of merge, each merge read through the schema of
+ * its kind. A chain of merges ends at its last record, as `MergeRedirects`
+ * says. An entry of a merge this version cannot read is left out and logged,
+ * as on the list.
+ */
+export async function listMergeRedirects(db: NodePgDatabase): Promise<MergeRedirects> {
+  const rows = await db
+    .select({ id: historyEntries.id, kind: historyEntries.kind, details: historyEntries.details })
+    .from(historyEntries)
+    // In no order: a record is merged once, as it is gone after it.
+    .where(eq(historyEntries.kind, "account_merged"));
+  const direct = new Map<AccountId, AccountId>();
+  for (const row of rows) {
+    try {
+      const { sourceId, targetId } = parseHistoryDetails("account_merged", row.details);
+      direct.set(sourceId, targetId);
+    } catch (error) {
+      const problem = error instanceof Error ? error.message : "unknown problem";
+      console.error(`History entry ${row.id} cannot be read: ${problem}`);
+    }
+  }
+  return { accounts: lastRecords(direct) };
+}
+
+/**
+ * Every source of `direct` (merged into the record it maps to) mapped to the
+ * last record of its chain. A record is merged once, as it is gone after it,
+ * so a chain has no loop; one in broken data ends where it would repeat.
+ */
+function lastRecords<Id extends string>(direct: ReadonlyMap<Id, Id>): Map<Id, Id> {
+  const last = new Map<Id, Id>();
+  for (const source of direct.keys()) {
+    const seen = new Set<Id>([source]);
+    let target = direct.get(source) as Id;
+    for (let next = direct.get(target); next !== undefined && !seen.has(target); ) {
+      seen.add(target);
+      target = next;
+      next = direct.get(target);
+    }
+    last.set(source, target);
+  }
+  return last;
+}
+
+/**
+ * The IDs a subject filter takes: the record the history shows for it (the
+ * record it went into, when it was merged) and every record merged into that
+ * one, so the history of a record includes the entries about the records
+ * merged into it, from before the merge too.
+ */
+function subjectRecordIds(subject: HistorySubject, redirects: MergeRedirects): string[] {
+  if (subject.kind !== "account") {
+    return [subject.id];
+  }
+  const shown = redirects.accounts.get(subject.id) ?? subject.id;
+  const merged = [...redirects.accounts].flatMap(([source, target]) =>
+    target === shown ? [source] : [],
+  );
+  return [shown, ...merged];
+}
+
 /** The record of `subject` when it exists, as a found lookup. */
 async function findSubjectRecord(
   db: NodePgDatabase,
@@ -528,12 +677,17 @@ async function findSubjectRecord(
   }
 }
 
-/** The record a subject filter is about, also when it has no entries. */
+/**
+ * The record a subject filter is about, also when it has no entries. A record
+ * merged into another is that other record: its lookup is the lookup of the
+ * record it went into.
+ */
 export async function getHistorySubject(
   db: NodePgDatabase,
   subject: HistorySubject,
 ): Promise<HistorySubjectLookup> {
-  const found = await findSubjectRecord(db, subject);
+  const redirects = await listMergeRedirects(db);
+  const found = await findSubjectRecord(db, redirectedSubject(subject, redirects).subject);
   if (found !== null) {
     return found;
   }
@@ -543,7 +697,7 @@ export async function getHistorySubject(
     .where(
       and(
         eq(historyEntrySubjects.subjectKind, subject.kind),
-        eq(historyEntrySubjects.subjectId, subject.id),
+        inArray(historyEntrySubjects.subjectId, subjectRecordIds(subject, redirects)),
       ),
     )
     .limit(1);

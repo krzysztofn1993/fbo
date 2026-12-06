@@ -3,6 +3,9 @@ import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import pg from "pg";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { mergeAccounts } from "@/lib/catalog/account-merge-write";
+import { updateAccount } from "@/lib/catalog/account-write";
+import { previewAccountMerge } from "@/lib/catalog/merge-queries";
 import { listCategoryTree } from "@/lib/catalog/queries";
 import {
   accounts,
@@ -25,6 +28,7 @@ import {
   HISTORY_PAGE_SIZE,
   historyCategoryPaths,
   listHistoryEntries,
+  listMergeRedirects,
   readHistorySubjects,
 } from "@/lib/history/queries";
 import { historyEntryValues } from "@/lib/history/write";
@@ -908,6 +912,141 @@ describe("getHistorySubject of a person", () => {
       kind: "person",
       status: "unknown",
     });
+  });
+});
+
+describe("the history after a merge of accounts", () => {
+  /** Merges `sourceId` into `targetId` as the merge page does, after its preview. */
+  async function merge(sourceId: AccountId, targetId: AccountId): Promise<void> {
+    const preview = await previewAccountMerge(db, sourceId, targetId);
+    if (!preview.ok) {
+      throw new Error(`The preview refused: ${preview.reason}`);
+    }
+    const result = await mergeAccounts(db, { sourceId, targetId, expected: preview.counts });
+    expect(result.ok).toBe(true);
+  }
+
+  /** Renames the account, which leaves an entry about it. */
+  async function rename(id: AccountId, name: string): Promise<void> {
+    const [row] = await db.select().from(accounts).where(eq(accounts.id, id));
+    expect(await updateAccount(db, { ...row, name })).toEqual({ ok: true, changed: true });
+  }
+
+  /** The subjects of the entry `id` on the first page with the filters. */
+  async function subjectsOf(id: HistoryEntryId, filters: HistoryFilters = {}) {
+    const { items } = await listHistoryEntries(db, filters, 1);
+    return items.find((item) => item.id === id)?.subjects;
+  }
+
+  async function latestEntryId(): Promise<HistoryEntryId> {
+    const { items } = await listHistoryEntries(db, {}, 1);
+    return items[0].id;
+  }
+
+  it("leads every merged account to the last account of its chain", async () => {
+    const a = await insertAccount(db, { name: "bank 1" });
+    const b = await insertAccount(db, { name: "bank 2" });
+    const c = await insertAccount(db, { name: "bank 3" });
+    const d = await insertAccount(db, { name: "bank 4" });
+    expect((await listMergeRedirects(db)).accounts).toEqual(new Map());
+
+    await merge(a, b);
+    expect((await listMergeRedirects(db)).accounts).toEqual(new Map([[a, b]]));
+    await merge(b, c);
+    await merge(d, c);
+    expect((await listMergeRedirects(db)).accounts).toEqual(
+      new Map([
+        [a, c],
+        [b, c],
+        [d, c],
+      ]),
+    );
+  });
+
+  it("names an account merged away by the account it went into, also after two merges", async () => {
+    const a = await insertAccount(db, { name: "bank 1" });
+    const b = await insertAccount(db, { name: "bank 2" });
+    const c = await insertAccount(db, { name: "bank 3" });
+    await rename(a, "bank 1a");
+    const aboutA = await latestEntryId();
+
+    await merge(a, b);
+    const mergeAB = await latestEntryId();
+    expect(await subjectsOf(aboutA)).toEqual([
+      { kind: "account", id: b, name: "bank 2", mergedIds: [a] },
+    ]);
+    // The merge itself shows the account it went into once.
+    expect(await subjectsOf(mergeAB)).toEqual([
+      { kind: "account", id: b, name: "bank 2", mergedIds: [a] },
+    ]);
+
+    await merge(b, c);
+    const mergeBC = await latestEntryId();
+    expect(await subjectsOf(aboutA)).toEqual([
+      { kind: "account", id: c, name: "bank 3", mergedIds: [a] },
+    ]);
+    expect(await subjectsOf(mergeAB)).toEqual([
+      { kind: "account", id: c, name: "bank 3", mergedIds: [a, b] },
+    ]);
+    expect(await subjectsOf(mergeBC)).toEqual([
+      { kind: "account", id: c, name: "bank 3", mergedIds: [b] },
+    ]);
+  });
+
+  it("keeps an account deleted without a merge as gone", async () => {
+    const a = await insertAccount(db, { name: "bank 1" });
+    const b = await insertAccount(db, { name: "bank 2" });
+    const gone = await insertWith(MIGRATED, "2026-04-03T08:15:00Z", {
+      subjects: [{ kind: "account", id: MISSING_ACCOUNT }],
+    });
+    await merge(a, b);
+
+    expect(await subjectsOf(gone)).toEqual([
+      { kind: "account", id: MISSING_ACCOUNT, name: null },
+    ]);
+    expect(await getHistorySubject(db, { kind: "account", id: MISSING_ACCOUNT })).toEqual({
+      kind: "account",
+      status: "deleted",
+    });
+  });
+
+  it("narrows the history of an account to its entries and those of the accounts merged into it", async () => {
+    const a = await insertAccount(db, { name: "bank 1" });
+    const b = await insertAccount(db, { name: "bank 2" });
+    const c = await insertAccount(db, { name: "bank 3" });
+    const other = await insertAccount(db, { name: "bank 4" });
+    await rename(a, "bank 1a");
+    const aboutA = await latestEntryId();
+    await rename(b, "bank 2a");
+    const aboutB = await latestEntryId();
+    await rename(other, "bank 4a");
+
+    await merge(a, b);
+    const mergeAB = await latestEntryId();
+    const ofB = [mergeAB, aboutB, aboutA];
+    expect(await listedIds({ subject: { kind: "account", id: b } })).toEqual(ofB);
+    // The old address of the merged account: the same list, and the card of the target.
+    expect(await listedIds({ subject: { kind: "account", id: a } })).toEqual(ofB);
+    expect(
+      (await listHistoryEntries(db, { subject: { kind: "account", id: a } }, 1)).total,
+    ).toBe(3);
+    expect(await getHistorySubject(db, { kind: "account", id: a })).toEqual({
+      kind: "account",
+      status: "found",
+      name: "bank 2a",
+    });
+
+    await merge(b, c);
+    const mergeBC = await latestEntryId();
+    const ofC = [mergeBC, ...ofB];
+    for (const id of [a, b, c]) {
+      expect(await listedIds({ subject: { kind: "account", id } }), id).toEqual(ofC);
+      expect(await getHistorySubject(db, { kind: "account", id }), id).toEqual({
+        kind: "account",
+        status: "found",
+        name: "bank 3",
+      });
+    }
   });
 });
 

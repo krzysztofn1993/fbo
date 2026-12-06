@@ -45,6 +45,7 @@ describe("historyOperationOptions", () => {
           "Dodano konto",
           "Zmieniono konto",
           "Usunięto konto",
+          "Scalono konta",
         ],
       },
       {

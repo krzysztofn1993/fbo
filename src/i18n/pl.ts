@@ -127,6 +127,7 @@ export const historyEntryKindNames: Record<EnumValue<typeof historyEntryKind>, s
   transaction_scope_changed: "Zmieniono zakres transakcji",
   transaction_comment_changed: "Zmieniono komentarz transakcji",
   transaction_account_changed: "Przeniesiono na inne konto",
+  account_merged: "Scalono konta",
 };
 
 /** What happened to the comment of a transaction, as the history says it. */

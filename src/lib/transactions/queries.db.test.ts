@@ -11,7 +11,8 @@ import {
   transactions,
 } from "@/lib/db/schema";
 import { testDatabaseUrl, truncateTables } from "@/lib/db/test-database";
-import { insertAccount } from "@/lib/db/test-rows";
+import { updateAccount } from "@/lib/catalog/account-write";
+import { insertAccount, insertPerson, starterPersonId } from "@/lib/db/test-rows";
 import { type AccountId, type CategoryId, type TransactionId, TransactionIdSchema } from "@/lib/ids";
 import { CLASSIFICATION_STATE_CASES } from "@/lib/transactions/classification-state-cases";
 import { transactionVersion } from "@/lib/transactions/approval-sql";
@@ -141,6 +142,8 @@ describe("listTransactions", () => {
         accountName: "konto 1",
         currency: "EUR",
         amountMinor: -1234n,
+        reportingScopeOverride: null,
+        hasComment: false,
         state: "approved",
         parts: [
           { categoryName: "Podkategoria 1", parentCategoryName: "Kategoria A" },
@@ -321,6 +324,63 @@ describe("listTransactions with filters", () => {
     expect(await listed({ account: second })).toEqual([onSecond]);
   });
 
+  it("keeps the transactions of a person: set on them by hand, else the person of their account", async () => {
+    const starter = await starterPersonId(db);
+    const personA = await insertPerson(db, "osoba A");
+    const personB = await insertPerson(db, "osoba B");
+    const ofA = await insertAccount(db, { name: "konto 1", personId: personA });
+    const ofStarter = await insertAccount(db, { name: "konto 2" });
+    const category = await insertRoot();
+    const followsA = await insertOn(ofA, category, "2026-03-04");
+    const setToB = await insertOn(ofA, category, "2026-03-03", { personOverrideId: personB });
+    const setToA = await insertOn(ofStarter, category, "2026-03-02", { personOverrideId: personA });
+    const followsStarter = await insertOn(ofStarter, category, "2026-03-01");
+
+    expect(await listed({ person: personA })).toEqual([followsA, setToA]);
+    expect(await listed({ person: personB })).toEqual([setToB]);
+    expect(await listed({ person: starter })).toEqual([followsStarter]);
+    expect(await listed({ person: personA, account: ofStarter })).toEqual([setToA]);
+  });
+
+  it("moves the transactions without a person of their own when the account changes its person", async () => {
+    const personA = await insertPerson(db, "osoba A");
+    const personB = await insertPerson(db, "osoba B");
+    const account = await insertAccount(db, { name: "konto 1", personId: personA });
+    const category = await insertRoot();
+    const follows = await insertOn(account, category, "2026-03-03");
+    const setToA = await insertOn(account, category, "2026-03-02", { personOverrideId: personA });
+    const setToB = await insertOn(account, category, "2026-03-01", { personOverrideId: personB });
+    expect(await listed({ person: personA })).toEqual([follows, setToA]);
+    expect(await listed({ person: personB })).toEqual([setToB]);
+
+    expect(
+      await updateAccount(db, {
+        id: account,
+        name: "konto 1",
+        type: "bank",
+        currency: "PLN",
+        reportingScope: "personal",
+        personId: personB,
+      }),
+    ).toEqual({ ok: true, changed: true });
+
+    // Only the transaction that followed the account moves; those set by hand stay.
+    expect(await listed({ person: personA })).toEqual([setToA]);
+    expect(await listed({ person: personB })).toEqual([follows, setToB]);
+    expect(await getTransaction(db, follows)).toMatchObject({
+      personId: personB,
+      personName: "osoba B",
+      personOverrideId: null,
+      accountPersonName: "osoba B",
+    });
+    expect(await getTransaction(db, setToA)).toMatchObject({
+      personId: personA,
+      personName: "osoba A",
+      personOverrideId: personA,
+      accountPersonName: "osoba B",
+    });
+  });
+
   it("matches a root category through its subcategories, and a subcategory alone", async () => {
     const account = await insertAccount(db);
     const root = await insertRoot();
@@ -406,6 +466,31 @@ describe("listTransactions with filters", () => {
     expect(await listed({ q: "LODZ" })).toEqual([lowercase]);
     expect(await listed({ q: "sklep żabka 1" })).toEqual([shop]);
     expect(await listed({ q: "brak" })).toEqual([]);
+  });
+
+  it("finds the comment like the description, without diacritics, and tells only that there is one", async () => {
+    const account = await insertAccount(db);
+    const category = await insertRoot();
+    const commented = await insertOn(account, category, "2026-03-03", {
+      description: "opis 1",
+      comment: "Zwrot za bilet do Łodzi",
+    });
+    const both = await insertOn(account, category, "2026-03-02", {
+      description: "bilet miesięczny",
+      comment: "notatka",
+    });
+    await insertOn(account, category, "2026-03-01", { description: "opis 2" });
+
+    expect(await listed({ q: "lodzi" })).toEqual([commented]);
+    expect(await listed({ q: "BILET" })).toEqual([commented, both]);
+    expect(await listed({ q: "notatka" })).toEqual([both]);
+    // A transaction matching in both is listed once.
+    expect(await listed({ q: "bilet m" })).toEqual([both]);
+    expect(await listed({ q: "50%" })).toEqual([]);
+
+    const { items } = await listTransactions(db, {}, 1);
+    expect(items.map((item) => item.hasComment)).toEqual([true, true, false]);
+    expect(items[0]).not.toHaveProperty("comment");
   });
 
   it("searches for %, _ and the backslash literally, also in fullwidth form", async () => {
@@ -614,6 +699,7 @@ describe("getTransaction", () => {
         amountMinor: -3000n,
         description: "opis 1",
         reportingScopeOverride: "personal",
+        comment: "notatka 1",
       },
       [
         { amountMinor: -2000n, reportingClass: "business_expense", approved: true },
@@ -629,9 +715,14 @@ describe("getTransaction", () => {
       description: "opis 1",
       amountMinor: -3000n,
       reportingScopeOverride: "personal",
+      personOverrideId: null,
+      comment: "notatka 1",
       accountName: "konto 1",
       currency: "PLN",
       accountReportingScope: "business",
+      personId: await starterPersonId(db),
+      personName: "Wspólne",
+      accountPersonName: "Wspólne",
       sourceKind: "bank_api",
       sourceTrace: {
         sourceFileName: null,
@@ -693,6 +784,8 @@ describe("getTransaction", () => {
       operationDate: null,
       description: null,
       reportingScopeOverride: null,
+      personOverrideId: null,
+      comment: null,
       sourceKind: null,
       sourceTrace: null,
       state: "unclassified",

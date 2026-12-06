@@ -6,7 +6,7 @@ import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { countReferences, getPerson, listPeople } from "@/lib/catalog/queries";
 import { PERSON_REFERENCES } from "@/lib/catalog/references";
 import { createPerson, deletePerson, renamePerson } from "@/lib/catalog/person-write";
-import { historyEntries, historyEntrySubjects, persons } from "@/lib/db/schema";
+import { historyEntries, historyEntrySubjects, persons, transactions } from "@/lib/db/schema";
 import { truncateTables, testDatabaseUrl } from "@/lib/db/test-database";
 import { insertAccount, insertPerson, starterPersonId } from "@/lib/db/test-rows";
 import { PersonIdSchema } from "@/lib/ids";
@@ -177,25 +177,55 @@ describe("deletePerson", () => {
     expect(await names()).toEqual(["osoba A", "Wspólne"]);
     expect(await entries()).toEqual([]);
   });
+
+  it("refuses a person set by hand on a transaction of an account of another person", async () => {
+    const id = await insertPerson(db, "osoba A");
+    const account = await insertAccount(db);
+    await db.insert(transactions).values({
+      accountId: account,
+      bookingDate: "2026-03-01",
+      amountMinor: -100n,
+      personOverrideId: id,
+    });
+
+    expect(await deletePerson(db, { id })).toEqual({ ok: false, reason: "in-use" });
+    expect(await names()).toEqual(["osoba A", "Wspólne"]);
+    expect(await entries()).toEqual([]);
+  });
 });
 
 describe("the people queries", () => {
-  it("list every person by name in Polish order with the number of its accounts", async () => {
+  it("list every person by name in Polish order with its accounts and transactions set by hand", async () => {
     const starter = await starterPersonId(db);
     const a = await insertPerson(db, "Ćma");
     const b = await insertPerson(db, "Cyfra");
     await insertAccount(db, { name: "bank 1" });
     await insertAccount(db, { name: "bank 2" });
-    await insertAccount(db, { name: "bank 3", personId: a });
+    const third = await insertAccount(db, { name: "bank 3", personId: a });
+    // Two transactions of the account of "Ćma" set to "Cyfra" by hand, one to "Ćma" itself.
+    await db.insert(transactions).values(
+      [b, b, a].map((personOverrideId) => ({
+        accountId: third,
+        bookingDate: "2026-03-01",
+        amountMinor: -100n,
+        personOverrideId,
+      })),
+    );
 
     expect(await listPeople(db)).toEqual([
-      { id: b, name: "Cyfra", accountCount: 0 },
-      { id: a, name: "Ćma", accountCount: 1 },
-      { id: starter, name: "Wspólne", accountCount: 2 },
+      { id: b, name: "Cyfra", accountCount: 0, overrideCount: 2 },
+      { id: a, name: "Ćma", accountCount: 1, overrideCount: 1 },
+      { id: starter, name: "Wspólne", accountCount: 2, overrideCount: 0 },
     ]);
-    expect(await getPerson(db, a)).toEqual({ id: a, name: "Ćma", accountCount: 1 });
+    expect(await getPerson(db, a)).toEqual({
+      id: a,
+      name: "Ćma",
+      accountCount: 1,
+      overrideCount: 1,
+    });
     expect(await getPerson(db, UNKNOWN_PERSON)).toBeNull();
     expect(await countReferences(db, PERSON_REFERENCES, starter)).toBe(2);
-    expect(await countReferences(db, PERSON_REFERENCES, b)).toBe(0);
+    expect(await countReferences(db, PERSON_REFERENCES, a)).toBe(2);
+    expect(await countReferences(db, PERSON_REFERENCES, b)).toBe(2);
   });
 });

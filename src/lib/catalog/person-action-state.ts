@@ -41,7 +41,7 @@ export const PERSON_NAME_TOO_LONG_MESSAGE = `Nazwa może mieć najwyżej ${PERSO
 export const PERSON_NAME_TAKEN_MESSAGE = "Jest już osoba o tej nazwie.";
 export const PERSON_NOT_FOUND_MESSAGE = "Nie ma już tej osoby.";
 export const PERSON_IN_USE_MESSAGE =
-  "Osoba jest przypisana do kont, więc nie można jej usunąć. Usunąć można osobę bez kont.";
+  "Osoba jest przypisana do kont albo transakcji, więc nie można jej usunąć. Usunąć można osobę bez kont i bez transakcji z osobą ustawioną ręcznie.";
 /** The text of <DatabaseNotConfigured>. */
 export const DATABASE_NOT_CONFIGURED_MESSAGE = "Baza danych nie jest skonfigurowana.";
 export const WRITE_FAILED_MESSAGE = "Nie udało się zapisać. Spróbuj ponownie.";

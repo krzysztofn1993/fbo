@@ -91,6 +91,9 @@ export const historyEntryKind = pgEnum("history_entry_kind", [
   "account_created",
   "account_updated",
   "account_deleted",
+  "transaction_person_changed",
+  "transaction_scope_changed",
+  "transaction_comment_changed",
 ]);
 
 /** Who or what made the decision a history entry records. */
@@ -232,8 +235,9 @@ export const legacyCategoryMap = pgTable("legacy_category_map", {
 });
 
 /**
- * A transaction on an account. Its currency is the currency of the account.
- * Inflows are positive, outflows negative. The list orders by booking date,
+ * A transaction on an account. Its currency is the currency of the account,
+ * and its person and reporting scope are those of the account unless set on
+ * the transaction itself. Inflows are positive, outflows negative. The list orders by booking date,
  * then by ID: IDs are UUIDv7, so rows inserted in source order keep it.
  */
 export const transactions = pgTable(
@@ -252,12 +256,26 @@ export const transactions = pgTable(
     description: text("description"),
     /** Replaces the reporting scope of the account for this transaction. */
     reportingScopeOverride: reportingScope("reporting_scope_override"),
+    /** Replaces the person of the account for this transaction. */
+    personOverrideId: uuid("person_override_id")
+      .$type<PersonId>()
+      .references(() => persons.id, { onDelete: "restrict" }),
+    /**
+     * A note of the user, at most `COMMENT_MAX_LENGTH` characters
+     * (`src/lib/transactions/comment.ts`); none is null, never blank text.
+     */
+    comment: text("comment"),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
   (t) => [
     index("transactions_booking_date_id_idx").on(t.bookingDate.desc(), t.id.desc()),
     index("transactions_account_id_idx").on(t.accountId),
+    index("transactions_person_override_id_idx").on(t.personOverrideId),
+    check(
+      "transactions_comment_check",
+      sql`${t.comment} IS NULL OR (char_length(${t.comment}) <= 1000 AND btrim(${t.comment}) <> '')`,
+    ),
   ],
 );
 

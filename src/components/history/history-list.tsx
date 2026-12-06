@@ -432,7 +432,8 @@ export function NoTransactionHistory() {
         </EmptyMedia>
         <EmptyTitle>Ta transakcja nie ma jeszcze wpisów w historii</EmptyTitle>
         <EmptyDescription>
-          Wpis pojawi się, gdy przypiszesz, zmienisz albo zatwierdzisz jej klasyfikację.
+          Wpis pojawi się, gdy przypiszesz, zmienisz albo zatwierdzisz jej klasyfikację albo
+          zmienisz jej osobę, zakres lub komentarz.
         </EmptyDescription>
       </EmptyHeader>
     </Empty>

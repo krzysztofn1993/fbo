@@ -44,6 +44,7 @@ import { NoAccounts } from "@/components/no-accounts";
 import { PageError } from "@/components/page-error";
 import { PossibleDuplicateBadge, StateBadge } from "@/components/transactions/badges";
 import { ClassificationFormPreview } from "@/components/transactions/classification-form";
+import { TransactionSettingsFormPreview } from "@/components/transactions/transaction-settings-form";
 import { SplitEditorPreview } from "@/components/transactions/split-editor";
 import {
   TransactionDetailsSkeleton,
@@ -86,6 +87,7 @@ import {
 } from "@/lib/transactions/approval-action-state";
 import type { TransactionFilters } from "@/lib/transactions/filters";
 import type { TransactionListItem } from "@/lib/transactions/queries";
+import { settingsErrorState, settingsSavedState } from "@/lib/transactions/settings-action-state";
 import { splitProblemsState, splitSavedState } from "@/lib/transactions/split-action-state";
 
 import {
@@ -102,6 +104,7 @@ import {
   samplePersonHistoryItems,
   sampleSubjectHistoryItems,
   sampleTransactionHistoryItems,
+  sampleTransactionSettingsHistoryItems,
 } from "./history-samples";
 import {
   sampleApprovalOptions,
@@ -137,7 +140,8 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 const id = (n: number) => TransactionIdSchema.parse(`01900000-0000-7000-8000-00000000000${n}`);
 
 // Made-up rows covering every state, a possible duplicate, a split, a missing
-// category and description, income, expense and another currency.
+// category and description, income, expense, another currency, a comment and
+// a reporting scope set by hand.
 const sampleItems: TransactionListItem[] = [
   {
     id: id(1),
@@ -149,6 +153,8 @@ const sampleItems: TransactionListItem[] = [
     state: "approved",
     parts: [{ categoryName: "Podkategoria 3", parentCategoryName: "Kategoria C" }],
     hasPossibleDuplicate: false,
+    reportingScopeOverride: null,
+    hasComment: true,
   },
   {
     id: id(2),
@@ -163,6 +169,8 @@ const sampleItems: TransactionListItem[] = [
       { categoryName: "Kategoria A", parentCategoryName: null },
     ],
     hasPossibleDuplicate: true,
+    reportingScopeOverride: "business",
+    hasComment: false,
   },
   {
     id: id(3),
@@ -174,6 +182,8 @@ const sampleItems: TransactionListItem[] = [
     state: "unclassified",
     parts: [],
     hasPossibleDuplicate: false,
+    reportingScopeOverride: null,
+    hasComment: false,
   },
   {
     id: id(4),
@@ -185,6 +195,8 @@ const sampleItems: TransactionListItem[] = [
     state: "approved",
     parts: [{ categoryName: "Kategoria A", parentCategoryName: null }],
     hasPossibleDuplicate: false,
+    reportingScopeOverride: null,
+    hasComment: false,
   },
 ];
 
@@ -216,17 +228,18 @@ const accountId = (n: number) => AccountIdSchema.parse(`01900000-0000-7000-8000-
 // currency and a name long enough to wrap.
 const personId = (n: number) => PersonIdSchema.parse(`01900000-0000-7000-8000-00000000020${n}`);
 
-// Made-up people: the starter one, two with accounts, one without, and a name
-// long enough to wrap.
+// Made-up people: the starter one, two with accounts (one of them also set by
+// hand on transactions), one without, and a name long enough to wrap.
 const samplePeople: PersonListItem[] = [
-  { id: personId(1), name: "osoba A", accountCount: 2 },
-  { id: personId(2), name: "osoba B", accountCount: 1 },
+  { id: personId(1), name: "osoba A", accountCount: 2, overrideCount: 0 },
+  { id: personId(2), name: "osoba B", accountCount: 1, overrideCount: 3 },
   {
     id: personId(3),
     name: "Osoba C z bardzo długą nazwą, która na telefonie musi się zawinąć w karcie",
     accountCount: 0,
+    overrideCount: 0,
   },
-  { id: personId(4), name: "Wspólne", accountCount: 5 },
+  { id: personId(4), name: "Wspólne", accountCount: 5, overrideCount: 0 },
 ];
 
 const sampleAccounts: AccountListItem[] = [
@@ -361,6 +374,7 @@ function FilteredList({ filters, children }: { filters: TransactionFilters; chil
       <TransactionFiltersView
         filters={filters}
         accounts={sampleAccounts}
+        people={samplePeople}
         categories={sampleTree}
         currencies={sampleCurrencies}
       />
@@ -602,6 +616,12 @@ export default function KitchenSinkPage() {
               options={sampleApprovalOptions}
             />
           }
+          settings={
+            <TransactionSettingsFormPreview
+              transaction={sampleTransactionDetails}
+              people={samplePeople}
+            />
+          }
         />
       </Section>
 
@@ -615,6 +635,39 @@ export default function KitchenSinkPage() {
               options={sampleApprovalOptions}
             />
           }
+          settings={
+            <TransactionSettingsFormPreview
+              transaction={sampleApprovedTransactionDetails}
+              people={samplePeople}
+            />
+          }
+        />
+      </Section>
+
+      <Section title="Ustawienia transakcji — zapisane">
+        <TransactionSettingsFormPreview
+          transaction={sampleApprovedTransactionDetails}
+          people={samplePeople}
+          state={settingsSavedState(false)}
+        />
+      </Section>
+
+      <Section title="Ustawienia transakcji — komentarz za długi">
+        <TransactionSettingsFormPreview
+          transaction={sampleApprovedTransactionDetails}
+          people={samplePeople}
+          state={settingsErrorState(
+            "comment-too-long",
+            "Komentarz, który przekroczył limit znaków i wraca do pola, by go skrócić.",
+          )}
+        />
+      </Section>
+
+      <Section title="Ustawienia transakcji — transakcja zmieniła się w międzyczasie">
+        <TransactionSettingsFormPreview
+          transaction={sampleTransactionDetails}
+          people={samplePeople}
+          state={settingsErrorState("stale", sampleTransactionDetails.comment ?? "")}
         />
       </Section>
 
@@ -941,6 +994,19 @@ export default function KitchenSinkPage() {
           <HistoryList
             items={sampleAccountEntryHistoryItems}
             total={sampleAccountEntryHistoryItems.length}
+            page={1}
+            pageCount={1}
+            filters={{}}
+            categoryPaths={sampleHistoryCategoryPaths}
+          />
+        </FilteredHistory>
+      </Section>
+
+      <Section title="Historia zmian — ustawienia transakcji">
+        <FilteredHistory filters={{}}>
+          <HistoryList
+            items={sampleTransactionSettingsHistoryItems}
+            total={sampleTransactionSettingsHistoryItems.length}
             page={1}
             pageCount={1}
             filters={{}}

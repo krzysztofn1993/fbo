@@ -128,7 +128,8 @@ test("the first page lists 50 transactions, newest first, with Polish states and
   ]);
   await expect(rowOf(page, "Wydatek w euro").getByRole("cell")).toHaveText([
     "05.03.2026",
-    "Wydatek w euro",
+    // Its scope is set on the transaction, in place of its account's.
+    /^Wydatek w euro\s*Zakres zmieniony$/,
     "Ćwiczebne konto",
     "Kategoria B / Podkategoria 2",
     `-42,00${NBSP}€`,
@@ -195,6 +196,9 @@ test("the details show the fields and the parts of a transaction", async ({ page
   await expect(field(page, "Data operacji")).toHaveText("07.03.2026");
   await expect(field(page, "Konto")).toHaveText("bank 1 (Prywatne)");
   await expect(field(page, "Zakres transakcji")).toHaveCount(0);
+  // The account belongs to "osoba A"; the transaction has its own person and a comment.
+  await expect(field(page, "Osoba")).toHaveText("osoba B (ustawiona ręcznie)");
+  await expect(field(page, "Komentarz")).toHaveText("Zażółć gęślą: zwrot od osoby B");
   await expect(field(page, "Źródło")).toHaveText("Połączenie z bankiem");
   await expect(field(page, "Opis")).toHaveText("Faktura firmowa");
   await expect(field(page, "Stan")).toHaveText("Zatwierdzona");
@@ -222,6 +226,8 @@ test("the details show the fields and the parts of a transaction", async ({ page
 
   await page.getByRole("link", { name: "Wypłata z etykietą", exact: true }).click();
   await expect(field(page, "Źródło")).toHaveText("Arkusz");
+  await expect(field(page, "Osoba")).toHaveText("osoba A (jak konto)");
+  await expect(field(page, "Komentarz")).toHaveCount(0);
   await expect(page.getByRole("table").locator("tbody tr").getByRole("cell")).toHaveText([
     "Kategoria A",
     `-1${NBSP}234,56${NBSP}zł`,
@@ -434,6 +440,43 @@ test("the search finds a fragment of the description in any case", async ({ page
   }
 });
 
+test("the search finds a fragment of the comment without Polish diacritics", async ({ page }) => {
+  await signIn(page);
+  const expected = listed((transaction) => transaction.comment !== undefined);
+  expect(descriptions(expected)).toEqual(["Faktura firmowa"]);
+  // The comment is marked on the list, never shown there.
+  await page.goto("/transactions");
+  await expect(rowOf(page, "Faktura firmowa").getByText("Ma komentarz")).toBeAttached();
+  await expect(bodyRows(page).getByText("Ma komentarz")).toHaveCount(1);
+  await expect(page.getByText("gęślą")).toHaveCount(0);
+
+  await filterForm(page).getByRole("searchbox", { name: "Szukaj" }).fill("zazolc gesla");
+  await show(page);
+  await expect(page).toHaveURL("/transactions?q=zazolc+gesla");
+  await expectListed(page, expected);
+});
+
+test("the person filter keeps the transactions of a person, set by hand or by the account", async ({
+  page,
+}) => {
+  await signIn(page);
+  const personOf = (transaction: FixtureTransaction) =>
+    transaction.person ?? accountOf(transaction).person ?? "Wspólne";
+  for (const person of ["osoba A", "osoba B"]) {
+    await page.goto("/transactions");
+    await filterForm(page).getByRole("combobox", { name: "Osoba" }).selectOption({ label: person });
+    await show(page);
+    await expect(page).toHaveURL(/^[^?]*\/transactions\?person=[0-9a-f-]{36}$/);
+    await expect(filterForm(page).getByRole("combobox", { name: "Osoba" })).toHaveValue(/.+/);
+    await expectListed(
+      page,
+      listed((transaction) => personOf(transaction) === person),
+    );
+  }
+  // "Faktura firmowa" is on an account of "osoba A", set to "osoba B" by hand.
+  await expect(page.getByRole("link", { name: "Faktura firmowa", exact: true })).toBeVisible();
+});
+
 test("the category field narrows its options to a fragment, and a root covers its subcategories", async ({
   page,
 }) => {
@@ -590,13 +633,18 @@ test("a filter behind folded more filters still goes with the form", async ({ pa
   await expect(filterForm(page).getByRole("combobox", { name: "Waluta" })).toHaveValue("PLN");
 });
 
-test("a currency or an account that does not exist is no filter", async ({ page }) => {
+test("a currency, an account or a person that does not exist is no filter", async ({ page }) => {
   await signIn(page);
-  for (const query of ["currency=XYZ", "account=01900000-0000-7000-8000-000000000000"]) {
+  for (const query of [
+    "currency=XYZ",
+    "account=01900000-0000-7000-8000-000000000000",
+    "person=01900000-0000-7000-8000-000000000000",
+  ]) {
     await page.goto(`/transactions?${query}`);
     await expectListed(page, expectedOrder);
     // "More filters" stays folded, as no filter behind it is set.
     await expect(filterForm(page).locator("select[name=currency]")).toHaveValue("");
     await expect(filterForm(page).getByRole("combobox", { name: "Konto" })).toHaveValue("");
+    await expect(filterForm(page).getByRole("combobox", { name: "Osoba" })).toHaveValue("");
   }
 });

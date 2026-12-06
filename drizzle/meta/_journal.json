@@ -113,6 +113,13 @@
       "when": 1796589212441,
       "tag": "0015_history_account_kinds",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1796590744677,
+      "tag": "0016_transaction_person_comment",
+      "breakpoints": true
     }
   ]
 }

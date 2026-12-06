@@ -1,5 +1,7 @@
 // The list of transactions, one page of it: a table on wide screens and
-// labelled cards on a phone, with the page navigation under it. Takes the data
+// labelled cards on a phone, with the page navigation under it. A transaction
+// with a comment has a mark after its description (never the comment itself),
+// and one with a reporting scope set by hand a badge. Takes the data
 // as props and reads nothing, so the kitchen sink can show it with made-up
 // rows.
 
@@ -40,7 +42,12 @@ import type {
   TransactionListItem,
 } from "@/lib/transactions/queries";
 
-import { PossibleDuplicateBadge, StateBadge } from "./badges";
+import {
+  CommentMark,
+  PossibleDuplicateBadge,
+  ScopeOverriddenBadge,
+  StateBadge,
+} from "./badges";
 import { TransactionFiltersSkeleton } from "./transaction-filters";
 
 /** One part: "root / subcategory" or the root name; several: "split (N)"; none: a dash. */
@@ -85,6 +92,19 @@ function DescriptionLink({
   );
 }
 
+/** The badges of a transaction that may be a duplicate or has its own scope; nothing without. */
+function Marks({ item }: { item: TransactionListItem }) {
+  if (!item.hasPossibleDuplicate && item.reportingScopeOverride === null) {
+    return null;
+  }
+  return (
+    <span className="flex flex-wrap gap-1.5">
+      {item.hasPossibleDuplicate && <PossibleDuplicateBadge />}
+      {item.reportingScopeOverride !== null && <ScopeOverriddenBadge />}
+    </span>
+  );
+}
+
 function TransactionTable({
   items,
   position,
@@ -116,8 +136,11 @@ function TransactionTable({
             </TableCell>
             <TableCell className="min-w-48">
               <div className="flex flex-col items-start gap-1.5">
-                <DescriptionLink item={item} position={position} />
-                {item.hasPossibleDuplicate && <PossibleDuplicateBadge />}
+                <span className="flex items-center gap-1.5">
+                  <DescriptionLink item={item} position={position} />
+                  {item.hasComment && <CommentMark />}
+                </span>
+                <Marks item={item} />
               </div>
             </TableCell>
             <TableCell className="text-muted-foreground">{item.accountName}</TableCell>
@@ -150,7 +173,10 @@ function TransactionCards({
             <DateText value={item.bookingDate} className="text-sm text-muted-foreground" />
             <Amount amountMinor={item.amountMinor} currency={item.currency} />
           </div>
-          <DescriptionLink item={item} position={position} stretched />
+          <span className="flex items-center gap-1.5">
+            <DescriptionLink item={item} position={position} stretched />
+            {item.hasComment && <CommentMark />}
+          </span>
           <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-sm">
             <dt className="text-muted-foreground">Konto</dt>
             <dd className="fbo-label">{item.accountName}</dd>
@@ -161,7 +187,7 @@ function TransactionCards({
               <StateBadge state={item.state} />
             </dd>
           </dl>
-          {item.hasPossibleDuplicate && <PossibleDuplicateBadge />}
+          <Marks item={item} />
         </li>
       ))}
     </ul>

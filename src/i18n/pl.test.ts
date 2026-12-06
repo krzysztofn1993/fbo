@@ -7,6 +7,7 @@ import {
   accountScopeImpactText,
   historyEntryCountName,
   personInUseText,
+  personOverrideCountName,
   subcategoryCountName,
   transactionCountName,
 } from "@/i18n/pl";
@@ -67,6 +68,23 @@ describe("personInUseText", () => {
   ])("names %i accounts in the genitive", (count, fragment) => {
     expect(personInUseText(count)).toContain(fragment);
   });
+
+  it("names the transactions a person was set on by hand, alone or after the accounts", () => {
+    expect(personInUseText(0, 1)).toMatch(/^Osoba jest przypisana do 1 transakcji,/);
+    expect(personInUseText(0, 5)).toContain("do 5 transakcji,");
+    expect(personInUseText(2, 3)).toContain("do 2 kont i 3 transakcji,");
+  });
+});
+
+describe("personOverrideCountName", () => {
+  it.each([
+    [1, "1 transakcja z osobą ustawioną ręcznie"],
+    [2, "2 transakcje z osobą ustawioną ręcznie"],
+    [5, "5 transakcji z osobą ustawioną ręcznie"],
+    [22, "22 transakcje z osobą ustawioną ręcznie"],
+  ])("names %i transactions %j", (count, name) => {
+    expect(personOverrideCountName(count)).toBe(name);
+  });
 });
 
 describe("transactionCountName", () => {
@@ -87,8 +105,10 @@ describe("the texts of the account form", () => {
     expect(accountScopeImpactText(1)).toContain("dotyczy 1 transakcji tego konta");
     expect(accountScopeImpactText(5)).toContain("dotyczy 5 transakcji tego konta");
     expect(accountScopeImpactText(0)).toContain("nie dotyczy dziś żadnej transakcji");
-    expect(accountPersonImpactText(2)).toContain("dotyczy 2 transakcji tego konta");
-    expect(accountPersonImpactText(0)).toContain("nie ma jeszcze transakcji");
+    expect(accountPersonImpactText(2)).toContain(
+      "dotyczy 2 transakcji tego konta (poza tymi z osobą ustawioną ręcznie)",
+    );
+    expect(accountPersonImpactText(0)).toContain("nie dotyczy dziś żadnej transakcji");
   });
 
   it("say why an account cannot be deleted", () => {

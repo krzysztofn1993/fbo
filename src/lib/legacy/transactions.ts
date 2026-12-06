@@ -40,6 +40,7 @@ import {
   type ClassificationState,
   classificationState,
 } from "../transactions/classification-state.ts";
+import { COMMENT_MAX_LENGTH, normalizeComment } from "../transactions/comment.ts";
 import type { CategoryType, MigrationPlan, ReportingScope } from "./accounts-categories.ts";
 import {
   type DuplicateReport,
@@ -213,6 +214,8 @@ export type NewTransaction = {
   amountMinor: bigint;
   description: string | null;
   reportingScopeOverride: ReportingScope | null;
+  /** The note of the old version, trimmed; null for none or a blank one. */
+  comment: string | null;
   createdAt: Date;
   updatedAt: Date;
   source: NewTransactionSource;
@@ -232,6 +235,10 @@ export type TransactionReport = {
   labelsKept: number;
   /** Labels on parts outside a `labeled` category, which the new model does not allow. */
   labelsDropped: number;
+  /** Notes of the old version moved into the comment of their transaction. */
+  commentsMoved: number;
+  /** Notes with nothing but spaces, which give no comment. */
+  blankNotesSkipped: number;
   classificationResults: number;
   resultsByStatus: Record<LegacyClassificationStatus, number>;
   possibleDuplicates: DuplicateReport;
@@ -430,6 +437,7 @@ export function translateTransactions(
 
   let labelsKept = 0;
   let labelsDropped = 0;
+  let blankNotesSkipped = 0;
   const migrated: NewTransaction[] = [];
 
   for (const row of rows) {
@@ -463,8 +471,11 @@ export function translateTransactions(
         `${transaction} has an unknown reporting scope override "${row.reportingScopeOverride}".`,
       );
     }
-    if (row.note !== null) {
-      problems.push(`${transaction} has a note, which the migration does not move.`);
+    const comment = normalizeComment(row.note);
+    if (!comment.ok) {
+      problems.push(
+        `${transaction} has a note longer than ${COMMENT_MAX_LENGTH} characters, which a comment cannot hold.`,
+      );
     }
     if (row.refundOfTransactionId !== null) {
       problems.push(
@@ -577,6 +588,9 @@ export function translateTransactions(
     }
     labelsKept += kept;
     labelsDropped += dropped;
+    if (row.note !== null && comment.ok && comment.comment === null) {
+      blankNotesSkipped += 1;
+    }
     migrated.push({
       legacyId: row.id,
       accountKey: account.key,
@@ -585,6 +599,7 @@ export function translateTransactions(
       amountMinor: row.amountMinor,
       description: row.description,
       reportingScopeOverride: scope?.success ? scope.data : null,
+      comment: comment.ok ? comment.comment : null,
       createdAt: row.createdAt,
       updatedAt: row.updatedAt,
       source: toSource(row, sourceKind.data),
@@ -607,6 +622,8 @@ export function translateTransactions(
     byState: zeroCounts(CLASSIFICATION_STATES),
     labelsKept,
     labelsDropped,
+    commentsMoved: migrated.filter((transaction) => transaction.comment !== null).length,
+    blankNotesSkipped,
     classificationResults: 0,
     resultsByStatus: zeroCounts(legacyClassificationStatus.enumValues),
     possibleDuplicates: summarizeDuplicates(duplicates),

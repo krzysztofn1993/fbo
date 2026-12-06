@@ -127,6 +127,24 @@ const ENTRIES: { [K in NewHistoryEntry["kind"]]: Extract<NewHistoryEntry, { kind
     transactionId: null,
     details: { accountId: ACCOUNT, removedName: "bank 1" },
   },
+  transaction_person_changed: {
+    kind: "transaction_person_changed",
+    source: "manual",
+    transactionId: TRANSACTION_ID,
+    details: { before: PERSON, after: OTHER_PERSON },
+  },
+  transaction_scope_changed: {
+    kind: "transaction_scope_changed",
+    source: "manual",
+    transactionId: TRANSACTION_ID,
+    details: { before: null, after: "business" },
+  },
+  transaction_comment_changed: {
+    kind: "transaction_comment_changed",
+    source: "manual",
+    transactionId: TRANSACTION_ID,
+    details: { change: "added" },
+  },
 };
 
 /** The kinds whose entries are about one person, named in their details. */
@@ -136,7 +154,11 @@ const PERSON_KINDS = ["person_created", "person_renamed", "person_deleted"] as c
 const ACCOUNT_KINDS = ["account_created", "account_updated", "account_deleted"] as const;
 
 /** The kinds that give subjects. */
-const KINDS_WITH_SUBJECTS: readonly string[] = [...PERSON_KINDS, ...ACCOUNT_KINDS];
+const KINDS_WITH_SUBJECTS: readonly string[] = [
+  ...PERSON_KINDS,
+  ...ACCOUNT_KINDS,
+  "transaction_person_changed",
+];
 
 describe("historyKinds", () => {
   it("has an entry for every kind, and only for kinds", () => {
@@ -150,7 +172,7 @@ describe("historyKinds", () => {
     }
   });
 
-  it("puts the decisions about classification, the catalog and the migration in their areas", () => {
+  it("puts the decisions about classification, the catalog, transactions and the migration in their areas", () => {
     expect(
       Object.fromEntries(
         historyEntryKind.enumValues.map((kind) => [kind, historyKinds[kind].area]),
@@ -168,6 +190,9 @@ describe("historyKinds", () => {
       account_created: "catalog",
       account_updated: "catalog",
       account_deleted: "catalog",
+      transaction_person_changed: "transactions",
+      transaction_scope_changed: "transactions",
+      transaction_comment_changed: "transactions",
     });
   });
 });
@@ -230,6 +255,20 @@ describe("subjectsOf", () => {
       },
     } as const;
     expect(subjectsOf(scopeOnly)).toEqual([account]);
+  });
+
+  it("gives the people set by hand on a transaction before and after, none for the account's", () => {
+    const entry = ENTRIES.transaction_person_changed;
+    expect(subjectsOf(entry)).toEqual([
+      { kind: "person", id: PERSON },
+      { kind: "person", id: OTHER_PERSON },
+    ]);
+    expect(subjectsOf({ ...entry, details: { before: null, after: PERSON } })).toEqual([
+      { kind: "person", id: PERSON },
+    ]);
+    expect(subjectsOf({ ...entry, details: { before: OTHER_PERSON, after: null } })).toEqual([
+      { kind: "person", id: OTHER_PERSON },
+    ]);
   });
 
   it("gives each record once, in the order of its first mention", () => {

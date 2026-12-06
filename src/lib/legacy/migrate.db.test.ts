@@ -509,6 +509,8 @@ describe("runLegacyMigration", () => {
         byState: { unclassified: 2, needs_review: 1, approved: 6 },
         labelsKept: 1,
         labelsDropped: 1,
+        commentsMoved: 0,
+        blankNotesSkipped: 0,
         classificationResults: 3,
         resultsByStatus: { suggested: 1, approved: 1, rejected: 1, conflict: 0, superseded: 0 },
         possibleDuplicates: {
@@ -547,10 +549,10 @@ describe("runLegacyMigration", () => {
       "but its account is in PLN",
     ],
     [
-      "a transaction with a note",
-      "UPDATE transactions SET note = 'notatka' WHERE id = $1",
+      "a note longer than a comment can hold",
+      "UPDATE transactions SET note = repeat('x', 1001) WHERE id = $1",
       [TX_BANK_APRIL],
-      "has a note",
+      "has a note longer than 1000 characters",
     ],
     [
       "a transaction marked as a refund",
@@ -596,6 +598,31 @@ describe("runLegacyMigration", () => {
       expect(outcome.problems).toEqual([expect.stringContaining(message)]);
     }
     expect(await rowCounts()).toEqual(NO_ROWS);
+  });
+
+  it("moves a note into the comment of its transaction, trimmed, and leaves a blank one out", async () => {
+    await legacyPool.query("UPDATE transactions SET note = $2 WHERE id = $1", [
+      TX_BANK_APRIL,
+      "  notatka 1\ndruga linia ",
+    ]);
+    await legacyPool.query("UPDATE transactions SET note = '   ' WHERE id = $1", [TX_SHEET_CASH]);
+
+    const outcome = await migrate();
+    expect(outcome.status).toBe("migrated");
+    if (outcome.status === "migrated") {
+      expect(outcome.report.transactions).toMatchObject({ commentsMoved: 1, blankNotesSkipped: 1 });
+    }
+    const comments = await db
+      .select({ legacyId: legacyTransactionMap.legacyId, comment: transactions.comment })
+      .from(transactions)
+      .innerJoin(legacyTransactionMap, eq(legacyTransactionMap.transactionId, transactions.id));
+    const commentOf = new Map(comments.map((row) => [row.legacyId, row.comment]));
+    expect(commentOf.get(TX_BANK_APRIL)).toBe("notatka 1\ndruga linia");
+    expect(commentOf.get(TX_SHEET_CASH)).toBeNull();
+    expect(comments.filter((row) => row.comment !== null)).toHaveLength(1);
+    // The history counts the moved records only, never a note.
+    const [entry] = await db.select().from(historyEntries);
+    expect(JSON.stringify(entry.details)).not.toContain("notatka");
   });
 
   it("writes nothing when an old enum has a value the new schema does not know", async () => {

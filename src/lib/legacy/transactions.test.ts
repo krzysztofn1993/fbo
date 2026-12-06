@@ -245,6 +245,7 @@ describe("translateTransactions", () => {
         amountMinor: -1500n,
         description: "opis 1",
         reportingScopeOverride: "business",
+        comment: null,
         createdAt: day(10),
         updatedAt: day(10),
         source: expect.objectContaining({
@@ -299,6 +300,24 @@ describe("translateTransactions", () => {
     expect(report).toMatchObject({ labelsKept: 1, labelsDropped: 1 });
   });
 
+  it("moves a note into the comment, trimmed, and leaves a blank one out, counting both", () => {
+    const noted = transaction({ note: "  notatka 1\ndruga linia " });
+    const blank = transaction({ note: " \n " });
+    const longest = transaction({ note: ` ${"ż".repeat(1000)} ` });
+    const plain = transaction();
+
+    const { transactions, report } = translated(
+      input({ transactions: [noted, blank, longest, plain] }),
+    );
+
+    const byId = new Map(transactions.map((item) => [item.legacyId, item.comment]));
+    expect(byId.get(noted.id)).toBe("notatka 1\ndruga linia");
+    expect(byId.get(blank.id)).toBeNull();
+    expect(byId.get(longest.id)).toBe("ż".repeat(1000));
+    expect(byId.get(plain.id)).toBeNull();
+    expect(report).toMatchObject({ commentsMoved: 2, blankNotesSkipped: 1 });
+  });
+
   it("derives the states from the parts and their approval, and counts everything", () => {
     const approved = transaction();
     const split = transaction({ amountMinor: -3000n });
@@ -330,6 +349,8 @@ describe("translateTransactions", () => {
       byState: { unclassified: 2, needs_review: 1, approved: 2 },
       labelsKept: 0,
       labelsDropped: 0,
+      commentsMoved: 0,
+      blankNotesSkipped: 0,
       classificationResults: 3,
       resultsByStatus: { suggested: 1, approved: 1, rejected: 1, conflict: 0, superseded: 0 },
       // The bank row without parts has two spreadsheet rows of its amount and day.
@@ -491,7 +512,11 @@ describe("translateTransactions", () => {
         { reportingScopeOverride: "family" },
         'unknown reporting scope override "family"',
       ],
-      ["with a note", { note: "notatka" }, "has a note"],
+      [
+        "with a note longer than a comment can hold",
+        { note: "x".repeat(1001) },
+        "has a note longer than 1000 characters",
+      ],
       [
         "marked as a refund",
         { refundOfTransactionId: LegacyTransactionIdSchema.parse("d0000000-0000-4000-8000-000000009999") },
@@ -585,7 +610,11 @@ describe("translateTransactions", () => {
     });
 
     it("lists every problem of every transaction at once, by old ID, without descriptions or amounts", () => {
-      const first = transaction({ accountId: null, note: "notatka", description: "opis tajny" });
+      const first = transaction({
+        accountId: null,
+        note: "notatka tajna ".repeat(80),
+        description: "opis tajny",
+      });
       const second = bankTransaction({ currency: "EUR", amountMinor: -98765n });
       const problems = problemsOf(
         input({
@@ -596,7 +625,7 @@ describe("translateTransactions", () => {
       expect(problems).toHaveLength(4);
       expect(problems.slice(0, 2).every((problem) => problem.includes(first.id))).toBe(true);
       expect(problems.slice(2).every((problem) => problem.includes(second.id))).toBe(true);
-      expect(problems.join("\n")).not.toMatch(/opis tajny|98765/);
+      expect(problems.join("\n")).not.toMatch(/opis tajny|notatka tajna|98765/);
     });
   });
 });

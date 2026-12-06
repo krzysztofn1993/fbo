@@ -49,6 +49,8 @@ function formatTransactions(report: MigrationReport["transactions"]): string[] {
     `Classification states: ${counts(report.byState)}`,
     `Part labels: ${report.labelsKept} kept in labeled categories, ` +
       `${report.labelsDropped} dropped outside them`,
+    `Notes: ${report.commentsMoved} moved into the comment of their transaction, ` +
+      `${report.blankNotesSkipped} blank ones left out`,
     `Old classification results: ${report.classificationResults} ` +
       `(by status: ${counts(report.resultsByStatus)})`,
     `Possible duplicate pairs (bank row ~ spreadsheet row): ${pairs.pairs} ` +

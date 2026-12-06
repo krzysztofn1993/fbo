@@ -1,5 +1,6 @@
 // The people: a table on wide screens and cards on a phone, each with the
-// number of its accounts and a link to its edit page. Takes the data as props
+// number of its accounts (and of the transactions it was set on by hand, when
+// there are any) and a link to its edit page. Takes the data as props
 // and reads nothing, so the kitchen sink can show it with made-up rows.
 
 import { Pencil, UserRound, Users } from "lucide-react";
@@ -23,7 +24,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { accountCountName } from "@/i18n/pl";
+import { accountCountName, personOverrideCountName } from "@/i18n/pl";
 import type { PersonListItem } from "@/lib/catalog/queries";
 
 /** The address of the edit page of a person. */
@@ -36,6 +37,16 @@ function PersonName({ name }: { name: string }) {
     <span className="flex items-center gap-2.5">
       <UserRound aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
       <span className="fbo-label font-medium text-foreground">{name}</span>
+    </span>
+  );
+}
+
+/** The number of accounts, and below it the transactions set to the person by hand, if any. */
+function Usage({ person }: { person: PersonListItem }) {
+  return (
+    <span className="flex flex-col gap-0.5">
+      <span>{accountCountName(person.accountCount)}</span>
+      {person.overrideCount > 0 && <span>{personOverrideCountName(person.overrideCount)}</span>}
     </span>
   );
 }
@@ -71,7 +82,7 @@ function PeopleTable({ people }: { people: readonly PersonListItem[] }) {
               <PersonName name={person.name} />
             </TableCell>
             <TableCell className="text-muted-foreground">
-              {accountCountName(person.accountCount)}
+              <Usage person={person} />
             </TableCell>
             <TableCell className="text-right">
               <EditLink person={person} />
@@ -89,7 +100,9 @@ function PeopleCards({ people }: { people: readonly PersonListItem[] }) {
       {people.map((person) => (
         <li key={person.id} className="flex flex-col gap-3 px-4 py-4">
           <PersonName name={person.name} />
-          <p className="text-sm text-muted-foreground">{accountCountName(person.accountCount)}</p>
+          <p className="text-sm text-muted-foreground">
+            <Usage person={person} />
+          </p>
           <EditLink person={person} className="w-full" />
         </li>
       ))}

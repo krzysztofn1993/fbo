@@ -14,8 +14,15 @@
 
 import { z } from "zod";
 
-import { historyEntryKind, historySource, reportingClass } from "../db/schema.ts";
 import {
+  accountType,
+  historyEntryKind,
+  historySource,
+  reportingClass,
+  reportingScope,
+} from "../db/schema.ts";
+import {
+  AccountIdSchema,
   CategoryIdSchema,
   type HistoryBatchId,
   PersonIdSchema,
@@ -73,6 +80,48 @@ export const PersonDeletedDetailsSchema = z.strictObject({
   removedName: z.string(),
 });
 
+/** A currency code as accounts keep it: three capital letters. */
+const CurrencySchema = z.string().regex(/^[A-Z]{3}$/);
+
+/**
+ * An account added: its fields except the name, which the history shows as
+ * the account has it now, with no history of names.
+ */
+export const AccountCreatedDetailsSchema = z.strictObject({
+  accountId: AccountIdSchema,
+  type: z.enum(accountType.enumValues),
+  currency: CurrencySchema,
+  reportingScope: z.enum(reportingScope.enumValues),
+  personId: PersonIdSchema,
+});
+
+/** The fields of an account an edit changed, each with its value on one side of the edit. */
+const AccountFieldChangesSchema = z.strictObject({
+  type: z.enum(accountType.enumValues).optional(),
+  currency: CurrencySchema.optional(),
+  reportingScope: z.enum(reportingScope.enumValues).optional(),
+  personId: PersonIdSchema.optional(),
+});
+
+/**
+ * An account edited: whether its name changed (the name itself is no field:
+ * no history of names), and the other fields that changed, before and after,
+ * with the same fields on both sides.
+ */
+export const AccountUpdatedDetailsSchema = z.strictObject({
+  accountId: AccountIdSchema,
+  nameChanged: z.boolean(),
+  before: AccountFieldChangesSchema,
+  after: AccountFieldChangesSchema,
+});
+export type AccountUpdatedDetails = z.output<typeof AccountUpdatedDetailsSchema>;
+
+/** An account deleted, with a snapshot of its name: the record is gone. */
+export const AccountDeletedDetailsSchema = z.strictObject({
+  accountId: AccountIdSchema,
+  removedName: z.string(),
+});
+
 /** The details schema of every kind; a kind without one does not compile. */
 export const historyDetailsSchemas = {
   classification_assigned: ClassificationChangeDetailsSchema,
@@ -86,6 +135,9 @@ export const historyDetailsSchemas = {
   person_created: PersonDetailsSchema,
   person_renamed: PersonDetailsSchema,
   person_deleted: PersonDeletedDetailsSchema,
+  account_created: AccountCreatedDetailsSchema,
+  account_updated: AccountUpdatedDetailsSchema,
+  account_deleted: AccountDeletedDetailsSchema,
 } satisfies Record<HistoryEntryKind, z.ZodType>;
 
 /** The details of an entry of kind `K`, as code works with them. */

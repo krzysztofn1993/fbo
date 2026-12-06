@@ -119,6 +119,9 @@ export const historyEntryKindNames: Record<EnumValue<typeof historyEntryKind>, s
   person_created: "Dodano osobę",
   person_renamed: "Zmieniono nazwę osoby",
   person_deleted: "Usunięto osobę",
+  account_created: "Dodano konto",
+  account_updated: "Zmieniono konto",
+  account_deleted: "Usunięto konto",
 };
 
 /** What the history shows as the operation of an entry this version cannot read. */
@@ -223,4 +226,48 @@ export function accountCountName(count: number): string {
 export function personInUseText(accountCount: number): string {
   const accounts = accountCount === 1 ? "1 konta" : `${accountCount} kont`;
   return `Osoba jest przypisana do ${accounts}, więc nie można jej usunąć. Usunąć można osobę bez kont.`;
+}
+
+/** The number of transactions as an object: "1 transakcję", "2 transakcje", "5 transakcji". */
+export function transactionCountName(count: number): string {
+  const forms: Partial<Record<Intl.LDMLPluralRule, string>> = {
+    one: "transakcję",
+    few: "transakcje",
+  };
+  return `${count} ${forms[polishPlural.select(count)] ?? "transakcji"}`;
+}
+
+/**
+ * What a change of the reporting scope of an account does to its transactions
+ * that follow it (`count`, those without a scope set by hand). "Dotyczy" takes
+ * the genitive, whose plural is "transakcji" for every number.
+ */
+export function accountScopeImpactText(count: number): string {
+  if (count === 0) {
+    return "Zakres konta nie dotyczy dziś żadnej transakcji: konto nie ma transakcji albo każda ma zakres ustawiony ręcznie.";
+  }
+  return `Zmiana zakresu dotyczy ${count} transakcji tego konta (poza tymi z zakresem ustawionym ręcznie) i przelicza sumy wszystkich miesięcy, także minionych.`;
+}
+
+/**
+ * What a change of the person of an account does to its transactions, which
+ * all take the person of their account (`count`).
+ */
+export function accountPersonImpactText(count: number): string {
+  if (count === 0) {
+    return "Konto nie ma jeszcze transakcji, więc zmiana osoby żadnej nie dotyczy.";
+  }
+  return `Zmiana osoby dotyczy ${count} transakcji tego konta, także z minionych miesięcy.`;
+}
+
+/**
+ * Why an account cannot be deleted: its transactions, or, with none, the rows
+ * that tie it to the old version.
+ */
+export function accountInUseText(transactionCount: number): string {
+  const reason =
+    transactionCount > 0
+      ? `Konto ma ${transactionCountName(transactionCount)}`
+      : "Konto pochodzi ze starej wersji";
+  return `${reason}, więc nie można go usunąć.`;
 }

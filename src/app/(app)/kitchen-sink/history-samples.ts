@@ -8,7 +8,8 @@
 // transaction filter. Last, entries about an account or a category instead of
 // a transaction (also deleted since), entries of a batch, and the records and
 // batches of the filter cards. Last of all, the entries about people: added,
-// renamed and deleted.
+// renamed and deleted, and about accounts: added, edited (its name, its scope
+// and its person, the person before deleted since) and deleted.
 
 import type { CategoryPaths } from "@/components/history/entry-change";
 import type { PartSnapshot } from "@/lib/history/entries";
@@ -460,6 +461,78 @@ export const samplePersonHistoryItems: HistoryListItem[] = [
     kind: "person_created",
     source: "manual",
     details: { personId: SAMPLE_PERSON },
+    transactionId: null,
+    transaction: null,
+  },
+];
+
+const OTHER_PERSON = personId(2);
+
+/**
+ * The entries about accounts: one added and edited twice since, shown by the
+ * names its account and people have now, and one deleted, shown by the name
+ * its entry kept.
+ */
+export const sampleAccountEntryHistoryItems: HistoryListItem[] = [
+  {
+    id: entryId(53),
+    batch: null,
+    subjects: [{ kind: "account", id: accountId(8), name: null }],
+    recordedAt: new Date("2026-03-04T08:00:00Z"),
+    kind: "account_deleted",
+    source: "manual",
+    details: { accountId: accountId(8), removedName: "gotówka 2" },
+    transactionId: null,
+    transaction: null,
+  },
+  {
+    id: entryId(52),
+    batch: null,
+    subjects: [
+      { kind: "account", id: SAMPLE_ACCOUNT, name: "bank 1" },
+      { kind: "person", id: DELETED_PERSON, name: null },
+      { kind: "person", id: OTHER_PERSON, name: "osoba B" },
+    ],
+    recordedAt: new Date("2026-03-03T12:00:00Z"),
+    kind: "account_updated",
+    source: "manual",
+    details: {
+      accountId: SAMPLE_ACCOUNT,
+      nameChanged: false,
+      before: { reportingScope: "personal", personId: DELETED_PERSON },
+      after: { reportingScope: "business", personId: OTHER_PERSON },
+    },
+    transactionId: null,
+    transaction: null,
+  },
+  {
+    id: entryId(51),
+    batch: null,
+    subjects: [{ kind: "account", id: SAMPLE_ACCOUNT, name: "bank 1" }],
+    recordedAt: new Date("2026-03-03T11:00:00Z"),
+    kind: "account_updated",
+    source: "manual",
+    details: { accountId: SAMPLE_ACCOUNT, nameChanged: true, before: {}, after: {} },
+    transactionId: null,
+    transaction: null,
+  },
+  {
+    id: entryId(50),
+    batch: null,
+    subjects: [
+      { kind: "account", id: SAMPLE_ACCOUNT, name: "bank 1" },
+      { kind: "person", id: DELETED_PERSON, name: null },
+    ],
+    recordedAt: new Date("2026-03-03T10:00:00Z"),
+    kind: "account_created",
+    source: "manual",
+    details: {
+      accountId: SAMPLE_ACCOUNT,
+      type: "bank",
+      currency: "PLN",
+      reportingScope: "personal",
+      personId: DELETED_PERSON,
+    },
     transactionId: null,
     transaction: null,
   },

@@ -24,6 +24,8 @@ const ACCOUNT_ID = "019a1b2c-3d4e-7f00-8a00-0000000000a1";
 const CATEGORY_ID = "019a1b2c-3d4e-7f00-8a00-0000000000c1";
 const PERSON_ID = "019a1b2c-3d4e-7f00-8a00-0000000000e1";
 const PERSON = PersonIdSchema.parse(PERSON_ID);
+const OTHER_PERSON = PersonIdSchema.parse("019a1b2c-3d4e-7f00-8a00-0000000000e2");
+const ACCOUNT = AccountIdSchema.parse(ACCOUNT_ID);
 const TRANSACTION_ID = TransactionIdSchema.parse("019a1b2c-3d4e-7f00-8a00-0000000000d1");
 
 const PART = {
@@ -96,10 +98,45 @@ const ENTRIES: { [K in NewHistoryEntry["kind"]]: Extract<NewHistoryEntry, { kind
     transactionId: null,
     details: { personId: PERSON, removedName: "osoba A" },
   },
+  account_created: {
+    kind: "account_created",
+    source: "manual",
+    transactionId: null,
+    details: {
+      accountId: ACCOUNT,
+      type: "cash",
+      currency: "PLN",
+      reportingScope: "personal",
+      personId: PERSON,
+    },
+  },
+  account_updated: {
+    kind: "account_updated",
+    source: "manual",
+    transactionId: null,
+    details: {
+      accountId: ACCOUNT,
+      nameChanged: true,
+      before: { reportingScope: "personal", personId: PERSON },
+      after: { reportingScope: "business", personId: OTHER_PERSON },
+    },
+  },
+  account_deleted: {
+    kind: "account_deleted",
+    source: "manual",
+    transactionId: null,
+    details: { accountId: ACCOUNT, removedName: "bank 1" },
+  },
 };
 
 /** The kinds whose entries are about one person, named in their details. */
 const PERSON_KINDS = ["person_created", "person_renamed", "person_deleted"] as const;
+
+/** The kinds whose entries are about an account, and maybe people, named in their details. */
+const ACCOUNT_KINDS = ["account_created", "account_updated", "account_deleted"] as const;
+
+/** The kinds that give subjects. */
+const KINDS_WITH_SUBJECTS: readonly string[] = [...PERSON_KINDS, ...ACCOUNT_KINDS];
 
 describe("historyKinds", () => {
   it("has an entry for every kind, and only for kinds", () => {
@@ -128,6 +165,9 @@ describe("historyKinds", () => {
       person_created: "catalog",
       person_renamed: "catalog",
       person_deleted: "catalog",
+      account_created: "catalog",
+      account_updated: "catalog",
+      account_deleted: "catalog",
     });
   });
 });
@@ -155,7 +195,7 @@ describe("subjectsOf", () => {
 
   it("gives no subjects for the kinds about a transaction or about no record", () => {
     for (const entry of Object.values(ENTRIES)) {
-      if (!(PERSON_KINDS as readonly string[]).includes(entry.kind)) {
+      if (!KINDS_WITH_SUBJECTS.includes(entry.kind)) {
         expect(subjectsOf(entry), entry.kind).toEqual([]);
       }
     }
@@ -165,6 +205,31 @@ describe("subjectsOf", () => {
     for (const kind of PERSON_KINDS) {
       expect(subjectsOf(ENTRIES[kind]), kind).toEqual([{ kind: "person", id: PERSON }]);
     }
+  });
+
+  it("gives the account of an entry about an account, and the person it was added with", () => {
+    const account = { kind: "account", id: ACCOUNT } as const;
+    expect(subjectsOf(ENTRIES.account_created)).toEqual([account, { kind: "person", id: PERSON }]);
+    expect(subjectsOf(ENTRIES.account_deleted)).toEqual([account]);
+  });
+
+  it("gives an edited account, and the people before and after when its person changed", () => {
+    const account = { kind: "account", id: ACCOUNT } as const;
+    expect(subjectsOf(ENTRIES.account_updated)).toEqual([
+      account,
+      { kind: "person", id: PERSON },
+      { kind: "person", id: OTHER_PERSON },
+    ]);
+    const scopeOnly = {
+      ...ENTRIES.account_updated,
+      details: {
+        accountId: ACCOUNT,
+        nameChanged: false,
+        before: { reportingScope: "personal" },
+        after: { reportingScope: "excluded" },
+      },
+    } as const;
+    expect(subjectsOf(scopeOnly)).toEqual([account]);
   });
 
   it("gives each record once, in the order of its first mention", () => {

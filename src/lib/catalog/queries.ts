@@ -9,10 +9,10 @@
 import { asc, count, eq, type SQL, sql } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 
-import { accounts, categories, persons } from "../db/schema.ts";
+import { accounts, categories, persons, transactions } from "../db/schema.ts";
 import type { DbTransaction } from "../db/transaction.ts";
-import type { CategoryId, PersonId } from "../ids.ts";
-import type { RecordReference } from "./references.ts";
+import type { AccountId, CategoryId, PersonId } from "../ids.ts";
+import { ACCOUNT_REFERENCES, type RecordReference } from "./references.ts";
 
 type Account = typeof accounts.$inferSelect;
 type Category = typeof categories.$inferSelect;
@@ -31,9 +31,9 @@ export type RootCategoryNode = CategoryNode & { children: CategoryNode[] };
 
 const polishOrder = new Intl.Collator("pl");
 
-/** Every account with its person, by name in Polish alphabetical order (C before Ć before D). */
-export async function listAccounts(db: NodePgDatabase): Promise<AccountListItem[]> {
-  const rows = await db
+/** Accounts with their person, `where` narrowing them. */
+function selectAccounts(db: NodePgDatabase, where?: SQL) {
+  return db
     .select({
       id: accounts.id,
       name: accounts.name,
@@ -44,10 +44,61 @@ export async function listAccounts(db: NodePgDatabase): Promise<AccountListItem[
       personName: persons.name,
     })
     .from(accounts)
-    .innerJoin(persons, eq(persons.id, accounts.personId));
+    .innerJoin(persons, eq(persons.id, accounts.personId))
+    .where(where);
+}
 
+/** Every account with its person, by name in Polish alphabetical order (C before Ć before D). */
+export async function listAccounts(db: NodePgDatabase): Promise<AccountListItem[]> {
+  const rows = await selectAccounts(db);
   // Sorted here rather than in SQL: the database collation need not be Polish.
   return rows.sort((a, b) => polishOrder.compare(a.name, b.name) || a.id.localeCompare(b.id));
+}
+
+/** One account with its person, or null when there is none with this ID. */
+export async function getAccount(
+  db: NodePgDatabase,
+  id: AccountId,
+): Promise<AccountListItem | null> {
+  const [row] = await selectAccounts(db, eq(accounts.id, id));
+  return row ?? null;
+}
+
+/** What an edit of an account touches, for the texts of its form. */
+export type AccountEditImpact = {
+  /** The transactions on the account; with any, its currency is locked. */
+  transactions: number;
+  /** Those that take the reporting scope of the account: no scope set by hand. */
+  followingScope: number;
+  /** Those that take the person of the account: today all of them. */
+  followingPerson: number;
+  /**
+   * Every row that points at the account (`ACCOUNT_REFERENCES`): the
+   * transactions and the old accounts it was made from. With any, the
+   * account is not deleted.
+   */
+  references: number;
+};
+
+/** What an edit of the account `id` touches; zeros for an account that is not there. */
+export async function accountEditImpact(
+  db: NodePgDatabase,
+  id: AccountId,
+): Promise<AccountEditImpact> {
+  const [row] = await db
+    .select({
+      transactions: sql<number>`count(*)::int`,
+      followingScope: sql<number>`(count(*) filter (where ${transactions.reportingScopeOverride} is null))::int`,
+    })
+    .from(transactions)
+    .where(eq(transactions.accountId, id));
+  const counted = row ?? { transactions: 0, followingScope: 0 };
+  return {
+    transactions: counted.transactions,
+    followingScope: counted.followingScope,
+    followingPerson: counted.transactions,
+    references: await countReferences(db, ACCOUNT_REFERENCES, id),
+  };
 }
 
 /** A person as the people page shows it: with the number of its accounts. */

@@ -9,6 +9,8 @@ import type { Metadata } from "next";
 import type { ReactNode } from "react";
 
 import { LoginFormPreview } from "@/app/login/login-form";
+import { EditAccountFormsPreview, NewAccountFormPreview } from "@/components/accounts/account-form";
+import { AccountFormSkeleton } from "@/components/accounts/account-form-skeleton";
 import { AccountList, AccountListSkeleton } from "@/components/accounts/account-list";
 import { NoPeople, PeopleList, PeopleListSkeleton } from "@/components/people/people-list";
 import { AddPersonFormPreview, EditPersonFormsPreview } from "@/components/people/person-forms";
@@ -56,12 +58,18 @@ import {
 } from "@/components/transactions/transaction-list";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { accountErrorState } from "@/lib/catalog/account-action-state";
 import {
   initialPersonActionState,
   personCreatedState,
   personErrorState,
 } from "@/lib/catalog/person-action-state";
-import type { AccountListItem, PersonListItem, RootCategoryNode } from "@/lib/catalog/queries";
+import type {
+  AccountEditImpact,
+  AccountListItem,
+  PersonListItem,
+  RootCategoryNode,
+} from "@/lib/catalog/queries";
 import type { HistoryFilters } from "@/lib/history/filters";
 import type { HistoryTransactionLookup } from "@/lib/history/queries";
 import {
@@ -81,6 +89,7 @@ import type { TransactionListItem } from "@/lib/transactions/queries";
 import { splitProblemsState, splitSavedState } from "@/lib/transactions/split-action-state";
 
 import {
+  sampleAccountEntryHistoryItems,
   sampleAccountHistoryItem,
   sampleBatchHistoryItems,
   sampleHistoryAccount,
@@ -258,6 +267,21 @@ const sampleAccounts: AccountListItem[] = [
     personName: "Wspólne",
   },
 ];
+
+// Made-up counts for the edit page: an account with transactions, two of them
+// with their scope set by hand, and an account nothing points at.
+const sampleUsedAccountImpact: AccountEditImpact = {
+  transactions: 12,
+  followingScope: 10,
+  followingPerson: 12,
+  references: 13,
+};
+const sampleEmptyAccountImpact: AccountEditImpact = {
+  transactions: 0,
+  followingScope: 0,
+  followingPerson: 0,
+  references: 0,
+};
 
 const categoryId = (n: number) =>
   CategoryIdSchema.parse(`01900000-0000-7000-8000-0000000001${String(n).padStart(2, "0")}`);
@@ -912,6 +936,19 @@ export default function KitchenSinkPage() {
         </FilteredHistory>
       </Section>
 
+      <Section title="Historia zmian — konta">
+        <FilteredHistory filters={{}}>
+          <HistoryList
+            items={sampleAccountEntryHistoryItems}
+            total={sampleAccountEntryHistoryItems.length}
+            page={1}
+            pageCount={1}
+            filters={{}}
+            categoryPaths={sampleHistoryCategoryPaths}
+          />
+        </FilteredHistory>
+      </Section>
+
       <Section title="Historia zmian — filtr partii">
         <FilteredHistory
           filters={sampleHistoryBatchFilters}
@@ -1139,6 +1176,48 @@ export default function KitchenSinkPage() {
 
       <Section title="Ładowanie kont">
         <AccountListSkeleton />
+      </Section>
+
+      <Section title="Nowe konto">
+        <NewAccountFormPreview people={samplePeople} />
+      </Section>
+
+      <Section title="Nowe konto — błąd waluty">
+        <NewAccountFormPreview
+          people={samplePeople}
+          state={accountErrorState("currency-invalid", { name: "gotówka 2", currency: "ZL" })}
+        />
+      </Section>
+
+      <Section title="Edycja konta z transakcjami — waluta zablokowana, usunięcie wyłączone">
+        <EditAccountFormsPreview
+          account={sampleAccounts[0]}
+          impact={sampleUsedAccountImpact}
+          people={samplePeople}
+        />
+      </Section>
+
+      <Section title="Edycja konta bez transakcji — błąd nazwy i potwierdzenie usunięcia">
+        <EditAccountFormsPreview
+          account={sampleAccounts[3]}
+          impact={sampleEmptyAccountImpact}
+          people={samplePeople}
+          editState={accountErrorState("name-required", { name: "", currency: "PLN" })}
+          confirmingDelete
+        />
+      </Section>
+
+      <Section title="Edycja konta — odmowa usunięcia">
+        <EditAccountFormsPreview
+          account={sampleAccounts[2]}
+          impact={sampleEmptyAccountImpact}
+          people={samplePeople}
+          deleteState={accountErrorState("in-use")}
+        />
+      </Section>
+
+      <Section title="Ładowanie konta">
+        <AccountFormSkeleton withDelete />
       </Section>
 
       <Section title="Drzewo kategorii">

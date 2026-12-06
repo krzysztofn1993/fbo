@@ -6,7 +6,7 @@ import { password, username } from "./fixtures/test-account";
 // The visual gate of the UI contract: the kitchen sink (every component and
 // state of the views on the theme, made-up data), the transaction list (also
 // filtered), the history (also of one transaction and of one batch), the month overview, the
-// accounts, the people and the category tree with the E2E data, on a desktop and on a phone, plus hover and keyboard focus (on the
+// accounts (also the forms of a new and of an edited account), the people and the category tree with the E2E data, on a desktop and on a phone, plus hover and keyboard focus (on the
 // category tree with a folded group), and at the narrowest tablet width (next
 // to the sidebar) the month overview and the parts table of the details. The
 // full-page captures longer than the screen (desktop and tablet) also show the
@@ -192,6 +192,28 @@ for (const [name, viewport] of [
       await settled(page, "Konta", "Konta");
       await expect(page.getByText("Dom", { exact: true }).filter({ visible: true })).toBeVisible();
       await expect(page).toHaveScreenshot(`accounts-${name}.png`, { fullPage: true });
+    });
+
+    test("the form of a new account", async ({ page }) => {
+      await signIn(page);
+      await page.goto("/accounts/new");
+      await settled(page, "Nowe konto", "Konta");
+      // Streamed content waits hidden until it is put in place.
+      await expect(
+        page.getByLabel("Waluta", { exact: true }).filter({ visible: true }),
+      ).toHaveValue("PLN");
+      await expect(page).toHaveScreenshot(`account-new-${name}.png`, { fullPage: true });
+    });
+
+    test("the form of an account with transactions", async ({ page }) => {
+      await signIn(page);
+      await page.goto("/accounts");
+      await page.getByRole("link", { name: "Edytuj: Dom" }).click();
+      await settled(page, "Konto", "Konta");
+      await expect(
+        page.getByLabel("Waluta", { exact: true }).filter({ visible: true }),
+      ).toBeDisabled();
+      await expect(page).toHaveScreenshot(`account-edit-${name}.png`, { fullPage: true });
     });
 
     test("the people", async ({ page }) => {

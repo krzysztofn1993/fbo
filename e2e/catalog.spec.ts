@@ -1,10 +1,14 @@
 import { expect, test } from "@playwright/test";
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 
 import { password, username } from "./fixtures/test-account";
 
 // The data comes from e2e/fixtures/catalog.ts, written by the global setup.
 // Only correct sign-ins here: the sign-in throttle is shared by the server.
+// The tests that write put the data back as they found it (an account added is
+// deleted again, a scope changed is changed back), so the other files and the
+// screenshots see the fixtures only. A page left by a link stays in the
+// document, hidden, so every locator of a field takes the visible one.
 
 async function signIn(page: Page): Promise<void> {
   await page.goto("/login");
@@ -35,13 +39,14 @@ test("the accounts page lists the accounts by name with their person and Polish 
     "Typ",
     "Waluta",
     "Zakres",
+    "Działania",
   ]);
 
   const expected = [
-    ["bank 1", "osoba A", "Konto bankowe", "PLN", "Prywatne"],
-    ["Cyfrowe konto", "osoba A", "Zobowiązanie", "PLN", "Wyłączone"],
-    ["Ćwiczebne konto", "osoba B", "Inwestycje", "EUR", "Firmowe"],
-    ["Dom", "Wspólne", "Gotówka", "PLN", "Prywatne"],
+    ["bank 1", "osoba A", "Konto bankowe", "PLN", "Prywatne", "Edytuj"],
+    ["Cyfrowe konto", "osoba A", "Zobowiązanie", "PLN", "Wyłączone", "Edytuj"],
+    ["Ćwiczebne konto", "osoba B", "Inwestycje", "EUR", "Firmowe", "Edytuj"],
+    ["Dom", "Wspólne", "Gotówka", "PLN", "Prywatne", "Edytuj"],
   ];
   await expect(rows).toHaveCount(expected.length + 1);
   for (const [index, cells] of expected.entries()) {
@@ -124,4 +129,165 @@ test("the home page links to the accounts and the categories", async ({ page }) 
   await page.getByRole("link", { name: "Kategorie" }).click();
   await expect(page).toHaveURL("/categories");
   await expect(page.getByRole("heading", { level: 1, name: "Kategorie" })).toBeVisible();
+});
+
+/** The rows of the table of accounts, below its header. */
+function accountRows(page: Page): Locator {
+  return page
+    .getByRole("table")
+    .filter({ visible: true })
+    .getByRole("row")
+    .filter({ has: page.getByRole("cell") });
+}
+
+/** The field labelled `label` on the page shown. */
+function field(page: Page, label: string): Locator {
+  return page.getByLabel(label, { exact: true }).filter({ visible: true });
+}
+
+// Polish amounts group digits and separate the currency with a no-break space.
+function zl(amount: string): string {
+  return `${amount.replaceAll(" ", "\u00a0")}\u00a0zł`;
+}
+
+/** The amount of one metric of the month overview. */
+function metric(page: Page, name: string): Locator {
+  return page
+    .getByRole("region", { name: "Przegląd miesiąca" })
+    .locator("dl > div")
+    .filter({ has: page.locator("dt").getByText(name, { exact: true }) })
+    .locator("dd");
+}
+
+/** Savings and investments of March 2026 in PLN, in the view `scope`. */
+async function expectMarchSavings(page: Page, scope: "personal" | "business", amount: string) {
+  await page.goto(`/?month=2026-03&currency=PLN&scope=${scope}`);
+  await expect(metric(page, "Oszczędności i inwestycje")).toHaveText(zl(amount));
+}
+
+test("an account is added from the list, shown with its fields and deleted when empty", async ({
+  page,
+}) => {
+  await signIn(page);
+  await page.goto("/accounts");
+  await page.getByRole("link", { name: "Dodaj konto" }).click();
+  await expect(page).toHaveURL("/accounts/new");
+  await expect(page.getByRole("heading", { level: 1, name: "Nowe konto" })).toBeVisible();
+
+  // Several people, so none is chosen for the account in advance.
+  await expect(field(page, "Osoba")).toHaveValue("");
+  await expect(field(page, "Waluta")).toHaveValue("PLN");
+
+  await field(page, "Nazwa").fill("  Portfel ");
+  await field(page, "Osoba").selectOption({ label: "osoba C" });
+  await field(page, "Typ").selectOption({ label: "Gotówka" });
+  await field(page, "Waluta").fill("eur");
+  await field(page, "Zakres").selectOption({ label: "Wyłączone" });
+  await page.getByRole("button", { name: "Dodaj konto" }).click();
+
+  await expect(page).toHaveURL("/accounts");
+  await expect(accountRows(page).filter({ hasText: "Portfel" }).getByRole("cell")).toHaveText([
+    "Portfel",
+    "osoba C",
+    "Gotówka",
+    "EUR",
+    "Wyłączone",
+    "Edytuj",
+  ]);
+
+  // Nothing points at the new account, so it can be deleted, after a question.
+  await page.getByRole("link", { name: "Edytuj: Portfel" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Konto" })).toBeVisible();
+  await expect(field(page, "Nazwa")).toHaveValue("Portfel");
+  await expect(field(page, "Waluta")).toBeEnabled();
+  await page.getByRole("button", { name: "Usuń", exact: true }).filter({ visible: true }).click();
+  await expect(page.getByText("Usunąć konto „Portfel”? Tego nie można cofnąć.")).toBeVisible();
+  await page.getByRole("button", { name: "Tak, usuń konto" }).click();
+
+  await expect(page).toHaveURL("/accounts");
+  await expect(accountRows(page)).toHaveCount(4);
+  await expect(accountRows(page).filter({ hasText: "Portfel" })).toHaveCount(0);
+});
+
+test("a new account with a wrong currency keeps what was typed and says why", async ({
+  page,
+}) => {
+  await signIn(page);
+  await page.goto("/accounts/new");
+
+  await field(page, "Nazwa").fill("Portfel");
+  await field(page, "Osoba").selectOption({ label: "osoba C" });
+  await field(page, "Typ").selectOption({ label: "Gotówka" });
+  await field(page, "Waluta").fill("Z1");
+  await page.getByRole("button", { name: "Dodaj konto" }).click();
+
+  await expect(field(page, "Waluta")).toHaveAttribute("aria-invalid", "true");
+  await expect(field(page, "Waluta")).toHaveAccessibleDescription(
+    /^Podaj kod waluty z trzech liter, np\. PLN albo EUR\./,
+  );
+  await expect(page).toHaveURL("/accounts/new");
+  await expect(field(page, "Nazwa")).toHaveValue("Portfel");
+  await expect(field(page, "Waluta")).toHaveValue("Z1");
+  // The lists keep their choice too.
+  await expect(field(page, "Typ")).toHaveValue("cash");
+  await expect(field(page, "Osoba")).toHaveValue(/.+/);
+});
+
+test("a new scope of an account with transactions changes the month overview", async ({
+  page,
+}) => {
+  await signIn(page);
+  // "Lokata" of the account "Dom" is the only saving of March 2026.
+  await expectMarchSavings(page, "personal", "400,00");
+  await expectMarchSavings(page, "business", "0,00");
+
+  await page.goto("/accounts");
+  await page.getByRole("link", { name: "Edytuj: Dom" }).click();
+  await expect(field(page, "Nazwa")).toHaveValue("Dom");
+  // The account has transactions: its currency is locked, and it is not deleted.
+  await expect(field(page, "Waluta")).toBeDisabled();
+  await expect(field(page, "Waluta")).toHaveAccessibleDescription(
+    "Konto ma transakcje, więc waluty nie można zmienić.",
+  );
+  const remove = page.getByRole("button", { name: "Usuń", exact: true }).filter({ visible: true });
+  await expect(remove).toBeDisabled();
+  await expect(remove).toHaveAccessibleDescription(/^Konto ma \d+ transakcj[ei],/);
+  await expect(field(page, "Zakres")).toHaveAccessibleDescription(
+    /^Zmiana zakresu dotyczy \d+ transakcji tego konta/,
+  );
+
+  await field(page, "Zakres").selectOption({ label: "Firmowe" });
+  await page.getByRole("button", { name: "Zapisz" }).click();
+  await expect(page).toHaveURL("/accounts");
+  await expect(accountRows(page).filter({ hasText: "Dom" })).toContainText("Firmowe");
+
+  try {
+    await expectMarchSavings(page, "personal", "0,00");
+    await expectMarchSavings(page, "business", "400,00");
+  } finally {
+    // Back as it was, for the other tests and the screenshots.
+    await page.goto("/accounts");
+    await page.getByRole("link", { name: "Edytuj: Dom" }).click();
+    await field(page, "Zakres").selectOption({ label: "Prywatne" });
+    await page.getByRole("button", { name: "Zapisz" }).click();
+    await expect(page).toHaveURL("/accounts");
+  }
+  await expectMarchSavings(page, "personal", "400,00");
+});
+
+test("an unknown account ends in its own 404 that leads back to the accounts", async ({
+  page,
+}) => {
+  await signIn(page);
+  for (const id of ["01900000-0000-7000-8000-0000000000a9", "not-an-id"]) {
+    await page.goto(`/accounts/${id}/edit`);
+    await expect(
+      page.getByRole("heading", { level: 1, name: "Nie znaleziono konta" }),
+    ).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1);
+    await expect(page.getByRole("link", { name: "Wróć do listy kont" })).toHaveAttribute(
+      "href",
+      "/accounts",
+    );
+  }
 });

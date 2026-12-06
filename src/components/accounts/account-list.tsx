@@ -1,10 +1,20 @@
 // The accounts: a table on wide screens and labelled cards on a phone, each
-// with its person, type, currency and reporting scope. Takes the data as props and
-// reads nothing, so the kitchen sink can show it with made-up rows.
+// with its person, type, currency and reporting scope and a link to its edit
+// page. Takes the data as props and reads nothing, so the kitchen sink can
+// show it with made-up rows.
 
-import { BriefcaseBusiness, EyeOff, type LucideIcon, User, WalletCards } from "lucide-react";
+import {
+  BriefcaseBusiness,
+  EyeOff,
+  type LucideIcon,
+  Pencil,
+  User,
+  WalletCards,
+} from "lucide-react";
+import Link from "next/link";
 
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
@@ -53,6 +63,23 @@ function AccountName({ name }: { name: string }) {
   );
 }
 
+/** The address of the edit page of an account. */
+export function accountEditHref(id: AccountListItem["id"]): string {
+  return `/accounts/${id}/edit`;
+}
+
+/** The link to the edit page, named after the account for a screen reader. */
+function EditLink({ account, className }: { account: AccountListItem; className?: string }) {
+  return (
+    <Button asChild variant="outline" className={className}>
+      <Link href={accountEditHref(account.id)} aria-label={`Edytuj: ${account.name}`}>
+        <Pencil aria-hidden="true" data-icon="inline-start" />
+        Edytuj
+      </Link>
+    </Button>
+  );
+}
+
 function AccountTable({ accounts }: { accounts: readonly AccountListItem[] }) {
   return (
     <Table className="hidden md:table">
@@ -63,6 +90,9 @@ function AccountTable({ accounts }: { accounts: readonly AccountListItem[] }) {
           <TableHead scope="col">Typ</TableHead>
           <TableHead scope="col">Waluta</TableHead>
           <TableHead scope="col">Zakres</TableHead>
+          <TableHead scope="col">
+            <span className="sr-only">Działania</span>
+          </TableHead>
         </TableRow>
       </TableHeader>
       <TableBody>
@@ -79,6 +109,9 @@ function AccountTable({ accounts }: { accounts: readonly AccountListItem[] }) {
             <TableCell>{account.currency}</TableCell>
             <TableCell>
               <ScopeBadge scope={account.reportingScope} />
+            </TableCell>
+            <TableCell className="text-right">
+              <EditLink account={account} />
             </TableCell>
           </TableRow>
         ))}
@@ -105,6 +138,7 @@ function AccountCards({ accounts }: { accounts: readonly AccountListItem[] }) {
               <ScopeBadge scope={account.reportingScope} />
             </dd>
           </dl>
+          <EditLink account={account} className="w-full" />
         </li>
       ))}
     </ul>
@@ -138,6 +172,7 @@ function AccountCardSkeleton() {
         <Skeleton className="h-5 w-16" />
         <Skeleton className="h-5.5 w-24" />
       </div>
+      <Skeleton className="h-11 w-full" />
     </div>
   );
 }
@@ -157,6 +192,7 @@ export function AccountListSkeleton() {
             <Skeleton className="h-5 w-32" />
             <Skeleton className="h-5 w-12" />
             <Skeleton className="h-5 w-20" />
+            <Skeleton className="h-10 w-24" />
           </div>
         ))}
       </div>

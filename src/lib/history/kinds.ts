@@ -56,6 +56,29 @@ function personSubject(details: { personId: HistorySubjectOf<"person">["id"] }):
   return [{ kind: "person", id: details.personId }];
 }
 
+/** For a kind whose entries are about one account, named by `accountId` in the details. */
+function accountSubject(details: {
+  accountId: HistorySubjectOf<"account">["id"];
+}): HistorySubject[] {
+  return [{ kind: "account", id: details.accountId }];
+}
+
+/** An account added is about the account and its person. */
+function accountCreatedSubjects(details: HistoryDetails<"account_created">): HistorySubject[] {
+  return [...accountSubject(details), { kind: "person", id: details.personId }];
+}
+
+/**
+ * An account edited is about the account, and when its person changed, about
+ * the person before and the person after too.
+ */
+function accountUpdatedSubjects(details: HistoryDetails<"account_updated">): HistorySubject[] {
+  const people = [details.before.personId, details.after.personId].flatMap((id) =>
+    id === undefined ? [] : [{ kind: "person" as const, id }],
+  );
+  return [...accountSubject(details), ...people];
+}
+
 export const historyKinds: { [K in HistoryEntryKind]: HistoryKindDefinition<K> } = {
   classification_assigned: { area: "classification", subjects: noSubjects },
   classification_changed: { area: "classification", subjects: noSubjects },
@@ -66,6 +89,9 @@ export const historyKinds: { [K in HistoryEntryKind]: HistoryKindDefinition<K> }
   person_created: { area: "catalog", subjects: personSubject },
   person_renamed: { area: "catalog", subjects: personSubject },
   person_deleted: { area: "catalog", subjects: personSubject },
+  account_created: { area: "catalog", subjects: accountCreatedSubjects },
+  account_updated: { area: "catalog", subjects: accountUpdatedSubjects },
+  account_deleted: { area: "catalog", subjects: accountSubject },
 };
 
 /**

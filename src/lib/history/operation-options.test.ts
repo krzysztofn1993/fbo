@@ -42,6 +42,9 @@ describe("historyOperationOptions", () => {
           "Dodano osobę",
           "Zmieniono nazwę osoby",
           "Usunięto osobę",
+          "Dodano konto",
+          "Zmieniono konto",
+          "Usunięto konto",
         ],
       },
       {

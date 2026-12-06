@@ -7,7 +7,12 @@
 import type { ReactNode } from "react";
 
 import { Amount } from "@/components/amount";
-import { historyMissingSubjectNames, reportingClassNames } from "@/i18n/pl";
+import {
+  accountTypeNames,
+  historyMissingSubjectNames,
+  reportingClassNames,
+  reportingScopeNames,
+} from "@/i18n/pl";
 import type { HistoryDetails, HistoryEntryKind, PartSnapshot } from "@/lib/history/entries";
 import { onePartChangeView } from "@/lib/history/part-change-view";
 import type { HistorySubjectItem } from "@/lib/history/queries";
@@ -209,6 +214,98 @@ function WithdrawnApproval({
   );
 }
 
+/** The fields of an account an edit may record, besides the name. */
+type AccountFieldValues = HistoryDetails<"account_updated">["before"];
+type AccountField = keyof AccountFieldValues;
+
+/** The Polish name of each field, in the order the fields are shown. */
+const accountFieldNames: Record<AccountField, string> = {
+  type: "Typ",
+  currency: "Waluta",
+  reportingScope: "Zakres",
+  personId: "Osoba",
+};
+
+/** The value of each field given, in words; a person by the name it has now. */
+function accountFieldTexts(
+  fields: AccountFieldValues,
+  context: ChangeContext,
+): Partial<Record<AccountField, string>> {
+  return {
+    ...(fields.type !== undefined && { type: accountTypeNames[fields.type] }),
+    ...(fields.currency !== undefined && { currency: fields.currency }),
+    ...(fields.reportingScope !== undefined && {
+      reportingScope: reportingScopeNames[fields.reportingScope],
+    }),
+    ...(fields.personId !== undefined && {
+      personId: subjectName(context, "person", fields.personId),
+    }),
+  };
+}
+
+const ACCOUNT_FIELDS = Object.keys(accountFieldNames) as AccountField[];
+
+/** Lines of text, one under another. */
+function Lines({ lines }: { lines: readonly string[] }) {
+  return (
+    <ul className="flex flex-col gap-1">
+      {lines.map((line) => (
+        <li key={line} className="fbo-label">
+          {line}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/**
+ * An account added: the name it has now (the history keeps no names of the
+ * past) and the fields it was added with.
+ */
+function AccountCreated({
+  details,
+  context,
+}: {
+  details: HistoryDetails<"account_created">;
+  context: ChangeContext;
+}) {
+  const texts = accountFieldTexts(details, context);
+  return (
+    <Lines
+      lines={[
+        `Nazwa: ${subjectName(context, "account", details.accountId)}`,
+        ...ACCOUNT_FIELDS.map((field) => `${accountFieldNames[field]}: ${texts[field] ?? "—"}`),
+      ]}
+    />
+  );
+}
+
+/** An account edited: a changed name by the name it has now, and every other field before → after. */
+function AccountUpdated({
+  details,
+  context,
+}: {
+  details: HistoryDetails<"account_updated">;
+  context: ChangeContext;
+}) {
+  const before = accountFieldTexts(details.before, context);
+  const after = accountFieldTexts(details.after, context);
+  return (
+    <Lines
+      lines={[
+        ...(details.nameChanged
+          ? [`Zmieniono nazwę, obecna: ${subjectName(context, "account", details.accountId)}`]
+          : []),
+        ...ACCOUNT_FIELDS.flatMap((field) =>
+          before[field] === undefined || after[field] === undefined
+            ? []
+            : [`${accountFieldNames[field]}: ${before[field]} → ${after[field]}`],
+        ),
+      ]}
+    />
+  );
+}
+
 /** How the details of every kind are shown; a kind missing here is a type error. */
 const entryChangeRenderers: {
   [K in HistoryEntryKind]: (details: HistoryDetails<K>, context: ChangeContext) => ReactNode;
@@ -240,6 +337,10 @@ const entryChangeRenderers: {
   ),
   // The person is gone, so its entry keeps the name it had.
   person_deleted: (details) => <span className="fbo-label">Nazwa: {details.removedName}</span>,
+  account_created: (details, context) => <AccountCreated details={details} context={context} />,
+  account_updated: (details, context) => <AccountUpdated details={details} context={context} />,
+  // The account is gone, so its entry keeps the name it had.
+  account_deleted: (details) => <span className="fbo-label">Nazwa: {details.removedName}</span>,
 };
 
 /** The change recorded by an entry, by the renderer of its kind. */

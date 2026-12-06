@@ -221,7 +221,11 @@ categories pass, so fixing those can bring up a second round of problems. The
 write is one transaction into tables that must all be empty, accounts,
 categories, transactions, the tables that hang off them and the history alike
 (the people may already hold the starter person),
-so a second run refuses and changes nothing. Its last write, in the same
+so a second run refuses and changes nothing. For the same reason it refuses
+once the app has recorded anything in the history: an account added by hand on
+the accounts page, and any other change the history records, such as renaming
+the starter person "Wspólne" or adding a person, blocks it, so move the data
+before changing anything in the app. Its last write, in the same
 transaction, is one entry in the history of decisions (`/history`) with the
 numbers of accounts, categories (root categories and subcategories) and
 transactions it moved. To try again, start from a fresh new database:

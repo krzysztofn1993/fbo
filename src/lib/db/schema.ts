@@ -88,6 +88,9 @@ export const historyEntryKind = pgEnum("history_entry_kind", [
   "person_created",
   "person_renamed",
   "person_deleted",
+  "account_created",
+  "account_updated",
+  "account_deleted",
 ]);
 
 /** Who or what made the decision a history entry records. */

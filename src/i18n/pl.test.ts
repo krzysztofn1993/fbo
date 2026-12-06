@@ -2,9 +2,13 @@ import { describe, expect, it } from "vitest";
 
 import {
   accountCountName,
+  accountInUseText,
+  accountPersonImpactText,
+  accountScopeImpactText,
   historyEntryCountName,
   personInUseText,
   subcategoryCountName,
+  transactionCountName,
 } from "@/i18n/pl";
 
 describe("subcategoryCountName", () => {
@@ -62,5 +66,34 @@ describe("personInUseText", () => {
     [22, "do 22 kont,"],
   ])("names %i accounts in the genitive", (count, fragment) => {
     expect(personInUseText(count)).toContain(fragment);
+  });
+});
+
+describe("transactionCountName", () => {
+  it.each([
+    [1, "1 transakcję"],
+    [2, "2 transakcje"],
+    [4, "4 transakcje"],
+    [5, "5 transakcji"],
+    [12, "12 transakcji"],
+    [22, "22 transakcje"],
+  ])("names %i transactions %j", (count, name) => {
+    expect(transactionCountName(count)).toBe(name);
+  });
+});
+
+describe("the texts of the account form", () => {
+  it("count the transactions a change of the scope or the person reaches", () => {
+    expect(accountScopeImpactText(1)).toContain("dotyczy 1 transakcji tego konta");
+    expect(accountScopeImpactText(5)).toContain("dotyczy 5 transakcji tego konta");
+    expect(accountScopeImpactText(0)).toContain("nie dotyczy dziś żadnej transakcji");
+    expect(accountPersonImpactText(2)).toContain("dotyczy 2 transakcji tego konta");
+    expect(accountPersonImpactText(0)).toContain("nie ma jeszcze transakcji");
+  });
+
+  it("say why an account cannot be deleted", () => {
+    expect(accountInUseText(1)).toBe("Konto ma 1 transakcję, więc nie można go usunąć.");
+    expect(accountInUseText(3)).toMatch(/^Konto ma 3 transakcje,/);
+    expect(accountInUseText(0)).toMatch(/^Konto pochodzi ze starej wersji,/);
   });
 });

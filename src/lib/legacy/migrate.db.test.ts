@@ -23,6 +23,8 @@ import {
 } from "@/lib/db/schema";
 import { testDatabaseUrl, testLegacyDatabaseUrl, truncateTables } from "@/lib/db/test-database";
 import { insertAccount, insertPerson, starterPersonId } from "@/lib/db/test-rows";
+import { createAccount } from "@/lib/catalog/account-write";
+import { renamePerson } from "@/lib/catalog/person-write";
 import { parseHistoryDetails } from "@/lib/history/entries";
 import { appendHistoryEntry } from "@/lib/history/write";
 import { LegacyCategoryIdSchema } from "@/lib/ids";
@@ -82,6 +84,7 @@ import {
   TX_SHEET_UNCLASSIFIED,
 } from "@/lib/legacy/legacy-fixture";
 import { type MigrationOptions, runLegacyMigration } from "@/lib/legacy/migrate";
+import { AlreadyMigratedError } from "@/lib/legacy/write";
 
 const newPool = new pg.Pool({ connectionString: testDatabaseUrl(), max: 2 });
 const legacyPool = new pg.Pool({ connectionString: testLegacyDatabaseUrl(), max: 2 });
@@ -739,6 +742,40 @@ describe("runLegacyMigration", () => {
     if (second.status === "refused") {
       expect(second.message).toContain("already been migrated");
     }
+    expect(await rowCounts()).toEqual(before);
+  });
+
+  it("refuses after any change the history records, such as renaming the starter person", async () => {
+    // A fresh database: only the starter person, which a rename keeps but records.
+    const starter = await starterPersonId(db);
+    expect(await renamePerson(db, { id: starter, name: "osoba A" })).toEqual({
+      ok: true,
+      changed: true,
+    });
+    const before = await rowCounts();
+
+    const outcome = await migrate();
+    expect(outcome.status).toBe("refused");
+    if (outcome.status === "refused") {
+      expect(outcome.message).toBe(new AlreadyMigratedError().message);
+    }
+    expect(await rowCounts()).toEqual(before);
+    expect(before).toEqual({ ...NO_ROWS, history_entries: 1, history_entry_subjects: 1 });
+  });
+
+  it("refuses after an account was added by hand", async () => {
+    const created = await createAccount(db, {
+      name: "gotówka 1",
+      type: "cash",
+      currency: "PLN",
+      reportingScope: "personal",
+      personId: await starterPersonId(db),
+    });
+    expect(created.ok).toBe(true);
+    const before = await rowCounts();
+
+    const outcome = await migrate();
+    expect(outcome.status).toBe("refused");
     expect(await rowCounts()).toEqual(before);
   });
 

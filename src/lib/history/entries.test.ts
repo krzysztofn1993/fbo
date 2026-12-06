@@ -249,6 +249,46 @@ describe("parseHistoryDetails", () => {
       parseHistoryDetails("person_created", { personId: "019a1b2c-3d4e-4f00-8a00-0000000000e1" }),
     ).toThrow("personId: invalid_format");
   });
+  it("reads the fields of an account, its name only as a snapshot of a deleted one", () => {
+    const accountId = "019a1b2c-3d4e-7f00-8a00-0000000000a1";
+    const personId = "019a1b2c-3d4e-7f00-8a00-0000000000e1";
+    const created = {
+      accountId,
+      type: "cash",
+      currency: "PLN",
+      reportingScope: "personal",
+      personId,
+    };
+    expect(parseHistoryDetails("account_created", created)).toEqual(created);
+    expect(() => parseHistoryDetails("account_created", { ...created, name: "bank 1" })).toThrow(
+      "(root): unrecognized_keys",
+    );
+    expect(() => parseHistoryDetails("account_created", { ...created, currency: "pln" })).toThrow(
+      "currency: invalid_format",
+    );
+
+    const updated = {
+      accountId,
+      nameChanged: false,
+      before: { reportingScope: "personal", currency: "PLN" },
+      after: { reportingScope: "business", currency: "EUR" },
+    };
+    expect(parseHistoryDetails("account_updated", updated)).toEqual(updated);
+    expect(() =>
+      parseHistoryDetails("account_updated", { ...updated, before: { name: "bank 1" } }),
+    ).toThrow("before: unrecognized_keys");
+    expect(() =>
+      parseHistoryDetails("account_updated", { ...updated, after: { type: "card" } }),
+    ).toThrow("after.type: invalid_value");
+
+    expect(parseHistoryDetails("account_deleted", { accountId, removedName: "bank 1" })).toEqual({
+      accountId,
+      removedName: "bank 1",
+    });
+    expect(() => parseHistoryDetails("account_deleted", { accountId })).toThrow(
+      "removedName: invalid_type",
+    );
+  });
 });
 
 describe("historyEntryValues", () => {

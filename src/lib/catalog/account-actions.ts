@@ -1,0 +1,199 @@
+"use server";
+
+// The accounts as Server Actions, for the forms of the account pages: adding
+// an account, editing one and deleting one nothing points at. Each takes the
+// session first, then the database, the form parsed, the write of
+// `account-write.ts` and a Polish message. A write that changed something
+// refreshes every page, since an account shows on the month overview, the
+// transactions and the history; every outcome but a refusal goes back to the
+// list of accounts.
+//
+// The ID of the account is bound by the form (`action.bind(null, id)`); like
+// every other argument it comes from the browser and is parsed here. Nothing
+// from the form is logged.
+//
+// A write that fails (the database down, a query error) is answered like a
+// refused one, with a message next to the form, which keeps what was typed;
+// nothing is written, because the write runs in one database transaction.
+
+import "server-only";
+
+import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
+import { z } from "zod";
+
+import { verifySession } from "@/lib/auth/dal";
+import {
+  type AccountActionState,
+  type AccountTypedValues,
+  accountErrorState,
+} from "@/lib/catalog/account-action-state";
+import {
+  type AccountInput,
+  createAccount,
+  deleteAccount,
+  updateAccount,
+} from "@/lib/catalog/account-write";
+import { getDb } from "@/lib/db/client";
+import { accountType, reportingScope } from "@/lib/db/schema";
+import { AccountIdSchema, PersonIdSchema } from "@/lib/ids";
+import { tryWrite } from "@/lib/write-attempt";
+
+// A missing field or a file in place of the text is an empty one, which the
+// checks below or the write refuse with their message.
+const AccountFormSchema = z.object({
+  name: z.string().catch(""),
+  type: z.string().catch(""),
+  currency: z.string().catch(""),
+  reportingScope: z.string().catch(""),
+  personId: z.string().catch(""),
+});
+
+const AccountTypeSchema = z.enum(accountType.enumValues);
+const ReportingScopeSchema = z.enum(reportingScope.enumValues);
+
+type ParsedForm =
+  | { ok: true; input: AccountInput; typed: AccountTypedValues }
+  | { ok: false; state: AccountActionState };
+
+/** The fields of the form, or the error state for a choice that cannot be written. */
+function readForm(formData: FormData): ParsedForm {
+  const form = AccountFormSchema.parse({
+    name: formData.get("name"),
+    type: formData.get("type"),
+    currency: formData.get("currency"),
+    reportingScope: formData.get("reportingScope"),
+    personId: formData.get("personId"),
+  });
+  const typed = { name: form.name, currency: form.currency };
+  const type = AccountTypeSchema.safeParse(form.type);
+  if (!type.success) {
+    return { ok: false, state: accountErrorState("type-invalid", typed) };
+  }
+  const scope = ReportingScopeSchema.safeParse(form.reportingScope);
+  if (!scope.success) {
+    return { ok: false, state: accountErrorState("scope-invalid", typed) };
+  }
+  if (form.personId === "") {
+    return { ok: false, state: accountErrorState("person-required", typed) };
+  }
+  // An ID that is no ID of a person names no person there is.
+  const personId = PersonIdSchema.safeParse(form.personId);
+  if (!personId.success) {
+    return { ok: false, state: accountErrorState("person-not-found", typed) };
+  }
+  return {
+    ok: true,
+    input: {
+      name: form.name,
+      type: type.data,
+      currency: form.currency,
+      reportingScope: scope.data,
+      personId: personId.data,
+    },
+    typed,
+  };
+}
+
+const ACCOUNT_WRITE_FAILED = "Writing an account failed:";
+
+/** An account shows on several pages, so all of them are refreshed. */
+function refreshPages(): void {
+  revalidatePath("/", "layout");
+}
+
+/**
+ * Adds an account and goes to the list of accounts. Fields: `name`, `type`,
+ * `currency`, `reportingScope`, `personId`. An error sends the typed text back.
+ */
+export async function createAccountAction(
+  _prev: AccountActionState,
+  formData: FormData,
+): Promise<AccountActionState> {
+  await verifySession();
+
+  const form = readForm(formData);
+  if (!form.ok) {
+    return form.state;
+  }
+  const db = getDb();
+  if (!db.ok) {
+    return accountErrorState("database-not-configured", form.typed);
+  }
+  const result = await tryWrite(() => createAccount(db.db, form.input), ACCOUNT_WRITE_FAILED);
+  if (result === null) {
+    return accountErrorState("write-failed", form.typed);
+  }
+  if (!result.ok) {
+    return accountErrorState(result.reason, form.typed);
+  }
+  refreshPages();
+  redirect("/accounts");
+}
+
+/**
+ * Edits the account `accountId` and goes back to the list of accounts. The
+ * fields are those of `createAccountAction`; the very same fields write
+ * nothing and go back too.
+ */
+export async function updateAccountAction(
+  accountId: string,
+  _prev: AccountActionState,
+  formData: FormData,
+): Promise<AccountActionState> {
+  await verifySession();
+
+  const form = readForm(formData);
+  if (!form.ok) {
+    return form.state;
+  }
+  const id = AccountIdSchema.safeParse(accountId);
+  if (!id.success) {
+    return accountErrorState("not-found", form.typed);
+  }
+  const db = getDb();
+  if (!db.ok) {
+    return accountErrorState("database-not-configured", form.typed);
+  }
+  const result = await tryWrite(
+    () => updateAccount(db.db, { id: id.data, ...form.input }),
+    ACCOUNT_WRITE_FAILED,
+  );
+  if (result === null) {
+    return accountErrorState("write-failed", form.typed);
+  }
+  if (!result.ok) {
+    return accountErrorState(result.reason, form.typed);
+  }
+  if (result.changed) {
+    refreshPages();
+  }
+  redirect("/accounts");
+}
+
+/**
+ * Deletes the account `accountId`, when nothing points at it, and goes back to
+ * the list. The form has no fields, so the state and the form data are not
+ * read.
+ */
+export async function deleteAccountAction(accountId: string): Promise<AccountActionState> {
+  await verifySession();
+
+  const id = AccountIdSchema.safeParse(accountId);
+  if (!id.success) {
+    return accountErrorState("not-found");
+  }
+  const db = getDb();
+  if (!db.ok) {
+    return accountErrorState("database-not-configured");
+  }
+  const result = await tryWrite(() => deleteAccount(db.db, { id: id.data }), ACCOUNT_WRITE_FAILED);
+  if (result === null) {
+    return accountErrorState("write-failed");
+  }
+  if (!result.ok) {
+    return accountErrorState(result.reason);
+  }
+  refreshPages();
+  redirect("/accounts");
+}

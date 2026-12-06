@@ -28,6 +28,7 @@ export type HistoryExemption = {
 
 const CLASSIFICATION_WRITE = "src/lib/transactions/classification-write.ts";
 const PERSON_WRITE = "src/lib/catalog/person-write.ts";
+const ACCOUNT_WRITE = "src/lib/catalog/account-write.ts";
 
 export const historyCoverage: readonly HistoryCoverage[] = [
   {
@@ -66,6 +67,10 @@ export const historyCoverage: readonly HistoryCoverage[] = [
   // A rename to the very same name writes nothing.
   { module: PERSON_WRITE, fn: "renamePerson", kinds: ["person_renamed"] },
   { module: PERSON_WRITE, fn: "deletePerson", kinds: ["person_deleted"] },
+  { module: ACCOUNT_WRITE, fn: "createAccount", kinds: ["account_created"] },
+  // An edit that changes no field writes nothing.
+  { module: ACCOUNT_WRITE, fn: "updateAccount", kinds: ["account_updated"] },
+  { module: ACCOUNT_WRITE, fn: "deleteAccount", kinds: ["account_deleted"] },
   {
     module: "src/lib/legacy/write.ts",
     fn: "writeMigrationPlan",

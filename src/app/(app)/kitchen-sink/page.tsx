@@ -12,6 +12,11 @@ import { LoginFormPreview } from "@/app/login/login-form";
 import { EditAccountFormsPreview, NewAccountFormPreview } from "@/components/accounts/account-form";
 import { AccountFormSkeleton } from "@/components/accounts/account-form-skeleton";
 import { AccountList, AccountListSkeleton } from "@/components/accounts/account-list";
+import {
+  AccountMergeFormPreview,
+  AccountMergeSkeleton,
+  NoMergeTargets,
+} from "@/components/accounts/account-merge";
 import { NoPeople, PeopleList, PeopleListSkeleton } from "@/components/people/people-list";
 import { AddPersonFormPreview, EditPersonFormsPreview } from "@/components/people/person-forms";
 import { Amount } from "@/components/amount";
@@ -67,6 +72,8 @@ import {
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { accountErrorState } from "@/lib/catalog/account-action-state";
+import { mergeErrorState } from "@/lib/catalog/merge-action-state";
+import type { AccountMergePreview } from "@/lib/catalog/merge-queries";
 import {
   initialPersonActionState,
   personCreatedState,
@@ -349,6 +356,46 @@ const sampleMixedMoveGroups: MoveGroup[] = [
   },
 ];
 const sampleMoveTargets = sampleAccounts.filter((account) => account.currency === "PLN");
+
+// Made-up merges of "Dom": the accounts it can go into (the other accounts in
+// PLN), and previews of a merge into an excluded account of another person,
+// which changes the totals, and into an account of the same scope.
+const sampleMergeSource = sampleAccounts[3];
+const sampleMergeTargets = sampleMoveTargets.filter(
+  (account) => account.id !== sampleMergeSource.id,
+);
+const mergeSide = (account: AccountListItem) => ({
+  id: account.id,
+  name: account.name,
+  currency: account.currency,
+  reportingScope: account.reportingScope,
+  personId: account.personId,
+  personName: account.personName,
+});
+const sampleMergeIntoExcluded: AccountMergePreview = {
+  ok: true,
+  source: mergeSide(sampleMergeSource),
+  target: mergeSide(sampleAccounts[2]),
+  counts: {
+    transactions: 42,
+    approved: 30,
+    scopeChanges: 38,
+    approvedScopeChanges: 27,
+    personChanges: 40,
+  },
+};
+const sampleMergeIntoSameScope: AccountMergePreview = {
+  ok: true,
+  source: mergeSide(sampleMergeSource),
+  target: mergeSide(sampleAccounts[0]),
+  counts: {
+    transactions: 12,
+    approved: 8,
+    scopeChanges: 0,
+    approvedScopeChanges: 0,
+    personChanges: 11,
+  },
+};
 
 // Made-up counts for the edit page: an account with transactions, two of them
 // with their scope set by hand, and an account nothing points at.
@@ -1436,6 +1483,51 @@ export default function KitchenSinkPage() {
 
       <Section title="Ładowanie konta">
         <AccountFormSkeleton withDelete />
+      </Section>
+
+      <Section title="Scalanie kont — wybór konta">
+        <AccountMergeFormPreview
+          source={sampleMergeSource}
+          targets={sampleMergeTargets}
+          chosenId={null}
+          preview={null}
+        />
+      </Section>
+
+      <Section title="Scalanie kont — podgląd, inny zakres i osoba">
+        <AccountMergeFormPreview
+          source={sampleMergeSource}
+          targets={sampleMergeTargets}
+          chosenId={sampleAccounts[2].id}
+          preview={sampleMergeIntoExcluded}
+        />
+      </Section>
+
+      <Section title="Scalanie kont — liczby zmieniły się od podglądu">
+        <AccountMergeFormPreview
+          source={sampleMergeSource}
+          targets={sampleMergeTargets}
+          chosenId={sampleAccounts[0].id}
+          preview={sampleMergeIntoSameScope}
+          state={mergeErrorState("count-changed")}
+        />
+      </Section>
+
+      <Section title="Scalanie kont — konto w innej walucie">
+        <AccountMergeFormPreview
+          source={sampleMergeSource}
+          targets={sampleMergeTargets}
+          chosenId={sampleAccounts[1].id}
+          preview={{ ok: false, reason: "currency-mismatch" }}
+        />
+      </Section>
+
+      <Section title="Scalanie kont — brak kont tej samej waluty">
+        <NoMergeTargets source={sampleAccounts[1]} />
+      </Section>
+
+      <Section title="Scalanie kont — ładowanie">
+        <AccountMergeSkeleton />
       </Section>
 
       <Section title="Drzewo kategorii">

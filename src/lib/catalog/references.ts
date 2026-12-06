@@ -1,10 +1,14 @@
 // The registry of references: every column that points at a person or an
 // account, with what happens to the rows it is in when that record is deleted
 // or merged. The check that a record is in use (`countReferences` in
-// `queries.ts`) reads these lists, so a new reference counts as soon as it is
-// listed here: a record that any listed row points at, whatever the rule, is
-// not deleted. The foreign keys stay `ON DELETE RESTRICT`: a reference missing
-// from a list ends a delete in a database error rather than in a silent loss.
+// `queries.ts`) and the merge of two records (`repointReferences` in
+// `reference-write.ts`) read these lists, so a new reference counts as soon as
+// it is listed here: a record that any listed row points at, whatever the
+// rule, is not deleted, and a merge moves every listed row by its rule. The
+// foreign keys stay `ON DELETE RESTRICT`: a reference missing from a list ends
+// a delete in a database error rather than in a silent loss, and
+// `references.db.test.ts` compares the lists with the foreign keys of the
+// database, so a new foreign key without its entry fails the tests.
 //
 // Data only, no reads or writes. Loaded by the database tests and by plain
 // `node` scripts, so it imports only packages and relative `.ts` paths.
@@ -12,19 +16,35 @@
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
 
 import { accounts, legacyAccountMap, transactions } from "../db/schema.ts";
+import type { DbTransaction } from "../db/transaction.ts";
 
 /**
- * What a reference does to the record it points at. Both keep the record
- * while any row points at it. `block-delete` only does that; `repoint` also
- * says that merging the record into another moves the row to the other one.
+ * What a reference does to the record it points at. Every rule keeps the
+ * record while any row points at it. `block-delete` only does that, so a
+ * record such a row points at cannot be merged away either; `repoint` also
+ * says that merging the record into another moves the row to the other one;
+ * `custom` merges the rows with a function of the area that owns them (one
+ * that sums rows meeting on the same key, say), from that area's own
+ * `*-write.ts`.
  */
-export type ReferenceRule = "block-delete" | "repoint";
+export type ReferenceRule = "block-delete" | "repoint" | "custom";
+
+/** The records of a merge: the one that goes away and the one that takes its rows. */
+export type MergedRecords = { sourceId: string; targetId: string };
 
 /** A column that holds the ID of a record, and its rule. */
-export type RecordReference = {
-  column: AnyPgColumn;
-  rule: ReferenceRule;
-};
+export type RecordReference =
+  | { column: AnyPgColumn; rule: "block-delete" | "repoint" }
+  | {
+      column: AnyPgColumn;
+      rule: "custom";
+      /**
+       * Moves the rows of the source to the target inside the open database
+       * transaction of the merge and gives how many rows of the source it
+       * took; none may point at the source afterwards.
+       */
+      merge: (tx: DbTransaction, records: MergedRecords) => Promise<number>;
+    };
 
 /** Every column that points at a person. */
 export const PERSON_REFERENCES: readonly RecordReference[] = [

@@ -1,7 +1,8 @@
 "use server";
 
 // The accounts as Server Actions, for the forms of the account pages: adding
-// an account, editing one and deleting one nothing points at. Each takes the
+// an account, editing one, deleting one nothing points at and merging one into
+// another of the same currency. Each takes the
 // session first, then the database, the form parsed, the write of
 // `account-write.ts` and a Polish message. A write that changed something
 // refreshes every page, since an account shows on the month overview, the
@@ -28,12 +29,17 @@ import {
   type AccountTypedValues,
   accountErrorState,
 } from "@/lib/catalog/account-action-state";
+import { mergeAccounts } from "@/lib/catalog/account-merge-write";
 import {
   type AccountInput,
   createAccount,
   deleteAccount,
   updateAccount,
 } from "@/lib/catalog/account-write";
+import {
+  type MergeActionState,
+  mergeErrorState,
+} from "@/lib/catalog/merge-action-state";
 import { getDb } from "@/lib/db/client";
 import { accountType, reportingScope } from "@/lib/db/schema";
 import { AccountIdSchema, PersonIdSchema } from "@/lib/ids";
@@ -193,6 +199,88 @@ export async function deleteAccountAction(accountId: string): Promise<AccountAct
   }
   if (!result.ok) {
     return accountErrorState(result.reason);
+  }
+  refreshPages();
+  redirect("/accounts");
+}
+
+/** A number of the preview as the form sends it; null for anything else. */
+const CountSchema = z
+  .string()
+  .regex(/^\d{1,9}$/)
+  .transform(Number)
+  .nullable()
+  .catch(null);
+
+// A missing field, a file in place of a text field, or a malformed value is
+// null, and the action answers with its message.
+const MergeFormSchema = z.object({
+  targetId: AccountIdSchema.nullable().catch(null),
+  transactions: CountSchema,
+  approved: CountSchema,
+  scopeChanges: CountSchema,
+  approvedScopeChanges: CountSchema,
+  personChanges: CountSchema,
+});
+
+/**
+ * Merges the account `accountId` into the account the form names and goes to
+ * the list of accounts, where it is gone. Fields: `targetId` and the numbers
+ * of the preview the page showed (`transactions`, `approved`, `scopeChanges`,
+ * `approvedScopeChanges`, `personChanges`); the write refuses when they no
+ * longer hold.
+ */
+export async function mergeAccountsAction(
+  accountId: string,
+  _prev: MergeActionState,
+  formData: FormData,
+): Promise<MergeActionState> {
+  await verifySession();
+
+  const form = MergeFormSchema.parse({
+    targetId: formData.get("targetId"),
+    transactions: formData.get("transactions"),
+    approved: formData.get("approved"),
+    scopeChanges: formData.get("scopeChanges"),
+    approvedScopeChanges: formData.get("approvedScopeChanges"),
+    personChanges: formData.get("personChanges"),
+  });
+  const sourceId = AccountIdSchema.safeParse(accountId);
+  if (!sourceId.success) {
+    return mergeErrorState("not-found");
+  }
+  const { targetId, ...counts } = form;
+  if (targetId === null) {
+    return mergeErrorState("target-missing");
+  }
+  const { transactions, approved, scopeChanges, approvedScopeChanges, personChanges } = counts;
+  if (
+    transactions === null ||
+    approved === null ||
+    scopeChanges === null ||
+    approvedScopeChanges === null ||
+    personChanges === null
+  ) {
+    return mergeErrorState("count-changed");
+  }
+  const db = getDb();
+  if (!db.ok) {
+    return mergeErrorState("database-not-configured");
+  }
+  const expected = { transactions, approved, scopeChanges, approvedScopeChanges, personChanges };
+  const result = await tryWrite(
+    () => mergeAccounts(db.db, { sourceId: sourceId.data, targetId, expected }),
+    "Merging accounts failed:",
+  );
+  if (result === null) {
+    return mergeErrorState("write-failed");
+  }
+  if (!result.ok) {
+    if (result.reason === "count-changed") {
+      // The page counts again, so the preview shows the new numbers.
+      refreshPages();
+    }
+    return mergeErrorState(result.reason);
   }
   refreshPages();
   redirect("/accounts");

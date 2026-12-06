@@ -304,6 +304,26 @@ describe("parseHistoryDetails", () => {
     ).toThrow("toAccountId: invalid_type");
   });
 
+  it("reads a merge of accounts with the numbers it moved and the name of the account gone", () => {
+    const merged = {
+      sourceId: "019a1b2c-3d4e-7f00-8a00-0000000000a1",
+      targetId: "019a1b2c-3d4e-7f00-8a00-0000000000a2",
+      removedName: "bank 1",
+      transactions: 12,
+      legacyMapRows: 1,
+    };
+    expect(parseHistoryDetails("account_merged", merged)).toEqual(merged);
+    expect(() =>
+      parseHistoryDetails("account_merged", { ...merged, currency: "PLN" }),
+    ).toThrow("(root): unrecognized_keys");
+    expect(() => parseHistoryDetails("account_merged", { ...merged, transactions: -1 })).toThrow(
+      "transactions: too_small",
+    );
+    expect(() => parseHistoryDetails("account_merged", { ...merged, removedName: undefined })).toThrow(
+      "removedName: invalid_type",
+    );
+  });
+
   it("reads the person and scope of a transaction before and after, null for the account's", () => {
     const personId = "019a1b2c-3d4e-7f00-8a00-0000000000e1";
     const person = { before: null, after: personId };

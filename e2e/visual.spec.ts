@@ -6,7 +6,7 @@ import { password, username } from "./fixtures/test-account";
 // The visual gate of the UI contract: the kitchen sink (every component and
 // state of the views on the theme, made-up data), the transaction list (also
 // filtered), the history (also of one transaction and of one batch), the month overview, the
-// accounts (also the forms of a new and of an edited account), the people and the category tree with the E2E data, on a desktop and on a phone, plus hover and keyboard focus (on the
+// accounts (also the forms of a new and of an edited account, and the preview of a merge), the people and the category tree with the E2E data, on a desktop and on a phone, plus hover and keyboard focus (on the
 // category tree with a folded group), and at the narrowest tablet width (next
 // to the sidebar) the month overview and the parts table of the details. The
 // full-page captures longer than the screen (desktop and tablet) also show the
@@ -240,6 +240,26 @@ for (const [name, viewport] of [
         page.getByLabel("Waluta", { exact: true }).filter({ visible: true }),
       ).toBeDisabled();
       await expect(page).toHaveScreenshot(`account-edit-${name}.png`, { fullPage: true });
+    });
+
+    test("the preview of a merge of accounts", async ({ page }) => {
+      await signIn(page);
+      await page.goto("/accounts");
+      await page.getByRole("link", { name: "Edytuj: Dom" }).click();
+      await settled(page, "Konto", "Konta");
+      await page.getByRole("link", { name: "Scal z…" }).filter({ visible: true }).click();
+      await settled(page, "Scalanie kont", "Konta");
+      const choice = page.getByRole("form", { name: "Wybór konta docelowego" });
+      await choice
+        .getByLabel("Konto docelowe")
+        .selectOption({ label: "bank 1 — Prywatne, osoba A" });
+      await choice.getByRole("button", { name: "Pokaż skutki" }).click();
+      await expect(page).toHaveURL(/\/merge\?target=/);
+      // Nothing is merged: the screenshot is of the preview only.
+      await expect(
+        page.getByRole("button", { name: "Scal konta" }).filter({ visible: true }),
+      ).toBeVisible();
+      await expect(page).toHaveScreenshot(`account-merge-${name}.png`, { fullPage: true });
     });
 
     test("the people", async ({ page }) => {

@@ -95,6 +95,7 @@ export const historyEntryKind = pgEnum("history_entry_kind", [
   "transaction_scope_changed",
   "transaction_comment_changed",
   "transaction_account_changed",
+  "account_merged",
 ]);
 
 /** Who or what made the decision a history entry records. */

@@ -35,16 +35,27 @@ type ChangeContext = {
 /** A subject whose name the query resolves. */
 type NamedSubjectItem = Extract<HistorySubjectItem, { name: string | null }>;
 
+/** Whether `item` is the record `id` of the entry, or the record it was merged into. */
+function isRecord(item: HistorySubjectItem, id: string): boolean {
+  if (item.id === id) {
+    return true;
+  }
+  const mergedIds: readonly string[] =
+    item.kind === "account" ? (item.mergedIds ?? []) : [];
+  return mergedIds.includes(id);
+}
+
 /**
  * The name a record of the entry has now, found by its kind and ID among the
- * subjects; a record that is gone, or not among them, was deleted.
+ * subjects; a record merged into another has the name of that other one. A
+ * record that is gone, or not among them, was deleted.
  */
 function subjectName(
   context: ChangeContext,
   kind: NamedSubjectItem["kind"],
   id: string,
 ): string {
-  const subject = context.subjects.find((item) => item.kind === kind && item.id === id);
+  const subject = context.subjects.find((item) => item.kind === kind && isRecord(item, id));
   const name = subject !== undefined && "name" in subject ? subject.name : null;
   return name ?? historyMissingSubjectNames[kind];
 }
@@ -376,6 +387,19 @@ const entryChangeRenderers: {
       Konto: {subjectName(context, "account", details.fromAccountId)} →{" "}
       {subjectName(context, "account", details.toAccountId)}
     </span>
+  ),
+  // The source is gone, so its entry keeps the name it had; the target by the
+  // name it has now.
+  account_merged: (details, context) => (
+    <Lines
+      lines={[
+        `Konto: ${details.removedName} → ${subjectName(context, "account", details.targetId)}`,
+        `Przeniesione transakcje: ${details.transactions}`,
+        ...(details.legacyMapRows > 0
+          ? [`Konta ze starej wersji: ${details.legacyMapRows}`]
+          : []),
+      ]}
+    />
   ),
 };
 

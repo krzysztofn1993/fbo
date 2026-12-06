@@ -159,6 +159,21 @@ export const TransactionAccountChangedDetailsSchema = z.strictObject({
   toAccountId: AccountIdSchema,
 });
 
+/**
+ * An account merged into another of the same currency: the account that went
+ * away and the one that took its rows, a snapshot of the name of the one that
+ * went away (the record is gone), and the number of rows moved over: its
+ * transactions and the old accounts of the previous version it was made from.
+ * One entry for the whole merge, none for each transaction moved.
+ */
+export const AccountMergedDetailsSchema = z.strictObject({
+  sourceId: AccountIdSchema,
+  targetId: AccountIdSchema,
+  removedName: z.string(),
+  transactions: z.int().nonnegative(),
+  legacyMapRows: z.int().nonnegative(),
+});
+
 /** The details schema of every kind; a kind without one does not compile. */
 export const historyDetailsSchemas = {
   classification_assigned: ClassificationChangeDetailsSchema,
@@ -179,6 +194,7 @@ export const historyDetailsSchemas = {
   transaction_scope_changed: TransactionScopeChangedDetailsSchema,
   transaction_comment_changed: TransactionCommentChangedDetailsSchema,
   transaction_account_changed: TransactionAccountChangedDetailsSchema,
+  account_merged: AccountMergedDetailsSchema,
 } satisfies Record<HistoryEntryKind, z.ZodType>;
 
 /** The details of an entry of kind `K`, as code works with them. */

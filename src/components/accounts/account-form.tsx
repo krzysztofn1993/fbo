@@ -1,13 +1,14 @@
 "use client";
 
 // The forms of an account: adding one on its own page, and on the edit page
-// changing its fields and deleting it when nothing points at it. The edit form
+// changing its fields, the way to merge it into another account and deleting
+// it when nothing points at it. The edit form
 // says how many transactions a change of the scope or the person reaches, and
 // locks the currency of an account with transactions. Each form has a view
 // that takes its state as props, so the kitchen sink shows the states with
 // made-up data and a form that never submits.
 
-import { CircleAlert, Loader2, Plus, Save, Trash2 } from "lucide-react";
+import { CircleAlert, Loader2, Merge, Plus, Save, Trash2 } from "lucide-react";
 import Link from "next/link";
 import {
   type ChangeEvent,
@@ -18,6 +19,7 @@ import {
   useState,
 } from "react";
 
+import { accountMergeHref } from "@/components/accounts/account-merge";
 import { FieldError } from "@/components/transactions/split-editor";
 import { Alert, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -532,6 +534,17 @@ function EditAccountFormsView({
           disabled={busy}
           submit={edit.submit}
         />
+      </FormCard>
+      <FormCard
+        title="Scal z innym kontem"
+        description="Transakcje tego konta przejdą na inne konto w tej samej walucie, a to konto zniknie. Przed scaleniem zobaczysz jego skutki."
+      >
+        <Button asChild variant="outline" className="w-full sm:w-fit">
+          <Link href={accountMergeHref(account.id)}>
+            <Merge aria-hidden="true" data-icon="inline-start" />
+            Scal z…
+          </Link>
+        </Button>
       </FormCard>
       <DeleteAccountCard
         account={account}

@@ -116,6 +116,9 @@ export const historyEntryKindNames: Record<EnumValue<typeof historyEntryKind>, s
   legacy_data_migrated: "Przeniesiono dane ze starej wersji",
   approval_withdrawn: "Cofnięto zatwierdzenie",
   split_saved: "Zapisano podział",
+  person_created: "Dodano osobę",
+  person_renamed: "Zmieniono nazwę osoby",
+  person_deleted: "Usunięto osobę",
 };
 
 /** What the history shows as the operation of an entry this version cannot read. */
@@ -147,12 +150,14 @@ export const wholeHistoryAreaName = "Wszystkie w tym obszarze";
 export const historySubjectKindNames: Record<EnumValue<typeof historySubjectKind>, string> = {
   account: "Konto",
   category: "Kategoria",
+  person: "Osoba",
 };
 
 /** What the history shows for a record an entry is about that was deleted since. */
 export const historyMissingSubjectNames: Record<EnumValue<typeof historySubjectKind>, string> = {
   account: "Usunięte konto",
   category: "Usunięta kategoria",
+  person: "Usunięta osoba",
 };
 
 /** The link from an entry to every entry of its batch, followed by their number. */
@@ -200,4 +205,22 @@ export function historyEntryCountName(count: number): string {
     few: "wpisy",
   };
   return `${count} ${forms[polishPlural.select(count)] ?? "wpisów"}`;
+}
+
+/** The number of accounts of a person: "Bez kont", "1 konto", "2 konta", "5 kont", "22 konta". */
+export function accountCountName(count: number): string {
+  if (count === 0) {
+    return "Bez kont";
+  }
+  const forms: Partial<Record<Intl.LDMLPluralRule, string>> = {
+    one: "konto",
+    few: "konta",
+  };
+  return `${count} ${forms[polishPlural.select(count)] ?? "kont"}`;
+}
+
+/** Why a person cannot be deleted: "Osoba jest przypisana do 1 konta…", "…do 2 kont…". */
+export function personInUseText(accountCount: number): string {
+  const accounts = accountCount === 1 ? "1 konta" : `${accountCount} kont`;
+  return `Osoba jest przypisana do ${accounts}, więc nie można jej usunąć. Usunąć można osobę bez kont.`;
 }

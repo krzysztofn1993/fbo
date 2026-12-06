@@ -3,8 +3,9 @@ import pg from "pg";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 
 import { listAccounts, listCategoryTree } from "@/lib/catalog/queries";
-import { accounts, categories } from "@/lib/db/schema";
+import { categories } from "@/lib/db/schema";
 import { testDatabaseUrl, truncateTables } from "@/lib/db/test-database";
+import { insertAccount, insertPerson } from "@/lib/db/test-rows";
 import type { CategoryId } from "@/lib/ids";
 
 const pool = new pg.Pool({ connectionString: testDatabaseUrl(), max: 2 });
@@ -27,9 +28,14 @@ async function insertCategory(values: NewCategory): Promise<CategoryId> {
 
 describe("listAccounts", () => {
   it("returns the display fields with enum values untranslated", async () => {
-    await db
-      .insert(accounts)
-      .values({ name: "bank 1", type: "bank", currency: "EUR", reportingScope: "business" });
+    const personId = await insertPerson(db, "osoba A");
+    await insertAccount(db, {
+      name: "bank 1",
+      type: "bank",
+      currency: "EUR",
+      reportingScope: "business",
+      personId,
+    });
 
     const [account] = await listAccounts(db);
     expect(account).toEqual({
@@ -38,20 +44,17 @@ describe("listAccounts", () => {
       type: "bank",
       currency: "EUR",
       reportingScope: "business",
+      personId,
+      personName: "osoba A",
     });
   });
 
   it("sorts by name in Polish alphabetical order", async () => {
     // Code point order would put "Ćwiczebne" after "Dom", and a collation
     // without Polish rules would put it before "Cyfrowe".
-    await db.insert(accounts).values(
-      ["Dom", "Ćwiczebne konto", "bank 2", "Cyfrowe konto", "Bank 1"].map((name) => ({
-        name,
-        type: "bank" as const,
-        currency: "PLN",
-        reportingScope: "personal" as const,
-      })),
-    );
+    for (const name of ["Dom", "Ćwiczebne konto", "bank 2", "Cyfrowe konto", "Bank 1"]) {
+      await insertAccount(db, { name });
+    }
 
     const names = (await listAccounts(db)).map((account) => account.name);
     expect(names).toEqual(["Bank 1", "bank 2", "Cyfrowe konto", "Ćwiczebne konto", "Dom"]);

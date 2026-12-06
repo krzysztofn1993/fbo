@@ -1,5 +1,5 @@
 // The accounts: a table on wide screens and labelled cards on a phone, each
-// with its type, currency and reporting scope. Takes the data as props and
+// with its person, type, currency and reporting scope. Takes the data as props and
 // reads nothing, so the kitchen sink can show it with made-up rows.
 
 import { BriefcaseBusiness, EyeOff, type LucideIcon, User, WalletCards } from "lucide-react";
@@ -59,6 +59,7 @@ function AccountTable({ accounts }: { accounts: readonly AccountListItem[] }) {
       <TableHeader>
         <TableRow className="hover:bg-transparent">
           <TableHead scope="col">Nazwa</TableHead>
+          <TableHead scope="col">Osoba</TableHead>
           <TableHead scope="col">Typ</TableHead>
           <TableHead scope="col">Waluta</TableHead>
           <TableHead scope="col">Zakres</TableHead>
@@ -70,6 +71,8 @@ function AccountTable({ accounts }: { accounts: readonly AccountListItem[] }) {
             <TableCell className="min-w-48">
               <AccountName name={account.name} />
             </TableCell>
+            {/* Wraps between words only, so the column keeps its longest word whole. */}
+            <TableCell className="wrap-break-word">{account.personName}</TableCell>
             <TableCell className="text-muted-foreground">
               {accountTypeNames[account.type]}
             </TableCell>
@@ -91,6 +94,8 @@ function AccountCards({ accounts }: { accounts: readonly AccountListItem[] }) {
         <li key={account.id} className="flex flex-col gap-3 px-4 py-4">
           <AccountName name={account.name} />
           <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-sm">
+            <dt className="text-muted-foreground">Osoba</dt>
+            <dd className="fbo-label">{account.personName}</dd>
             <dt className="text-muted-foreground">Typ</dt>
             <dd>{accountTypeNames[account.type]}</dd>
             <dt className="text-muted-foreground">Waluta</dt>
@@ -125,6 +130,8 @@ function AccountCardSkeleton() {
       </div>
       <div className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5">
         <Skeleton className="h-5 w-16" />
+        <Skeleton className="h-5 w-24" />
+        <Skeleton className="h-5 w-16" />
         <Skeleton className="h-5 w-28" />
         <Skeleton className="h-5 w-16" />
         <Skeleton className="h-5 w-10" />
@@ -146,6 +153,7 @@ export function AccountListSkeleton() {
         {Array.from({ length: 4 }, (_, index) => (
           <div key={index} className="flex items-center gap-4 px-4 py-3">
             <Skeleton className="h-5 flex-1" />
+            <Skeleton className="h-5 w-24" />
             <Skeleton className="h-5 w-32" />
             <Skeleton className="h-5 w-12" />
             <Skeleton className="h-5 w-20" />

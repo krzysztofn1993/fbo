@@ -3,13 +3,13 @@ import pg from "pg";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 
 import {
-  accounts,
   categories,
   possibleDuplicates,
   transactionParts,
   transactions,
 } from "@/lib/db/schema";
 import { testDatabaseUrl, truncateTables } from "@/lib/db/test-database";
+import { insertAccount } from "@/lib/db/test-rows";
 import type { AccountId, CategoryId, TransactionId } from "@/lib/ids";
 import { type Month, monthLastDay } from "@/lib/reporting/month";
 import {
@@ -37,18 +37,10 @@ afterAll(async () => {
   await pool.end();
 });
 
-type Account = typeof accounts.$inferInsert;
 type Category = typeof categories.$inferSelect;
 type NewTransaction = Omit<typeof transactions.$inferInsert, "accountId" | "amountMinor">;
 type NewPart = Omit<typeof transactionParts.$inferInsert, "transactionId">;
 
-async function insertAccount(values: Partial<Account> = {}): Promise<AccountId> {
-  const [row] = await db
-    .insert(accounts)
-    .values({ name: "bank 1", type: "bank", currency: "PLN", reportingScope: "personal", ...values })
-    .returning({ id: accounts.id });
-  return row.id;
-}
 
 /** A category with a unique name and position, under `parentId` when given. */
 async function insertCategory(kind: Category["kind"], parentId?: CategoryId): Promise<CategoryId> {
@@ -126,7 +118,7 @@ function expected(
 
 describe("monthTotals", () => {
   it("adds only approved transactions and only counts the others", async () => {
-    const account = await insertAccount();
+    const account = await insertAccount(db);
     const expense = await insertCategory("expense");
     await insertApproved(account, expense, -1000n);
     // One of two parts not approved.
@@ -156,7 +148,7 @@ describe("monthTotals", () => {
   });
 
   it("lowers expense by a refund, below zero when the refunds outweigh", async () => {
-    const account = await insertAccount();
+    const account = await insertAccount(db);
     const expense = await insertCategory("expense");
     await insertApproved(account, expense, -1000n);
     await insertApproved(account, expense, 300n);
@@ -180,7 +172,7 @@ describe("monthTotals", () => {
   });
 
   it("adds no amount for a transfer but counts the transaction", async () => {
-    const account = await insertAccount();
+    const account = await insertAccount(db);
     const transfer = await insertCategory("transfer");
     const expense = await insertCategory("expense");
     await insertApproved(account, transfer, -2000n);
@@ -200,7 +192,7 @@ describe("monthTotals", () => {
   });
 
   it("puts a mixed part into income or expense by its sign, with its class in the subsets", async () => {
-    const account = await insertAccount();
+    const account = await insertAccount(db);
     const mixed = await insertCategory("mixed");
     await insertApproved(account, mixed, 800n);
     await insertApproved(account, mixed, -300n, {}, { reportingClass: "business_tax" });
@@ -223,7 +215,7 @@ describe("monthTotals", () => {
   });
 
   it("takes business tax and savings out of expense, and keeps business expense in it", async () => {
-    const account = await insertAccount();
+    const account = await insertAccount(db);
     const expense = await insertCategory("expense");
     await insertApproved(account, expense, -1000n, {}, { reportingClass: "business_tax" });
     await insertApproved(account, expense, -600n, {}, { reportingClass: "savings_investment" });
@@ -249,7 +241,7 @@ describe("monthTotals", () => {
   });
 
   it("ignores the class of a part counted as income", async () => {
-    const account = await insertAccount();
+    const account = await insertAccount(db);
     const income = await insertCategory("income");
     const mixed = await insertCategory("mixed");
     await insertApproved(account, income, 5000n, {}, { reportingClass: "business_tax" });
@@ -261,7 +253,7 @@ describe("monthTotals", () => {
   });
 
   it("goes by the kind of the part's own category, not of its root", async () => {
-    const account = await insertAccount();
+    const account = await insertAccount(db);
     const incomeRoot = await insertCategory("income");
     const expenseChild = await insertCategory("expense", incomeRoot);
     const expenseRoot = await insertCategory("expense");
@@ -283,9 +275,9 @@ describe("monthTotals", () => {
   });
 
   it("places a transaction by its scope override, and leaves excluded ones out of every view", async () => {
-    const personal = await insertAccount({ name: "bank 1", reportingScope: "personal" });
-    const business = await insertAccount({ name: "bank 2", reportingScope: "business" });
-    const excluded = await insertAccount({ name: "bank 3", reportingScope: "excluded" });
+    const personal = await insertAccount(db, { name: "bank 1", reportingScope: "personal" });
+    const business = await insertAccount(db, { name: "bank 2", reportingScope: "business" });
+    const excluded = await insertAccount(db, { name: "bank 3", reportingScope: "excluded" });
     const expense = await insertCategory("expense");
     await insertApproved(personal, expense, -100n);
     await insertApproved(personal, expense, -200n, { reportingScopeOverride: "business" });
@@ -304,8 +296,8 @@ describe("monthTotals", () => {
   });
 
   it("keeps currencies apart", async () => {
-    const pln = await insertAccount({ name: "bank 1", currency: "PLN" });
-    const eur = await insertAccount({ name: "bank 2", currency: "EUR" });
+    const pln = await insertAccount(db, { name: "bank 1", currency: "PLN" });
+    const eur = await insertAccount(db, { name: "bank 2", currency: "EUR" });
     const expense = await insertCategory("expense");
     await insertApproved(pln, expense, -100n);
     await insertApproved(eur, expense, -250n);
@@ -319,7 +311,7 @@ describe("monthTotals", () => {
   });
 
   it("places a transaction by its booking date, whatever its operation date", async () => {
-    const account = await insertAccount();
+    const account = await insertAccount(db);
     const expense = await insertCategory("expense");
     await insertApproved(account, expense, -100n, {
       bookingDate: "2026-03-31",
@@ -347,7 +339,7 @@ describe("monthTotals", () => {
   });
 
   it("rounds the approved share down", async () => {
-    const account = await insertAccount();
+    const account = await insertAccount(db);
     const expense = await insertCategory("expense");
     await insertApproved(account, expense, -100n);
     await insertApproved(account, expense, -100n);
@@ -362,7 +354,7 @@ describe("monthTotals", () => {
   });
 
   it("gives no row for a selection without transactions", async () => {
-    const account = await insertAccount();
+    const account = await insertAccount(db);
     const expense = await insertCategory("expense");
     await insertApproved(account, expense, -100n);
 
@@ -396,7 +388,7 @@ describe("monthTotals", () => {
   });
 
   it("sums exactly beyond the safe integer range and beyond a single bigint", async () => {
-    const account = await insertAccount();
+    const account = await insertAccount(db);
     const income = await insertCategory("income");
     const expense = await insertCategory("expense");
     // 2^53 + 1 cannot be held by a number; two times 6e18 + 1 overflow a bigint column.
@@ -415,14 +407,14 @@ describe("monthTotals", () => {
   });
 
   it("orders rows by view, then month, then currency", async () => {
-    const personalPln = await insertAccount({ name: "bank 1", currency: "PLN" });
-    const personalEur = await insertAccount({ name: "bank 2", currency: "EUR" });
-    const businessPln = await insertAccount({
+    const personalPln = await insertAccount(db, { name: "bank 1", currency: "PLN" });
+    const personalEur = await insertAccount(db, { name: "bank 2", currency: "EUR" });
+    const businessPln = await insertAccount(db, {
       name: "bank 3",
       currency: "PLN",
       reportingScope: "business",
     });
-    const businessEur = await insertAccount({
+    const businessEur = await insertAccount(db, {
       name: "bank 4",
       currency: "EUR",
       reportingScope: "business",
@@ -468,7 +460,7 @@ describe("countTransactionsWithPossibleDuplicate", () => {
   }
 
   it("counts both transactions of a pair within the month", async () => {
-    const account = await insertAccount();
+    const account = await insertAccount(db);
     await insertPair(
       await insertTransaction(account, -500n, [], { bookingDate: "2026-03-02" }),
       await insertTransaction(account, -500n, [], { bookingDate: "2026-03-03" }),
@@ -481,7 +473,7 @@ describe("countTransactionsWithPossibleDuplicate", () => {
   });
 
   it("counts a pair across a month boundary once in each month", async () => {
-    const account = await insertAccount();
+    const account = await insertAccount(db);
     const first = await insertTransaction(account, -500n, [], { bookingDate: "2026-03-31" });
     const second = await insertTransaction(account, -500n, [], { bookingDate: "2026-04-01" });
     await insertPair(first, second);
@@ -495,7 +487,7 @@ describe("countTransactionsWithPossibleDuplicate", () => {
   });
 
   it("counts a transaction in two pairs once", async () => {
-    const account = await insertAccount();
+    const account = await insertAccount(db);
     const shared = await insertTransaction(account, -500n);
     const before = await insertTransaction(account, -500n, [], { bookingDate: "2026-02-27" });
     const after = await insertTransaction(account, -500n, [], { bookingDate: "2026-04-02" });
@@ -508,10 +500,10 @@ describe("countTransactionsWithPossibleDuplicate", () => {
   });
 
   it("places each transaction in its own view and currency, as the list does", async () => {
-    const personal = await insertAccount({ name: "bank 1", reportingScope: "personal" });
-    const business = await insertAccount({ name: "bank 2", reportingScope: "business" });
-    const excluded = await insertAccount({ name: "bank 3", reportingScope: "excluded" });
-    const personalEur = await insertAccount({ name: "bank 4", currency: "EUR" });
+    const personal = await insertAccount(db, { name: "bank 1", reportingScope: "personal" });
+    const business = await insertAccount(db, { name: "bank 2", reportingScope: "business" });
+    const excluded = await insertAccount(db, { name: "bank 3", reportingScope: "excluded" });
+    const personalEur = await insertAccount(db, { name: "bank 4", currency: "EUR" });
     // Across views: the second one moved to business by its override.
     await insertPair(
       await insertTransaction(personal, -700n),
@@ -545,10 +537,10 @@ describe("listReportingCurrencies", () => {
   it("lists the currency of every account once, alphabetically, excluded accounts too", async () => {
     expect(await listReportingCurrencies(db)).toEqual([]);
 
-    await insertAccount({ name: "bank 1", currency: "PLN" });
-    await insertAccount({ name: "bank 2", currency: "USD", reportingScope: "excluded" });
-    await insertAccount({ name: "bank 3", currency: "EUR", reportingScope: "business" });
-    await insertAccount({ name: "bank 4", currency: "PLN", reportingScope: "business" });
+    await insertAccount(db, { name: "bank 1", currency: "PLN" });
+    await insertAccount(db, { name: "bank 2", currency: "USD", reportingScope: "excluded" });
+    await insertAccount(db, { name: "bank 3", currency: "EUR", reportingScope: "business" });
+    await insertAccount(db, { name: "bank 4", currency: "PLN", reportingScope: "business" });
 
     expect(await listReportingCurrencies(db)).toEqual(["EUR", "PLN", "USD"]);
   });

@@ -12,11 +12,13 @@ import {
   legacyClassificationResults,
   legacyTransactionMap,
   legacyTransactionSources,
+  persons,
   possibleDuplicates,
   transactionParts,
   transactions,
 } from "@/lib/db/schema";
 import { testDatabaseUrl, truncateTables } from "@/lib/db/test-database";
+import { insertAccount, insertPerson, type TestAccountFields } from "@/lib/db/test-rows";
 import {
   LegacyAccountIdSchema,
   LegacyCategoryIdSchema,
@@ -69,14 +71,11 @@ const UNIQUE_VIOLATION = "23505";
 // Raised by ON DELETE RESTRICT; NO ACTION would raise 23503 instead.
 const RESTRICT_VIOLATION = "23001";
 
-function account(overrides: Partial<typeof accounts.$inferInsert> = {}) {
-  return {
-    name: "bank 1",
-    type: "bank",
-    currency: "PLN",
-    reportingScope: "personal",
-    ...overrides,
-  } satisfies typeof accounts.$inferInsert;
+/** Inserts an account (see `insertAccount`) and gives the whole row. */
+async function insertAccountRow(fields: TestAccountFields = {}) {
+  const id = await insertAccount(db, fields);
+  const [row] = await db.select().from(accounts).where(eq(accounts.id, id));
+  return row;
 }
 
 async function insertRoot(
@@ -93,8 +92,8 @@ async function insertRoot(
 
 describe("accounts", () => {
   it("gets a UUIDv7 ID and timestamps from the database", async () => {
-    const [first] = await db.insert(accounts).values(account()).returning();
-    const [second] = await db.insert(accounts).values(account({ name: "bank 2" })).returning();
+    const first = await insertAccountRow();
+    const second = await insertAccountRow({ name: "bank 2" });
 
     expect(first.id).toMatch(UUID_V7);
     expect(second.id).toMatch(UUID_V7);
@@ -104,14 +103,35 @@ describe("accounts", () => {
   });
 
   it("accepts a three-letter currency code in capitals only", async () => {
-    await db.insert(accounts).values(account({ currency: "EUR" }));
+    await insertAccount(db, { currency: "EUR" });
 
     for (const currency of ["pln", "PLNX", "PL", "PL1"]) {
-      expect(await violation(db.insert(accounts).values(account({ currency })))).toEqual({
+      expect(await violation(insertAccount(db, { currency }))).toEqual({
         code: CHECK_VIOLATION,
         constraint: "accounts_currency_check",
       });
     }
+  });
+});
+
+describe("persons", () => {
+  it("does not delete a person an account has", async () => {
+    const personId = await insertPerson(db, "osoba A");
+    await insertAccount(db, { personId });
+
+    expect(await violation(db.delete(persons).where(eq(persons.id, personId)))).toEqual({
+      code: RESTRICT_VIOLATION,
+      constraint: "accounts_person_id_persons_id_fk",
+    });
+  });
+
+  it("rejects a name another person has in another case", async () => {
+    await insertPerson(db, "osoba A");
+
+    expect(await violation(insertPerson(db, "OSOBA A"))).toEqual({
+      code: UNIQUE_VIOLATION,
+      constraint: "persons_lower_name_key",
+    });
   });
 });
 
@@ -217,8 +237,8 @@ describe("categories", () => {
 
 describe("legacy maps", () => {
   it("rejects the same old account ID twice", async () => {
-    const [first] = await db.insert(accounts).values(account()).returning();
-    const [second] = await db.insert(accounts).values(account({ name: "bank 2" })).returning();
+    const first = await insertAccountRow();
+    const second = await insertAccountRow({ name: "bank 2" });
     await db.insert(legacyAccountMap).values({ legacyId: LEGACY_ACCOUNT_ID_1, accountId: first.id });
 
     expect(
@@ -229,7 +249,7 @@ describe("legacy maps", () => {
   });
 
   it("lets several old accounts point at one merged account", async () => {
-    const [merged] = await db.insert(accounts).values(account()).returning();
+    const merged = await insertAccountRow();
     await db.insert(legacyAccountMap).values([
       { legacyId: LEGACY_ACCOUNT_ID_1, accountId: merged.id },
       { legacyId: LEGACY_ACCOUNT_ID_2, accountId: merged.id },
@@ -270,7 +290,7 @@ describe("legacy maps", () => {
   });
 
   it("does not delete an account or a category that a map row points at", async () => {
-    const [mapped] = await db.insert(accounts).values(account()).returning();
+    const mapped = await insertAccountRow();
     const category = await insertRoot("Kategoria A", 0);
     await db.insert(legacyAccountMap).values({ legacyId: LEGACY_ACCOUNT_ID_1, accountId: mapped.id });
     await db.insert(legacyCategoryMap).values({ legacyId: LEGACY_CATEGORY_ID_1, categoryId: category.id });
@@ -287,12 +307,10 @@ describe("legacy maps", () => {
 });
 
 async function insertTransaction(overrides: Partial<typeof transactions.$inferInsert> = {}) {
-  const [owner] = overrides.accountId
-    ? [{ id: overrides.accountId }]
-    : await db.insert(accounts).values(account()).returning();
+  const accountId = overrides.accountId ?? (await insertAccount(db));
   const [row] = await db
     .insert(transactions)
-    .values({ accountId: owner.id, bookingDate: "2025-01-15", amountMinor: -1250n, ...overrides })
+    .values({ accountId, bookingDate: "2025-01-15", amountMinor: -1250n, ...overrides })
     .returning();
   return row;
 }

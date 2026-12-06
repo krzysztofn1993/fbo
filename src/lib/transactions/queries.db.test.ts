@@ -4,7 +4,6 @@ import pg from "pg";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 
 import {
-  accounts,
   categories,
   legacyTransactionSources,
   possibleDuplicates,
@@ -12,6 +11,7 @@ import {
   transactions,
 } from "@/lib/db/schema";
 import { testDatabaseUrl, truncateTables } from "@/lib/db/test-database";
+import { insertAccount } from "@/lib/db/test-rows";
 import { type AccountId, type CategoryId, type TransactionId, TransactionIdSchema } from "@/lib/ids";
 import { CLASSIFICATION_STATE_CASES } from "@/lib/transactions/classification-state-cases";
 import { transactionVersion } from "@/lib/transactions/approval-sql";
@@ -42,15 +42,6 @@ type NewPart = Omit<typeof transactionParts.$inferInsert, "transactionId" | "cat
   categoryId?: CategoryId;
 };
 
-async function insertAccount(
-  values: Partial<typeof accounts.$inferInsert> = {},
-): Promise<AccountId> {
-  const [row] = await db
-    .insert(accounts)
-    .values({ name: "bank 1", type: "bank", currency: "PLN", reportingScope: "personal", ...values })
-    .returning({ id: accounts.id });
-  return row.id;
-}
 
 async function insertCategory(values: typeof categories.$inferInsert): Promise<CategoryId> {
   const [row] = await db.insert(categories).values(values).returning({ id: categories.id });
@@ -93,7 +84,7 @@ async function insertMany(
 
 describe("listTransactions", () => {
   it("orders by booking date, newest first, and by ID within a date", async () => {
-    const account = await insertAccount();
+    const account = await insertAccount(db);
     const category = await insertCategory({ name: "Kategoria A", kind: "expense", position: 0 });
     const older = await insertTransaction(account, category, {
       bookingDate: "2026-03-01",
@@ -123,7 +114,7 @@ describe("listTransactions", () => {
   });
 
   it("returns the display fields with the account name and currency", async () => {
-    const account = await insertAccount({ name: "konto 1", currency: "EUR" });
+    const account = await insertAccount(db, { name: "konto 1", currency: "EUR" });
     const root = await insertCategory({ name: "Kategoria A", kind: "expense", position: 0 });
     const child = await insertCategory({
       parentId: root,
@@ -161,7 +152,7 @@ describe("listTransactions", () => {
   });
 
   it("fits exactly one page size on one page", async () => {
-    const account = await insertAccount();
+    const account = await insertAccount(db);
     const category = await insertCategory({ name: "Kategoria A", kind: "expense", position: 0 });
     await insertMany(account, category, TRANSACTIONS_PAGE_SIZE);
 
@@ -171,7 +162,7 @@ describe("listTransactions", () => {
   });
 
   it("puts the transaction after a full page on the second page", async () => {
-    const account = await insertAccount();
+    const account = await insertAccount(db);
     const category = await insertCategory({ name: "Kategoria A", kind: "expense", position: 0 });
     const ids = await insertMany(account, category, TRANSACTIONS_PAGE_SIZE + 1);
 
@@ -185,7 +176,7 @@ describe("listTransactions", () => {
   });
 
   it("gives the nearest page for a page outside the range", async () => {
-    const account = await insertAccount();
+    const account = await insertAccount(db);
     const category = await insertCategory({ name: "Kategoria A", kind: "expense", position: 0 });
     const ids = await insertMany(account, category, TRANSACTIONS_PAGE_SIZE + 1);
 
@@ -206,7 +197,7 @@ describe("listTransactions", () => {
   });
 
   it("derives each classification state from the parts", async () => {
-    const account = await insertAccount();
+    const account = await insertAccount(db);
     const category = await insertCategory({ name: "Kategoria A", kind: "expense", position: 0 });
     const unclassified = await insertTransaction(account, category, {
       bookingDate: "2026-05-04",
@@ -244,7 +235,7 @@ describe("listTransactions", () => {
   });
 
   it("marks both transactions of a possible duplicate pair", async () => {
-    const account = await insertAccount();
+    const account = await insertAccount(db);
     const category = await insertCategory({ name: "Kategoria A", kind: "expense", position: 0 });
     const first = await insertTransaction(account, category, {
       bookingDate: "2026-06-03",
@@ -300,7 +291,7 @@ describe("listTransactions with filters", () => {
   }
 
   it("keeps booking dates from and to, both inclusive", async () => {
-    const account = await insertAccount();
+    const account = await insertAccount(db);
     const category = await insertRoot();
     const dates = ["2026-02-28", "2026-03-01", "2026-03-15", "2026-03-31", "2026-04-01"];
     const ids: Record<string, TransactionId> = {};
@@ -320,8 +311,8 @@ describe("listTransactions with filters", () => {
   });
 
   it("keeps the transactions of one account", async () => {
-    const first = await insertAccount({ name: "konto 1" });
-    const second = await insertAccount({ name: "konto 2" });
+    const first = await insertAccount(db, { name: "konto 1" });
+    const second = await insertAccount(db, { name: "konto 2" });
     const category = await insertRoot();
     const onFirst = await insertOn(first, category, "2026-03-02");
     const onSecond = await insertOn(second, category, "2026-03-01");
@@ -331,7 +322,7 @@ describe("listTransactions with filters", () => {
   });
 
   it("matches a root category through its subcategories, and a subcategory alone", async () => {
-    const account = await insertAccount();
+    const account = await insertAccount(db);
     const root = await insertRoot();
     const child = await insertCategory({
       parentId: root,
@@ -358,7 +349,7 @@ describe("listTransactions with filters", () => {
   });
 
   it("matches a split transaction through any one of its parts, once", async () => {
-    const account = await insertAccount();
+    const account = await insertAccount(db);
     const first = await insertRoot();
     const second = await insertRoot("Kategoria B", 1);
     const split = await insertOn(account, first, "2026-03-01", { amountMinor: -300n }, [
@@ -374,7 +365,7 @@ describe("listTransactions with filters", () => {
   });
 
   it("keeps a transaction with a part of the class, never one without parts", async () => {
-    const account = await insertAccount();
+    const account = await insertAccount(db);
     const category = await insertRoot();
     const savings = await insertOn(account, category, "2026-03-03", {}, [
       { amountMinor: -1n, reportingClass: "savings_investment" },
@@ -388,7 +379,7 @@ describe("listTransactions with filters", () => {
   });
 
   it("tells income from expense by the sign; a zero amount shows only without it", async () => {
-    const account = await insertAccount();
+    const account = await insertAccount(db);
     const category = await insertRoot();
     const income = await insertOn(account, category, "2026-03-03", { amountMinor: 500n });
     const zero = await insertOn(account, category, "2026-03-02", { amountMinor: 0n });
@@ -400,7 +391,7 @@ describe("listTransactions with filters", () => {
   });
 
   it("finds the description regardless of case and diacritics", async () => {
-    const account = await insertAccount();
+    const account = await insertAccount(db);
     const category = await insertRoot();
     const shop = await insertOn(account, category, "2026-03-03", {
       description: "Sklep Żabka 12",
@@ -418,7 +409,7 @@ describe("listTransactions with filters", () => {
   });
 
   it("searches for %, _ and the backslash literally, also in fullwidth form", async () => {
-    const account = await insertAccount();
+    const account = await insertAccount(db);
     const category = await insertRoot();
     const percent = await insertOn(account, category, "2026-03-04", {
       description: "rabat 50% opis",
@@ -443,8 +434,8 @@ describe("listTransactions with filters", () => {
   });
 
   it("keeps the transactions of the account currency", async () => {
-    const pln = await insertAccount({ name: "konto 1", currency: "PLN" });
-    const eur = await insertAccount({ name: "konto 2", currency: "EUR" });
+    const pln = await insertAccount(db, { name: "konto 1", currency: "PLN" });
+    const eur = await insertAccount(db, { name: "konto 2", currency: "EUR" });
     const category = await insertRoot();
     const inPln = await insertOn(pln, category, "2026-03-02");
     const inEur = await insertOn(eur, category, "2026-03-01");
@@ -455,9 +446,9 @@ describe("listTransactions with filters", () => {
   });
 
   it("places a transaction in a view by its override, else by its account", async () => {
-    const personal = await insertAccount({ name: "konto 1", reportingScope: "personal" });
-    const business = await insertAccount({ name: "konto 2", reportingScope: "business" });
-    const excluded = await insertAccount({ name: "konto 3", reportingScope: "excluded" });
+    const personal = await insertAccount(db, { name: "konto 1", reportingScope: "personal" });
+    const business = await insertAccount(db, { name: "konto 2", reportingScope: "business" });
+    const excluded = await insertAccount(db, { name: "konto 3", reportingScope: "excluded" });
     const category = await insertRoot();
     const onPersonal = await insertOn(personal, category, "2026-03-05");
     const onBusiness = await insertOn(business, category, "2026-03-04");
@@ -482,7 +473,7 @@ describe("listTransactions with filters", () => {
   });
 
   it("keeps the transactions in a possible duplicate pair, on either side", async () => {
-    const account = await insertAccount();
+    const account = await insertAccount(db);
     const category = await insertRoot();
     const first = await insertOn(account, category, "2026-03-03");
     const second = await insertOn(account, category, "2026-03-02");
@@ -495,7 +486,7 @@ describe("listTransactions with filters", () => {
   });
 
   it("shows and filters by the state of the shared state cases", async () => {
-    const account = await insertAccount();
+    const account = await insertAccount(db);
     const category = await insertRoot();
     const expected = new Map<TransactionId, string>();
     for (const [index, stateCase] of CLASSIFICATION_STATE_CASES.entries()) {
@@ -522,8 +513,8 @@ describe("listTransactions with filters", () => {
   });
 
   it("requires every filter given at once", async () => {
-    const pln = await insertAccount({ name: "konto 1", currency: "PLN" });
-    const eur = await insertAccount({ name: "konto 2", currency: "EUR" });
+    const pln = await insertAccount(db, { name: "konto 1", currency: "PLN" });
+    const eur = await insertAccount(db, { name: "konto 2", currency: "EUR" });
     const category = await insertRoot();
     const values = { amountMinor: -200n, description: "opis 1" };
     const open = [{ amountMinor: -200n, approved: false }];
@@ -552,7 +543,7 @@ describe("listTransactions with filters", () => {
   });
 
   it("counts and pages only the matching transactions, clamping the page", async () => {
-    const account = await insertAccount();
+    const account = await insertAccount(db);
     const category = await insertRoot();
     const ids = await insertMany(account, category, TRANSACTIONS_PAGE_SIZE + 2);
     // Every other transaction becomes income and no longer matches.
@@ -574,7 +565,7 @@ describe("listTransactions with filters", () => {
   });
 
   it("spreads many matching transactions over pages", async () => {
-    const account = await insertAccount();
+    const account = await insertAccount(db);
     const category = await insertRoot();
     const ids = await insertMany(account, category, TRANSACTIONS_PAGE_SIZE + 1);
     await insertOn(account, category, "2026-02-01", { amountMinor: 1n });
@@ -585,7 +576,7 @@ describe("listTransactions with filters", () => {
   });
 
   it("shows one empty page when nothing matches", async () => {
-    const account = await insertAccount();
+    const account = await insertAccount(db);
     const category = await insertRoot();
     await insertMany(account, category, 3);
 
@@ -600,7 +591,7 @@ describe("listTransactions with filters", () => {
 
 describe("getTransaction", () => {
   it("returns the fields, the parts by ID with their root category, and the source kind", async () => {
-    const account = await insertAccount({ name: "konto 1", reportingScope: "business" });
+    const account = await insertAccount(db, { name: "konto 1", reportingScope: "business" });
     const labeled = await insertCategory({
       name: "Kategoria A",
       kind: "mixed",
@@ -691,7 +682,7 @@ describe("getTransaction", () => {
   });
 
   it("gives null dates, scope and source kind for a bare transaction without a trace", async () => {
-    const account = await insertAccount();
+    const account = await insertAccount(db);
     const category = await insertCategory({ name: "Kategoria A", kind: "expense", position: 0 });
     const id = await insertTransaction(account, category, {
       bookingDate: "2026-07-03",
@@ -710,7 +701,7 @@ describe("getTransaction", () => {
   });
 
   it("returns the readable trace of a sheet row and of a bank row, and none without one", async () => {
-    const account = await insertAccount();
+    const account = await insertAccount(db);
     const category = await insertCategory({ name: "Kategoria A", kind: "expense", position: 0 });
     const sheet = await insertTransaction(account, category, {
       bookingDate: "2026-07-04",
@@ -788,7 +779,7 @@ describe("getTransaction", () => {
   });
 
   it("returns the other transaction of every pair, from either column", async () => {
-    const account = await insertAccount();
+    const account = await insertAccount(db);
     const category = await insertCategory({ name: "Kategoria A", kind: "expense", position: 0 });
     const bank = await insertTransaction(account, category, {
       bookingDate: "2026-08-03",
@@ -853,7 +844,7 @@ describe("getTransaction", () => {
   });
 
   it("gives the category, its type, kind and selectability of each part for the form", async () => {
-    const account = await insertAccount();
+    const account = await insertAccount(db);
     const rootWithChildren = await insertCategory({
       name: "Kategoria B",
       kind: "expense",
@@ -921,7 +912,7 @@ describe("getTransaction", () => {
   });
 
   it("gives a version that the write accepts once and that moves on after it", async () => {
-    const account = await insertAccount();
+    const account = await insertAccount(db);
     const category = await insertCategory({ name: "Kategoria A", kind: "expense", position: 0 });
     const id = await insertTransaction(account, category, {
       bookingDate: "2026-07-05",
@@ -961,7 +952,7 @@ describe("getTransaction", () => {
   });
 
   it("returns null for an unknown ID", async () => {
-    const account = await insertAccount();
+    const account = await insertAccount(db);
     const category = await insertCategory({ name: "Kategoria A", kind: "expense", position: 0 });
     await insertTransaction(account, category, { bookingDate: "2026-09-01", amountMinor: 1n });
 
@@ -972,7 +963,7 @@ describe("getTransaction", () => {
 
 describe("listTaxLabels", () => {
   it("keys the labels of approved business tax parts by category, once per label", async () => {
-    const account = await insertAccount();
+    const account = await insertAccount(db);
     const first = await insertCategory({
       name: "Kategoria A",
       kind: "expense",

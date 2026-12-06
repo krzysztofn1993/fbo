@@ -15,7 +15,7 @@
 import { z } from "zod";
 
 import type { historySubjectKind } from "../db/schema.ts";
-import { AccountIdSchema, CategoryIdSchema } from "../ids.ts";
+import { AccountIdSchema, CategoryIdSchema, PersonIdSchema } from "../ids.ts";
 import type { HistoryArea } from "./areas.ts";
 import type {
   HistoryDetails,
@@ -32,8 +32,12 @@ export type HistorySubjectKind = (typeof historySubjectKind.enumValues)[number];
 export const HistorySubjectSchema = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("account"), id: AccountIdSchema }),
   z.strictObject({ kind: z.literal("category"), id: CategoryIdSchema }),
+  z.strictObject({ kind: z.literal("person"), id: PersonIdSchema }),
 ]);
 export type HistorySubject = z.output<typeof HistorySubjectSchema>;
+
+/** The subject of kind `K`. */
+type HistorySubjectOf<K extends HistorySubjectKind> = Extract<HistorySubject, { kind: K }>;
 
 /** What the registry knows about entries of kind `K`. */
 export type HistoryKindDefinition<K extends HistoryEntryKind> = {
@@ -47,6 +51,11 @@ function noSubjects(): HistorySubject[] {
   return [];
 }
 
+/** For a kind whose entries are about one person, named by `personId` in the details. */
+function personSubject(details: { personId: HistorySubjectOf<"person">["id"] }): HistorySubject[] {
+  return [{ kind: "person", id: details.personId }];
+}
+
 export const historyKinds: { [K in HistoryEntryKind]: HistoryKindDefinition<K> } = {
   classification_assigned: { area: "classification", subjects: noSubjects },
   classification_changed: { area: "classification", subjects: noSubjects },
@@ -54,6 +63,9 @@ export const historyKinds: { [K in HistoryEntryKind]: HistoryKindDefinition<K> }
   legacy_data_migrated: { area: "migration", subjects: noSubjects },
   approval_withdrawn: { area: "classification", subjects: noSubjects },
   split_saved: { area: "classification", subjects: noSubjects },
+  person_created: { area: "catalog", subjects: personSubject },
+  person_renamed: { area: "catalog", subjects: personSubject },
+  person_deleted: { area: "catalog", subjects: personSubject },
 };
 
 /**

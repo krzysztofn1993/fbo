@@ -10,6 +10,8 @@ import type { ReactNode } from "react";
 
 import { LoginFormPreview } from "@/app/login/login-form";
 import { AccountList, AccountListSkeleton } from "@/components/accounts/account-list";
+import { NoPeople, PeopleList, PeopleListSkeleton } from "@/components/people/people-list";
+import { AddPersonFormPreview, EditPersonFormsPreview } from "@/components/people/person-forms";
 import { Amount } from "@/components/amount";
 import { PageHeader } from "@/components/app-shell/page-header";
 import {
@@ -54,10 +56,20 @@ import {
 } from "@/components/transactions/transaction-list";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import type { AccountListItem, RootCategoryNode } from "@/lib/catalog/queries";
+import {
+  initialPersonActionState,
+  personCreatedState,
+  personErrorState,
+} from "@/lib/catalog/person-action-state";
+import type { AccountListItem, PersonListItem, RootCategoryNode } from "@/lib/catalog/queries";
 import type { HistoryFilters } from "@/lib/history/filters";
 import type { HistoryTransactionLookup } from "@/lib/history/queries";
-import { AccountIdSchema, CategoryIdSchema, TransactionIdSchema } from "@/lib/ids";
+import {
+  AccountIdSchema,
+  CategoryIdSchema,
+  PersonIdSchema,
+  TransactionIdSchema,
+} from "@/lib/ids";
 import { emptyMonthTotals, type MonthTotals } from "@/lib/reporting/month-totals";
 import {
   approvalErrorState,
@@ -76,7 +88,9 @@ import {
   sampleHistoryCategory,
   sampleHistoryCategoryPaths,
   sampleHistoryItems,
+  sampleHistoryPerson,
   sampleHistoryTransaction,
+  samplePersonHistoryItems,
   sampleSubjectHistoryItems,
   sampleTransactionHistoryItems,
 } from "./history-samples";
@@ -191,14 +205,39 @@ const accountId = (n: number) => AccountIdSchema.parse(`01900000-0000-7000-8000-
 
 // Made-up accounts covering every reporting scope, several types, another
 // currency and a name long enough to wrap.
+const personId = (n: number) => PersonIdSchema.parse(`01900000-0000-7000-8000-00000000020${n}`);
+
+// Made-up people: the starter one, two with accounts, one without, and a name
+// long enough to wrap.
+const samplePeople: PersonListItem[] = [
+  { id: personId(1), name: "osoba A", accountCount: 2 },
+  { id: personId(2), name: "osoba B", accountCount: 1 },
+  {
+    id: personId(3),
+    name: "Osoba C z bardzo długą nazwą, która na telefonie musi się zawinąć w karcie",
+    accountCount: 0,
+  },
+  { id: personId(4), name: "Wspólne", accountCount: 5 },
+];
+
 const sampleAccounts: AccountListItem[] = [
-  { id: accountId(1), name: "bank 1", type: "bank", currency: "PLN", reportingScope: "personal" },
+  {
+    id: accountId(1),
+    name: "bank 1",
+    type: "bank",
+    currency: "PLN",
+    reportingScope: "personal",
+    personId: personId(1),
+    personName: "osoba A",
+  },
   {
     id: accountId(2),
     name: "Ćwiczebne konto firmowe osoby A z bardzo długą nazwą, która musi się zawinąć",
     type: "investment",
     currency: "EUR",
     reportingScope: "business",
+    personId: personId(1),
+    personName: "osoba A",
   },
   {
     id: accountId(3),
@@ -206,8 +245,18 @@ const sampleAccounts: AccountListItem[] = [
     type: "liability",
     currency: "PLN",
     reportingScope: "excluded",
+    personId: personId(2),
+    personName: "osoba B",
   },
-  { id: accountId(4), name: "Dom", type: "cash", currency: "PLN", reportingScope: "personal" },
+  {
+    id: accountId(4),
+    name: "Dom",
+    type: "cash",
+    currency: "PLN",
+    reportingScope: "personal",
+    personId: personId(4),
+    personName: "Wspólne",
+  },
 ];
 
 const categoryId = (n: number) =>
@@ -315,6 +364,7 @@ const sampleHistoryNoMatchFilters: HistoryFilters = {
 const sampleHistoryBatchFilters: HistoryFilters = { batchId: sampleHistoryBatch.id };
 const sampleHistoryAccountFilters: HistoryFilters = { subject: sampleHistoryAccount };
 const sampleHistoryCategoryFilters: HistoryFilters = { subject: sampleHistoryCategory };
+const sampleHistoryPersonFilters: HistoryFilters = { subject: sampleHistoryPerson };
 // An area and a source chosen in the form.
 const sampleHistoryAreaFilters: HistoryFilters = { area: "migration", source: "migration" };
 // Only filters of the cards, which no entry matches together.
@@ -849,6 +899,19 @@ export default function KitchenSinkPage() {
         </FilteredHistory>
       </Section>
 
+      <Section title="Historia zmian — osoby">
+        <FilteredHistory filters={{}}>
+          <HistoryList
+            items={samplePersonHistoryItems}
+            total={samplePersonHistoryItems.length}
+            page={1}
+            pageCount={1}
+            filters={{}}
+            categoryPaths={sampleHistoryCategoryPaths}
+          />
+        </FilteredHistory>
+      </Section>
+
       <Section title="Historia zmian — filtr partii">
         <FilteredHistory
           filters={sampleHistoryBatchFilters}
@@ -920,6 +983,18 @@ export default function KitchenSinkPage() {
             filters={sampleHistoryCategoryFilters}
             subject={{ kind: "category", status: "unknown" }}
           />
+          <FilterCardSample
+            filters={sampleHistoryPersonFilters}
+            subject={{ kind: "person", status: "found", name: "osoba A" }}
+          />
+          <FilterCardSample
+            filters={sampleHistoryPersonFilters}
+            subject={{ kind: "person", status: "deleted" }}
+          />
+          <FilterCardSample
+            filters={sampleHistoryPersonFilters}
+            subject={{ kind: "person", status: "unknown" }}
+          />
         </div>
       </Section>
 
@@ -964,6 +1039,15 @@ export default function KitchenSinkPage() {
         </FilteredHistory>
       </Section>
 
+      <Section title="Historia zmian — osoba bez wpisów">
+        <FilteredHistory
+          filters={sampleHistoryPersonFilters}
+          subject={{ kind: "person", status: "found", name: "osoba A" }}
+        >
+          <NoSubjectHistory kind="person" />
+        </FilteredHistory>
+      </Section>
+
       <Section title="Historia zmian — nieznana partia">
         <FilteredHistory filters={sampleHistoryBatchFilters} batch={{ status: "unknown" }}>
           <UnknownBatchHistory />
@@ -988,6 +1072,15 @@ export default function KitchenSinkPage() {
         </FilteredHistory>
       </Section>
 
+      <Section title="Historia zmian — nieznana osoba">
+        <FilteredHistory
+          filters={sampleHistoryPersonFilters}
+          subject={{ kind: "person", status: "unknown" }}
+        >
+          <UnknownSubjectHistory kind="person" />
+        </FilteredHistory>
+      </Section>
+
       <Section title="Historia zmian — brak wyników przy filtrach z kart">
         <FilteredHistory
           filters={sampleHistoryCardsNoMatchFilters}
@@ -1004,6 +1097,40 @@ export default function KitchenSinkPage() {
 
       <Section title="Historia zmian — ładowanie">
         <HistoryListSkeleton />
+      </Section>
+
+      <Section title="Osoby">
+        <div className="flex flex-col gap-6">
+          <AddPersonFormPreview state={initialPersonActionState} />
+          <PeopleList people={samplePeople} />
+        </div>
+      </Section>
+
+      <Section title="Dodawanie osoby — zapisano i błąd nazwy">
+        <div className="flex flex-col gap-6">
+          <AddPersonFormPreview state={personCreatedState("osoba D")} />
+          <AddPersonFormPreview state={personErrorState("name-taken", "OSOBA A")} />
+        </div>
+      </Section>
+
+      <Section title="Brak osób">
+        <NoPeople />
+      </Section>
+
+      <Section title="Ładowanie osób">
+        <PeopleListSkeleton />
+      </Section>
+
+      <Section title="Edycja osoby z kontami — usunięcie wyłączone">
+        <EditPersonFormsPreview person={samplePeople[0]} />
+      </Section>
+
+      <Section title="Edycja osoby bez kont — błąd nazwy i odmowa usunięcia">
+        <EditPersonFormsPreview
+          person={samplePeople[2]}
+          renameState={personErrorState("name-required", "")}
+          deleteState={personErrorState("in-use")}
+        />
       </Section>
 
       <Section title="Lista kont">

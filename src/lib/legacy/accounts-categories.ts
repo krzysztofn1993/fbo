@@ -82,6 +82,11 @@ export type NewAccount = {
   type: AccountType;
   currency: string;
   reportingScope: ReportingScope;
+  /**
+   * Name of the person the layout entry of the account gives it, or null;
+   * resolved against the people of the database when the plan is written.
+   */
+  person: string | null;
   createdAt: Date;
   updatedAt: Date;
 };
@@ -106,6 +111,8 @@ export type NewSubcategory = NewCategory & {
 };
 
 export type MigrationPlan = {
+  /** The people the layout file lists, to create unless the database has them. */
+  people: string[];
   accounts: NewAccount[];
   /** In position order. */
   rootCategories: NewCategory[];
@@ -247,12 +254,17 @@ function translateAccounts(input: TranslationInput, problems: string[]) {
     }
   });
 
-  type Planned = { name: string; rows: ValidAccount[]; fromLayout: boolean };
+  type Planned = {
+    name: string;
+    rows: ValidAccount[];
+    fromLayout: boolean;
+    person: string | null;
+  };
   const planned: Planned[] = [];
   for (const row of active) {
     const valid = entryOf.has(row.id) ? undefined : checkAccount(row, problems);
     if (valid !== undefined) {
-      planned.push({ name: row.name, rows: [valid], fromLayout: false });
+      planned.push({ name: row.name, rows: [valid], fromLayout: false, person: null });
     }
   }
   layoutAccounts.forEach((entry, index) => {
@@ -269,7 +281,7 @@ function translateAccounts(input: TranslationInput, problems: string[]) {
       );
       return;
     }
-    planned.push({ name: entry.name, rows, fromLayout: true });
+    planned.push({ name: entry.name, rows, fromLayout: true, person: entry.person ?? null });
     if (rows.length === 1) {
       renamed.push({ from: rows[0].name, to: entry.name });
     } else {
@@ -298,7 +310,7 @@ function translateAccounts(input: TranslationInput, problems: string[]) {
     }
   }
 
-  for (const { name, rows } of planned.sort((a, b) => byCreation(a.rows[0], b.rows[0]))) {
+  for (const { name, rows, person } of planned.sort((a, b) => byCreation(a.rows[0], b.rows[0]))) {
     const lead = rows[0];
     migrated.push({
       key: lead.id,
@@ -307,6 +319,7 @@ function translateAccounts(input: TranslationInput, problems: string[]) {
       type: lead.type,
       currency: lead.currency,
       reportingScope: lead.reportingScope,
+      person,
       createdAt: lead.createdAt,
       updatedAt: new Date(Math.max(...rows.map((row) => row.updatedAt.getTime()))),
     });
@@ -541,7 +554,12 @@ export function translateAccountsAndCategories(input: TranslationInput): Transla
   );
   return {
     ok: true,
-    plan: { accounts: accounts.migrated, rootCategories, subcategories },
+    plan: {
+      people: input.layout.people ?? [],
+      accounts: accounts.migrated,
+      rootCategories,
+      subcategories,
+    },
     report: {
       accountsMigrated: accounts.migrated.length,
       accountsSkipped: accounts.skipped,

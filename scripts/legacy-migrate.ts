@@ -1,8 +1,11 @@
 // Moves the active accounts, all categories and all transactions of the old
 // version into the empty tables of the new one, once, marks the pairs of
 // possible duplicates among the transactions, and prints a summary: the names
-// of the renamed and merged accounts, of the renamed, merged, labeled and
-// appended categories and any layout file warnings, the transactions as
+// of the renamed and merged accounts, of the people created or found in the
+// database and the person of each account, of the renamed, merged, labeled
+// and appended categories and any layout file warnings (with the accounts
+// the layout file gives no person and the people it gives no account), the
+// transactions as
 // counts only (no descriptions or amounts), and a last line saying that the
 // migration's entry was recorded in the history of decisions.
 //
@@ -56,6 +59,28 @@ function formatTransactions(report: MigrationReport["transactions"]): string[] {
   ];
 }
 
+function formatPeople(report: MigrationReport["people"]): string[] {
+  return [
+    ...list("People created", report.created),
+    ...list("People of the layout file the database already had", report.reused),
+    ...list(
+      "Person of each account from the layout file",
+      report.assigned.map((entry) => `${entry.account} -> ${entry.person}`),
+    ),
+  ];
+}
+
+/** The warnings about people, which join those of the layout file. */
+function peopleWarnings(report: MigrationReport["people"]): string[] {
+  return [
+    ...report.defaulted.map(
+      (entry) =>
+        `Account "${entry.account}" has no person in the layout file, so it got "${entry.person}".`,
+    ),
+    ...report.unused.map((name) => `Person "${name}" of the layout file has no account.`),
+  ];
+}
+
 function formatReport(report: MigrationReport): string {
   const lines = [
     "Accounts, categories and transactions migrated.",
@@ -70,6 +95,7 @@ function formatReport(report: MigrationReport): string {
       "Merged accounts",
       report.mergedAccounts.map((merge) => `${merge.name} (${merge.oldAccountCount} old accounts)`),
     ),
+    ...formatPeople(report.people),
     ...list(
       "Merged groups",
       report.mergedGroups.map(
@@ -87,7 +113,7 @@ function formatReport(report: MigrationReport): string {
       "Subcategories without a layout entry, placed last",
       report.appendedSubcategories.map((entry) => `${entry.parentName} / ${entry.name}`),
     ),
-    ...list("Layout file warnings", report.layoutWarnings),
+    ...list("Layout file warnings", [...report.layoutWarnings, ...peopleWarnings(report.people)]),
     ...formatTransactions(report.transactions),
     "The migration was recorded as one entry in the history of decisions (/history).",
   ];

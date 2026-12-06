@@ -31,6 +31,7 @@ import {
   historyEntryKind,
   historyEntrySubjects,
   historySource,
+  persons,
   transactions,
 } from "../db/schema.ts";
 import type {
@@ -38,6 +39,7 @@ import type {
   CategoryId,
   HistoryBatchId,
   HistoryEntryId,
+  PersonId,
   TransactionId,
 } from "../ids.ts";
 import type { HistoryArea } from "./areas.ts";
@@ -81,11 +83,12 @@ type HistorySubjectOf<K extends HistorySubjectKind> = Extract<HistorySubject, { 
  */
 type ResolvedSubjectNames = {
   account: string | null;
+  person: string | null;
 };
 
 /**
  * A subject of an entry of the list: `{ kind, id }`, and its current `name`
- * for a kind the query resolves (an account, null when it is gone).
+ * for a kind the query resolves (an account or a person, null when it is gone).
  */
 export type HistorySubjectItem = {
   [K in HistorySubjectKind]: HistorySubjectOf<K> &
@@ -326,45 +329,61 @@ export function readHistorySubjects(
 }
 
 /** The subject with its name, for a kind whose name the query resolves. */
-function namedSubject(
-  subject: HistorySubject,
-  accountNames: ReadonlyMap<AccountId, string>,
-): HistorySubjectItem {
+/** The current names of the records whose names the query resolves, by kind. */
+type SubjectNames = {
+  accounts: ReadonlyMap<AccountId, string>;
+  persons: ReadonlyMap<PersonId, string>;
+};
+
+function namedSubject(subject: HistorySubject, names: SubjectNames): HistorySubjectItem {
   switch (subject.kind) {
     case "account":
-      return { ...subject, name: accountNames.get(subject.id) ?? null };
+      return { ...subject, name: names.accounts.get(subject.id) ?? null };
     case "category":
       return subject;
+    case "person":
+      return { ...subject, name: names.persons.get(subject.id) ?? null };
   }
 }
 
 /**
  * The subjects with the names the query resolves: the current names of the
- * accounts, in one query for all of them; null for an account that is gone.
+ * accounts and of the people, in one query for each kind; null for a record
+ * that is gone.
  */
 async function resolveSubjectNames(
   db: NodePgDatabase,
   subjects: ReadonlyMap<HistoryEntryId, HistorySubject[]>,
 ): Promise<Map<HistoryEntryId, HistorySubjectItem[]>> {
+  const all = [...subjects.values()].flat();
   const accountIds = [
-    ...new Set(
-      [...subjects.values()]
-        .flat()
-        .flatMap((subject) => (subject.kind === "account" ? [subject.id] : [])),
-    ),
+    ...new Set(all.flatMap((subject) => (subject.kind === "account" ? [subject.id] : []))),
   ];
-  const accountRows =
+  const personIds = [
+    ...new Set(all.flatMap((subject) => (subject.kind === "person" ? [subject.id] : []))),
+  ];
+  const [accountRows, personRows] = await Promise.all([
     accountIds.length === 0
       ? []
-      : await db
+      : db
           .select({ id: accounts.id, name: accounts.name })
           .from(accounts)
-          .where(inArray(accounts.id, accountIds));
-  const accountNames = new Map(accountRows.map((row) => [row.id, row.name]));
+          .where(inArray(accounts.id, accountIds)),
+    personIds.length === 0
+      ? []
+      : db
+          .select({ id: persons.id, name: persons.name })
+          .from(persons)
+          .where(inArray(persons.id, personIds)),
+  ]);
+  const names: SubjectNames = {
+    accounts: new Map(accountRows.map((row) => [row.id, row.name])),
+    persons: new Map(personRows.map((row) => [row.id, row.name])),
+  };
   return new Map(
     [...subjects].map(([entryId, entrySubjects]) => [
       entryId,
-      entrySubjects.map((subject) => namedSubject(subject, accountNames)),
+      entrySubjects.map((subject) => namedSubject(subject, names)),
     ]),
   );
 }
@@ -465,8 +484,8 @@ export function historyCategoryPaths(
 }
 
 /**
- * The record of a subject filter, by kind: found (an account with its current
- * name; a category is named by the view from `historyCategoryPaths`), gone but
+ * The record of a subject filter, by kind: found (an account or a person with
+ * its current name; a category is named by the view from `historyCategoryPaths`), gone but
  * with entries about it (deleted), or unknown, with neither the record nor an
  * entry about it, as for a transaction filter.
  */
@@ -498,6 +517,13 @@ async function findSubjectRecord(
         .from(categories)
         .where(eq(categories.id, subject.id));
       return row === undefined ? null : { kind: "category", status: "found" };
+    }
+    case "person": {
+      const [row] = await db
+        .select({ name: persons.name })
+        .from(persons)
+        .where(eq(persons.id, subject.id));
+      return row === undefined ? null : { kind: "person", status: "found", name: row.name };
     }
   }
 }

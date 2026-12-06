@@ -85,6 +85,7 @@ export const unknownBatchText = "Nie ma takiej partii";
 export const unknownSubjectTexts: Record<HistorySubjectKind, string> = {
   account: "Nie ma takiego konta",
   category: "Nie ma takiej kategorii",
+  person: "Nie ma takiej osoby",
 };
 
 /**
@@ -152,8 +153,9 @@ function BatchFilter({ lookup }: { lookup: HistoryBatchLookup }) {
 }
 
 /**
- * The name of a record the history is narrowed to: an account by the name the
- * query found, a category by its current path; null when it is not there.
+ * The name of a record the history is narrowed to: an account or a person by
+ * the name the query found, a category by its current path; null when it is
+ * not there.
  */
 function subjectName(
   subject: HistorySubject,
@@ -168,6 +170,8 @@ function subjectName(
       return lookup.name;
     case "category":
       return subject.kind === "category" ? (categoryPaths.get(subject.id) ?? null) : null;
+    case "person":
+      return lookup.name;
   }
 }
 

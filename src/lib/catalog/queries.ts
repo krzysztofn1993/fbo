@@ -1,20 +1,29 @@
-// Reads accounts and the category tree in the shape the pages show them.
+// Reads people, accounts and the category tree in the shape the pages show
+// them, and how many rows point at a record.
 //
 // Takes the database handle as a parameter and knows nothing about Next, so
 // the database tests and the browser test setup can load it. Enum values stay
 // the English identifiers; the pages translate them. Imports only packages and
 // relative `.ts` paths.
 
-import { asc } from "drizzle-orm";
+import { asc, count, eq, type SQL, sql } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 
-import { accounts, categories } from "../db/schema.ts";
-import type { CategoryId } from "../ids.ts";
+import { accounts, categories, persons } from "../db/schema.ts";
+import type { DbTransaction } from "../db/transaction.ts";
+import type { CategoryId, PersonId } from "../ids.ts";
+import type { RecordReference } from "./references.ts";
 
 type Account = typeof accounts.$inferSelect;
 type Category = typeof categories.$inferSelect;
 
-export type AccountListItem = Pick<Account, "id" | "name" | "type" | "currency" | "reportingScope">;
+export type AccountListItem = Pick<
+  Account,
+  "id" | "name" | "type" | "currency" | "reportingScope" | "personId"
+> & {
+  /** The name of the person of the account. */
+  personName: string;
+};
 
 export type CategoryNode = Pick<Category, "id" | "name" | "kind" | "type">;
 
@@ -22,7 +31,7 @@ export type RootCategoryNode = CategoryNode & { children: CategoryNode[] };
 
 const polishOrder = new Intl.Collator("pl");
 
-/** Every account, by name in Polish alphabetical order (C before Ć before D). */
+/** Every account with its person, by name in Polish alphabetical order (C before Ć before D). */
 export async function listAccounts(db: NodePgDatabase): Promise<AccountListItem[]> {
   const rows = await db
     .select({
@@ -31,11 +40,65 @@ export async function listAccounts(db: NodePgDatabase): Promise<AccountListItem[
       type: accounts.type,
       currency: accounts.currency,
       reportingScope: accounts.reportingScope,
+      personId: accounts.personId,
+      personName: persons.name,
     })
-    .from(accounts);
+    .from(accounts)
+    .innerJoin(persons, eq(persons.id, accounts.personId));
 
   // Sorted here rather than in SQL: the database collation need not be Polish.
   return rows.sort((a, b) => polishOrder.compare(a.name, b.name) || a.id.localeCompare(b.id));
+}
+
+/** A person as the people page shows it: with the number of its accounts. */
+export type PersonListItem = {
+  id: PersonId;
+  name: string;
+  accountCount: number;
+};
+
+/** People with the number of their accounts, `where` narrowing them. */
+function selectPeople(db: NodePgDatabase, where?: SQL) {
+  return db
+    .select({
+      id: persons.id,
+      name: persons.name,
+      accountCount: sql<number>`count(${accounts.id})::int`,
+    })
+    .from(persons)
+    .leftJoin(accounts, eq(accounts.personId, persons.id))
+    .where(where)
+    .groupBy(persons.id);
+}
+
+/** Every person with the number of its accounts, by name in Polish alphabetical order. */
+export async function listPeople(db: NodePgDatabase): Promise<PersonListItem[]> {
+  const rows = await selectPeople(db);
+  return rows.sort((a, b) => polishOrder.compare(a.name, b.name) || a.id.localeCompare(b.id));
+}
+
+/** One person with the number of its accounts, or null when there is none with this ID. */
+export async function getPerson(db: NodePgDatabase, id: PersonId): Promise<PersonListItem | null> {
+  const [row] = await selectPeople(db, eq(persons.id, id));
+  return row ?? null;
+}
+
+/**
+ * How many rows point at the record `id` through the columns of `references`
+ * (a list of `references.ts`), all together: zero means nothing uses it. Takes
+ * an open transaction too, so a write counts under its own locks.
+ */
+export async function countReferences(
+  db: NodePgDatabase | DbTransaction,
+  references: readonly RecordReference[],
+  id: string,
+): Promise<number> {
+  let total = 0;
+  for (const { column } of references) {
+    const [row] = await db.select({ rows: count() }).from(column.table).where(eq(column, id));
+    total += row?.rows ?? 0;
+  }
+  return total;
 }
 
 /**

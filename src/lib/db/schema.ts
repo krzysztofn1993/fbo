@@ -1,4 +1,4 @@
-// Database schema of the new version: accounts, categories, transactions and
+// Database schema of the new version: people, accounts, categories, transactions and
 // their parts, the history of decisions about them, and the tables that map rows of the old version to the records
 // created from them or keep old data that has no target model yet.
 //
@@ -46,6 +46,7 @@ import type {
   LegacyMerchantId,
   LegacySourceFileId,
   LegacyTransactionId,
+  PersonId,
   TransactionId,
   TransactionPartId,
 } from "../ids.ts";
@@ -84,6 +85,9 @@ export const historyEntryKind = pgEnum("history_entry_kind", [
   "legacy_data_migrated",
   "approval_withdrawn",
   "split_saved",
+  "person_created",
+  "person_renamed",
+  "person_deleted",
 ]);
 
 /** Who or what made the decision a history entry records. */
@@ -93,7 +97,11 @@ export const historySource = pgEnum("history_entry_source", ["manual", "migratio
  * The kind of record a history entry is about besides its transaction. An
  * area that adds a kind gives it a name and a way to look its name up.
  */
-export const historySubjectKind = pgEnum("history_subject_kind", ["account", "category"]);
+export const historySubjectKind = pgEnum("history_subject_kind", [
+  "account",
+  "category",
+  "person",
+]);
 
 /** Where a transaction of the old version came from. */
 export const legacySourceKind = pgEnum("legacy_source_kind", [
@@ -129,6 +137,20 @@ function updatedAt() {
   return timestamp("updated_at", { withTimezone: true }).notNull().defaultNow();
 }
 
+// A person accounts belong to; their transactions take the person of their
+// account. Names are unique regardless of case: Drizzle cannot declare an
+// expression index here, so `persons_lower_name_key` on lower(name) lives in a
+// custom migration in drizzle/. The same migration adds the SQL function
+// `fbo_seed_starter_rows()`, which inserts the starter person when there is
+// none: the migration calls it once, and so do the test helpers after they
+// empty the tables.
+export const persons = pgTable("persons", {
+  id: uuid("id").$type<PersonId>().primaryKey().default(sql`uuidv7()`),
+  name: text("name").notNull(),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+});
+
 export const accounts = pgTable(
   "accounts",
   {
@@ -138,10 +160,18 @@ export const accounts = pgTable(
     /** ISO 4217 code in capitals, for example "EUR". */
     currency: text("currency").notNull(),
     reportingScope: reportingScope("reporting_scope").notNull(),
+    /** The person of the account, which its transactions take. */
+    personId: uuid("person_id")
+      .$type<PersonId>()
+      .notNull()
+      .references(() => persons.id, { onDelete: "restrict" }),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
-  (t) => [check("accounts_currency_check", sql`${t.currency} ~ '^[A-Z]{3}$'`)],
+  (t) => [
+    check("accounts_currency_check", sql`${t.currency} ~ '^[A-Z]{3}$'`),
+    index("accounts_person_id_idx").on(t.personId),
+  ],
 );
 
 // Names are unique among siblings regardless of case, root categories

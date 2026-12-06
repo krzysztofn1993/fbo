@@ -1,6 +1,6 @@
 // Playwright global setup: recreates the `_e2e` database, applies the
-// migrations and writes the made-up accounts, categories, transactions and
-// history entries the pages show.
+// migrations (which give it the starter person) and writes the made-up people,
+// accounts, categories, transactions and history entries the pages show.
 //
 // Playwright loads this file as CommonJS, so it imports only packages and
 // relative `.ts` paths and never uses `import.meta`.
@@ -10,7 +10,6 @@ import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import pg from "pg";
 
 import {
-  accounts,
   categories,
   legacyTransactionSources,
   possibleDuplicates,
@@ -18,6 +17,7 @@ import {
   transactions,
 } from "../src/lib/db/schema.ts";
 import { prepareTestDatabase } from "../src/lib/db/test-database.ts";
+import { insertAccount, insertPerson } from "../src/lib/db/test-rows.ts";
 import { type Env, nonBlankOr } from "../src/lib/env.ts";
 import type { NewHistoryEntry, PartSnapshot } from "../src/lib/history/entries.ts";
 import { insertFixtureHistoryEntry } from "../src/lib/history/fixture-insert.ts";
@@ -27,9 +27,10 @@ import {
   type CategoryId,
   type HistoryBatchId,
   HistoryBatchIdSchema,
+  type PersonId,
   type TransactionId,
 } from "../src/lib/ids.ts";
-import { fixtureAccounts, fixtureCategories } from "./fixtures/catalog.ts";
+import { fixtureAccounts, fixtureCategories, fixturePeople } from "./fixtures/catalog.ts";
 import {
   type FixtureHistoryEntry,
   type FixtureHistorySubject,
@@ -53,11 +54,15 @@ export default async function globalSetup(): Promise<void> {
   const pool = new pg.Pool({ connectionString: url, max: 1 });
   try {
     const db = drizzle({ client: pool });
-    const accountRows = await db
-      .insert(accounts)
-      .values(fixtureAccounts)
-      .returning({ id: accounts.id, name: accounts.name });
-    const accountIds = new Map<string, AccountId>(accountRows.map((row) => [row.name, row.id]));
+    const personIds = new Map<string, PersonId>();
+    for (const name of fixturePeople) {
+      personIds.set(name, await insertPerson(db, name));
+    }
+    const accountIds = new Map<string, AccountId>();
+    for (const { person, ...account } of fixtureAccounts) {
+      const personId = person === undefined ? undefined : lookUp(personIds, person);
+      accountIds.set(account.name, await insertAccount(db, { ...account, personId }));
+    }
 
     // Keyed "Root" or "Root / Subcategory", as the transaction fixtures name them.
     const categoryIds = new Map<string, CategoryId>();

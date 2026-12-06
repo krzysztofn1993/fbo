@@ -111,6 +111,7 @@ describe("accounts", () => {
         type: "bank",
         currency: "PLN",
         reportingScope: "personal",
+        person: null,
         createdAt: day(1),
         updatedAt: day(5),
       },
@@ -121,6 +122,7 @@ describe("accounts", () => {
         type: "cash",
         currency: "EUR",
         reportingScope: "business",
+        person: null,
         createdAt: day(3),
         updatedAt: day(3),
       },
@@ -187,6 +189,27 @@ describe("renaming and merging accounts", () => {
     return input({ accounts: rows, layout: { roots: [], accounts } });
   }
 
+  it("gives each account the person of its layout entry and the plan the people of the file", () => {
+    const listed = account({ name: "bank 1", createdAt: day(1) });
+    const unlisted = account({ name: "bank 2", createdAt: day(2) });
+    const { plan } = translated(
+      input({
+        accounts: [listed, unlisted],
+        layout: {
+          roots: [],
+          people: ["osoba A", "osoba B"],
+          accounts: [{ name: "bank 1", legacyNames: ["bank 1"], person: "osoba A" }],
+        },
+      }),
+    );
+    expect(plan.people).toEqual(["osoba A", "osoba B"]);
+    expect(plan.accounts.map((a) => [a.name, a.person])).toEqual([
+      ["bank 1", "osoba A"],
+      ["bank 2", null],
+    ]);
+    expect(translated(input({ accounts: [listed] })).plan.people).toEqual([]);
+  });
+
   it("renames an account listed with one old name and keeps the others", () => {
     const listed = account({ name: "Bank  1 " });
     const other = account({ name: "cash 1", type: "cash", createdAt: day(3) });
@@ -216,6 +239,7 @@ describe("renaming and merging accounts", () => {
         type: "bank",
         currency: "PLN",
         reportingScope: "personal",
+        person: null,
         createdAt: day(1),
         updatedAt: day(9),
       },

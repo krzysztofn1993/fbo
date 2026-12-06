@@ -42,7 +42,7 @@ export default function HistoryPage({ searchParams }: PageProps<"/history">) {
     <>
       <PageHeader
         title="Historia zmian"
-        description="Decyzje o klasyfikacji transakcji od najnowszej; zawęź je filtrami."
+        description="Decyzje o danych, od najnowszej; zawęź je filtrami."
       />
       {/* The session, the query string and the data are read at request time, inside this boundary. */}
       <Suspense fallback={<HistoryListSkeleton />}>

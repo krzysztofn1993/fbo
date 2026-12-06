@@ -15,11 +15,15 @@ import {
   AccountIdSchema,
   type CategoryId,
   CategoryIdSchema,
+  type PersonId,
+  PersonIdSchema,
   TransactionIdSchema,
 } from "@/lib/ids";
 
 const ACCOUNT_ID = "019a1b2c-3d4e-7f00-8a00-0000000000a1";
 const CATEGORY_ID = "019a1b2c-3d4e-7f00-8a00-0000000000c1";
+const PERSON_ID = "019a1b2c-3d4e-7f00-8a00-0000000000e1";
+const PERSON = PersonIdSchema.parse(PERSON_ID);
 const TRANSACTION_ID = TransactionIdSchema.parse("019a1b2c-3d4e-7f00-8a00-0000000000d1");
 
 const PART = {
@@ -74,7 +78,28 @@ const ENTRIES: { [K in NewHistoryEntry["kind"]]: Extract<NewHistoryEntry, { kind
       ],
     },
   },
+  person_created: {
+    kind: "person_created",
+    source: "manual",
+    transactionId: null,
+    details: { personId: PERSON },
+  },
+  person_renamed: {
+    kind: "person_renamed",
+    source: "manual",
+    transactionId: null,
+    details: { personId: PERSON },
+  },
+  person_deleted: {
+    kind: "person_deleted",
+    source: "manual",
+    transactionId: null,
+    details: { personId: PERSON, removedName: "osoba A" },
+  },
 };
+
+/** The kinds whose entries are about one person, named in their details. */
+const PERSON_KINDS = ["person_created", "person_renamed", "person_deleted"] as const;
 
 describe("historyKinds", () => {
   it("has an entry for every kind, and only for kinds", () => {
@@ -88,7 +113,7 @@ describe("historyKinds", () => {
     }
   });
 
-  it("puts the decisions about classification and the migration in their areas", () => {
+  it("puts the decisions about classification, the catalog and the migration in their areas", () => {
     expect(
       Object.fromEntries(
         historyEntryKind.enumValues.map((kind) => [kind, historyKinds[kind].area]),
@@ -100,6 +125,9 @@ describe("historyKinds", () => {
       legacy_data_migrated: "migration",
       approval_withdrawn: "classification",
       split_saved: "classification",
+      person_created: "catalog",
+      person_renamed: "catalog",
+      person_deleted: "catalog",
     });
   });
 });
@@ -127,7 +155,15 @@ describe("subjectsOf", () => {
 
   it("gives no subjects for the kinds about a transaction or about no record", () => {
     for (const entry of Object.values(ENTRIES)) {
-      expect(subjectsOf(entry), entry.kind).toEqual([]);
+      if (!(PERSON_KINDS as readonly string[]).includes(entry.kind)) {
+        expect(subjectsOf(entry), entry.kind).toEqual([]);
+      }
+    }
+  });
+
+  it("gives the person of an entry about a person", () => {
+    for (const kind of PERSON_KINDS) {
+      expect(subjectsOf(ENTRIES[kind]), kind).toEqual([{ kind: "person", id: PERSON }]);
     }
   });
 
@@ -136,7 +172,7 @@ describe("subjectsOf", () => {
     const category = { kind: "category", id: CategoryIdSchema.parse(CATEGORY_ID) } as const;
     // An account and a category with the same ID are different records.
     const sameIdCategory = { kind: "category", id: CategoryIdSchema.parse(ACCOUNT_ID) } as const;
-    // No kind derives subjects yet, so the registry entry of one is replaced for this test.
+    // No kind derives a record twice yet, so the registry entry of one is replaced for this test.
     vi.spyOn(historyKinds.legacy_data_migrated, "subjects").mockReturnValue([
       account,
       category,
@@ -160,13 +196,16 @@ describe("HistorySubjectSchema", () => {
   it("brands the ID by the kind of the subject", () => {
     const account = HistorySubjectSchema.parse({ kind: "account", id: ACCOUNT_ID });
     const category = HistorySubjectSchema.parse({ kind: "category", id: CATEGORY_ID });
+    const person = HistorySubjectSchema.parse({ kind: "person", id: PERSON_ID });
 
     expect(account).toEqual({ kind: "account", id: AccountIdSchema.parse(ACCOUNT_ID) });
     expect(category).toEqual({ kind: "category", id: CategoryIdSchema.parse(CATEGORY_ID) });
+    expect(person).toEqual({ kind: "person", id: PERSON });
     expectTypeOf<Extract<HistorySubject, { kind: "account" }>["id"]>().toEqualTypeOf<AccountId>();
     expectTypeOf<
       Extract<HistorySubject, { kind: "category" }>["id"]
     >().toEqualTypeOf<CategoryId>();
+    expectTypeOf<Extract<HistorySubject, { kind: "person" }>["id"]>().toEqualTypeOf<PersonId>();
   });
 
   it("rejects an unknown kind, an ID that is not a UUIDv7 and an extra field", () => {

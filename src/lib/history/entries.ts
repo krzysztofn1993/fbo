@@ -15,7 +15,12 @@
 import { z } from "zod";
 
 import { historyEntryKind, historySource, reportingClass } from "../db/schema.ts";
-import { CategoryIdSchema, type HistoryBatchId, type TransactionId } from "../ids.ts";
+import {
+  CategoryIdSchema,
+  type HistoryBatchId,
+  PersonIdSchema,
+  type TransactionId,
+} from "../ids.ts";
 
 export type HistoryEntryKind = (typeof historyEntryKind.enumValues)[number];
 export type HistorySource = (typeof historySource.enumValues)[number];
@@ -56,6 +61,18 @@ export const LegacyDataMigratedDetailsSchema = z.strictObject({
 });
 export type LegacyDataMigratedDetails = z.output<typeof LegacyDataMigratedDetailsSchema>;
 
+/**
+ * A person added or renamed: only its ID, since the history shows the name a
+ * record has now and keeps no history of names.
+ */
+export const PersonDetailsSchema = z.strictObject({ personId: PersonIdSchema });
+
+/** A person deleted, with a snapshot of its name: the record is gone. */
+export const PersonDeletedDetailsSchema = z.strictObject({
+  personId: PersonIdSchema,
+  removedName: z.string(),
+});
+
 /** The details schema of every kind; a kind without one does not compile. */
 export const historyDetailsSchemas = {
   classification_assigned: ClassificationChangeDetailsSchema,
@@ -66,6 +83,9 @@ export const historyDetailsSchemas = {
   approval_withdrawn: ClassificationChangeDetailsSchema,
   // A split saved and approved: two or more parts on either side.
   split_saved: ClassificationChangeDetailsSchema,
+  person_created: PersonDetailsSchema,
+  person_renamed: PersonDetailsSchema,
+  person_deleted: PersonDeletedDetailsSchema,
 } satisfies Record<HistoryEntryKind, z.ZodType>;
 
 /** The details of an entry of kind `K`, as code works with them. */

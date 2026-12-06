@@ -122,6 +122,33 @@ export const AccountDeletedDetailsSchema = z.strictObject({
   removedName: z.string(),
 });
 
+/**
+ * The person of a transaction set by hand before and after a change; null is
+ * none, the transaction taking the person of its account.
+ */
+export const TransactionPersonChangedDetailsSchema = z.strictObject({
+  before: PersonIdSchema.nullable(),
+  after: PersonIdSchema.nullable(),
+});
+
+/**
+ * The reporting scope of a transaction set by hand before and after a change;
+ * null is none, the transaction taking the scope of its account.
+ */
+export const TransactionScopeChangedDetailsSchema = z.strictObject({
+  before: z.enum(reportingScope.enumValues).nullable(),
+  after: z.enum(reportingScope.enumValues).nullable(),
+});
+
+/** What happened to the comment of a transaction. */
+export const COMMENT_CHANGES = ["added", "changed", "removed"] as const;
+export type CommentChange = (typeof COMMENT_CHANGES)[number];
+
+/** A comment of a transaction added, changed or removed: never its text. */
+export const TransactionCommentChangedDetailsSchema = z.strictObject({
+  change: z.enum(COMMENT_CHANGES),
+});
+
 /** The details schema of every kind; a kind without one does not compile. */
 export const historyDetailsSchemas = {
   classification_assigned: ClassificationChangeDetailsSchema,
@@ -138,6 +165,9 @@ export const historyDetailsSchemas = {
   account_created: AccountCreatedDetailsSchema,
   account_updated: AccountUpdatedDetailsSchema,
   account_deleted: AccountDeletedDetailsSchema,
+  transaction_person_changed: TransactionPersonChangedDetailsSchema,
+  transaction_scope_changed: TransactionScopeChangedDetailsSchema,
+  transaction_comment_changed: TransactionCommentChangedDetailsSchema,
 } satisfies Record<HistoryEntryKind, z.ZodType>;
 
 /** The details of an entry of kind `K`, as code works with them. */

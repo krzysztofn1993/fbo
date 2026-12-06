@@ -1,7 +1,7 @@
 // Made-up transactions for the details view in the kitchen sink: one with
 // everything filled in and waiting for review (split parts, a long category
-// path and label, a scope override, two possible duplicates, the trace of a
-// bank sync), one approved with the trace of a spreadsheet row (a long file
+// path and label, a scope and a person set by hand, a comment of two lines,
+// two possible duplicates, the trace of a bank sync), one approved with the trace of a spreadsheet row (a long file
 // name and raw value), one entered by hand in the old version (a trace with no
 // fields), and one with nothing (no parts, description, operation date or
 // source trace), in another currency. Then the categories their parts can be
@@ -19,7 +19,12 @@ import {
   categoryApprovalOptions,
 } from "@/lib/catalog/category-options";
 import type { RootCategoryNode } from "@/lib/catalog/queries";
-import { CategoryIdSchema, TransactionIdSchema, TransactionPartIdSchema } from "@/lib/ids";
+import {
+  CategoryIdSchema,
+  PersonIdSchema,
+  TransactionIdSchema,
+  TransactionPartIdSchema,
+} from "@/lib/ids";
 import { taxLabelKey } from "@/lib/transactions/classification-approval";
 import type { TransactionDetails } from "@/lib/transactions/queries";
 
@@ -29,6 +34,19 @@ const partId = (n: number) =>
   TransactionPartIdSchema.parse(`01900000-0000-7000-8000-0000000002${String(n).padStart(2, "0")}`);
 const categoryId = (n: number) =>
   CategoryIdSchema.parse(`01900000-0000-7000-8000-0000000003${String(n).padStart(2, "0")}`);
+/** The made-up people of the kitchen sink (`samplePeople` there). */
+export const samplePersonId = (n: number) =>
+  PersonIdSchema.parse(`01900000-0000-7000-8000-00000000020${n}`);
+
+/** The person fields of a transaction that takes the person of its account. */
+function asAccountPerson(n: number, name: string) {
+  return {
+    personOverrideId: null,
+    personId: samplePersonId(n),
+    personName: name,
+    accountPersonName: name,
+  };
+}
 
 export const sampleTransactionDetails: TransactionDetails = {
   id: transactionId(1),
@@ -39,6 +57,11 @@ export const sampleTransactionDetails: TransactionDetails = {
   accountName: "Oszczędności i inwestycje osoby A",
   accountReportingScope: "business",
   reportingScopeOverride: "personal",
+  personOverrideId: samplePersonId(2),
+  personId: samplePersonId(2),
+  personName: "osoba B",
+  accountPersonName: "osoba A",
+  comment: "Zwrot części kosztów od osoby B w kwietniu.\nDruga linia komentarza zostaje pod pierwszą.",
   currency: "PLN",
   state: "needs_review",
   sourceKind: "bank_api",
@@ -127,6 +150,8 @@ export const sampleApprovedTransactionDetails: TransactionDetails = {
   accountName: "Konto osoby A",
   accountReportingScope: "personal",
   reportingScopeOverride: null,
+  ...asAccountPerson(1, "osoba A"),
+  comment: null,
   currency: "PLN",
   state: "approved",
   sourceKind: "legacy_excel",
@@ -173,6 +198,8 @@ export const sampleManualTransactionDetails: TransactionDetails = {
   accountName: "Konto osoby A",
   accountReportingScope: "personal",
   reportingScopeOverride: null,
+  ...asAccountPerson(1, "osoba A"),
+  comment: null,
   currency: "PLN",
   state: "approved",
   sourceKind: "manual",
@@ -218,6 +245,8 @@ export const sampleBareTransactionDetails: TransactionDetails = {
   accountName: "Ćwiczebne konto",
   accountReportingScope: "excluded",
   reportingScopeOverride: null,
+  ...asAccountPerson(1, "osoba A"),
+  comment: null,
   currency: "EUR",
   state: "unclassified",
   sourceKind: null,

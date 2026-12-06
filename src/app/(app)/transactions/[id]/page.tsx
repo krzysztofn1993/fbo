@@ -4,13 +4,14 @@ import { Suspense } from "react";
 import { PageHeader } from "@/components/app-shell/page-header";
 import { DatabaseNotConfigured } from "@/components/database-not-configured";
 import { ClassificationForm } from "@/components/transactions/classification-form";
+import { TransactionSettingsForm } from "@/components/transactions/transaction-settings-form";
 import {
   TransactionDetailsSkeleton,
   TransactionDetailsView,
 } from "@/components/transactions/transaction-details";
 import { verifySession } from "@/lib/auth/dal";
 import { categoryApprovalOptions } from "@/lib/catalog/category-options";
-import { listCategoryTree } from "@/lib/catalog/queries";
+import { listCategoryTree, listPeople } from "@/lib/catalog/queries";
 import { getDb } from "@/lib/db/client";
 import { TransactionIdSchema } from "@/lib/ids";
 import {
@@ -89,10 +90,11 @@ async function TransactionDetails({
   if (!id.success) {
     notFound();
   }
-  const [transaction, tree, taxLabels, returnTo] = await Promise.all([
+  const [transaction, tree, taxLabels, people, returnTo] = await Promise.all([
     getTransaction(result.db, id.data),
     listCategoryTree(result.db),
     listTaxLabels(result.db),
+    listPeople(result.db),
     readReturnTo(searchParams),
   ]);
   if (transaction === null) {
@@ -110,6 +112,7 @@ async function TransactionDetails({
           taxLabels={taxLabels}
         />
       }
+      settings={<TransactionSettingsForm transaction={transaction} people={people} />}
     />
   );
 }

@@ -6,17 +6,15 @@
 // classification as the suggestion.
 //
 // Each write runs in one database transaction that first locks the
-// transaction row (`SELECT … FOR UPDATE`) and compares its version, and only
-// then reads the parts and checks every rule of `classification-approval.ts`,
-// so of two concurrent writes from the same version only the first passes. The
-// version is `updated_at` of the transaction in microseconds since the epoch,
-// as text, read and compared in SQL: a JavaScript Date would drop the
-// microseconds. A refused write returns its reason as a value and changes
-// nothing; a successful one moves `updated_at` of the transaction past its
-// previous value, so the old version stops matching, and sets `updated_at` of
-// the parts it writes. The lock guards the parts only because every write of
-// `transaction_parts` takes it: a new write of the parts must lock its
-// transaction row the same way and move its version.
+// transaction row and compares its version (`lockTransaction` of
+// `transaction-version-write.ts`), and only then reads the parts and checks
+// every rule of `classification-approval.ts`, so of two concurrent writes from
+// the same version only the first passes. A refused write returns its reason
+// as a value and changes nothing; a successful one moves the version of the
+// transaction on (`touchTransaction`), so the old version stops matching, and
+// sets `updated_at` of the parts it writes. The lock guards the parts only
+// because every write of `transaction_parts` takes it: a new write of the
+// parts must lock its transaction row the same way and move its version.
 //
 // The state stays derived from the parts (`classification-state.ts`): an
 // approval leaves approved parts that sum exactly to the amount, which is all
@@ -63,7 +61,7 @@ import { classificationEntryKind } from "../history/classification-change.ts";
 import type { PartSnapshot } from "../history/entries.ts";
 import { appendHistoryEntry } from "../history/write.ts";
 import type { CategoryId, TransactionId, TransactionPartId } from "../ids.ts";
-import { categoryHasChildren, transactionVersion } from "./approval-sql.ts";
+import { categoryHasChildren } from "./approval-sql.ts";
 import {
   type ApprovalPart,
   approveAsIsProblem,
@@ -80,6 +78,7 @@ import {
   withdrawApprovalProblem,
 } from "./classification-approval.ts";
 import type { ReportingClass } from "./filters.ts";
+import { lockTransaction, touchTransaction } from "./transaction-version-write.ts";
 
 export type ApprovalFailure =
   | "not-found"
@@ -158,29 +157,6 @@ function failure(reason: ApprovalFailure): ApprovalResult {
   return { ok: false, reason };
 }
 
-/**
- * Locks the transaction row and compares its version in SQL. Gives the amount,
- * or the reason to stop: `not-found` or `stale`.
- */
-async function lockTransaction(
-  tx: DbTransaction,
-  transactionId: TransactionId,
-  version: string,
-): Promise<{ amountMinor: bigint } | { reason: "not-found" | "stale" }> {
-  const [row] = await tx
-    .select({
-      amountMinor: transactions.amountMinor,
-      current: sql<boolean>`${transactionVersion} = ${version}::text`,
-    })
-    .from(transactions)
-    .where(eq(transactions.id, transactionId))
-    .for("update");
-  if (row === undefined) {
-    return { reason: "not-found" };
-  }
-  return row.current ? { amountMinor: row.amountMinor } : { reason: "stale" };
-}
-
 /** A part read under the lock: its ID, its state for the history, and its category. */
 type LockedPart = {
   id: TransactionPartId;
@@ -240,20 +216,6 @@ function approvalPart(row: LockedPart): ApprovalPart {
     categoryKind: row.categoryKind,
     categorySelectable: isSelectableCategory(row),
   };
-}
-
-/**
- * Moves the version of the transaction on: `now()`, or one microsecond past
- * the previous version when the clock has not moved past it, so a write always
- * changes the version and never takes it back.
- */
-async function touchTransaction(tx: DbTransaction, transactionId: TransactionId): Promise<void> {
-  await tx
-    .update(transactions)
-    .set({
-      updatedAt: sql`greatest(now(), ${transactions.updatedAt} + interval '1 microsecond')`,
-    })
-    .where(eq(transactions.id, transactionId));
 }
 
 /**

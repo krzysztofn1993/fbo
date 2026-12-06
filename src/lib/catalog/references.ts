@@ -30,6 +30,8 @@ export type RecordReference = {
 export const PERSON_REFERENCES: readonly RecordReference[] = [
   // The person of an account, which its transactions take.
   { column: accounts.personId, rule: "block-delete" },
+  // The person of a transaction set by hand in place of the person of its account.
+  { column: transactions.personOverrideId, rule: "block-delete" },
 ];
 
 /** Every column that points at an account. */

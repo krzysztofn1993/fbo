@@ -79,6 +79,18 @@ function accountUpdatedSubjects(details: HistoryDetails<"account_updated">): His
   return [...accountSubject(details), ...people];
 }
 
+/**
+ * A change of the person of a transaction is about the people set by hand
+ * before and after it; "as the account" names no person.
+ */
+function transactionPersonSubjects(
+  details: HistoryDetails<"transaction_person_changed">,
+): HistorySubject[] {
+  return [details.before, details.after].flatMap((id) =>
+    id === null ? [] : [{ kind: "person" as const, id }],
+  );
+}
+
 export const historyKinds: { [K in HistoryEntryKind]: HistoryKindDefinition<K> } = {
   classification_assigned: { area: "classification", subjects: noSubjects },
   classification_changed: { area: "classification", subjects: noSubjects },
@@ -92,6 +104,9 @@ export const historyKinds: { [K in HistoryEntryKind]: HistoryKindDefinition<K> }
   account_created: { area: "catalog", subjects: accountCreatedSubjects },
   account_updated: { area: "catalog", subjects: accountUpdatedSubjects },
   account_deleted: { area: "catalog", subjects: accountSubject },
+  transaction_person_changed: { area: "transactions", subjects: transactionPersonSubjects },
+  transaction_scope_changed: { area: "transactions", subjects: noSubjects },
+  transaction_comment_changed: { area: "transactions", subjects: noSubjects },
 };
 
 /**

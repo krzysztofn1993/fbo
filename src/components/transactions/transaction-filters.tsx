@@ -22,7 +22,7 @@ import {
   reportingViewNames,
 } from "@/i18n/pl";
 import { categoryFilterOptions } from "@/lib/catalog/category-options";
-import type { AccountListItem, RootCategoryNode } from "@/lib/catalog/queries";
+import type { AccountListItem, PersonListItem, RootCategoryNode } from "@/lib/catalog/queries";
 import { reportingClass } from "@/lib/db/schema";
 import { REPORTING_VIEWS } from "@/lib/reporting/month-totals";
 import { CLASSIFICATION_STATES } from "@/lib/transactions/classification-state";
@@ -39,6 +39,7 @@ const WIDE_ON_PHONE = "col-span-2 sm:col-span-1";
 export type TransactionFiltersData = {
   filters: TransactionFilters;
   accounts: readonly Pick<AccountListItem, "id" | "name">[];
+  people: readonly Pick<PersonListItem, "id" | "name">[];
   categories: readonly RootCategoryNode[];
   /** The currencies of the accounts. */
   currencies: readonly string[];
@@ -71,7 +72,13 @@ function hasMoreFilters(filters: TransactionFilters): boolean {
   );
 }
 
-function FilterFields({ filters, accounts, categories, currencies }: TransactionFiltersData) {
+function FilterFields({
+  filters,
+  accounts,
+  people,
+  categories,
+  currencies,
+}: TransactionFiltersData) {
   return (
     <Card className="px-4 py-4">
       {/* Keyed by the filters: a page kept hidden after navigation must not keep stale values. */}
@@ -87,7 +94,7 @@ function FilterFields({ filters, accounts, categories, currencies }: Transaction
               type="search"
               name="q"
               defaultValue={filters.q}
-              placeholder="Fragment opisu"
+              placeholder="Fragment opisu lub komentarza"
               autoComplete="off"
             />
           </Field>
@@ -103,6 +110,16 @@ function FilterFields({ filters, accounts, categories, currencies }: Transaction
               {accounts.map((account) => (
                 <NativeSelectOption key={account.id} value={account.id}>
                   {account.name}
+                </NativeSelectOption>
+              ))}
+            </NativeSelect>
+          </Field>
+          <Field label="Osoba" className={WIDE_ON_PHONE}>
+            <NativeSelect name="person" defaultValue={filters.person ?? ""} className="w-full">
+              <NativeSelectOption value="">Wszystkie osoby</NativeSelectOption>
+              {people.map((person) => (
+                <NativeSelectOption key={person.id} value={person.id}>
+                  {person.name}
                 </NativeSelectOption>
               ))}
             </NativeSelect>

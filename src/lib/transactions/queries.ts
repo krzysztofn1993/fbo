@@ -12,7 +12,9 @@
 // whether it can take a part (`isSelectableCategory`), and the version of the
 // transaction that the writes of `classification-write.ts` compare; and the
 // labels that carry the business tax class, which the form suggests the class
-// for. Imports only packages and relative `.ts` paths.
+// for. The person of a transaction is the one set on it by hand, else the
+// person of its account (`effectivePerson`), as its reporting scope is
+// (`effectiveScope`). Imports only packages and relative `.ts` paths.
 
 import {
   and,
@@ -31,15 +33,17 @@ import {
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { alias, QueryBuilder } from "drizzle-orm/pg-core";
 
+import { effectivePerson } from "../catalog/person-sql.ts";
 import {
   accounts,
   categories,
   legacyTransactionSources,
+  persons,
   possibleDuplicates,
   transactionParts,
   transactions,
 } from "../db/schema.ts";
-import type { CategoryId, TransactionId } from "../ids.ts";
+import type { CategoryId, PersonId, TransactionId } from "../ids.ts";
 import { inView } from "../reporting/view-sql.ts";
 import { isSelectableCategory, taxLabelKey } from "./classification-approval.ts";
 import type { ClassificationState } from "./classification-state.ts";
@@ -64,9 +68,11 @@ export type PartCategory = { categoryName: string; parentCategoryName: string | 
 
 export type TransactionListItem = Pick<
   Transaction,
-  "id" | "bookingDate" | "description" | "amountMinor"
+  "id" | "bookingDate" | "description" | "amountMinor" | "reportingScopeOverride"
 > & {
   accountName: string;
+  /** Whether the transaction has a comment; the list shows only that it has one. */
+  hasComment: boolean;
   /** The currency of the account, which is the currency of the transaction. */
   currency: string;
   state: ClassificationState;
@@ -128,9 +134,14 @@ export type SourceTrace = Pick<
   | "bankSyncStartedAt"
 >;
 
-export type TransactionDetails = Omit<TransactionListItem, "parts"> &
-  Pick<Transaction, "operationDate" | "reportingScopeOverride"> & {
+export type TransactionDetails = Omit<TransactionListItem, "parts" | "hasComment"> &
+  Pick<Transaction, "operationDate" | "personOverrideId" | "comment"> & {
     accountReportingScope: Account["reportingScope"];
+    /** The person of the transaction: `personOverrideId` when set, else the person of its account. */
+    personId: PersonId;
+    personName: string;
+    /** The name of the person of the account, which the transaction takes without its own. */
+    accountPersonName: string;
     /** Null for a transaction without a trace of the old version. */
     sourceKind: LegacySourceKind | null;
     /** Null exactly when `sourceKind` is null. */
@@ -148,6 +159,7 @@ export type TransactionDetails = Omit<TransactionListItem, "parts"> &
   };
 
 const parentCategories = alias(categories, "parent_categories");
+const accountPersons = alias(persons, "account_persons");
 
 /** The columns of a part that the list and the details both show. */
 const partColumns = {
@@ -253,13 +265,15 @@ function hasPartOfClass(reportingClass: ReportingClass): SQL {
 function filterConditions(filters: TransactionFilters): SQL | undefined {
   const conditions: SQL[] = [];
   if (filters.q !== undefined) {
-    // Both sides without diacritics; ILIKE ignores case. A missing description never matches.
-    // `\`, `%` and `_` are made literal after unaccent(), which turns their fullwidth
+    // The description or the comment; both sides without diacritics, and ILIKE
+    // ignores case. A missing description or comment never matches. `\`, `%`
+    // and `_` are made literal after unaccent(), which turns their fullwidth
     // forms (such as "％") into the ASCII pattern characters.
+    const pattern = sql`('%' || replace(replace(replace(unaccent(${filters.q}::text),
+          '\\', '\\\\'), '%', '\\%'), '_', '\\_') || '%')`;
     conditions.push(
-      sql`unaccent(${transactions.description})
-        ILIKE ('%' || replace(replace(replace(unaccent(${filters.q}::text),
-          '\\', '\\\\'), '%', '\\%'), '_', '\\_') || '%') ESCAPE '\\'`,
+      sql`(unaccent(${transactions.description}) ILIKE ${pattern} ESCAPE '\\'
+        OR unaccent(${transactions.comment}) ILIKE ${pattern} ESCAPE '\\')`,
     );
   }
   if (filters.from !== undefined) {
@@ -270,6 +284,9 @@ function filterConditions(filters: TransactionFilters): SQL | undefined {
   }
   if (filters.account !== undefined) {
     conditions.push(eq(transactions.accountId, filters.account));
+  }
+  if (filters.person !== undefined) {
+    conditions.push(sql`${effectivePerson} = ${filters.person}`);
   }
   if (filters.category !== undefined) {
     conditions.push(hasPartInCategory(filters.category));
@@ -325,6 +342,8 @@ export async function listTransactions(
       accountName: accounts.name,
       currency: accounts.currency,
       amountMinor: transactions.amountMinor,
+      reportingScopeOverride: transactions.reportingScopeOverride,
+      hasComment: sql<boolean>`(${transactions.comment} is not null)`,
       state: classificationStateColumn,
     })
     .from(transactions)
@@ -384,9 +403,14 @@ export async function getTransaction(
       description: transactions.description,
       amountMinor: transactions.amountMinor,
       reportingScopeOverride: transactions.reportingScopeOverride,
+      personOverrideId: transactions.personOverrideId,
+      comment: transactions.comment,
       accountName: accounts.name,
       currency: accounts.currency,
       accountReportingScope: accounts.reportingScope,
+      personId: persons.id,
+      personName: persons.name,
+      accountPersonName: accountPersons.name,
       sourceKind: legacyTransactionSources.sourceKind,
       sourceFileName: legacyTransactionSources.sourceFileName,
       sourceSheet: legacyTransactionSources.sourceSheet,
@@ -404,6 +428,8 @@ export async function getTransaction(
     })
     .from(transactions)
     .innerJoin(accounts, eq(accounts.id, transactions.accountId))
+    .innerJoin(accountPersons, eq(accountPersons.id, accounts.personId))
+    .innerJoin(persons, eq(persons.id, effectivePerson))
     .innerJoin(classificationStates, eq(classificationStates.transactionId, transactions.id))
     .leftJoin(legacyTransactionSources, eq(legacyTransactionSources.transactionId, transactions.id))
     .where(eq(transactions.id, id));

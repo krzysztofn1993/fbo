@@ -246,6 +246,9 @@ review, and otherwise the transaction is approved.
 
 - A label stays only on a part in a category that takes labels; a label
   anywhere else is dropped, and the part keeps its category and amount.
+- The note of a transaction becomes its comment, with the spaces at its ends
+  trimmed; a note of nothing but spaces gives no comment. A comment holds at
+  most 1000 characters, so a longer note stops the run.
 - The source trace (source kind, merchant, import run, file name, hash, type
   and size, sheet, cell, record index, raw value and record hashes, bank
   connection, bank sync run and the provider metadata) and every old
@@ -279,18 +282,20 @@ a value is unknown (source kind, reporting class, classifier type, result
 status, reporting scope), a part or result is in a category that is not
 migrated, the parts do not sum exactly to the amount, a part goes the other
 way than the amount (a part of an outflow is positive or a part of an inflow is
-negative), a part in a category that takes labels has no label, a transaction has a note or is marked as a
-refund (the new version does not keep either yet), or a transaction without
+negative), a part in a category that takes labels has no label, a transaction has a note longer
+than 1000 characters or is marked as a refund (the new version does not keep refunds
+yet), or a transaction without
 parts has a conflicting classification result (the old version showed it as
 needing review, the new rule would show it as unclassified).
 
 Besides the accounts and categories, the summary counts the transactions by
 source, the parts, the transactions in each classification state, the labels
-kept and dropped, the old classification results by status, and the pairs of
+kept and dropped, the notes moved into comments and the blank ones left out,
+the old classification results by status, and the pairs of
 possible duplicates: all of them, split into three disjoint groups (0 days
 apart with no competing candidate, 1 to 3 days apart with no competing
 candidate, and those where either row had another candidate), and by month of
-the bank row's booking date. It prints counts only, no descriptions or amounts,
+the bank row's booking date. It prints counts only, no descriptions, notes or amounts,
 and its last line says that the migration was recorded as one entry in the
 history of decisions.
 

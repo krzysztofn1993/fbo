@@ -3,11 +3,11 @@
 // The approval of a transaction's classification as Server Actions, for the
 // form of the details page: approving a category for the whole amount,
 // approving the existing parts as they are, saving and approving a split, and
-// withdrawing the approval of an approved transaction (its parts kept). Each
-// takes the session first, then
-// the database, the form parsed, the write of `classification-write.ts`, a
-// Polish message, and after a write that changed something every page
-// refreshed. They never navigate, so the
+// withdrawing the approval of an approved transaction (its parts kept); and
+// the settings of a transaction (its person, reporting scope and comment).
+// Each takes the session first, then the database, the form parsed, the write
+// of `classification-write.ts` or `settings-write.ts`, a Polish message, and
+// after a write that changed something every page refreshed. They never navigate, so the
 // address of the details, with the filters of the list it came from, stays.
 //
 // The ID of the transaction is bound by the form (`action.bind(null, id)`);
@@ -26,8 +26,11 @@ import { z } from "zod";
 
 import { verifySession } from "@/lib/auth/dal";
 import { getDb } from "@/lib/db/client";
-import { reportingClass as reportingClassEnum } from "@/lib/db/schema";
-import { CategoryIdSchema, TransactionIdSchema } from "@/lib/ids";
+import {
+  reportingClass as reportingClassEnum,
+  reportingScope as reportingScopeEnum,
+} from "@/lib/db/schema";
+import { CategoryIdSchema, PersonIdSchema, TransactionIdSchema } from "@/lib/ids";
 import {
   type ApprovalActionState,
   approvalErrorState,
@@ -47,6 +50,12 @@ import {
   splitProblemsState,
   splitSavedState,
 } from "@/lib/transactions/split-action-state";
+import {
+  type SettingsActionState,
+  settingsErrorState,
+  settingsSavedState,
+} from "@/lib/transactions/settings-action-state";
+import { AS_ACCOUNT, updateTransactionSettings } from "@/lib/transactions/settings-write";
 import { readSplitForm } from "@/lib/transactions/split-form";
 import { tryWrite } from "@/lib/write-attempt";
 
@@ -263,4 +272,80 @@ export async function saveSplitAction(
     refreshPages();
   }
   return splitSavedState(result.outcome);
+}
+
+// A missing field, a file in place of a text field, or a malformed value is
+// null (the comment: empty), and the action answers with its message.
+const SettingsFormSchema = z.object({
+  /** The version the form was shown with: digits only. */
+  version: z.string().regex(/^\d+$/).nullable().catch(null),
+  /** A person, or the person of the account. */
+  personOverrideId: z.union([z.literal(AS_ACCOUNT), PersonIdSchema]).nullable().catch(null),
+  /** A reporting scope, or the scope of the account. */
+  scopeOverride: z
+    .union([z.literal(AS_ACCOUNT), z.enum(reportingScopeEnum.enumValues)])
+    .nullable()
+    .catch(null),
+  comment: z.string().catch(""),
+});
+
+/**
+ * Saves the person, the reporting scope and the comment of a transaction.
+ * Fields: `version`, `personOverrideId` (a person, or `account` for the
+ * person of the account), `scopeOverride` (a scope, or `account`) and
+ * `comment` (empty for none). An error sends the typed comment back. A save
+ * that changes nothing answers "no change" and refreshes no page.
+ */
+export async function updateTransactionSettingsAction(
+  transactionId: string,
+  _prev: SettingsActionState,
+  formData: FormData,
+): Promise<SettingsActionState> {
+  await verifySession();
+
+  const { version, personOverrideId, scopeOverride, comment } = SettingsFormSchema.parse({
+    version: formData.get("version"),
+    personOverrideId: formData.get("personOverrideId"),
+    scopeOverride: formData.get("scopeOverride"),
+    comment: formData.get("comment"),
+  });
+  const id = TransactionIdSchema.safeParse(transactionId);
+  if (!id.success) {
+    return settingsErrorState("not-found", comment);
+  }
+  const db = getDb();
+  if (!db.ok) {
+    return settingsErrorState("database-not-configured", comment);
+  }
+  if (version === null) {
+    return settingsErrorState("stale", comment);
+  }
+  if (personOverrideId === null) {
+    return settingsErrorState("person-missing", comment);
+  }
+  if (scopeOverride === null) {
+    return settingsErrorState("scope-missing", comment);
+  }
+
+  const result = await tryWrite(
+    () =>
+      updateTransactionSettings(db.db, {
+        transactionId: id.data,
+        version,
+        personOverrideId,
+        scopeOverride,
+        comment,
+      }),
+    "Saving the settings of a transaction failed:",
+  );
+  if (result === null) {
+    return settingsErrorState("write-failed", comment);
+  }
+  if (!result.ok) {
+    return settingsErrorState(result.reason, comment);
+  }
+  if (!result.unchanged) {
+    refreshPages();
+  }
+  return settingsSavedState(result.unchanged);
 }

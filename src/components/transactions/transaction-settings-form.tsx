@@ -1,0 +1,318 @@
+"use client";
+
+// The settings card of a transaction: the person and the reporting scope set
+// on it by hand in place of those of its account ("Jak konto" keeps the
+// account's), and its comment. A save writes only what changed and keeps the
+// classification as it is, so an approved transaction stays approved when its
+// scope moves it to another view of the month. `TransactionSettingsForm` holds
+// the action state, `TransactionSettingsFormPreview` shows made-up states in
+// the kitchen sink and never submits, and both render the same view.
+
+import { CircleAlert, CircleCheck, Loader2, Save } from "lucide-react";
+import {
+  type ChangeEvent,
+  type FormEvent,
+  type ReactNode,
+  useActionState,
+  useId,
+} from "react";
+
+import { FieldError } from "@/components/transactions/split-editor";
+import { Alert, AlertTitle } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Label } from "@/components/ui/label";
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { Textarea } from "@/components/ui/textarea";
+import { asAccountName, reportingScopeNames } from "@/i18n/pl";
+import type { PersonListItem } from "@/lib/catalog/queries";
+import { updateTransactionSettingsAction } from "@/lib/transactions/actions";
+import { COMMENT_MAX_LENGTH } from "@/lib/transactions/comment";
+import type { TransactionDetails } from "@/lib/transactions/queries";
+import {
+  initialSettingsActionState,
+  type SettingsActionState,
+  type SettingsField,
+} from "@/lib/transactions/settings-action-state";
+
+/** What the form needs of the transaction. */
+export type SettingsTransaction = Pick<
+  TransactionDetails,
+  | "id"
+  | "version"
+  | "personOverrideId"
+  | "reportingScopeOverride"
+  | "comment"
+  | "accountPersonName"
+  | "accountReportingScope"
+>;
+
+/** A person to choose for the transaction. */
+type PersonOption = Pick<PersonListItem, "id" | "name">;
+
+/** The value of "as the account" in both lists, as the action reads it. */
+const AS_ACCOUNT = "account";
+
+const REPORTING_SCOPES = Object.keys(reportingScopeNames) as TransactionDetails["accountReportingScope"][];
+
+/** How a view submits: through its action, or not at all in the kitchen sink. */
+type Submit = {
+  action?: (formData: FormData) => void;
+  onSubmit?: (event: FormEvent<HTMLFormElement>) => void;
+};
+
+const preventSubmit: Submit = {
+  onSubmit: (event) => {
+    event.preventDefault();
+  },
+};
+
+/**
+ * React resets a form after its action to the defaults of its fields, and a
+ * list keeps the option it was first shown with as its default: the default
+ * follows the choice, so a refused save keeps what was chosen.
+ */
+function keepChoice(event: ChangeEvent<HTMLSelectElement>): void {
+  for (const option of event.currentTarget.options) {
+    option.defaultSelected = option.selected;
+  }
+}
+
+/** The refusal of `field`, when the state names it. */
+function fieldError(state: SettingsActionState, field: SettingsField): string | null {
+  return state.status === "error" && state.field === field ? state.message : null;
+}
+
+/** A refusal that names no field, above the form. */
+function GeneralError({ state }: { state: SettingsActionState }) {
+  if (state.status !== "error" || state.field !== undefined) {
+    return null;
+  }
+  return (
+    <Alert variant="destructive">
+      <CircleAlert aria-hidden="true" />
+      <AlertTitle>{state.message}</AlertTitle>
+    </Alert>
+  );
+}
+
+/** The message of a saved form; always there, so a screen reader announces it. */
+function SavedMessage({ state }: { state: SettingsActionState }) {
+  return (
+    <div role="status" className="empty:hidden">
+      {state.status === "saved" && (
+        <p className="flex items-start gap-2 rounded-lg bg-success px-4 py-3 text-sm font-medium text-success-foreground">
+          <CircleCheck aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+          {state.message}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/**
+ * A field with its label, its refusal and a note under it; the control gets
+ * its ID and the IDs that describe it.
+ */
+function Field({
+  label,
+  error,
+  note,
+  className,
+  children,
+}: {
+  label: string;
+  error: string | null;
+  note?: ReactNode;
+  className?: string;
+  children: (control: {
+    id: string;
+    describedBy: string | undefined;
+    invalid: boolean;
+  }) => ReactNode;
+}) {
+  const id = useId();
+  const errorId = `${id}-error`;
+  const noteId = `${id}-note`;
+  const describedBy =
+    [error !== null ? errorId : null, note !== undefined ? noteId : null]
+      .filter((part) => part !== null)
+      .join(" ") || undefined;
+  return (
+    <div className={className ?? "flex min-w-0 flex-col gap-2"}>
+      <Label htmlFor={id}>{label}</Label>
+      {children({ id, describedBy, invalid: error !== null })}
+      {error !== null && <FieldError id={errorId}>{error}</FieldError>}
+      {note !== undefined && (
+        <p id={noteId} className="text-sm text-muted-foreground">
+          {note}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function SettingsFormView({
+  transaction,
+  people,
+  state,
+  pending,
+  submit,
+}: {
+  transaction: SettingsTransaction;
+  people: readonly PersonOption[];
+  state: SettingsActionState;
+  pending: boolean;
+  submit: Submit;
+}) {
+  // A message from before a new submit would be stale while it runs.
+  const shown = pending ? initialSettingsActionState : state;
+  const typedComment = shown.status === "error" ? shown.comment : undefined;
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="font-heading text-base">Ustawienia transakcji</CardTitle>
+        <CardDescription>
+          Osoba i zakres ustawione tutaj zastępują te z konta tylko dla tej transakcji. Zapis nie
+          zmienia jej klasyfikacji.
+        </CardDescription>
+      </CardHeader>
+      <CardContent>
+        <form
+          action={submit.action}
+          onSubmit={submit.onSubmit}
+          aria-busy={pending}
+          aria-label="Ustawienia transakcji"
+          className="flex flex-col gap-5"
+        >
+          <input type="hidden" name="version" value={transaction.version} />
+          <GeneralError state={shown} />
+          <div className="grid gap-5 md:grid-cols-2">
+            <Field label="Osoba" error={fieldError(shown, "personOverrideId")}>
+              {({ id, describedBy, invalid }) => (
+                <NativeSelect
+                  id={id}
+                  name="personOverrideId"
+                  defaultValue={transaction.personOverrideId ?? AS_ACCOUNT}
+                  onChange={keepChoice}
+                  aria-invalid={invalid || undefined}
+                  aria-describedby={describedBy}
+                  className="w-full"
+                >
+                  <NativeSelectOption value={AS_ACCOUNT}>
+                    {asAccountName} ({transaction.accountPersonName})
+                  </NativeSelectOption>
+                  {people.map((person) => (
+                    <NativeSelectOption key={person.id} value={person.id}>
+                      {person.name}
+                    </NativeSelectOption>
+                  ))}
+                </NativeSelect>
+              )}
+            </Field>
+            <Field label="Zakres" error={fieldError(shown, "scopeOverride")}>
+              {({ id, describedBy, invalid }) => (
+                <NativeSelect
+                  id={id}
+                  name="scopeOverride"
+                  defaultValue={transaction.reportingScopeOverride ?? AS_ACCOUNT}
+                  onChange={keepChoice}
+                  aria-invalid={invalid || undefined}
+                  aria-describedby={describedBy}
+                  className="w-full"
+                >
+                  <NativeSelectOption value={AS_ACCOUNT}>
+                    {asAccountName} ({reportingScopeNames[transaction.accountReportingScope]})
+                  </NativeSelectOption>
+                  {REPORTING_SCOPES.map((scope) => (
+                    <NativeSelectOption key={scope} value={scope}>
+                      {reportingScopeNames[scope]}
+                    </NativeSelectOption>
+                  ))}
+                </NativeSelect>
+              )}
+            </Field>
+            <Field
+              label="Komentarz"
+              error={fieldError(shown, "comment")}
+              note={`Najwyżej ${COMMENT_MAX_LENGTH} znaków. Historia zapisuje tylko, że komentarz dodano, zmieniono albo usunięto, bez jego treści.`}
+              className="flex min-w-0 flex-col gap-2 md:col-span-2"
+            >
+              {({ id, describedBy, invalid }) => (
+                <Textarea
+                  id={id}
+                  name="comment"
+                  rows={3}
+                  // One past the limit, so a comment that is too long gets its message.
+                  maxLength={COMMENT_MAX_LENGTH + 1}
+                  defaultValue={typedComment ?? transaction.comment ?? ""}
+                  aria-invalid={invalid || undefined}
+                  aria-describedby={describedBy}
+                />
+              )}
+            </Field>
+          </div>
+          <SavedMessage state={shown} />
+          <div>
+            <Button type="submit" disabled={pending} className="w-full sm:w-auto">
+              {pending ? (
+                <Loader2
+                  aria-hidden="true"
+                  data-icon="inline-start"
+                  className="animate-spin motion-reduce:animate-none"
+                />
+              ) : (
+                <Save aria-hidden="true" data-icon="inline-start" />
+              )}
+              {pending ? "Zapisywanie…" : "Zapisz ustawienia"}
+            </Button>
+          </div>
+        </form>
+      </CardContent>
+    </Card>
+  );
+}
+
+/** The settings card of the details page. */
+export function TransactionSettingsForm({
+  transaction,
+  people,
+}: {
+  transaction: SettingsTransaction;
+  people: readonly PersonOption[];
+}) {
+  const [state, action, pending] = useActionState(
+    updateTransactionSettingsAction.bind(null, transaction.id),
+    initialSettingsActionState,
+  );
+  return (
+    <SettingsFormView
+      transaction={transaction}
+      people={people}
+      state={state}
+      pending={pending}
+      submit={{ action }}
+    />
+  );
+}
+
+/** The settings card with a made-up state; it never submits. */
+export function TransactionSettingsFormPreview({
+  transaction,
+  people,
+  state = initialSettingsActionState,
+}: {
+  transaction: SettingsTransaction;
+  people: readonly PersonOption[];
+  state?: SettingsActionState;
+}) {
+  return (
+    <SettingsFormView
+      transaction={transaction}
+      people={people}
+      state={state}
+      pending={false}
+      submit={preventSubmit}
+    />
+  );
+}

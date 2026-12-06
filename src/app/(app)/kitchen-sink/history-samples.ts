@@ -9,7 +9,9 @@
 // a transaction (also deleted since), entries of a batch, and the records and
 // batches of the filter cards. Last of all, the entries about people: added,
 // renamed and deleted, and about accounts: added, edited (its name, its scope
-// and its person, the person before deleted since) and deleted.
+// and its person, the person before deleted since) and deleted. Then the
+// settings of a transaction: its person set by hand and back to the account's,
+// its scope, and its comment added, changed and removed.
 
 import type { CategoryPaths } from "@/components/history/entry-change";
 import type { PartSnapshot } from "@/lib/history/entries";
@@ -535,5 +537,90 @@ export const sampleAccountEntryHistoryItems: HistoryListItem[] = [
     },
     transactionId: null,
     transaction: null,
+  },
+];
+
+/**
+ * The settings of `sampleHistoryTransaction`: a person set by hand and back to
+ * the account's (one of them deleted since), a scope set by hand and changed,
+ * and a comment added, changed and removed, never with its text.
+ */
+export const sampleTransactionSettingsHistoryItems: HistoryListItem[] = [
+  {
+    id: entryId(66),
+    batch: null,
+    subjects: [],
+    recordedAt: new Date("2026-03-05T12:00:00Z"),
+    kind: "transaction_comment_changed",
+    source: "manual",
+    details: { change: "removed" },
+    transactionId: sampleHistoryTransaction.id,
+    transaction: sampleHistoryTransaction,
+  },
+  {
+    id: entryId(65),
+    batch: null,
+    subjects: [],
+    recordedAt: new Date("2026-03-05T11:00:00Z"),
+    kind: "transaction_comment_changed",
+    source: "manual",
+    details: { change: "changed" },
+    transactionId: sampleHistoryTransaction.id,
+    transaction: sampleHistoryTransaction,
+  },
+  {
+    id: entryId(64),
+    batch: null,
+    subjects: [{ kind: "person", id: DELETED_PERSON, name: null }],
+    recordedAt: new Date("2026-03-05T10:00:00Z"),
+    kind: "transaction_person_changed",
+    source: "manual",
+    details: { before: DELETED_PERSON, after: null },
+    transactionId: sampleHistoryTransaction.id,
+    transaction: sampleHistoryTransaction,
+  },
+  {
+    id: entryId(63),
+    batch: null,
+    subjects: [],
+    recordedAt: new Date("2026-03-04T10:00:00Z"),
+    kind: "transaction_scope_changed",
+    source: "manual",
+    details: { before: "business", after: "excluded" },
+    transactionId: sampleHistoryTransaction.id,
+    transaction: sampleHistoryTransaction,
+  },
+  {
+    id: entryId(62),
+    batch: null,
+    subjects: [],
+    recordedAt: new Date("2026-03-04T09:00:02Z"),
+    kind: "transaction_comment_changed",
+    source: "manual",
+    details: { change: "added" },
+    transactionId: sampleHistoryTransaction.id,
+    transaction: sampleHistoryTransaction,
+  },
+  {
+    id: entryId(61),
+    batch: null,
+    subjects: [],
+    recordedAt: new Date("2026-03-04T09:00:01Z"),
+    kind: "transaction_scope_changed",
+    source: "manual",
+    details: { before: null, after: "business" },
+    transactionId: sampleHistoryTransaction.id,
+    transaction: sampleHistoryTransaction,
+  },
+  {
+    id: entryId(60),
+    batch: null,
+    subjects: [{ kind: "person", id: OTHER_PERSON, name: "osoba B" }],
+    recordedAt: new Date("2026-03-04T09:00:00Z"),
+    kind: "transaction_person_changed",
+    source: "manual",
+    details: { before: null, after: OTHER_PERSON },
+    transactionId: sampleHistoryTransaction.id,
+    transaction: sampleHistoryTransaction,
   },
 ];

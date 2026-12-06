@@ -9,6 +9,8 @@ import type { ReactNode } from "react";
 import { Amount } from "@/components/amount";
 import {
   accountTypeNames,
+  asAccountName,
+  commentChangeNames,
   historyMissingSubjectNames,
   reportingClassNames,
   reportingScopeNames,
@@ -306,6 +308,18 @@ function AccountUpdated({
   );
 }
 
+/** A person set on a transaction by hand, by the name it has now, or "Jak konto" for none. */
+function transactionPersonText(id: string | null, context: ChangeContext): string {
+  return id === null ? asAccountName : subjectName(context, "person", id);
+}
+
+/** A reporting scope set on a transaction by hand, or "Jak konto" for none. */
+function transactionScopeText(
+  scope: HistoryDetails<"transaction_scope_changed">["before"],
+): string {
+  return scope === null ? asAccountName : reportingScopeNames[scope];
+}
+
 /** How the details of every kind are shown; a kind missing here is a type error. */
 const entryChangeRenderers: {
   [K in HistoryEntryKind]: (details: HistoryDetails<K>, context: ChangeContext) => ReactNode;
@@ -341,6 +355,21 @@ const entryChangeRenderers: {
   account_updated: (details, context) => <AccountUpdated details={details} context={context} />,
   // The account is gone, so its entry keeps the name it had.
   account_deleted: (details) => <span className="fbo-label">Nazwa: {details.removedName}</span>,
+  transaction_person_changed: (details, context) => (
+    <span className="fbo-label">
+      Osoba: {transactionPersonText(details.before, context)} →{" "}
+      {transactionPersonText(details.after, context)}
+    </span>
+  ),
+  transaction_scope_changed: (details) => (
+    <span className="fbo-label">
+      Zakres: {transactionScopeText(details.before)} → {transactionScopeText(details.after)}
+    </span>
+  ),
+  // Never the text of the comment, only what happened to it.
+  transaction_comment_changed: (details) => (
+    <span className="fbo-label">{commentChangeNames[details.change]}</span>
+  ),
 };
 
 /** The change recorded by an entry, by the renderer of its kind. */

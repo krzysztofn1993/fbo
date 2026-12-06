@@ -29,6 +29,8 @@ export type HistoryExemption = {
 const CLASSIFICATION_WRITE = "src/lib/transactions/classification-write.ts";
 const PERSON_WRITE = "src/lib/catalog/person-write.ts";
 const ACCOUNT_WRITE = "src/lib/catalog/account-write.ts";
+const SETTINGS_WRITE = "src/lib/transactions/settings-write.ts";
+const TRANSACTION_VERSION_WRITE = "src/lib/transactions/transaction-version-write.ts";
 
 export const historyCoverage: readonly HistoryCoverage[] = [
   {
@@ -72,10 +74,28 @@ export const historyCoverage: readonly HistoryCoverage[] = [
   { module: ACCOUNT_WRITE, fn: "updateAccount", kinds: ["account_updated"] },
   { module: ACCOUNT_WRITE, fn: "deleteAccount", kinds: ["account_deleted"] },
   {
+    module: SETTINGS_WRITE,
+    fn: "updateTransactionSettings",
+    // One entry for each field that changed; a save that changes no field writes nothing.
+    kinds: [
+      "transaction_person_changed",
+      "transaction_scope_changed",
+      "transaction_comment_changed",
+    ],
+  },
+  {
     module: "src/lib/legacy/write.ts",
     fn: "writeMigrationPlan",
     kinds: ["legacy_data_migrated"],
   },
 ];
 
-export const historyExempt: readonly HistoryExemption[] = [];
+/** Why a helper of a write records nothing itself. */
+const PART_OF_A_WRITE = "Part of a write that appends its own entry.";
+
+export const historyExempt: readonly HistoryExemption[] = [
+  // The lock and the version of a transaction, which every write of a
+  // transaction or its parts takes and moves.
+  { module: TRANSACTION_VERSION_WRITE, fn: "lockTransaction", reason: PART_OF_A_WRITE },
+  { module: TRANSACTION_VERSION_WRITE, fn: "touchTransaction", reason: PART_OF_A_WRITE },
+];

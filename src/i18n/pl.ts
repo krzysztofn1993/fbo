@@ -15,6 +15,7 @@ import type {
   reportingScope,
 } from "@/lib/db/schema";
 import type { HistoryArea } from "@/lib/history/areas";
+import type { CommentChange } from "@/lib/history/entries";
 import type { MonthTotals, ReportingView } from "@/lib/reporting/month-totals";
 import type { ClassificationState } from "@/lib/transactions/classification-state";
 import type { Direction } from "@/lib/transactions/filters";
@@ -122,7 +123,29 @@ export const historyEntryKindNames: Record<EnumValue<typeof historyEntryKind>, s
   account_created: "Dodano konto",
   account_updated: "Zmieniono konto",
   account_deleted: "Usunięto konto",
+  transaction_person_changed: "Zmieniono osobę transakcji",
+  transaction_scope_changed: "Zmieniono zakres transakcji",
+  transaction_comment_changed: "Zmieniono komentarz transakcji",
 };
+
+/** What happened to the comment of a transaction, as the history says it. */
+export const commentChangeNames: Record<CommentChange, string> = {
+  added: "Dodano komentarz",
+  changed: "Zmieniono treść komentarza",
+  removed: "Usunięto komentarz",
+};
+
+/**
+ * A person or reporting scope that a transaction takes from its account,
+ * rather than one set on the transaction: "Jak konto (Prywatne)".
+ */
+export const asAccountName = "Jak konto";
+
+/** A transaction whose reporting scope was set by hand, as its badge on the list says. */
+export const scopeOverriddenName = "Zakres zmieniony";
+
+/** A transaction with a comment, as the mark on the list names it. */
+export const hasCommentName = "Ma komentarz";
 
 /** What the history shows as the operation of an entry this version cannot read. */
 export const unreadableHistoryEntryName = "Nie można odczytać wpisu";
@@ -222,10 +245,29 @@ export function accountCountName(count: number): string {
   return `${count} ${forms[polishPlural.select(count)] ?? "kont"}`;
 }
 
-/** Why a person cannot be deleted: "Osoba jest przypisana do 1 konta…", "…do 2 kont…". */
-export function personInUseText(accountCount: number): string {
-  const accounts = accountCount === 1 ? "1 konta" : `${accountCount} kont`;
-  return `Osoba jest przypisana do ${accounts}, więc nie można jej usunąć. Usunąć można osobę bez kont.`;
+/**
+ * The number of transactions a person was set on by hand: "1 transakcja z
+ * osobą ustawioną ręcznie", "2 transakcje…", "5 transakcji…".
+ */
+export function personOverrideCountName(count: number): string {
+  const forms: Partial<Record<Intl.LDMLPluralRule, string>> = {
+    one: "transakcja",
+    few: "transakcje",
+  };
+  return `${count} ${forms[polishPlural.select(count)] ?? "transakcji"} z osobą ustawioną ręcznie`;
+}
+
+/**
+ * Why a person cannot be deleted: its accounts ("Osoba jest przypisana do 1
+ * konta…", "…do 2 kont…") and the transactions it was set on by hand ("…do 3
+ * transakcji…"). "Do" takes the genitive.
+ */
+export function personInUseText(accountCount: number, overrideCount = 0): string {
+  const uses = [
+    ...(accountCount > 0 ? [accountCount === 1 ? "1 konta" : `${accountCount} kont`] : []),
+    ...(overrideCount > 0 ? [`${overrideCount} transakcji`] : []),
+  ].join(" i ");
+  return `Osoba jest przypisana do ${uses}, więc nie można jej usunąć. Usunąć można osobę bez kont i bez transakcji z osobą ustawioną ręcznie.`;
 }
 
 /** The number of transactions as an object: "1 transakcję", "2 transakcje", "5 transakcji". */
@@ -250,14 +292,14 @@ export function accountScopeImpactText(count: number): string {
 }
 
 /**
- * What a change of the person of an account does to its transactions, which
- * all take the person of their account (`count`).
+ * What a change of the person of an account does to its transactions that
+ * follow it (`count`, those without a person set by hand).
  */
 export function accountPersonImpactText(count: number): string {
   if (count === 0) {
-    return "Konto nie ma jeszcze transakcji, więc zmiana osoby żadnej nie dotyczy.";
+    return "Osoba konta nie dotyczy dziś żadnej transakcji: konto nie ma transakcji albo każda ma osobę ustawioną ręcznie.";
   }
-  return `Zmiana osoby dotyczy ${count} transakcji tego konta, także z minionych miesięcy.`;
+  return `Zmiana osoby dotyczy ${count} transakcji tego konta (poza tymi z osobą ustawioną ręcznie), także z minionych miesięcy.`;
 }
 
 /**

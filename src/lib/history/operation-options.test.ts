@@ -48,6 +48,15 @@ describe("historyOperationOptions", () => {
         ],
       },
       {
+        heading: "Transakcje",
+        labels: [
+          "Wszystkie w tym obszarze",
+          "Zmieniono osobę transakcji",
+          "Zmieniono zakres transakcji",
+          "Zmieniono komentarz transakcji",
+        ],
+      },
+      {
         heading: "Migracja",
         labels: ["Wszystkie w tym obszarze", "Przeniesiono dane ze starej wersji"],
       },
@@ -55,11 +64,11 @@ describe("historyOperationOptions", () => {
   });
 
   it("leaves out the areas without kinds", () => {
-    expect(groups.map((group) => group.heading)).not.toContain(historyAreaNames.transactions);
+    expect(groups.map((group) => group.heading)).not.toContain(historyAreaNames.rules);
   });
 
   it("gives the values the filters read, and names a chosen area by the area", () => {
-    const [classification, , migration] = groups;
+    const [classification, , , migration] = groups;
     expect(classification.options[0]).toEqual({
       value: "area:classification",
       label: "Wszystkie w tym obszarze",

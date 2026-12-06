@@ -1,7 +1,20 @@
-import { Check, CircleHelp, type LucideIcon, SearchCheck, TriangleAlert } from "lucide-react";
+import {
+  ArrowLeftRight,
+  Check,
+  CircleHelp,
+  type LucideIcon,
+  MessageSquareText,
+  SearchCheck,
+  TriangleAlert,
+} from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
-import { classificationStateNames, possibleDuplicateName } from "@/i18n/pl";
+import {
+  classificationStateNames,
+  hasCommentName,
+  possibleDuplicateName,
+  scopeOverriddenName,
+} from "@/i18n/pl";
 import type { ClassificationState } from "@/lib/transactions/classification-state";
 
 const stateBadges: Record<
@@ -31,5 +44,25 @@ export function PossibleDuplicateBadge() {
       <TriangleAlert aria-hidden="true" />
       {possibleDuplicateName}
     </Badge>
+  );
+}
+
+/** Marks a transaction whose reporting scope was set by hand in place of its account's. */
+export function ScopeOverriddenBadge() {
+  return (
+    <Badge variant="info">
+      <ArrowLeftRight aria-hidden="true" />
+      {scopeOverriddenName}
+    </Badge>
+  );
+}
+
+/** Marks a transaction with a comment: an icon, named for a screen reader. */
+export function CommentMark() {
+  return (
+    <span className="inline-flex shrink-0 text-muted-foreground" title={hasCommentName}>
+      <MessageSquareText aria-hidden="true" className="size-4" />
+      <span className="sr-only">{hasCommentName}</span>
+    </span>
   );
 }

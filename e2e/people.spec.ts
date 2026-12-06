@@ -46,7 +46,8 @@ test("the people page lists the people by name with the number of their accounts
   ]);
   const expected = [
     ["osoba A", "2 konta", "Edytuj"],
-    ["osoba B", "1 konto", "Edytuj"],
+    // Also set by hand on "Faktura firmowa", an account's transaction of "osoba A".
+    ["osoba B", /^1 konto\s*1 transakcja z osobą ustawioną ręcznie$/, "Edytuj"],
     ["osoba C", "Bez kont", "Edytuj"],
     ["Wspólne", "1 konto", "Edytuj"],
   ];
@@ -99,9 +100,15 @@ test("a person with accounts cannot be deleted, and the page says why", async ({
   const remove = page.getByRole("button", { name: "Usuń" }).filter({ visible: true });
   await expect(remove).toBeDisabled();
   await expect(remove).toHaveAccessibleDescription(
-    "Osoba jest przypisana do 2 kont, więc nie można jej usunąć. Usunąć można osobę bez kont.",
+    "Osoba jest przypisana do 2 kont, więc nie można jej usunąć. Usunąć można osobę bez kont i bez transakcji z osobą ustawioną ręcznie.",
   );
   await expect(nameField(page)).toHaveValue("osoba A");
+
+  await page.goto("/people");
+  await page.getByRole("link", { name: "Edytuj: osoba B" }).click();
+  await expect(
+    page.getByRole("button", { name: "Usuń" }).filter({ visible: true }),
+  ).toHaveAccessibleDescription(/^Osoba jest przypisana do 1 konta i 1 transakcji,/);
 });
 
 test("an unknown person ends in its own 404 that leads back to the people", async ({ page }) => {

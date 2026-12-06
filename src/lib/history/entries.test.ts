@@ -289,6 +289,36 @@ describe("parseHistoryDetails", () => {
       "removedName: invalid_type",
     );
   });
+
+  it("reads the person and scope of a transaction before and after, null for the account's", () => {
+    const personId = "019a1b2c-3d4e-7f00-8a00-0000000000e1";
+    const person = { before: null, after: personId };
+    expect(parseHistoryDetails("transaction_person_changed", person)).toEqual(person);
+    expect(() =>
+      parseHistoryDetails("transaction_person_changed", { ...person, name: "osoba A" }),
+    ).toThrow("(root): unrecognized_keys");
+    expect(() => parseHistoryDetails("transaction_person_changed", { before: null })).toThrow(
+      "after: invalid_type",
+    );
+
+    const scope = { before: "personal", after: null };
+    expect(parseHistoryDetails("transaction_scope_changed", scope)).toEqual(scope);
+    expect(() =>
+      parseHistoryDetails("transaction_scope_changed", { ...scope, after: "private" }),
+    ).toThrow("after: invalid_value");
+  });
+
+  it("reads only what happened to a comment, never its text", () => {
+    for (const change of ["added", "changed", "removed"]) {
+      expect(parseHistoryDetails("transaction_comment_changed", { change })).toEqual({ change });
+    }
+    expect(() =>
+      parseHistoryDetails("transaction_comment_changed", { change: "added", text: "notatka" }),
+    ).toThrow("(root): unrecognized_keys");
+    expect(() => parseHistoryDetails("transaction_comment_changed", { change: "edited" })).toThrow(
+      "change: invalid_value",
+    );
+  });
 });
 
 describe("historyEntryValues", () => {

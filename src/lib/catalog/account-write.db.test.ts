@@ -15,7 +15,13 @@ import {
 } from "@/lib/db/schema";
 import { testDatabaseUrl, truncateTables } from "@/lib/db/test-database";
 import { insertAccount, insertPerson, starterPersonId } from "@/lib/db/test-rows";
-import { AccountIdSchema, type AccountId, LegacyAccountIdSchema, PersonIdSchema } from "@/lib/ids";
+import {
+  AccountIdSchema,
+  type AccountId,
+  LegacyAccountIdSchema,
+  type PersonId,
+  PersonIdSchema,
+} from "@/lib/ids";
 
 const pool = new pg.Pool({ connectionString: testDatabaseUrl(), max: 2 });
 const db = drizzle({ client: pool });
@@ -63,12 +69,14 @@ async function entries() {
 async function insertTransaction(
   accountId: AccountId,
   reportingScopeOverride: "personal" | "business" | "excluded" | null = null,
+  personOverrideId: PersonId | null = null,
 ) {
   await db.insert(transactions).values({
     accountId,
     bookingDate: "2026-03-01",
     amountMinor: -1250n,
     reportingScopeOverride,
+    personOverrideId,
   });
 }
 
@@ -437,6 +445,8 @@ describe("the account queries", () => {
     await insertTransaction(id);
     await insertTransaction(id);
     await insertTransaction(id, "personal");
+    // A person set by hand: the person of the account no longer reaches it.
+    await insertTransaction(id, null, await insertPerson(db, "osoba B"));
     await db.insert(legacyAccountMap).values({
       legacyId: LegacyAccountIdSchema.parse("a0000000-0000-4000-8000-000000000001"),
       accountId: id,
@@ -453,10 +463,10 @@ describe("the account queries", () => {
     });
     expect(await getAccount(db, UNKNOWN_ACCOUNT)).toBeNull();
     expect(await accountEditImpact(db, id)).toEqual({
-      transactions: 3,
-      followingScope: 2,
+      transactions: 4,
+      followingScope: 3,
       followingPerson: 3,
-      references: 4,
+      references: 5,
     });
     expect(await accountEditImpact(db, empty)).toEqual({
       transactions: 0,
@@ -464,7 +474,7 @@ describe("the account queries", () => {
       followingPerson: 0,
       references: 0,
     });
-    expect(await countReferences(db, ACCOUNT_REFERENCES, id)).toBe(4);
+    expect(await countReferences(db, ACCOUNT_REFERENCES, id)).toBe(5);
     // Still there: reads change nothing.
     expect(
       await db.select({ id: accounts.id }).from(accounts).where(eq(accounts.id, empty)),

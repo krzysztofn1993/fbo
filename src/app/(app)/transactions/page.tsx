@@ -9,7 +9,7 @@ import {
   TransactionListSkeleton,
 } from "@/components/transactions/transaction-list";
 import { verifySession } from "@/lib/auth/dal";
-import { listAccounts, listCategoryTree } from "@/lib/catalog/queries";
+import { listAccounts, listCategoryTree, listPeople } from "@/lib/catalog/queries";
 import { getDb } from "@/lib/db/client";
 import { listReportingCurrencies } from "@/lib/reporting/month-totals";
 import {
@@ -49,13 +49,14 @@ async function Transactions({ searchParams }: { searchParams: SearchParams }) {
   const requested = parseTransactionsPage(params);
   const parsed = parseTransactionFilters(params);
 
-  const [accounts, categories, currencies] = await Promise.all([
+  const [accounts, people, categories, currencies] = await Promise.all([
     listAccounts(db),
+    listPeople(db),
     listCategoryTree(db),
     listReportingCurrencies(db),
   ]);
 
-  // An account, category or currency the form does not offer is no filter, so
+  // An account, person, category or currency the form does not offer is no filter, so
   // the form always shows what the list is filtered by.
   const categoryIds = new Set(
     categories.flatMap((root) => [root.id, ...root.children.map((child) => child.id)]),
@@ -65,6 +66,7 @@ async function Transactions({ searchParams }: { searchParams: SearchParams }) {
     account: accounts.some((account) => account.id === parsed.account)
       ? parsed.account
       : undefined,
+    person: people.some((person) => person.id === parsed.person) ? parsed.person : undefined,
     category:
       parsed.category !== undefined && categoryIds.has(parsed.category)
         ? parsed.category
@@ -84,6 +86,7 @@ async function Transactions({ searchParams }: { searchParams: SearchParams }) {
       <TransactionFiltersView
         filters={filters}
         accounts={accounts}
+        people={people}
         categories={categories}
         currencies={currencies}
       />

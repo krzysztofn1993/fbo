@@ -1,0 +1,65 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  NOT_FOUND_MESSAGE,
+  STALE_MESSAGE,
+  WRITE_FAILED_MESSAGE,
+} from "@/lib/transactions/approval-action-state";
+import { COMMENT_MAX_LENGTH } from "@/lib/transactions/comment";
+import {
+  COMMENT_TOO_LONG_MESSAGE,
+  PERSON_FROM_LIST_MESSAGE,
+  SCOPE_FROM_LIST_MESSAGE,
+  SETTINGS_SAVED_MESSAGE,
+  SETTINGS_UNCHANGED_MESSAGE,
+  settingsErrorState,
+  settingsSavedState,
+} from "@/lib/transactions/settings-action-state";
+
+describe("settingsSavedState", () => {
+  it("says the settings were saved, or that nothing changed", () => {
+    expect(settingsSavedState(false)).toEqual({ status: "saved", message: SETTINGS_SAVED_MESSAGE });
+    expect(settingsSavedState(true)).toEqual({
+      status: "saved",
+      message: SETTINGS_UNCHANGED_MESSAGE,
+    });
+  });
+});
+
+describe("settingsErrorState", () => {
+  it("marks the field a problem belongs to", () => {
+    expect(settingsErrorState("person-not-found")).toEqual({
+      status: "error",
+      message: PERSON_FROM_LIST_MESSAGE,
+      field: "personOverrideId",
+    });
+    expect(settingsErrorState("person-missing")).toMatchObject({ field: "personOverrideId" });
+    expect(settingsErrorState("scope-missing")).toEqual({
+      status: "error",
+      message: SCOPE_FROM_LIST_MESSAGE,
+      field: "scopeOverride",
+    });
+    expect(settingsErrorState("comment-too-long", "notatka")).toEqual({
+      status: "error",
+      message: COMMENT_TOO_LONG_MESSAGE,
+      field: "comment",
+      comment: "notatka",
+    });
+    expect(COMMENT_TOO_LONG_MESSAGE).toBe("Komentarz może mieć najwyżej 1000 znaków.");
+  });
+
+  it("names no field for a problem of the whole form", () => {
+    expect(settingsErrorState("stale")).toEqual({ status: "error", message: STALE_MESSAGE });
+    expect(settingsErrorState("not-found")).toEqual({ status: "error", message: NOT_FOUND_MESSAGE });
+    expect(settingsErrorState("write-failed", "")).toEqual({
+      status: "error",
+      message: WRITE_FAILED_MESSAGE,
+      comment: "",
+    });
+  });
+
+  it("sends back at most one character past the limit of the typed comment", () => {
+    const state = settingsErrorState("comment-too-long", "ż".repeat(COMMENT_MAX_LENGTH + 50));
+    expect(state).toMatchObject({ comment: "ż".repeat(COMMENT_MAX_LENGTH + 1) });
+  });
+});

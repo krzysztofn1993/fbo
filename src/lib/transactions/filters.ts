@@ -17,6 +17,8 @@ import {
   AccountIdSchema,
   type CategoryId,
   CategoryIdSchema,
+  type PersonId,
+  PersonIdSchema,
   type TransactionId,
 } from "../ids.ts";
 import { MonthSchema } from "../reporting/month.ts";
@@ -29,13 +31,15 @@ export const DIRECTIONS = ["income", "expense"] as const;
 export type Direction = (typeof DIRECTIONS)[number];
 
 export type TransactionFilters = {
-  /** Text searched in the description, trimmed, never empty. */
+  /** Text searched in the description and the comment, trimmed, never empty. */
   q?: string;
   /** Booking date from, inclusive, as `YYYY-MM-DD`. */
   from?: string;
   /** Booking date to, inclusive, as `YYYY-MM-DD`. */
   to?: string;
   account?: AccountId;
+  /** The person of the transaction: set on it by hand, else the person of its account. */
+  person?: PersonId;
   /** A category; a root category also matches its subcategories. */
   category?: CategoryId;
   /** `income` is a positive amount, `expense` a negative one. */
@@ -68,6 +72,7 @@ const ParamsSchema = z.object({
   from: optional(DateParamSchema),
   to: optional(DateParamSchema),
   account: optional(AccountIdSchema),
+  person: optional(PersonIdSchema),
   category: optional(CategoryIdSchema),
   direction: optional(z.enum(DIRECTIONS)),
   class: optional(z.enum(reportingClass.enumValues)),
@@ -84,6 +89,7 @@ export function parseTransactionFilters(params: SearchParamValues): TransactionF
     from: params.from,
     to: params.to,
     account: params.account,
+    person: params.person,
     category: params.category,
     direction: params.direction,
     class: params.class,
@@ -97,6 +103,7 @@ export function parseTransactionFilters(params: SearchParamValues): TransactionF
     from: parsed.from,
     to: parsed.to,
     account: parsed.account,
+    person: parsed.person,
     category: parsed.category,
     direction: parsed.direction,
     reportingClass: parsed.class,
@@ -141,6 +148,7 @@ function transactionsQuery(filters: TransactionFilters, page?: number): string {
     ["from", filters.from],
     ["to", filters.to],
     ["account", filters.account],
+    ["person", filters.person],
     ["category", filters.category],
     ["direction", filters.direction],
     ["class", filters.reportingClass],

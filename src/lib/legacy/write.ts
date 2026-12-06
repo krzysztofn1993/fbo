@@ -247,6 +247,7 @@ export async function writeMigrationPlan(
           amountMinor: transaction.amountMinor,
           description: transaction.description,
           reportingScopeOverride: transaction.reportingScopeOverride,
+          comment: transaction.comment,
           createdAt: transaction.createdAt,
           updatedAt: transaction.updatedAt,
         })

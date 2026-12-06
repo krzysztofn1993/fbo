@@ -70,7 +70,7 @@ export type AccountEditImpact = {
   transactions: number;
   /** Those that take the reporting scope of the account: no scope set by hand. */
   followingScope: number;
-  /** Those that take the person of the account: today all of them. */
+  /** Those that take the person of the account: no person set by hand. */
   followingPerson: number;
   /**
    * Every row that points at the account (`ACCOUNT_REFERENCES`): the
@@ -89,32 +89,39 @@ export async function accountEditImpact(
     .select({
       transactions: sql<number>`count(*)::int`,
       followingScope: sql<number>`(count(*) filter (where ${transactions.reportingScopeOverride} is null))::int`,
+      followingPerson: sql<number>`(count(*) filter (where ${transactions.personOverrideId} is null))::int`,
     })
     .from(transactions)
     .where(eq(transactions.accountId, id));
-  const counted = row ?? { transactions: 0, followingScope: 0 };
+  const counted = row ?? { transactions: 0, followingScope: 0, followingPerson: 0 };
   return {
     transactions: counted.transactions,
     followingScope: counted.followingScope,
-    followingPerson: counted.transactions,
+    followingPerson: counted.followingPerson,
     references: await countReferences(db, ACCOUNT_REFERENCES, id),
   };
 }
 
-/** A person as the people page shows it: with the number of its accounts. */
+/**
+ * A person as the people page shows it: with the number of its accounts and
+ * of the transactions it was set on by hand. With either, it is not deleted.
+ */
 export type PersonListItem = {
   id: PersonId;
   name: string;
   accountCount: number;
+  overrideCount: number;
 };
 
-/** People with the number of their accounts, `where` narrowing them. */
+/** People with the number of their accounts and transactions, `where` narrowing them. */
 function selectPeople(db: NodePgDatabase, where?: SQL) {
   return db
     .select({
       id: persons.id,
       name: persons.name,
       accountCount: sql<number>`count(${accounts.id})::int`,
+      overrideCount: sql<number>`(select count(*) from ${transactions}
+        where ${transactions.personOverrideId} = ${persons.id})::int`,
     })
     .from(persons)
     .leftJoin(accounts, eq(accounts.personId, persons.id))
@@ -122,13 +129,13 @@ function selectPeople(db: NodePgDatabase, where?: SQL) {
     .groupBy(persons.id);
 }
 
-/** Every person with the number of its accounts, by name in Polish alphabetical order. */
+/** Every person with the numbers of `PersonListItem`, by name in Polish alphabetical order. */
 export async function listPeople(db: NodePgDatabase): Promise<PersonListItem[]> {
   const rows = await selectPeople(db);
   return rows.sort((a, b) => polishOrder.compare(a.name, b.name) || a.id.localeCompare(b.id));
 }
 
-/** One person with the number of its accounts, or null when there is none with this ID. */
+/** One person with the numbers of `PersonListItem`, or null when there is none with this ID. */
 export async function getPerson(db: NodePgDatabase, id: PersonId): Promise<PersonListItem | null> {
   const [row] = await selectPeople(db, eq(persons.id, id));
   return row ?? null;

@@ -108,3 +108,72 @@ describe("the migration of the people", () => {
     );
   });
 });
+
+/** The last migration before the person and the comment of a transaction. */
+const BEFORE_TRANSACTION_SETTINGS = "0015_history_account_kinds";
+
+describe("the migration of the person and comment of a transaction", () => {
+  it("leaves the transactions that exist with the person and scope of their account and no comment", async () => {
+    await prepareTestDatabase(url, { untilMigration: BEFORE_TRANSACTION_SETTINGS });
+    await connect().query(
+      "INSERT INTO accounts (name, type, currency, reporting_scope, person_id)" +
+        " SELECT 'bank 1', 'bank', 'PLN', 'personal', id FROM persons",
+    );
+    await connect().query(
+      "INSERT INTO transactions (account_id, booking_date, amount_minor, description)" +
+        " SELECT id, '2026-03-01', -100, 'opis 1' FROM accounts",
+    );
+    await pool?.end();
+    pool = undefined;
+
+    await applyMigrations(url);
+
+    const rows = await connect().query(
+      "SELECT description, person_override_id, reporting_scope_override, comment FROM transactions",
+    );
+    expect(rows.rows).toEqual([
+      {
+        description: "opis 1",
+        person_override_id: null,
+        reporting_scope_override: null,
+        comment: null,
+      },
+    ]);
+  });
+
+  it("keeps a comment of 1 to 1000 characters that is not blank, and a person that exists", async () => {
+    await prepareTestDatabase(url);
+    const db = connect();
+    await db.query(
+      "INSERT INTO accounts (name, type, currency, reporting_scope, person_id)" +
+        " SELECT 'bank 1', 'bank', 'PLN', 'personal', id FROM persons",
+    );
+    const insert = (comment: string | null, person = "NULL") =>
+      db.query(
+        "INSERT INTO transactions (account_id, booking_date, amount_minor, comment, person_override_id)" +
+          ` SELECT id, '2026-03-01', -100, $1, ${person} FROM accounts`,
+        [comment],
+      );
+
+    await insert("ż".repeat(1000));
+    await insert(null, "(SELECT id FROM persons)");
+    for (const comment of ["", "   ", "x".repeat(1001)]) {
+      await expect(insert(comment), JSON.stringify(comment.slice(0, 5))).rejects.toMatchObject({
+        code: "23514",
+        constraint: "transactions_comment_check",
+      });
+    }
+    await expect(insert(null, "'01900000-0000-7000-8000-0000000000e9'::uuid")).rejects.toMatchObject(
+      { code: "23503", constraint: "transactions_person_override_id_persons_id_fk" },
+    );
+    // A person set on a transaction is not deleted from under it, even with no account of its own.
+    const other = await db.query<{ id: string }>(
+      "INSERT INTO persons (name) VALUES ('osoba A') RETURNING id::text",
+    );
+    await db.query("UPDATE accounts SET person_id = $1", [other.rows[0].id]);
+    await expect(db.query("DELETE FROM persons WHERE name = 'Wspólne'")).rejects.toMatchObject({
+      code: "23001",
+      constraint: "transactions_person_override_id_persons_id_fk",
+    });
+  });
+});

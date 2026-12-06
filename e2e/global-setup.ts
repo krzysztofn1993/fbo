@@ -95,6 +95,9 @@ export default async function globalSetup(): Promise<void> {
           amountMinor: fixture.amountMinor,
           description: fixture.description,
           reportingScopeOverride: fixture.reportingScopeOverride,
+          personOverrideId:
+            fixture.person === undefined ? undefined : lookUp(personIds, fixture.person),
+          comment: fixture.comment,
         })
         .returning({ id: transactions.id });
       if (fixture.description !== null) {

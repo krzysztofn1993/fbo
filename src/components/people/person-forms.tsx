@@ -248,7 +248,7 @@ function EditPersonFormsView({
   const renameShown = busy ? initialPersonActionState : rename.state;
   const removeShown = busy ? initialPersonActionState : remove.state;
   const inUseId = useId();
-  const inUse = person.accountCount > 0;
+  const inUse = person.accountCount > 0 || person.overrideCount > 0;
   return (
     <div className="flex flex-col gap-6">
       <FormCard title="Nazwa osoby">
@@ -273,7 +273,7 @@ function EditPersonFormsView({
       </FormCard>
       <FormCard
         title="Usuń osobę"
-        description="Usunąć można osobę, do której nie jest przypisane żadne konto."
+        description="Usunąć można osobę, do której nie jest przypisane żadne konto ani żadna transakcja."
       >
         <form
           action={remove.submit.action}
@@ -284,7 +284,7 @@ function EditPersonFormsView({
           <GeneralError state={removeShown} />
           {inUse && (
             <p id={inUseId} className="text-sm text-muted-foreground">
-              {personInUseText(person.accountCount)}
+              {personInUseText(person.accountCount, person.overrideCount)}
             </p>
           )}
           <Button

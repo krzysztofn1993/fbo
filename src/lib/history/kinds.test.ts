@@ -1,4 +1,4 @@
-import { describe, expect, expectTypeOf, it } from "vitest";
+import { afterEach, describe, expect, expectTypeOf, it, vi } from "vitest";
 
 import { historyEntryKind, historySubjectKind } from "@/lib/db/schema";
 import { HISTORY_AREAS } from "@/lib/history/areas";
@@ -121,10 +121,31 @@ describe("HISTORY_AREAS", () => {
 });
 
 describe("subjectsOf", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   it("gives no subjects for the kinds about a transaction or about no record", () => {
     for (const entry of Object.values(ENTRIES)) {
       expect(subjectsOf(entry), entry.kind).toEqual([]);
     }
+  });
+
+  it("gives each record once, in the order of its first mention", () => {
+    const account = { kind: "account", id: AccountIdSchema.parse(ACCOUNT_ID) } as const;
+    const category = { kind: "category", id: CategoryIdSchema.parse(CATEGORY_ID) } as const;
+    // An account and a category with the same ID are different records.
+    const sameIdCategory = { kind: "category", id: CategoryIdSchema.parse(ACCOUNT_ID) } as const;
+    // No kind derives subjects yet, so the registry entry of one is replaced for this test.
+    vi.spyOn(historyKinds.legacy_data_migrated, "subjects").mockReturnValue([
+      account,
+      category,
+      { ...account },
+      sameIdCategory,
+      { ...category },
+    ]);
+
+    expect(subjectsOf(ENTRIES.legacy_data_migrated)).toEqual([account, category, sameIdCategory]);
   });
 });
 

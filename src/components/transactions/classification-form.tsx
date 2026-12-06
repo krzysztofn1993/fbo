@@ -53,6 +53,8 @@ import { CategoryCombobox } from "./category-combobox";
 import {
   FieldError,
   FieldWarning,
+  LabelSuggestions,
+  labelSuggestionsList,
   REFUND_WARNING,
   ReportingClassSelect,
   SplitEditor,
@@ -617,6 +619,7 @@ function CategoryForm({
   const categoryErrorId = `${id}-category-error`;
   const labelId = `${id}-label`;
   const labelErrorId = `${id}-label-error`;
+  const labelsId = `${id}-labels`;
   const classId = `${id}-class`;
   const classErrorId = `${id}-class-error`;
   const categoryError = error?.field === "categoryId" ? error.message : null;
@@ -662,6 +665,7 @@ function CategoryForm({
               type="text"
               autoComplete="off"
               maxLength={LABEL_MAX_LENGTH}
+              list={labelSuggestionsList(labelsId, chosen.labels)}
               defaultValue={error?.label ?? only?.label ?? ""}
               onChange={(event) => {
                 const text = event.target.value;
@@ -671,6 +675,7 @@ function CategoryForm({
               aria-invalid={labelError !== null || undefined}
               aria-describedby={labelError !== null ? labelErrorId : undefined}
             />
+            <LabelSuggestions id={labelsId} labels={chosen.labels} />
             {labelError !== null && <FieldError id={labelErrorId}>{labelError}</FieldError>}
           </div>
         )}

@@ -7,7 +7,9 @@
 // Accounts are listed out of order on purpose: the page sorts them by name in
 // Polish ("Ć" after "C", before "D"). Category positions differ from the
 // alphabetical order, and the global setup inserts the roots alphabetically,
-// so only an order by position gives the expected tree.
+// so only an order by position gives the expected tree. Root positions count
+// from the first root after the built-in refunds category ("Zwroty"), which
+// every fresh database has as its first root.
 
 export type FixtureAccount = {
   name: string;
@@ -18,7 +20,7 @@ export type FixtureAccount = {
   person?: string;
 };
 
-type Kind = "income" | "expense" | "transfer" | "mixed";
+type Kind = "income" | "expense" | "transfer";
 
 export type FixtureSubcategory = { name: string; kind: Kind; position: number };
 
@@ -53,7 +55,7 @@ export const fixtureAccounts: FixtureAccount[] = [
 ];
 
 export const fixtureCategories: FixtureRootCategory[] = [
-  { name: "Kategoria A", kind: "mixed", type: "labeled", position: 1 },
+  { name: "Kategoria A", kind: "expense", type: "labeled", position: 1 },
   {
     name: "Kategoria B",
     kind: "expense",

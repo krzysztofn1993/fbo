@@ -2,10 +2,22 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import pg from "pg";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 
-import { listAccounts, listCategoryTree } from "@/lib/catalog/queries";
-import { categories } from "@/lib/db/schema";
+import {
+  CATEGORY_LABELS_LIMIT,
+  listAccounts,
+  listCategoryLabels,
+  listCategoryTree,
+  listLabeledCategoryLabels,
+} from "@/lib/catalog/queries";
+import { categories, transactionParts, transactions } from "@/lib/db/schema";
 import { testDatabaseUrl, truncateTables } from "@/lib/db/test-database";
-import { insertAccount, insertPerson } from "@/lib/db/test-rows";
+import {
+  insertAccount,
+  insertPerson,
+  insertRootCategory,
+  insertSubcategory,
+  refundsCategoryId,
+} from "@/lib/db/test-rows";
 import type { CategoryId } from "@/lib/ids";
 
 const pool = new pg.Pool({ connectionString: testDatabaseUrl(), max: 2 });
@@ -18,13 +30,6 @@ beforeEach(async () => {
 afterAll(async () => {
   await pool.end();
 });
-
-type NewCategory = typeof categories.$inferInsert;
-
-async function insertCategory(values: NewCategory): Promise<CategoryId> {
-  const [row] = await db.insert(categories).values(values).returning({ id: categories.id });
-  return row.id;
-}
 
 describe("listAccounts", () => {
   it("returns the display fields with enum values untranslated", async () => {
@@ -67,17 +72,24 @@ describe("listAccounts", () => {
 
 describe("listCategoryTree", () => {
   it("orders roots and subcategories by position, not by name or insertion", async () => {
-    // Inserted in alphabetical order; the positions say otherwise.
-    const rootA = await insertCategory({ name: "Kategoria A", kind: "expense", position: 2 });
-    const rootB = await insertCategory({ name: "Kategoria B", kind: "income", position: 0 });
-    await insertCategory({ name: "Kategoria C", kind: "transfer", position: 1 });
-    await insertCategory({ parentId: rootA, name: "Podkategoria 1", kind: "expense", position: 1 });
-    await insertCategory({ parentId: rootA, name: "Podkategoria 2", kind: "expense", position: 0 });
-    await insertCategory({ parentId: rootB, name: "Podkategoria 3", kind: "income", position: 0 });
+    // Inserted in alphabetical order; the positions say otherwise. The
+    // built-in refunds of a fresh database are the first root, at position 0.
+    const rootA = await insertRootCategory(db, { name: "Kategoria A", kind: "expense", position: 3 });
+    const rootB = await insertRootCategory(db, { name: "Kategoria B", kind: "income", position: 1 });
+    await insertRootCategory(db, { name: "Kategoria C", kind: "transfer", position: 2 });
+    await insertSubcategory(db, rootA, { name: "Podkategoria 1", kind: "expense", position: 1 });
+    await insertSubcategory(db, rootA, { name: "Podkategoria 2", kind: "expense", position: 0 });
+    await insertSubcategory(db, rootB, { name: "Podkategoria 3", kind: "income", position: 0 });
 
     const tree = await listCategoryTree(db);
-    expect(tree.map((root) => root.name)).toEqual(["Kategoria B", "Kategoria C", "Kategoria A"]);
+    expect(tree.map((root) => root.name)).toEqual([
+      "Zwroty",
+      "Kategoria B",
+      "Kategoria C",
+      "Kategoria A",
+    ]);
     expect(tree.map((root) => root.children.map((child) => child.name))).toEqual([
+      [],
       ["Podkategoria 3"],
       [],
       ["Podkategoria 2", "Podkategoria 1"],
@@ -85,22 +97,18 @@ describe("listCategoryTree", () => {
   });
 
   it("nests each subcategory under its root with kind and type untranslated", async () => {
-    const labeled = await insertCategory({
+    const refunds = await refundsCategoryId(db);
+    const labeled = await insertRootCategory(db, {
       name: "Kategoria A",
-      kind: "mixed",
+      kind: "expense",
       type: "labeled",
-      position: 0,
     });
-    const parent = await insertCategory({ name: "Kategoria B", kind: "expense", position: 1 });
-    const child = await insertCategory({
-      parentId: parent,
-      name: "Podkategoria 1",
-      kind: "transfer",
-      position: 0,
-    });
+    const parent = await insertRootCategory(db, { name: "Kategoria B", kind: "expense" });
+    const child = await insertSubcategory(db, parent, { name: "Podkategoria 1", kind: "transfer" });
 
     expect(await listCategoryTree(db)).toEqual([
-      { id: labeled, name: "Kategoria A", kind: "mixed", type: "labeled", children: [] },
+      { id: refunds, name: "Zwroty", kind: "income", type: "labeled", children: [] },
+      { id: labeled, name: "Kategoria A", kind: "expense", type: "labeled", children: [] },
       {
         id: parent,
         name: "Kategoria B",
@@ -112,6 +120,96 @@ describe("listCategoryTree", () => {
   });
 
   it("returns an empty tree when there are no categories", async () => {
+    // A fresh database has the built-in refunds; without them, nothing.
+    await db.delete(categories);
     expect(await listCategoryTree(db)).toEqual([]);
+  });
+});
+
+describe("listCategoryLabels", () => {
+  let accountCount = 0;
+
+  /** Inserts a transaction on a new account with one part of `label` in `categoryId`. */
+  async function insertPart(categoryId: CategoryId, label: string, approved = true): Promise<void> {
+    accountCount += 1;
+    const account = await insertAccount(db, { name: `konto ${accountCount}` });
+    const [row] = await db
+      .insert(transactions)
+      .values({
+        accountId: account,
+        amountMinor: -100n,
+        bookingDate: "2026-03-15",
+        origin: "legacy_migration",
+      })
+      .returning({ id: transactions.id });
+    await db
+      .insert(transactionParts)
+      .values({ transactionId: row.id, categoryId, amountMinor: -100n, label, approved });
+  }
+
+  it("lists the labels of approved parts, the most used first, then in Polish order", async () => {
+    const category = await insertRootCategory(db, {
+      name: "Kategoria A",
+      kind: "expense",
+      type: "labeled",
+    });
+    const other = await insertRootCategory(db, { name: "Kategoria B", kind: "income", type: "labeled" });
+    for (const label of ["Etykieta B", "Etykieta B", "Ćma", "Cebula", "Dom", "Dom"]) {
+      await insertPart(category, label);
+    }
+    // Not suggested: a label only on a part not approved, and the labels of another category.
+    await insertPart(category, "Etykieta Z", false);
+    await insertPart(other, "Etykieta C");
+
+    expect(await listCategoryLabels(db, category)).toEqual([
+      "Dom",
+      "Etykieta B",
+      "Cebula",
+      "Ćma",
+    ]);
+    expect(await listCategoryLabels(db, await refundsCategoryId(db))).toEqual([]);
+  });
+
+  it("gives a label one entry in the spelling the category uses, the smallest if it has several", async () => {
+    const category = await insertRootCategory(db, {
+      name: "Kategoria A",
+      kind: "expense",
+      type: "labeled",
+    });
+    for (const label of ["Etykieta 1", "ETYKIETA 1", "Etykieta 1", "Etykieta 2"]) {
+      await insertPart(category, label);
+    }
+
+    expect(await listCategoryLabels(db, category)).toEqual(["ETYKIETA 1", "Etykieta 2"]);
+  });
+
+  it("suggests at most the limit of labels for a category", async () => {
+    const category = await insertRootCategory(db, {
+      name: "Kategoria A",
+      kind: "expense",
+      type: "labeled",
+    });
+    for (let index = 0; index <= CATEGORY_LABELS_LIMIT; index += 1) {
+      await insertPart(category, `Etykieta ${String(index).padStart(2, "0")}`);
+    }
+
+    const labels = await listCategoryLabels(db, category);
+    expect(labels).toHaveLength(CATEGORY_LABELS_LIMIT);
+    expect(labels[0]).toBe("Etykieta 00");
+  });
+
+  it("lists every labeled category with labels at once, and none for no categories", async () => {
+    const first = await insertRootCategory(db, { name: "Kategoria A", kind: "expense", type: "labeled" });
+    const second = await insertRootCategory(db, { name: "Kategoria B", kind: "income", type: "labeled" });
+    await insertPart(first, "Etykieta 1");
+    await insertPart(second, "Etykieta 2");
+
+    expect(await listLabeledCategoryLabels(db)).toEqual(
+      new Map([
+        [first, ["Etykieta 1"]],
+        [second, ["Etykieta 2"]],
+      ]),
+    );
+    expect(await listLabeledCategoryLabels(db, [])).toEqual(new Map());
   });
 });

@@ -14,6 +14,7 @@
 
 import { z } from "zod";
 
+import { capitalizeLabel } from "../catalog/labels.ts";
 import {
   legacyClassificationStatus,
   legacyClassifierType,
@@ -502,7 +503,9 @@ export function translateTransactions(
         if (isBlank(part.label)) {
           problems.push(`${where} is in a labeled category but has no label.`);
         } else {
-          label = part.label;
+          // With a capital first letter, as every label is written now; the
+          // write then gives each label one spelling in its category.
+          label = part.label === null ? null : capitalizeLabel(part.label);
           kept += 1;
         }
       } else if (part.label !== null) {

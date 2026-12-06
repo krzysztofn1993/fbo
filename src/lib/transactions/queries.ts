@@ -261,6 +261,21 @@ function hasPartOfClass(reportingClass: ReportingClass): SQL {
 }
 
 /**
+ * A part of a positive amount in a category of the kind `expense`, whatever
+ * the direction of the transaction: an inflow booked as expense, such as a
+ * refund before the refunds had their own category.
+ */
+const hasIncomeInExpense: SQL = exists(
+  new QueryBuilder()
+    .select({ one: sql`1` })
+    .from(transactionParts)
+    .innerJoin(categories, eq(categories.id, transactionParts.categoryId))
+    .where(
+      and(ownPart, sql`${transactionParts.amountMinor} > 0`, eq(categories.kind, "expense")),
+    ),
+);
+
+/**
  * The conditions of the filters, all of which must hold. The query must join
  * `accounts` and `classificationStates`.
  */
@@ -309,6 +324,9 @@ function filterConditions(filters: TransactionFilters): SQL | undefined {
   }
   if (filters.duplicates === true) {
     conditions.push(hasPossibleDuplicate);
+  }
+  if (filters.attention === "income-in-expense") {
+    conditions.push(hasIncomeInExpense);
   }
   if (filters.state !== undefined) {
     conditions.push(sql`${classificationStateColumn} = ${filters.state}`);

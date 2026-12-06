@@ -1,0 +1,185 @@
+import { expect, test } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
+import { eq } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/node-postgres";
+import pg from "pg";
+
+import { accounts, categories, transactionParts, transactions } from "../src/lib/db/schema.ts";
+import type { TransactionId } from "../src/lib/ids.ts";
+import { password, username } from "./fixtures/test-account";
+import { e2eDatabaseUrl } from "./global-setup";
+
+// Inflows booked in expense categories, such as refunds from before the
+// built-in refunds category: the filter of the list that finds them, and a
+// move of one to "Zwroty", which takes the amount out of the expenses of its
+// month into the income. The move writes its own made-up transaction into a
+// month no other spec opens (the fixtures are booked in 2026-01…2026-04) and
+// removes it afterwards; its history entries stay, as they do for any deleted
+// transaction. Only correct sign-ins here: the sign-in throttle is shared by
+// the server.
+
+const MONTH = "2025-07";
+const MONTH_CAPTION = "lipiec 2025, PLN, Łącznie";
+const OVERVIEW_URL = `/?month=${MONTH}&currency=PLN&scope=all`;
+const ATTENTION_LIST_URL = `/transactions?from=${MONTH}-01&to=${MONTH}-31&attention=income-in-expense`;
+
+/** Unique among the fixtures and the other specs. */
+const DESCRIPTION = "Próba przepięcia zwrotu";
+const AMOUNT_MINOR = 1500n;
+
+// Polish amounts group digits and separate the currency with a no-break space.
+const NBSP = " ";
+const AMOUNT = `15,00${NBSP}zł`;
+const ZERO = `0,00${NBSP}zł`;
+
+const SAVED_MESSAGE = "Klasyfikacja została zatwierdzona.";
+
+let pool: pg.Pool;
+let transactionId: TransactionId | undefined;
+
+function database() {
+  return drizzle({ client: pool });
+}
+
+test.beforeAll(() => {
+  pool = new pg.Pool({ connectionString: e2eDatabaseUrl(), max: 1 });
+});
+
+test.afterAll(async () => {
+  await pool.end();
+});
+
+// Runs after a failed test too; the parts go with the transaction.
+test.afterEach(async () => {
+  if (transactionId !== undefined) {
+    await database().delete(transactions).where(eq(transactions.id, transactionId));
+    transactionId = undefined;
+  }
+});
+
+/** An approved inflow of the test in an expense subcategory, as an old refund was booked. */
+async function insertRefundInExpense(): Promise<TransactionId> {
+  const db = database();
+  const [account] = await db
+    .select({ id: accounts.id })
+    .from(accounts)
+    .where(eq(accounts.name, "bank 1"));
+  const [category] = await db
+    .select({ id: categories.id })
+    .from(categories)
+    .where(eq(categories.name, "Podkategoria 2"));
+  const [row] = await db
+    .insert(transactions)
+    .values({
+      accountId: account.id,
+      bookingDate: `${MONTH}-14`,
+      amountMinor: AMOUNT_MINOR,
+      description: DESCRIPTION,
+      origin: "legacy_migration",
+    })
+    .returning({ id: transactions.id });
+  transactionId = row.id;
+  await db.insert(transactionParts).values({
+    transactionId: row.id,
+    categoryId: category.id,
+    amountMinor: AMOUNT_MINOR,
+    approved: true,
+  });
+  return row.id;
+}
+
+async function signIn(page: Page): Promise<void> {
+  await page.goto("/login");
+  await page.getByLabel("Nazwa użytkownika").fill(username);
+  await page.getByLabel("Hasło").fill(password);
+  await page.getByRole("button", { name: "Zaloguj się" }).click();
+  await expect(page).toHaveURL("/");
+}
+
+/** The rows of the list body that are visible; a page left by a link stays hidden in the DOM. */
+function bodyRows(page: Page): Locator {
+  return page.locator("tbody tr").filter({ visible: true });
+}
+
+function partsCard(page: Page): Locator {
+  return page.getByRole("region", { name: "Części" });
+}
+
+function overview(page: Page): Locator {
+  return page.getByRole("region", { name: "Przegląd miesiąca" });
+}
+
+function metric(page: Page, name: "Przychody" | "Wydatki" | "Wynik"): Locator {
+  return overview(page)
+    .locator("dl > div")
+    .filter({ has: page.locator("dt").getByText(name, { exact: true }) })
+    .locator("dd");
+}
+
+async function expectMonth(
+  page: Page,
+  expected: { income: string; expenses: string; result: string },
+): Promise<void> {
+  await expect(overview(page).getByText(MONTH_CAPTION, { exact: true })).toBeVisible();
+  await expect(metric(page, "Przychody")).toHaveText(expected.income);
+  await expect(metric(page, "Wydatki")).toHaveText(expected.expenses);
+  await expect(metric(page, "Wynik")).toHaveText(expected.result);
+}
+
+test("the list finds the inflows booked in expense categories", async ({ page }) => {
+  await signIn(page);
+  await page.goto("/transactions");
+
+  await page.getByRole("button", { name: "Więcej filtrów" }).click();
+  // By role: a transaction of the fixtures is described with the same words.
+  const attention = page.getByRole("combobox", { name: "Do sprawdzenia", exact: true });
+  await attention.selectOption("Wpływy w kategoriach wydatku");
+  await page.getByRole("button", { name: "Pokaż" }).click();
+
+  await expect(page).toHaveURL("/transactions?attention=income-in-expense");
+  // The one refund of the fixtures, booked in an expense subcategory.
+  await expect(bodyRows(page).getByRole("link")).toHaveText(["Zwrot za zakupy"]);
+  await expect(attention).toHaveValue("income-in-expense");
+});
+
+test("an inflow moved from an expense category to the refunds counts as income", async ({
+  page,
+}) => {
+  const id = await insertRefundInExpense();
+  await signIn(page);
+
+  // A refund in an expense category lowers the expenses, here below zero.
+  await page.goto(OVERVIEW_URL);
+  await expectMonth(page, { income: ZERO, expenses: `-${AMOUNT}`, result: AMOUNT });
+
+  await page.goto(ATTENTION_LIST_URL);
+  await page.getByRole("link", { name: DESCRIPTION, exact: true }).click();
+  await expect(page).toHaveURL(new RegExp(`/transactions/${id}`));
+
+  await partsCard(page).getByRole("button", { name: "Zmień kategorię", exact: true }).click();
+  await partsCard(page).getByRole("combobox", { name: "Kategoria" }).click();
+  await page.getByRole("combobox", { name: "Szukaj kategorii" }).fill("zwroty");
+  await page
+    .getByRole("listbox", { name: "Kategorie" })
+    .getByRole("option", { name: "Zwroty", exact: true })
+    .click();
+  // "Zwroty" takes labels; a new one gets a capital first letter.
+  await partsCard(page).getByLabel("Etykieta", { exact: true }).fill("zwrot testowy");
+  await partsCard(page).getByRole("button", { name: "Zatwierdź kategorię", exact: true }).click();
+
+  await expect(partsCard(page).getByRole("status")).toHaveText(SAVED_MESSAGE);
+  await expect(partsCard(page).getByRole("table").locator("tbody tr").getByRole("cell")).toHaveText([
+    "Zwroty",
+    AMOUNT,
+    "Zwrot testowy",
+    "Zwykła",
+    "tak",
+  ]);
+
+  // The amount left the expenses for the income; the result stays.
+  await page.goto(OVERVIEW_URL);
+  await expectMonth(page, { income: AMOUNT, expenses: ZERO, result: AMOUNT });
+
+  await page.goto(ATTENTION_LIST_URL);
+  await expect(page.getByText("Brak transakcji dla tych filtrów")).toBeVisible();
+});

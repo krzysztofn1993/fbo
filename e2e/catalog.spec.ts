@@ -62,7 +62,9 @@ test("the categories page shows the tree in position order with kinds and the la
 
   await expect(page.getByRole("heading", { level: 1, name: "Kategorie" })).toBeVisible();
   const tree = page.getByRole("list", { name: "Drzewo kategorii" });
+  // The built-in refunds of every fresh database come first.
   await expect(tree.getByRole("heading", { level: 2 })).toHaveText([
+    "Zwroty",
     "Kategoria B",
     "Kategoria A",
     "Kategoria C",
@@ -70,6 +72,11 @@ test("the categories page shows the tree in position order with kinds and the la
 
   const root = (name: string) =>
     tree.getByRole("listitem").filter({ has: page.getByRole("heading", { level: 2, name }) });
+
+  const refunds = root("Zwroty");
+  await expect(refunds).toContainText("Przychód");
+  await expect(refunds).toContainText("Z etykietami");
+  await expect(refunds.getByRole("listitem")).toHaveCount(0);
 
   const rootB = root("Kategoria B");
   await expect(rootB).toContainText("Wydatek");
@@ -80,7 +87,7 @@ test("the categories page shows the tree in position order with kinds and the la
   ]);
 
   const rootA = root("Kategoria A");
-  await expect(rootA).toContainText("Mieszany");
+  await expect(rootA).toContainText("Wydatek");
   await expect(rootA).toContainText("Z etykietami");
   await expect(rootA.getByRole("listitem")).toHaveCount(0);
 

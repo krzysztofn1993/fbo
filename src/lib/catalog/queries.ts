@@ -1,17 +1,19 @@
 // Reads people, accounts and the category tree in the shape the pages show
-// them, and how many rows point at a record.
+// them, how many rows point at a record, and the labels used in labeled
+// categories, which the label fields suggest.
 //
 // Takes the database handle as a parameter and knows nothing about Next, so
 // the database tests and the browser test setup can load it. Enum values stay
 // the English identifiers; the pages translate them. Imports only packages and
 // relative `.ts` paths.
 
-import { asc, count, eq, type SQL, sql } from "drizzle-orm";
+import { and, asc, count, eq, inArray, type SQL, sql } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 
-import { accounts, categories, persons, transactions } from "../db/schema.ts";
+import { accounts, categories, persons, transactionParts, transactions } from "../db/schema.ts";
 import type { DbTransaction } from "../db/transaction.ts";
 import type { AccountId, CategoryId, PersonId } from "../ids.ts";
+import { labelKeySql } from "./label-sql.ts";
 import { ACCOUNT_REFERENCES, type RecordReference } from "./references.ts";
 
 type Account = typeof accounts.$inferSelect;
@@ -190,4 +192,67 @@ export async function listCategoryTree(db: NodePgDatabase): Promise<RootCategory
     }
   }
   return roots;
+}
+
+/** The most labels a label field suggests for one category. */
+export const CATEGORY_LABELS_LIMIT = 50;
+
+/**
+ * The labels used in the approved parts of each labeled category, or of the
+ * categories `categoryIds` only: per category at most `CATEGORY_LABELS_LIMIT`,
+ * the most used first, then in Polish alphabetical order. A label is one by
+ * its key (`labelKey`, any case) and comes in the one spelling the category
+ * gives it; should a category still spell it in several ways, the smallest
+ * spelling stands for them all. A category without such parts has no entry.
+ */
+export async function listLabeledCategoryLabels(
+  db: NodePgDatabase,
+  categoryIds?: readonly CategoryId[],
+): Promise<Map<CategoryId, string[]>> {
+  if (categoryIds !== undefined && categoryIds.length === 0) {
+    return new Map();
+  }
+  const key = labelKeySql(transactionParts.label);
+  const rows = await db
+    .select({
+      categoryId: transactionParts.categoryId,
+      label: sql<string>`min(${transactionParts.label})`,
+      parts: count(),
+    })
+    .from(transactionParts)
+    .innerJoin(categories, eq(categories.id, transactionParts.categoryId))
+    .where(
+      and(
+        eq(categories.type, "labeled"),
+        eq(transactionParts.approved, true),
+        sql`${transactionParts.label} IS NOT NULL`,
+        categoryIds === undefined ? undefined : inArray(transactionParts.categoryId, [...categoryIds]),
+      ),
+    )
+    .groupBy(transactionParts.categoryId, key);
+
+  const byCategory = new Map<CategoryId, { label: string; parts: number }[]>();
+  for (const row of rows) {
+    const labels = byCategory.get(row.categoryId) ?? [];
+    labels.push({ label: row.label, parts: row.parts });
+    byCategory.set(row.categoryId, labels);
+  }
+  // Sorted here rather than in SQL: the database collation need not be Polish.
+  return new Map(
+    [...byCategory].map(([categoryId, labels]) => [
+      categoryId,
+      labels
+        .sort((a, b) => b.parts - a.parts || polishOrder.compare(a.label, b.label))
+        .slice(0, CATEGORY_LABELS_LIMIT)
+        .map((entry) => entry.label),
+    ]),
+  );
+}
+
+/** The labels a label field suggests for the category `categoryId` (`listLabeledCategoryLabels`). */
+export async function listCategoryLabels(
+  db: NodePgDatabase,
+  categoryId: CategoryId,
+): Promise<string[]> {
+  return (await listLabeledCategoryLabels(db, [categoryId])).get(categoryId) ?? [];
 }

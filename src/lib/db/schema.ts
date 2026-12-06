@@ -27,6 +27,7 @@ import {
   text,
   timestamp,
   unique,
+  uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
 
@@ -61,7 +62,14 @@ export const accountType = pgEnum("account_type", [
 
 export const reportingScope = pgEnum("reporting_scope", ["personal", "business", "excluded"]);
 
-export const categoryKind = pgEnum("category_kind", ["income", "expense", "transfer", "mixed"]);
+export const categoryKind = pgEnum("category_kind", ["income", "expense", "transfer"]);
+
+/**
+ * What a built-in category is for. The app recognises a built-in category by
+ * this role, never by its name, which the user may change: `refunds` is the
+ * income category of refunds, labeled, a root, one in the database.
+ */
+export const categoryBuiltinRole = pgEnum("category_builtin_role", ["refunds"]);
 
 /** A `labeled` category takes a label on each entry instead of having subcategories. */
 export const categoryType = pgEnum("category_type", ["standard", "labeled"]);
@@ -99,6 +107,7 @@ export const historyEntryKind = pgEnum("history_entry_kind", [
   "transaction_created",
   "transaction_updated",
   "transaction_deleted",
+  "label_spellings_unified",
 ]);
 
 /** Who or what made the decision a history entry records. */
@@ -160,8 +169,8 @@ function updatedAt() {
 // expression index here, so `persons_lower_name_key` on lower(name) lives in a
 // custom migration in drizzle/. The same migration adds the SQL function
 // `fbo_seed_starter_rows()`, which inserts the starter person when there is
-// none: the migration calls it once, and so do the test helpers after they
-// empty the tables.
+// none (and, since a later migration, the built-in categories): the migrations
+// call it, and so do the test helpers after they empty the tables.
 export const persons = pgTable("persons", {
   id: uuid("id").$type<PersonId>().primaryKey().default(sql`uuidv7()`),
   name: text("name").notNull(),
@@ -196,6 +205,11 @@ export const accounts = pgTable(
 // included. Drizzle cannot express an expression index with NULLS NOT
 // DISTINCT, so the index `categories_parent_id_lower_name_key` on
 // (parent_id, lower(name)) lives in a custom migration in drizzle/.
+//
+// A built-in category has a role, at most one category each, and keeps what
+// the app recognises it by: refunds are an income root with labels. The SQL
+// function `fbo_seed_starter_rows()` inserts it when there is none, last
+// among the roots, as it inserts the starter person.
 export const categories = pgTable(
   "categories",
   {
@@ -209,12 +223,19 @@ export const categories = pgTable(
     type: categoryType("type").notNull().default("standard"),
     /** Order among the siblings, from 0. */
     position: integer("position").notNull(),
+    /** Set on a built-in category only; null for every other one. */
+    builtinRole: categoryBuiltinRole("builtin_role"),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
   (t) => [
     check("categories_position_check", sql`${t.position} >= 0`),
     check("categories_labeled_root_check", sql`${t.type} = 'standard' OR ${t.parentId} IS NULL`),
+    check(
+      "categories_builtin_refunds_check",
+      sql`${t.builtinRole} IS NULL OR (${t.parentId} IS NULL AND ${t.kind} = 'income' AND ${t.type} = 'labeled')`,
+    ),
+    uniqueIndex("categories_builtin_role_key").on(t.builtinRole).where(sql`${t.builtinRole} IS NOT NULL`),
     unique("categories_parent_id_position_key").on(t.parentId, t.position).nullsNotDistinct(),
     index("categories_parent_id_idx").on(t.parentId),
   ],

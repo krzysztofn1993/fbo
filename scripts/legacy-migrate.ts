@@ -5,9 +5,10 @@
 // database and the person of each account, of the renamed, merged, labeled
 // and appended categories and any layout file warnings (with the accounts
 // the layout file gives no person and the people it gives no account), the
-// transactions as
-// counts only (no descriptions or amounts), and a last line saying that the
-// migration's entry was recorded in the history of decisions.
+// built-in categories of the database with their positions after the roots,
+// the transactions as counts only (no descriptions or amounts), the number of
+// labels given one spelling in their category, and a last line saying that
+// the migration's entry was recorded in the history of decisions.
 //
 // Needs DATABASE_URL (the new database), LEGACY_DATABASE_URL (a separate
 // database restored from the old version's dump) and
@@ -108,6 +109,10 @@ function formatReport(report: MigrationReport): string {
     ),
     ...list("Labeled categories", report.labeledCategories),
     ...list(
+      "Built-in categories, after the migrated roots",
+      report.builtinCategories.map((builtin) => `${builtin.name} (position ${builtin.position})`),
+    ),
+    ...list(
       "Renamed",
       report.renamedCategories.map((rename) => `${rename.from} -> ${rename.to}`),
     ),
@@ -117,6 +122,7 @@ function formatReport(report: MigrationReport): string {
     ),
     ...list("Layout file warnings", [...report.layoutWarnings, ...peopleWarnings(report.people)]),
     ...formatTransactions(report.transactions),
+    `Labels given one spelling in their category: ${report.labelSpellingsUnified}`,
     "The migration was recorded as one entry in the history of decisions (/history).",
   ];
   return `${lines.join("\n")}\n`;

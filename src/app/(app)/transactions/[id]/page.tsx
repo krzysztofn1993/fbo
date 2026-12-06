@@ -12,7 +12,12 @@ import {
 } from "@/components/transactions/transaction-details";
 import { verifySession } from "@/lib/auth/dal";
 import { categoryApprovalOptions } from "@/lib/catalog/category-options";
-import { listAccounts, listCategoryTree, listPeople } from "@/lib/catalog/queries";
+import {
+  listAccounts,
+  listCategoryTree,
+  listLabeledCategoryLabels,
+  listPeople,
+} from "@/lib/catalog/queries";
 import { getDb } from "@/lib/db/client";
 import { TransactionIdSchema } from "@/lib/ids";
 import {
@@ -91,9 +96,10 @@ async function TransactionDetails({
   if (!id.success) {
     notFound();
   }
-  const [transaction, tree, taxLabels, accounts, people, returnTo] = await Promise.all([
+  const [transaction, tree, labels, taxLabels, accounts, people, returnTo] = await Promise.all([
     getTransaction(result.db, id.data),
     listCategoryTree(result.db),
+    listLabeledCategoryLabels(result.db),
     listTaxLabels(result.db),
     listAccounts(result.db),
     listPeople(result.db),
@@ -110,7 +116,7 @@ async function TransactionDetails({
       classification={
         <ClassificationForm
           transaction={transaction}
-          options={categoryApprovalOptions(tree)}
+          options={categoryApprovalOptions(tree, labels)}
           taxLabels={taxLabels}
         />
       }

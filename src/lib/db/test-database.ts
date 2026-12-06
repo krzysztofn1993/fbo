@@ -171,7 +171,8 @@ type Queryable = {
 
 /**
  * Empties every table in the `public` schema and then puts back the rows a
- * fresh database starts with (the starter person), through the same SQL
+ * fresh database starts with (the starter person and the built-in refunds
+ * category), through the same SQL
  * function the migration calls, so a test starts from what a new instance
  * has; run between tests. A database without that function (shaped like the
  * old version) is only emptied.

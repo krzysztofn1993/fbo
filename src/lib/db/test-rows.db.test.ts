@@ -1,4 +1,4 @@
-import { asc } from "drizzle-orm";
+import { asc, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import pg from "pg";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
@@ -10,6 +10,7 @@ import {
   insertPerson,
   insertRootCategory,
   insertSubcategory,
+  refundsCategoryId,
   starterPersonId,
 } from "@/lib/db/test-rows";
 
@@ -55,13 +56,27 @@ describe("the rows the tests insert", () => {
       .select({ name: categories.name, position: categories.position })
       .from(categories)
       .orderBy(asc(categories.id));
+    // After the built-in refunds, the first root of a fresh database.
     expect(rows).toEqual([
-      { name: "Kategoria A", position: 0 },
+      { name: "Zwroty", position: 0 },
+      { name: "Kategoria A", position: 1 },
       { name: "Kategoria B", position: 5 },
       { name: "Kategoria C", position: 6 },
       { name: "Podkategoria 1", position: 0 },
       { name: "Podkategoria 2", position: 1 },
     ]);
+  });
+
+  it("find the built-in refunds category and refuse a database without it", async () => {
+    const [refunds] = await db
+      .select({ id: categories.id, name: categories.name })
+      .from(categories)
+      .where(eq(categories.builtinRole, "refunds"));
+    expect(await refundsCategoryId(db)).toBe(refunds.id);
+    expect(refunds.name).toBe("Zwroty");
+
+    await db.delete(categories);
+    await expect(refundsCategoryId(db)).rejects.toThrow("The test database has no refunds category");
   });
 
   it("refuse to name a starter person in a database without people", async () => {

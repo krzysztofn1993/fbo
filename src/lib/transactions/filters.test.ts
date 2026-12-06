@@ -32,6 +32,7 @@ const allFilters: TransactionFilters = {
   currency: "PLN",
   scope: "all",
   duplicates: true,
+  attention: "income-in-expense",
   state: "needs_review",
 };
 
@@ -50,6 +51,7 @@ describe("parseTransactionFilters", () => {
         currency: "PLN",
         scope: "all",
         duplicates: "only",
+        attention: "income-in-expense",
         state: "needs_review",
         page: "2",
       }),
@@ -74,6 +76,7 @@ describe("parseTransactionFilters", () => {
         "currency",
         "scope",
         "duplicates",
+        "attention",
         "state",
       ].map((name) => [name, ""]),
     );
@@ -145,6 +148,7 @@ describe("parseTransactionFilters", () => {
         class: "business",
         scope: "excluded",
         duplicates: "yes",
+        attention: "income",
         state: "Approved",
         currency: "pln",
       }),
@@ -183,7 +187,7 @@ describe("transactionsHref", () => {
       "/transactions?q=opis+1&from=2026-03-01&to=2026-03-31" +
       `&account=${accountId}&person=${personId}&category=${categoryId}` +
       "&direction=expense&class=business_tax&currency=PLN&scope=all" +
-      "&duplicates=only&state=needs_review&page=3";
+      "&duplicates=only&attention=income-in-expense&state=needs_review&page=3";
     expect(transactionsHref(allFilters, 3)).toBe(expected);
     expect(transactionsHref(reversed, 3)).toBe(expected);
   });

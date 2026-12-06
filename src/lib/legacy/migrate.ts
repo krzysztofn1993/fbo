@@ -18,16 +18,24 @@ import {
 import { type PeopleReport, readCategoryLayoutFile } from "./category-layout.ts";
 import { type LegacySnapshotResult, readLegacySnapshot } from "./read.ts";
 import { type TransactionReport, translateTransactions } from "./transactions.ts";
-import { AlreadyMigratedError, LayoutPeopleError, writeMigrationPlan } from "./write.ts";
+import {
+  AlreadyMigratedError,
+  BuiltinNameError,
+  LayoutPeopleError,
+  type MigrationWriteReport,
+  writeMigrationPlan,
+} from "./write.ts";
 
 /**
  * What a run moved: the accounts and categories, the transactions on them,
- * and the people of the accounts.
+ * and the people of the accounts; the built-in categories of the database
+ * after the roots, and the number of labels given one spelling.
  */
-export type MigrationReport = AccountsCategoriesReport & {
-  transactions: TransactionReport;
-  people: PeopleReport;
-};
+export type MigrationReport = AccountsCategoriesReport &
+  Omit<MigrationWriteReport, "people"> & {
+    transactions: TransactionReport;
+    people: PeopleReport;
+  };
 
 export type MigrationOptions = {
   newDatabaseUrl: string;
@@ -149,9 +157,9 @@ export async function runLegacyMigration(options: MigrationOptions): Promise<Mig
   // the transaction emits them itself, so it gets the listener as well.
   pool.on("error", writeErrors.listener);
   pool.on("connect", (client) => client.on("error", writeErrors.listener));
-  let people: PeopleReport;
+  let written: MigrationWriteReport;
   try {
-    people = await writeMigrationPlan(drizzle({ client: pool }), {
+    written = await writeMigrationPlan(drizzle({ client: pool }), {
       ...translation.plan,
       transactions: transactions.transactions,
       duplicates: transactions.duplicates,
@@ -164,6 +172,10 @@ export async function runLegacyMigration(options: MigrationOptions): Promise<Mig
     if (error instanceof LayoutPeopleError) {
       return { status: "invalid", problems: error.problems };
     }
+    // Found under the lock of the write, against the built-in categories of the database.
+    if (error instanceof BuiltinNameError) {
+      return { status: "invalid", problems: error.problems };
+    }
     return {
       status: "failed",
       message: `Writing the new database failed: ${describeError(error)}${writeErrors.message()}`,
@@ -174,6 +186,6 @@ export async function runLegacyMigration(options: MigrationOptions): Promise<Mig
 
   return {
     status: "migrated",
-    report: { ...translation.report, transactions: transactions.report, people },
+    report: { ...translation.report, transactions: transactions.report, ...written },
   };
 }

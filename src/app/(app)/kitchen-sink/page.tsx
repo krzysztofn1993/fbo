@@ -129,6 +129,7 @@ import {
   samplePersonHistoryItems,
   sampleSubjectHistoryItems,
   sampleTransactionHistoryItems,
+  sampleLabelSpellingsHistoryItems,
   sampleManualTransactionHistoryItems,
   sampleTransactionSettingsHistoryItems,
 } from "./history-samples";
@@ -433,7 +434,7 @@ const categoryId = (n: number) =>
   CategoryIdSchema.parse(`01900000-0000-7000-8000-0000000001${String(n).padStart(2, "0")}`);
 
 // Made-up categories: every kind, a labeled root, a root without
-// subcategories and a long name that has to wrap.
+// subcategories, a long name that has to wrap, and the built-in refunds.
 const sampleTree: RootCategoryNode[] = [
   {
     id: categoryId(1),
@@ -450,7 +451,7 @@ const sampleTree: RootCategoryNode[] = [
       },
     ],
   },
-  { id: categoryId(4), name: "Kategoria B", kind: "mixed", type: "labeled", children: [] },
+  { id: categoryId(4), name: "Kategoria B", kind: "expense", type: "labeled", children: [] },
   {
     id: categoryId(5),
     name: "Kategoria C",
@@ -458,6 +459,7 @@ const sampleTree: RootCategoryNode[] = [
     type: "standard",
     children: [{ id: categoryId(6), name: "Podkategoria 2", kind: "income", type: "standard" }],
   },
+  { id: categoryId(7), name: "Zwroty", kind: "income", type: "labeled", children: [] },
 ];
 
 // Made-up filters: several set, one of them behind "more filters", and the
@@ -472,10 +474,11 @@ const sampleFilters: TransactionFilters = {
   state: "needs_review",
 };
 
-// Made-up filters that no transaction matches.
+// Made-up filters that no transaction matches, two behind "more filters".
 const sampleNoMatchFilters: TransactionFilters = {
   account: accountId(4),
   duplicates: true,
+  attention: "income-in-expense",
 };
 
 /** The approval form alone, in a card like the parts card it belongs to. */
@@ -1345,6 +1348,19 @@ export default function KitchenSinkPage() {
           <HistoryList
             items={sampleManualTransactionHistoryItems}
             total={sampleManualTransactionHistoryItems.length}
+            page={1}
+            pageCount={1}
+            filters={{}}
+            categoryPaths={sampleHistoryCategoryPaths}
+          />
+        </FilteredHistory>
+      </Section>
+
+      <Section title="Historia zmian — pisownia etykiet">
+        <FilteredHistory filters={{}}>
+          <HistoryList
+            items={sampleLabelSpellingsHistoryItems}
+            total={sampleLabelSpellingsHistoryItems.length}
             page={1}
             pageCount={1}
             filters={{}}

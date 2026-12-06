@@ -109,6 +109,13 @@ function accountMergedSubjects(details: HistoryDetails<"account_merged">): Histo
   ];
 }
 
+/** A unification of label spellings is about the category of the labels. */
+function labelSpellingsSubjects(
+  details: HistoryDetails<"label_spellings_unified">,
+): HistorySubject[] {
+  return [{ kind: "category", id: details.categoryId }];
+}
+
 export const historyKinds: { [K in HistoryEntryKind]: HistoryKindDefinition<K> } = {
   classification_assigned: { area: "classification", subjects: noSubjects },
   classification_changed: { area: "classification", subjects: noSubjects },
@@ -132,6 +139,7 @@ export const historyKinds: { [K in HistoryEntryKind]: HistoryKindDefinition<K> }
   transaction_created: { area: "transactions", subjects: accountSubject },
   transaction_updated: { area: "transactions", subjects: noSubjects },
   transaction_deleted: { area: "transactions", subjects: accountSubject },
+  label_spellings_unified: { area: "catalog", subjects: labelSpellingsSubjects },
 };
 
 /**

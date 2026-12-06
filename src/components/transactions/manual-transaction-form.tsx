@@ -61,7 +61,14 @@ import type { ManualField, ManualTypedValues } from "@/lib/transactions/settings
 import { cn } from "@/lib/utils";
 
 import { CategoryCombobox } from "./category-combobox";
-import { FieldError, FieldWarning, REFUND_WARNING, ReportingClassSelect } from "./split-editor";
+import {
+  FieldError,
+  FieldWarning,
+  LabelSuggestions,
+  labelSuggestionsList,
+  REFUND_WARNING,
+  ReportingClassSelect,
+} from "./split-editor";
 
 /** An account to add the transaction to. */
 type AccountOption = Pick<AccountListItem, "id" | "name" | "currency">;
@@ -350,6 +357,7 @@ function CategoryFields({
   const categoryErrorId = `${id}-category-error`;
   const labelId = `${id}-label`;
   const labelErrorId = `${id}-label-error`;
+  const labelsId = `${id}-labels`;
   const classId = `${id}-class`;
   const classErrorId = `${id}-class-error`;
   // The sign only matters for the warning: an inflow, as the rule reads it.
@@ -389,6 +397,7 @@ function CategoryFields({
               type="text"
               autoComplete="off"
               maxLength={LABEL_MAX_LENGTH}
+              list={labelSuggestionsList(labelsId, chosen.labels)}
               defaultValue={typedLabel}
               onChange={(event) => {
                 const text = event.target.value;
@@ -398,6 +407,7 @@ function CategoryFields({
               aria-invalid={labelError !== null || undefined}
               aria-describedby={labelError !== null ? labelErrorId : undefined}
             />
+            <LabelSuggestions id={labelsId} labels={chosen.labels} />
             {labelError !== null && <FieldError id={labelErrorId}>{labelError}</FieldError>}
           </div>
         )}

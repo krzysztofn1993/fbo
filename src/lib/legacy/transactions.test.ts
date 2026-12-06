@@ -277,7 +277,7 @@ describe("translateTransactions", () => {
     ]);
   });
 
-  it("keeps labels in a labeled category and drops them elsewhere, with the part", () => {
+  it("keeps labels in a labeled category with a capital first letter and drops them elsewhere, with the part", () => {
     const labeled = transaction();
     const income = transaction({ amountMinor: 50000n });
     const { transactions, report } = translated(
@@ -292,7 +292,7 @@ describe("translateTransactions", () => {
 
     const byId = new Map(transactions.map((item) => [item.legacyId, item]));
     expect(byId.get(labeled.id)?.parts).toEqual([
-      expect.objectContaining({ categoryKey: LABELED, label: "etykieta 1" }),
+      expect.objectContaining({ categoryKey: LABELED, label: "Etykieta 1" }),
     ]);
     expect(byId.get(income.id)?.parts).toEqual([
       expect.objectContaining({ categoryKey: SUB, amountMinor: 50000n, label: null }),

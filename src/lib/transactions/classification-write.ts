@@ -55,6 +55,7 @@
 import { asc, eq, inArray, sql } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 
+import { canonicalSplitLabels } from "../catalog/label-canonical.ts";
 import { accounts, categories, transactionParts, transactions } from "../db/schema.ts";
 import type { DbTransaction } from "../db/transaction.ts";
 import { classificationEntryKind } from "../history/classification-change.ts";
@@ -458,11 +459,18 @@ export async function saveSplit(db: NodePgDatabase, input: SaveSplitInput): Prom
       return { ok: false, reason: "invalid-split", problems, currency: account.currency };
     }
 
-    // Without problems every part has a known category.
-    const after: PartSnapshot[] = check.parts.map((part, index) => ({
+    // Without problems every part has a known category. Each label takes the
+    // spelling of its category, so another case of a label already used
+    // compares as the same part.
+    const labeled = check.parts.map((part, index) => ({
       categoryId: input.parts[index].categoryId as CategoryId,
-      amountMinor: part.amountMinor,
       label: part.label,
+    }));
+    const labels = await canonicalSplitLabels(tx, labeled);
+    const after: PartSnapshot[] = check.parts.map((part, index) => ({
+      categoryId: labeled[index].categoryId,
+      amountMinor: part.amountMinor,
+      label: labels[index],
       reportingClass: part.reportingClass,
       approved: true,
     }));

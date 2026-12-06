@@ -7,7 +7,6 @@ import {
   approveAsIsProblem,
   type CategoryKind,
   duplicateParts,
-  effectiveKind,
   isSelectableCategory,
   LABEL_MAX_LENGTH,
   type LayoutPart,
@@ -76,8 +75,12 @@ describe("normalizeLabel", () => {
     expect(normalizeLabel("standard", null)).toEqual({ ok: true, label: null });
   });
 
-  it("trims the label in a labeled category", () => {
-    expect(normalizeLabel("labeled", "  etykieta 1 \n")).toEqual({ ok: true, label: "etykieta 1" });
+  it("trims the label in a labeled category and gives it a capital first letter", () => {
+    expect(normalizeLabel("labeled", "  etykieta 1 \n")).toEqual({ ok: true, label: "Etykieta 1" });
+    expect(normalizeLabel("labeled", "ślub")).toEqual({ ok: true, label: "Ślub" });
+    // The rest of the label stays as it was typed.
+    expect(normalizeLabel("labeled", "payPal")).toEqual({ ok: true, label: "PayPal" });
+    expect(normalizeLabel("labeled", "1 rata")).toEqual({ ok: true, label: "1 rata" });
   });
 
   it.each([null, undefined, "", "   \t"])("requires a label in a labeled category: %j", (label) => {
@@ -85,7 +88,7 @@ describe("normalizeLabel", () => {
   });
 
   it("accepts a label of the maximum length after trimming", () => {
-    const label = "a".repeat(LABEL_MAX_LENGTH);
+    const label = "A".repeat(LABEL_MAX_LENGTH);
     expect(LABEL_MAX_LENGTH).toBe(200);
     expect(normalizeLabel("labeled", ` ${label} `)).toEqual({ ok: true, label });
   });
@@ -269,14 +272,14 @@ describe("approveAsIsProblem", () => {
     expect(
       approveAsIsProblem(-4000n, [partOfKind(-3000n, "transfer"), partOfKind(-1000n, "transfer")]),
     ).toBe("not-approvable");
-    // A mixed category counts as expense on an outflow and as income on an inflow.
-    expect(approveAsIsProblem(-4000n, [part(-3000n), partOfKind(-1000n, "mixed")])).toBeNull();
-    expect(approveAsIsProblem(4000n, [part(3000n), partOfKind(1000n, "mixed")])).toBe(
+    // Parts of one kind, expense or income, whatever the direction.
+    expect(approveAsIsProblem(-4000n, [part(-3000n), part(-1000n)])).toBeNull();
+    expect(
+      approveAsIsProblem(4000n, [partOfKind(3000n, "income"), partOfKind(1000n, "income")]),
+    ).toBeNull();
+    expect(approveAsIsProblem(4000n, [part(3000n), partOfKind(1000n, "income")])).toBe(
       "not-approvable",
     );
-    expect(
-      approveAsIsProblem(4000n, [partOfKind(3000n, "income"), partOfKind(1000n, "mixed")]),
-    ).toBeNull();
   });
 
   it("approves one part of any kind", () => {
@@ -364,27 +367,12 @@ describe("withdrawApprovalProblem", () => {
 const expense: SplitCategory = { type: "standard", kind: "expense", selectable: true };
 const income: SplitCategory = { type: "standard", kind: "income", selectable: true };
 const transfer: SplitCategory = { type: "standard", kind: "transfer", selectable: true };
-const mixed: SplitCategory = { type: "standard", kind: "mixed", selectable: true };
 const labeledExpense: SplitCategory = { type: "labeled", kind: "expense", selectable: true };
 
 /** A part as the editor holds it, in an expense category unless given. */
 function draft(amount: string, values: Partial<SplitPartDraft> = {}): SplitPartDraft {
   return { category: expense, amount, label: null, reportingClass: "standard", ...values };
 }
-
-describe("effectiveKind", () => {
-  it("keeps every kind but mixed", () => {
-    for (const kind of ["income", "expense", "transfer"] as const) {
-      expect(effectiveKind(kind, -100n)).toBe(kind);
-      expect(effectiveKind(kind, 100n)).toBe(kind);
-    }
-  });
-
-  it("counts mixed as income on an inflow and expense on an outflow", () => {
-    expect(effectiveKind("mixed", 100n)).toBe("income");
-    expect(effectiveKind("mixed", -100n)).toBe("expense");
-  });
-});
 
 describe("splitProblems", () => {
   it("accepts a split of an expense and gives the parts the sign of the transaction", () => {
@@ -400,7 +388,8 @@ describe("splitProblems", () => {
     ).toEqual({
       parts: [
         { amountMinor: -7000n, label: null, reportingClass: "standard" },
-        { amountMinor: -3000n, label: "etykieta 1", reportingClass: "business_tax" },
+        // Trimmed, with a capital first letter.
+        { amountMinor: -3000n, label: "Etykieta 1", reportingClass: "business_tax" },
       ],
       problems: [],
     });
@@ -525,19 +514,20 @@ describe("splitProblems", () => {
     });
   });
 
-  it("counts a mixed category by the direction of the transaction", () => {
-    expect(
-      splitProblems(-10000n, "PLN", [draft("70"), draft("30", { category: mixed })]),
-    ).toMatchObject({ problems: [] });
-    expect(splitProblems(10000n, "PLN", [draft("70"), draft("30", { category: mixed })])).toEqual({
-      problems: [{ reason: "kinds-mixed" }],
+  it("accepts two or more parts of one kind by the kind of their category, whatever the direction", () => {
+    expect(splitProblems(-10000n, "PLN", [draft("70"), draft("30")])).toMatchObject({
+      problems: [],
     });
     expect(
       splitProblems(10000n, "PLN", [
         draft("70", { category: income }),
-        draft("30", { category: mixed }),
+        draft("30", { category: income }),
       ]),
     ).toMatchObject({ problems: [] });
+    // A refund in an expense category stays an expense part.
+    expect(splitProblems(10000n, "PLN", [draft("70"), draft("30")])).toMatchObject({
+      problems: [],
+    });
   });
 
   it("leaves parts without a category out of the kinds", () => {
@@ -599,7 +589,6 @@ describe("refundWarning", () => {
     expect(refundWarning(1000n, "expense")).toBe(true);
     expect(refundWarning(-1000n, "expense")).toBe(false);
     expect(refundWarning(1000n, "income")).toBe(false);
-    expect(refundWarning(1000n, "mixed")).toBe(false);
     expect(refundWarning(1000n, "transfer")).toBe(false);
     expect(refundWarning(0n, "expense")).toBe(false);
   });

@@ -155,6 +155,27 @@
       "when": 1796597034585,
       "tag": "0021_transaction_origin_required",
       "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1796599179001,
+      "tag": "0022_category_kind_without_mixed_guard",
+      "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1796599195780,
+      "tag": "0023_category_kinds_builtin_refunds",
+      "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1796599201743,
+      "tag": "0024_refunds_starter",
+      "breakpoints": true
     }
   ]
 }

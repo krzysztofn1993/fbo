@@ -78,6 +78,10 @@ async function insertAccountRow(fields: TestAccountFields = {}) {
   return row;
 }
 
+/**
+ * A root category at `position`; a fresh database has the built-in refunds at
+ * position 0, so the tests start at 1.
+ */
 async function insertRoot(
   name: string,
   position: number,
@@ -137,7 +141,7 @@ describe("persons", () => {
 
 describe("categories", () => {
   it("gets a UUIDv7 ID and the standard type by default", async () => {
-    const root = await insertRoot("Kategoria A", 0);
+    const root = await insertRoot("Kategoria A", 1);
 
     expect(root.id).toMatch(UUID_V7);
     expect(root.type).toBe("standard");
@@ -145,10 +149,10 @@ describe("categories", () => {
   });
 
   it("allows the labeled type only on a root category", async () => {
-    const root = await insertRoot("Kategoria A", 0, "labeled");
+    const root = await insertRoot("Kategoria A", 1, "labeled");
     expect(root.type).toBe("labeled");
 
-    const parent = await insertRoot("Kategoria B", 1);
+    const parent = await insertRoot("Kategoria B", 2);
     expect(
       await violation(
         db.insert(categories).values({
@@ -163,7 +167,7 @@ describe("categories", () => {
   });
 
   it("rejects names that differ only in case under one parent", async () => {
-    const parent = await insertRoot("Kategoria A", 0);
+    const parent = await insertRoot("Kategoria A", 1);
     await db
       .insert(categories)
       .values({ parentId: parent.id, name: "Łąka Ćma", kind: "expense", position: 0 });
@@ -178,24 +182,25 @@ describe("categories", () => {
   });
 
   it("rejects root category names that differ only in case", async () => {
-    await insertRoot("Kategoria A", 0);
+    await insertRoot("Kategoria A", 1);
 
-    expect(await violation(insertRoot("kategoria a", 1))).toEqual({
+    expect(await violation(insertRoot("kategoria a", 2))).toEqual({
       code: UNIQUE_VIOLATION,
       constraint: "categories_parent_id_lower_name_key",
     });
   });
 
   it("allows the same name under different parents", async () => {
-    const first = await insertRoot("Kategoria A", 0);
-    const second = await insertRoot("Kategoria B", 1);
+    const first = await insertRoot("Kategoria A", 1);
+    const second = await insertRoot("Kategoria B", 2);
 
     await db.insert(categories).values([
       { parentId: first.id, name: "Podkategoria 1", kind: "expense", position: 0 },
       { parentId: second.id, name: "podkategoria 1", kind: "expense", position: 0 },
     ]);
     const rows = await db.select().from(categories);
-    expect(rows).toHaveLength(4);
+    // With the built-in refunds of a fresh database.
+    expect(rows).toHaveLength(5);
   });
 
   it("requires a position from 0 that is unique among siblings, roots included", async () => {
@@ -204,8 +209,8 @@ describe("categories", () => {
       constraint: "categories_position_check",
     });
 
-    const parent = await insertRoot("Kategoria A", 0);
-    expect(await violation(insertRoot("Kategoria B", 0))).toEqual({
+    const parent = await insertRoot("Kategoria A", 1);
+    expect(await violation(insertRoot("Kategoria B", 1))).toEqual({
       code: UNIQUE_VIOLATION,
       constraint: "categories_parent_id_position_key",
     });
@@ -222,8 +227,50 @@ describe("categories", () => {
     ).toEqual({ code: UNIQUE_VIOLATION, constraint: "categories_parent_id_position_key" });
   });
 
+  it("has the built-in refunds once: a labeled income root, by its role", async () => {
+    const [refunds] = await db
+      .select()
+      .from(categories)
+      .where(eq(categories.builtinRole, "refunds"));
+    expect(refunds).toMatchObject({
+      name: "Zwroty",
+      kind: "income",
+      type: "labeled",
+      parentId: null,
+      position: 0,
+    });
+
+    expect(
+      await violation(
+        db.insert(categories).values({
+          name: "Kategoria A",
+          kind: "income",
+          type: "labeled",
+          position: 1,
+          builtinRole: "refunds",
+        }),
+      ),
+    ).toEqual({ code: UNIQUE_VIOLATION, constraint: "categories_builtin_role_key" });
+  });
+
+  it("keeps a built-in refunds category a labeled income root", async () => {
+    await db.delete(categories).where(eq(categories.builtinRole, "refunds"));
+    const parent = await insertRoot("Kategoria A", 1);
+    const builtin = { name: "Kategoria B", builtinRole: "refunds" } as const;
+    for (const values of [
+      { ...builtin, kind: "expense", type: "labeled", position: 2 },
+      { ...builtin, kind: "income", type: "standard", position: 2 },
+      { ...builtin, kind: "income", type: "standard", position: 0, parentId: parent.id },
+    ] as const) {
+      expect(await violation(db.insert(categories).values(values))).toEqual({
+        code: CHECK_VIOLATION,
+        constraint: "categories_builtin_refunds_check",
+      });
+    }
+  });
+
   it("does not delete a category that still has subcategories", async () => {
-    const parent = await insertRoot("Kategoria A", 0);
+    const parent = await insertRoot("Kategoria A", 1);
     await db
       .insert(categories)
       .values({ parentId: parent.id, name: "Podkategoria 1", kind: "expense", position: 0 });
@@ -263,8 +310,8 @@ describe("legacy maps", () => {
   });
 
   it("rejects the same old category ID twice", async () => {
-    const first = await insertRoot("Kategoria A", 0);
-    const second = await insertRoot("Kategoria B", 1);
+    const first = await insertRoot("Kategoria A", 1);
+    const second = await insertRoot("Kategoria B", 2);
     await db.insert(legacyCategoryMap).values({ legacyId: LEGACY_CATEGORY_ID_1, categoryId: first.id });
 
     expect(
@@ -275,7 +322,7 @@ describe("legacy maps", () => {
   });
 
   it("lets several old categories point at one merged category", async () => {
-    const merged = await insertRoot("Kategoria A", 0);
+    const merged = await insertRoot("Kategoria A", 1);
     await db.insert(legacyCategoryMap).values([
       { legacyId: LEGACY_CATEGORY_ID_1, categoryId: merged.id },
       { legacyId: LEGACY_CATEGORY_ID_2, categoryId: merged.id },
@@ -291,7 +338,7 @@ describe("legacy maps", () => {
 
   it("does not delete an account or a category that a map row points at", async () => {
     const mapped = await insertAccountRow();
-    const category = await insertRoot("Kategoria A", 0);
+    const category = await insertRoot("Kategoria A", 1);
     await db.insert(legacyAccountMap).values({ legacyId: LEGACY_ACCOUNT_ID_1, accountId: mapped.id });
     await db.insert(legacyCategoryMap).values({ legacyId: LEGACY_CATEGORY_ID_1, categoryId: category.id });
 
@@ -362,7 +409,7 @@ describe("transactions", () => {
 describe("transaction parts", () => {
   it("gets a UUIDv7 ID, the standard reporting class and no approval by default", async () => {
     const transaction = await insertTransaction();
-    const category = await insertRoot("Kategoria A", 0);
+    const category = await insertRoot("Kategoria A", 1);
 
     const [part] = await db
       .insert(transactionParts)
@@ -378,7 +425,7 @@ describe("transaction parts", () => {
 
   it("does not delete a category that parts point at", async () => {
     const transaction = await insertTransaction();
-    const category = await insertRoot("Kategoria A", 0);
+    const category = await insertRoot("Kategoria A", 1);
     await db
       .insert(transactionParts)
       .values({ transactionId: transaction.id, categoryId: category.id, amountMinor: -1250n });
@@ -395,7 +442,7 @@ describe("deleting a transaction", () => {
     const transaction = await insertTransaction();
     const other = await insertTransaction({ accountId: transaction.accountId });
     const third = await insertTransaction({ accountId: transaction.accountId });
-    const category = await insertRoot("Kategoria A", 0);
+    const category = await insertRoot("Kategoria A", 1);
 
     await db
       .insert(transactionParts)

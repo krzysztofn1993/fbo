@@ -14,8 +14,8 @@ import { e2eDatabaseUrl } from "./global-setup";
 // month overview and the history. Each test writes its own made-up
 // transaction into a month no other spec opens (the fixtures are booked in
 // 2026-01…2026-04, the approvals in 2025-11, the history in 2025-10), and its
-// own categories, since the fixtures have no labeled expense category and no
-// transfer category. It removes all of them afterwards, the transaction first
+// own categories, so its labels stay out of the fixture categories and since
+// the fixtures have no transfer category. It removes all of them afterwards, the transaction first
 // (its parts go with it) and the categories then, so the exact category tree
 // of the other specs never sees them: Playwright runs one test at a time. The
 // history entries stay, as they do for any deleted transaction, so the history
@@ -347,7 +347,8 @@ test("an unclassified expense split into two parts counts each part in the month
     "tak",
     LABELED_CATEGORY,
     zl("-30,00"),
-    "podatek testowy",
+    // A label new to the category, with a capital first letter.
+    "Podatek testowy",
     "Podatek firmowy",
     "tak",
   ]);
@@ -362,7 +363,7 @@ test("an unclassified expense split into two parts counts each part in the month
   await expect(cells.nth(1)).toHaveText("Zapisano podział");
   await expect(cells.nth(3)).toContainText(`${EXPENSE_CATEGORY} ${zl("-70,00")}`);
   await expect(cells.nth(3)).toContainText(
-    `${LABELED_CATEGORY} (podatek testowy) ${zl("-30,00")} · Podatek firmowy`,
+    `${LABELED_CATEGORY} (Podatek testowy) ${zl("-30,00")} · Podatek firmowy`,
   );
 
   await expectOverview(page, {
@@ -497,7 +498,7 @@ test("saving a split without a change saves nothing", async ({ page }) => {
   const id = await addTransaction(-10000n);
   const parts: PartRow[] = [
     { category: EXPENSE_CATEGORY, amountMinor: -7000n },
-    { category: LABELED_CATEGORY, amountMinor: -3000n, label: "podatek testowy" },
+    { category: LABELED_CATEGORY, amountMinor: -3000n, label: "Podatek testowy" },
   ];
   await addApprovedParts(id, parts);
   const before = await storedParts(id);
@@ -706,7 +707,7 @@ test("an inflow in an expense category gets the refund warning and is saved", as
     "tak",
     LABELED_CATEGORY,
     zl("30,00"),
-    "zwrot testowy",
+    "Zwrot testowy",
     "Zwykła",
     "tak",
   ]);

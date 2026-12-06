@@ -61,3 +61,17 @@ export const ACCOUNT_REFERENCES: readonly RecordReference[] = [
   // The old accounts the account was made from, so their later data lands on it.
   { column: legacyAccountMap.accountId, rule: "repoint" },
 ];
+
+/**
+ * A column that holds a label of a labeled category outside the parts of
+ * transactions (a budget line, a fixed item, a rule), with the column of the
+ * category the label belongs to, in the same table. The spelling of a label in
+ * a category (`canonicalLabel` in `label-canonical.ts`) reads these columns
+ * when no part uses the label, and the unification of spellings
+ * (`unifyLabelSpellings` in `label-write.ts`) writes the chosen spelling to
+ * them.
+ */
+export type LabelReference = { label: AnyPgColumn; category: AnyPgColumn };
+
+/** Every column that holds a label of a category, besides the parts; none yet. */
+export const LABEL_REFERENCES: readonly LabelReference[] = [];

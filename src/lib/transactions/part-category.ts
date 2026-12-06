@@ -3,8 +3,10 @@
 // (`approveCategory` in `classification-write.ts`) and a transaction added by
 // hand with a category (`createManualTransaction` in `manual-write.ts`) check
 // it by the same rule (`isSelectableCategory` and `normalizeLabel` of
-// `classification-approval.ts`), so both write the same part. A read only:
-// the writes insert or update the part themselves.
+// `classification-approval.ts`), so both write the same part, with the label
+// in the spelling of the category (`canonicalLabel`). A read only, which
+// locks the category row while it reads that spelling: the writes insert or
+// update the part themselves.
 //
 // Loaded by the database tests, so it imports only packages and relative
 // `.ts` paths.
@@ -12,6 +14,7 @@
 import { eq } from "drizzle-orm";
 
 import { categories } from "../db/schema.ts";
+import { canonicalLabel } from "../catalog/label-canonical.ts";
 import type { DbTransaction } from "../db/transaction.ts";
 import type { CategoryId } from "../ids.ts";
 import { categoryHasChildren } from "./approval-sql.ts";
@@ -26,8 +29,9 @@ export type PartCategoryResult =
 
 /**
  * Whether a part can go into the category `categoryId`, and the label it gets
- * there: refused for a category that is not there or that has subcategories,
- * and for a label that does not fit the type of the category.
+ * there, in the spelling the category uses: refused for a category that is not
+ * there or that has subcategories, and for a label that does not fit the type
+ * of the category.
  */
 export async function partCategoryLabel(
   tx: DbTransaction,
@@ -48,5 +52,9 @@ export async function partCategoryLabel(
   if (!isSelectableCategory(category)) {
     return { ok: false, reason: "category-not-selectable" };
   }
-  return normalizeLabel(category.type, label);
+  const normalized = normalizeLabel(category.type, label);
+  if (!normalized.ok || normalized.label === null) {
+    return normalized;
+  }
+  return { ok: true, label: await canonicalLabel(tx, { categoryId, label: normalized.label }) };
 }

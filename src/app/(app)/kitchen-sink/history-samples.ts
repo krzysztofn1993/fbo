@@ -11,8 +11,9 @@
 // renamed and deleted, and about accounts: added, edited (its name, its scope
 // and its person, the person before deleted since) and deleted. Then the
 // settings of a transaction: its person set by hand and back to the account's,
-// its scope, and its comment added, changed and removed. Last, transactions
-// added by hand, corrected and deleted.
+// its scope, and its comment added, changed and removed. Then transactions
+// added by hand, corrected and deleted. Last, the labels of categories given
+// one spelling, two categories in a batch, and a migration that counted them.
 
 import type { CategoryPaths } from "@/components/history/entry-change";
 import type { PartSnapshot } from "@/lib/history/entries";
@@ -753,5 +754,59 @@ export const sampleManualTransactionHistoryItems: HistoryListItem[] = [
     },
     transactionId: sampleManualHistoryTransaction.id,
     transaction: sampleManualHistoryTransaction,
+  },
+];
+
+/** A batch of the two entries below. */
+const LABELS_BATCH: HistoryBatch = { id: batchId(3), size: 2 };
+
+/**
+ * The labels of categories given one spelling: several old spellings of a
+ * label and a small first letter alone, in a category with a name and in one
+ * deleted since, as one batch; and a migration from the old version that gave
+ * labels one spelling and counted them.
+ */
+export const sampleLabelSpellingsHistoryItems: HistoryListItem[] = [
+  {
+    id: entryId(75),
+    batch: LABELS_BATCH,
+    subjects: [{ kind: "category", id: LABELED }],
+    recordedAt: new Date("2026-03-10T08:00:01Z"),
+    kind: "label_spellings_unified",
+    source: "migration",
+    details: {
+      categoryId: LABELED,
+      labels: [
+        { from: ["ETYKIETA 1", "etykieta 1"], to: "Etykieta 1", parts: 12 },
+        { from: ["etykieta 2"], to: "Etykieta 2", parts: 1 },
+      ],
+    },
+    transactionId: null,
+    transaction: null,
+  },
+  {
+    id: entryId(74),
+    batch: LABELS_BATCH,
+    subjects: [{ kind: "category", id: DELETED_CATEGORY }],
+    recordedAt: new Date("2026-03-10T08:00:00Z"),
+    kind: "label_spellings_unified",
+    source: "migration",
+    details: {
+      categoryId: DELETED_CATEGORY,
+      labels: [{ from: ["Etykieta 3"], to: "EtykietA 3", parts: 2 }],
+    },
+    transactionId: null,
+    transaction: null,
+  },
+  {
+    id: entryId(73),
+    batch: null,
+    subjects: [],
+    recordedAt: new Date("2026-03-01T07:00:00Z"),
+    kind: "legacy_data_migrated",
+    source: "migration",
+    details: { accounts: 4, categories: 12, transactions: 345, labelSpellingsUnified: 3 },
+    transactionId: null,
+    transaction: null,
   },
 ];

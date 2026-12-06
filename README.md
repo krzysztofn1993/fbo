@@ -140,11 +140,16 @@ or `_e2e`, so it cannot empty the development database by mistake.
 `npm run legacy:migrate` moves the accounts, categories and transactions of the
 old version into the new database, once. It copies the active accounts with their type,
 currency and reporting scope and skips the inactive ones. It copies every
-category with its kind, merges categories of one parent, and root categories
+category with its kind (income, expense or transfer; an old category of the
+kind "mixed" stops the run), merges categories of one parent, and root categories
 among themselves, whose names differ only in case or spacing (the old IDs of
 all merged rows map to the one new category), and takes the order of the categories, the categories that take
 labels instead of subcategories, and any account renames and merges from a
-layout file. Transactions are described [below](#transactions).
+layout file. A new database starts with the built-in income category of
+refunds, "Zwroty", which takes labels; the command keeps it and moves it after
+the migrated root categories, and a root category of the layout file with that
+name, in any case, stops the run until the file gives it another name.
+Transactions are described [below](#transactions).
 
 1. Restore the dump of the old database into a database of its own, for
    example `fbo_legacy` on the local server. The command only reads it.
@@ -220,7 +225,8 @@ problem and writes nothing. The transactions are checked once the accounts and
 categories pass, so fixing those can bring up a second round of problems. The
 write is one transaction into tables that must all be empty, accounts,
 categories, transactions, the tables that hang off them and the history alike
-(the people may already hold the starter person),
+(the people may already hold the starter person, and the categories the
+built-in refunds),
 so a second run refuses and changes nothing. For the same reason it refuses
 once the app has recorded anything in the history: an account added by hand on
 the accounts page, and any other change the history records, such as renaming
@@ -228,7 +234,7 @@ the starter person "Wspólne" or adding a person, blocks it, so move the data
 before changing anything in the app. Its last write, in the same
 transaction, is one entry in the history of decisions (`/history`) with the
 numbers of accounts, categories (root categories and subcategories) and
-transactions it moved. To try again, start from a fresh new database:
+transactions it moved, and of the labels it gave one spelling. To try again, start from a fresh new database:
 recreate it, run `npm run db:migrate`, then `npm run legacy:migrate`; a
 database that already holds accounts and categories from an earlier version of
 the command has to be recreated too.
@@ -245,7 +251,10 @@ old version: no parts is unclassified, a part that is not approved needs
 review, and otherwise the transaction is approved.
 
 - A label stays only on a part in a category that takes labels; a label
-  anywhere else is dropped, and the part keeps its category and amount.
+  anywhere else is dropped, and the part keeps its category and amount. A kept
+  label gets a capital first letter, and a category spells each label one way:
+  where its parts spell one label (any case) in several ways, they all get the
+  spelling of the most parts, upper case first on a tie.
 - The note of a transaction becomes its comment, with the spaces at its ends
   trimmed; a note of nothing but spaces gives no comment. A comment holds at
   most 1000 characters, so a longer note stops the run.
@@ -288,9 +297,10 @@ yet), or a transaction without
 parts has a conflicting classification result (the old version showed it as
 needing review, the new rule would show it as unclassified).
 
-Besides the accounts and categories, the summary counts the transactions by
+Besides the accounts and categories, with the built-in categories and their
+positions after the migrated roots, the summary counts the transactions by
 source, the parts, the transactions in each classification state, the labels
-kept and dropped, the notes moved into comments and the blank ones left out,
+kept and dropped, the labels given one spelling, the notes moved into comments and the blank ones left out,
 the old classification results by status, and the pairs of
 possible duplicates: all of them, split into three disjoint groups (0 days
 apart with no competing candidate, 1 to 3 days apart with no competing
@@ -301,21 +311,22 @@ history of decisions.
 
 ## Scripts
 
-| Command                      | What it does                                                          |
-| ---------------------------- | --------------------------------------------------------------------- |
-| `npm run dev`                | Start the development server                                          |
-| `npm run build`              | Create a production build                                             |
-| `npm run start`              | Serve the production build                                            |
-| `npm run lint`               | Check the code with ESLint                                            |
-| `npm test`                   | Run the unit and database tests once                                  |
-| `npm run test:watch`         | Rerun the unit and database tests on every change                     |
-| `npm run test:e2e`           | Run the browser tests on the production build                         |
-| `npm run verify`             | Run lint, build, unit, database and browser tests in order            |
-| `npm run db:migrate`         | Apply pending migrations to `DATABASE_URL`                            |
-| `npm run db:generate`        | Write a migration for changes in the schema                           |
-| `npm run legacy:migrate`     | Move accounts, categories and transactions from the old version, once |
-| `npm run report:months`      | Print the month totals of `DATABASE_URL` as CSV                       |
-| `npm run auth:hash-password` | Print the `ADMIN_PASSWORD_HASH` line                                  |
+| Command                        | What it does                                                          |
+| ------------------------------ | --------------------------------------------------------------------- |
+| `npm run dev`                  | Start the development server                                          |
+| `npm run build`                | Create a production build                                             |
+| `npm run start`                | Serve the production build                                            |
+| `npm run lint`                 | Check the code with ESLint                                            |
+| `npm test`                     | Run the unit and database tests once                                  |
+| `npm run test:watch`           | Rerun the unit and database tests on every change                     |
+| `npm run test:e2e`             | Run the browser tests on the production build                         |
+| `npm run verify`               | Run lint, build, unit, database and browser tests in order            |
+| `npm run db:migrate`           | Apply pending migrations to `DATABASE_URL`                            |
+| `npm run db:generate`          | Write a migration for changes in the schema                           |
+| `npm run legacy:migrate`       | Move accounts, categories and transactions from the old version, once |
+| `npm run report:months`        | Print the month totals of `DATABASE_URL` as CSV                       |
+| `npm run catalog:unify-labels` | Give each label of a category one spelling, once after an update      |
+| `npm run auth:hash-password`   | Print the `ADMIN_PASSWORD_HASH` line                                  |
 
 `npm run test:e2e` starts the production build on port 3100 (or the port in
 `E2E_PORT`) with a test-only account and the `fbo_e2e` database filled with
@@ -332,6 +343,17 @@ completeness in basis points, and the count and sum of the transactions not
 approved yet. It counts with the one month totals query that the month overview
 page uses as well, and writes nothing; the amounts go only to the terminal.
 `npm run -s report:months` drops npm's header, so the output is the CSV alone.
+
+`npm run catalog:unify-labels` runs once on a database with data, after the
+update that gave every label of a category one spelling: a label is one
+whatever its case, a new label gets a capital first letter, and a part takes
+the spelling its category already uses. The command gives the labels written
+before that one spelling each, with a capital first letter, the spelling of the
+most parts winning and upper case going first on a tie; the parts, the old
+classification results and the version of every changed transaction change in
+one database transaction, with one entry in the history of decisions for each
+category that changed. It prints how many categories, labels and parts
+changed, never the labels, and a second run changes nothing.
 
 ## Stack
 

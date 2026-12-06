@@ -4,14 +4,13 @@ import pg from "pg";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 
 import {
-  categories,
   historyEntries,
   historyEntrySubjects,
   transactionParts,
   transactions,
 } from "@/lib/db/schema";
 import { testDatabaseUrl, truncateTables } from "@/lib/db/test-database";
-import { insertAccount, insertPerson } from "@/lib/db/test-rows";
+import { insertAccount, insertPerson, insertRootCategory } from "@/lib/db/test-rows";
 import { parseHistoryDetails } from "@/lib/history/entries";
 import {
   AccountIdSchema,
@@ -49,10 +48,9 @@ const missingTransaction = TransactionIdSchema.parse("0190a000-0000-7000-8000-00
 async function approvedTransaction() {
   const accountPerson = await insertPerson(db, "osoba A");
   const account = await insertAccount(db, { personId: accountPerson });
-  const [category] = await db
-    .insert(categories)
-    .values({ name: "Kategoria 1", kind: "expense", position: 1 })
-    .returning({ id: categories.id });
+  const category = {
+    id: await insertRootCategory(db, { name: "Kategoria 1", kind: "expense" }),
+  };
   const [row] = await db
     .insert(transactions)
     .values({
@@ -471,10 +469,9 @@ describe("updateTransactionSettings with another account", () => {
  */
 async function manualTransaction(parts: 1 | 2 = 1) {
   const account = await insertAccount(db, { name: "gotówka", type: "cash" });
-  const [category] = await db
-    .insert(categories)
-    .values({ name: "Kategoria 1", kind: "expense", position: 1 })
-    .returning({ id: categories.id });
+  const category = {
+    id: await insertRootCategory(db, { name: "Kategoria 1", kind: "expense" }),
+  };
   const [row] = await db
     .insert(transactions)
     .values({

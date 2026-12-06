@@ -3,12 +3,14 @@
 // need, filling what a test does not care about. An account gets the starter
 // person when the test names none, and a category goes at the end of its
 // siblings when the test gives no position, so a test written today keeps
-// working when the database starts with more rows.
+// working when the database starts with more rows: a fresh database, and
+// `truncateTables()`, start with the starter person and the built-in refunds
+// category, the first root at position 0.
 //
 // Loaded by the Playwright global setup as CommonJS, so it imports only
 // packages and relative `.ts` paths and never uses `import.meta`.
 
-import { asc, sql } from "drizzle-orm";
+import { asc, eq, sql } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 
 import type { AccountId, CategoryId, PersonId } from "../ids.ts";
@@ -42,6 +44,21 @@ export async function starterPersonId(db: TestDbHandle): Promise<PersonId> {
     .limit(1);
   if (row === undefined) {
     throw new Error("The test database has no person; empty it with truncateTables().");
+  }
+  return row.id;
+}
+
+/**
+ * The built-in refunds category, which a fresh database and `truncateTables()`
+ * give. Throws when there is none.
+ */
+export async function refundsCategoryId(db: TestDbHandle): Promise<CategoryId> {
+  const [row] = await db
+    .select({ id: categories.id })
+    .from(categories)
+    .where(eq(categories.builtinRole, "refunds"));
+  if (row === undefined) {
+    throw new Error("The test database has no refunds category; empty it with truncateTables().");
   }
   return row.id;
 }

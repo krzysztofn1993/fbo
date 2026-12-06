@@ -16,6 +16,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import {
+  attentionFilterNames,
   classificationStateFilterNames,
   directionNames,
   reportingClassNames,
@@ -26,7 +27,12 @@ import type { AccountListItem, PersonListItem, RootCategoryNode } from "@/lib/ca
 import { reportingClass } from "@/lib/db/schema";
 import { REPORTING_VIEWS } from "@/lib/reporting/month-totals";
 import { CLASSIFICATION_STATES } from "@/lib/transactions/classification-state";
-import { DIRECTIONS, type TransactionFilters, transactionsHref } from "@/lib/transactions/filters";
+import {
+  ATTENTION_FILTERS,
+  DIRECTIONS,
+  type TransactionFilters,
+  transactionsHref,
+} from "@/lib/transactions/filters";
 
 import { CategoryCombobox } from "./category-combobox";
 import { FilterForm } from "./filter-form";
@@ -68,7 +74,8 @@ function hasMoreFilters(filters: TransactionFilters): boolean {
     filters.reportingClass !== undefined ||
     filters.currency !== undefined ||
     filters.scope !== undefined ||
-    filters.duplicates !== undefined
+    filters.duplicates !== undefined ||
+    filters.attention !== undefined
   );
 }
 
@@ -215,6 +222,20 @@ function FilterFields({
               >
                 <NativeSelectOption value="">Wszystkie</NativeSelectOption>
                 <NativeSelectOption value="only">Tylko możliwe duplikaty</NativeSelectOption>
+              </NativeSelect>
+            </Field>
+            <Field label="Do sprawdzenia" className={WIDE_ON_PHONE}>
+              <NativeSelect
+                name="attention"
+                defaultValue={filters.attention ?? ""}
+                className="w-full"
+              >
+                <NativeSelectOption value="">Wszystkie</NativeSelectOption>
+                {ATTENTION_FILTERS.map((value) => (
+                  <NativeSelectOption key={value} value={value}>
+                    {attentionFilterNames[value]}
+                  </NativeSelectOption>
+                ))}
               </NativeSelect>
             </Field>
           </CollapsibleContent>

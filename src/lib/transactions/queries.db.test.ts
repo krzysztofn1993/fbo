@@ -4,7 +4,6 @@ import pg from "pg";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 
 import {
-  categories,
   legacyTransactionSources,
   possibleDuplicates,
   transactionParts,
@@ -12,7 +11,14 @@ import {
 } from "@/lib/db/schema";
 import { testDatabaseUrl, truncateTables } from "@/lib/db/test-database";
 import { updateAccount } from "@/lib/catalog/account-write";
-import { insertAccount, insertPerson, starterPersonId } from "@/lib/db/test-rows";
+import {
+  insertAccount,
+  insertPerson,
+  insertRootCategory,
+  insertSubcategory,
+  starterPersonId,
+  type TestCategoryFields,
+} from "@/lib/db/test-rows";
 import { type AccountId, type CategoryId, type TransactionId, TransactionIdSchema } from "@/lib/ids";
 import { CLASSIFICATION_STATE_CASES } from "@/lib/transactions/classification-state-cases";
 import { transactionVersion } from "@/lib/transactions/approval-sql";
@@ -46,9 +52,18 @@ type NewPart = Omit<typeof transactionParts.$inferInsert, "transactionId" | "cat
 };
 
 
-async function insertCategory(values: typeof categories.$inferInsert): Promise<CategoryId> {
-  const [row] = await db.insert(categories).values(values).returning({ id: categories.id });
-  return row.id;
+/**
+ * Inserts a category through the shared helper: a root after the roots there
+ * are (a fresh database starts with the built-in refunds), a subcategory at
+ * `position` or after its siblings.
+ */
+function insertCategory(
+  values: TestCategoryFields & { parentId?: CategoryId | null },
+): Promise<CategoryId> {
+  const { parentId, ...fields } = values;
+  return parentId === undefined || parentId === null
+    ? insertRootCategory(db, fields)
+    : insertSubcategory(db, parentId, fields);
 }
 
 /** Inserts one transaction and its parts; parts default to the given category. */
@@ -88,7 +103,7 @@ async function insertMany(
 describe("listTransactions", () => {
   it("orders by booking date, newest first, and by ID within a date", async () => {
     const account = await insertAccount(db);
-    const category = await insertCategory({ name: "Kategoria A", kind: "expense", position: 0 });
+    const category = await insertCategory({ name: "Kategoria A", kind: "expense" });
     const older = await insertTransaction(account, category, {
       bookingDate: "2026-03-01",
       amountMinor: -100n,
@@ -118,7 +133,7 @@ describe("listTransactions", () => {
 
   it("returns the display fields with the account name and currency", async () => {
     const account = await insertAccount(db, { name: "konto 1", currency: "EUR" });
-    const root = await insertCategory({ name: "Kategoria A", kind: "expense", position: 0 });
+    const root = await insertCategory({ name: "Kategoria A", kind: "expense" });
     const child = await insertCategory({
       parentId: root,
       name: "Podkategoria 1",
@@ -158,7 +173,7 @@ describe("listTransactions", () => {
 
   it("fits exactly one page size on one page", async () => {
     const account = await insertAccount(db);
-    const category = await insertCategory({ name: "Kategoria A", kind: "expense", position: 0 });
+    const category = await insertCategory({ name: "Kategoria A", kind: "expense" });
     await insertMany(account, category, TRANSACTIONS_PAGE_SIZE);
 
     const list = await listTransactions(db, {}, 1);
@@ -168,7 +183,7 @@ describe("listTransactions", () => {
 
   it("puts the transaction after a full page on the second page", async () => {
     const account = await insertAccount(db);
-    const category = await insertCategory({ name: "Kategoria A", kind: "expense", position: 0 });
+    const category = await insertCategory({ name: "Kategoria A", kind: "expense" });
     const ids = await insertMany(account, category, TRANSACTIONS_PAGE_SIZE + 1);
 
     const first = await listTransactions(db, {}, 1);
@@ -182,7 +197,7 @@ describe("listTransactions", () => {
 
   it("gives the nearest page for a page outside the range", async () => {
     const account = await insertAccount(db);
-    const category = await insertCategory({ name: "Kategoria A", kind: "expense", position: 0 });
+    const category = await insertCategory({ name: "Kategoria A", kind: "expense" });
     const ids = await insertMany(account, category, TRANSACTIONS_PAGE_SIZE + 1);
 
     expect(await listTransactions(db, {}, 0)).toMatchObject({ page: 1, pageCount: 2 });
@@ -203,7 +218,7 @@ describe("listTransactions", () => {
 
   it("derives each classification state from the parts", async () => {
     const account = await insertAccount(db);
-    const category = await insertCategory({ name: "Kategoria A", kind: "expense", position: 0 });
+    const category = await insertCategory({ name: "Kategoria A", kind: "expense" });
     const unclassified = await insertTransaction(account, category, {
       bookingDate: "2026-05-04",
       amountMinor: -500n,
@@ -241,7 +256,7 @@ describe("listTransactions", () => {
 
   it("marks both transactions of a possible duplicate pair", async () => {
     const account = await insertAccount(db);
-    const category = await insertCategory({ name: "Kategoria A", kind: "expense", position: 0 });
+    const category = await insertCategory({ name: "Kategoria A", kind: "expense" });
     const first = await insertTransaction(account, category, {
       bookingDate: "2026-06-03",
       amountMinor: -700n,
@@ -291,8 +306,8 @@ describe("listTransactions with filters", () => {
     );
   }
 
-  async function insertRoot(name = "Kategoria A", position = 0): Promise<CategoryId> {
-    return insertCategory({ name, kind: "expense", position });
+  async function insertRoot(name = "Kategoria A"): Promise<CategoryId> {
+    return insertCategory({ name, kind: "expense" });
   }
 
   it("keeps booking dates from and to, both inclusive", async () => {
@@ -398,7 +413,7 @@ describe("listTransactions with filters", () => {
       kind: "expense",
       position: 1,
     });
-    const other = await insertRoot("Kategoria B", 1);
+    const other = await insertRoot("Kategoria B");
     const part = [{ amountMinor: -1n }];
     const inRoot = await insertOn(account, root, "2026-03-04", {}, part);
     const inChild = await insertOn(account, child, "2026-03-03", {}, part);
@@ -413,7 +428,7 @@ describe("listTransactions with filters", () => {
   it("matches a split transaction through any one of its parts, once", async () => {
     const account = await insertAccount(db);
     const first = await insertRoot();
-    const second = await insertRoot("Kategoria B", 1);
+    const second = await insertRoot("Kategoria B");
     const split = await insertOn(account, first, "2026-03-01", { amountMinor: -300n }, [
       { amountMinor: -100n },
       { amountMinor: -100n },
@@ -572,6 +587,44 @@ describe("listTransactions with filters", () => {
     expect(await listed({ duplicates: true })).toEqual([first, second]);
   });
 
+  it("keeps the transactions with a positive part in an expense category, in any state", async () => {
+    const account = await insertAccount(db);
+    const expense = await insertRoot();
+    const income = await insertCategory({ name: "Kategoria B", kind: "income" });
+    const transfer = await insertCategory({ name: "Kategoria C", kind: "transfer" });
+    // An inflow booked as expense, approved: the refund to move.
+    const refund = await insertOn(account, expense, "2026-03-06", { amountMinor: 1200n }, [
+      { amountMinor: 1200n, approved: true },
+    ]);
+    // A suggestion of the same, not approved yet.
+    const suggested = await insertOn(account, expense, "2026-03-05", { amountMinor: 800n }, [
+      { amountMinor: 800n, approved: false },
+    ]);
+    // An outflow with a positive part in an expense category among its parts.
+    const split = await insertOn(account, expense, "2026-03-04", { amountMinor: -500n }, [
+      { amountMinor: -700n, approved: true },
+      { amountMinor: 200n, approved: true },
+    ]);
+    // Not these: an outflow in an expense category, an inflow in an income or
+    // a transfer category, and a transaction without parts.
+    await insertOn(account, expense, "2026-03-03", { amountMinor: -900n }, [
+      { amountMinor: -900n, approved: true },
+    ]);
+    await insertOn(account, income, "2026-03-02", { amountMinor: 900n }, [
+      { amountMinor: 900n, approved: true },
+    ]);
+    await insertOn(account, transfer, "2026-03-01", { amountMinor: 900n }, [
+      { amountMinor: 900n, approved: true },
+    ]);
+    await insertOn(account, expense, "2026-02-28", { amountMinor: 900n });
+
+    expect(await listed({ attention: "income-in-expense" })).toEqual([refund, suggested, split]);
+    expect(await listed({ attention: "income-in-expense", state: "approved" })).toEqual([
+      refund,
+      split,
+    ]);
+  });
+
   it("shows and filters by the state of the shared state cases", async () => {
     const account = await insertAccount(db);
     const category = await insertRoot();
@@ -681,11 +734,10 @@ describe("getTransaction", () => {
     const account = await insertAccount(db, { name: "konto 1", reportingScope: "business" });
     const labeled = await insertCategory({
       name: "Kategoria A",
-      kind: "mixed",
+      kind: "income",
       type: "labeled",
-      position: 0,
     });
-    const root = await insertCategory({ name: "Kategoria B", kind: "expense", position: 1 });
+    const root = await insertCategory({ name: "Kategoria B", kind: "expense" });
     const child = await insertCategory({
       parentId: root,
       name: "Podkategoria 1",
@@ -762,7 +814,7 @@ describe("getTransaction", () => {
           categoryName: "Kategoria A",
           parentCategoryName: null,
           categoryType: "labeled",
-          categoryKind: "mixed",
+          categoryKind: "income",
           categorySelectable: true,
           amountMinor: -1000n,
           label: "etykieta 1",
@@ -778,7 +830,7 @@ describe("getTransaction", () => {
 
   it("gives null dates, scope and source kind for a bare transaction without a trace", async () => {
     const account = await insertAccount(db);
-    const category = await insertCategory({ name: "Kategoria A", kind: "expense", position: 0 });
+    const category = await insertCategory({ name: "Kategoria A", kind: "expense" });
     const id = await insertTransaction(account, category, {
       bookingDate: "2026-07-03",
       amountMinor: 100n,
@@ -799,7 +851,7 @@ describe("getTransaction", () => {
 
   it("returns the readable trace of a sheet row and of a bank row, and none without one", async () => {
     const account = await insertAccount(db);
-    const category = await insertCategory({ name: "Kategoria A", kind: "expense", position: 0 });
+    const category = await insertCategory({ name: "Kategoria A", kind: "expense" });
     const sheet = await insertTransaction(account, category, {
       bookingDate: "2026-07-04",
       amountMinor: -100n,
@@ -877,7 +929,7 @@ describe("getTransaction", () => {
 
   it("returns the other transaction of every pair, from either column", async () => {
     const account = await insertAccount(db);
-    const category = await insertCategory({ name: "Kategoria A", kind: "expense", position: 0 });
+    const category = await insertCategory({ name: "Kategoria A", kind: "expense" });
     const bank = await insertTransaction(account, category, {
       bookingDate: "2026-08-03",
       amountMinor: -900n,
@@ -945,7 +997,6 @@ describe("getTransaction", () => {
     const rootWithChildren = await insertCategory({
       name: "Kategoria B",
       kind: "expense",
-      position: 0,
     });
     const child = await insertCategory({
       parentId: rootWithChildren,
@@ -955,11 +1006,10 @@ describe("getTransaction", () => {
     });
     const labeled = await insertCategory({
       name: "Kategoria A",
-      kind: "mixed",
+      kind: "income",
       type: "labeled",
-      position: 1,
     });
-    const plainRoot = await insertCategory({ name: "Kategoria C", kind: "expense", position: 2 });
+    const plainRoot = await insertCategory({ name: "Kategoria C", kind: "expense" });
     const id = await insertTransaction(
       account,
       rootWithChildren,
@@ -996,7 +1046,7 @@ describe("getTransaction", () => {
       {
         categoryId: labeled,
         categoryType: "labeled",
-        categoryKind: "mixed",
+        categoryKind: "income",
         categorySelectable: true,
       },
       {
@@ -1010,7 +1060,7 @@ describe("getTransaction", () => {
 
   it("gives a version that the write accepts once and that moves on after it", async () => {
     const account = await insertAccount(db);
-    const category = await insertCategory({ name: "Kategoria A", kind: "expense", position: 0 });
+    const category = await insertCategory({ name: "Kategoria A", kind: "expense" });
     const id = await insertTransaction(account, category, {
       bookingDate: "2026-07-05",
       amountMinor: -500n,
@@ -1050,7 +1100,7 @@ describe("getTransaction", () => {
 
   it("returns null for an unknown ID", async () => {
     const account = await insertAccount(db);
-    const category = await insertCategory({ name: "Kategoria A", kind: "expense", position: 0 });
+    const category = await insertCategory({ name: "Kategoria A", kind: "expense" });
     await insertTransaction(account, category, { bookingDate: "2026-09-01", amountMinor: 1n });
 
     const unknown = TransactionIdSchema.parse("01900000-0000-7000-8000-000000000000");
@@ -1065,13 +1115,11 @@ describe("listTaxLabels", () => {
       name: "Kategoria A",
       kind: "expense",
       type: "labeled",
-      position: 0,
     });
     const second = await insertCategory({
       name: "Kategoria B",
       kind: "expense",
       type: "labeled",
-      position: 1,
     });
     const tax = { reportingClass: "business_tax", approved: true } as const;
     await insertTransaction(account, first, { bookingDate: "2026-08-01", amountMinor: -400n }, [

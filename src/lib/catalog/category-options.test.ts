@@ -25,7 +25,7 @@ const tree: RootCategoryNode[] = [
       { id: categoryId(3), name: "Podkategoria 1", kind: "expense", type: "standard" },
     ],
   },
-  { id: categoryId(4), name: "Kategoria A", kind: "mixed", type: "labeled", children: [] },
+  { id: categoryId(4), name: "Kategoria A", kind: "expense", type: "labeled", children: [] },
   {
     id: categoryId(5),
     name: "Kategoria C",
@@ -71,7 +71,7 @@ describe("categoryApprovalOptions", () => {
         type: "standard",
         kind: "expense",
       },
-      { id: categoryId(4), label: "Kategoria A", type: "labeled", kind: "mixed" },
+      { id: categoryId(4), label: "Kategoria A", type: "labeled", kind: "expense" },
       {
         id: categoryId(6),
         label: "Kategoria C / Podkategoria 3",
@@ -85,7 +85,7 @@ describe("categoryApprovalOptions", () => {
     const root: RootCategoryNode = {
       id: categoryId(8),
       name: "Kategoria E",
-      kind: "mixed",
+      kind: "expense",
       type: "standard",
       children: [{ id: categoryId(9), name: "Podkategoria 4", kind: "transfer", type: "standard" }],
     };
@@ -104,11 +104,29 @@ describe("categoryApprovalOptions", () => {
     };
     expect(categoryApprovalOptions([standardRoot, tree[1]])).toEqual([
       { id: categoryId(7), label: "Kategoria D", type: "standard", kind: "expense" },
-      { id: categoryId(4), label: "Kategoria A", type: "labeled", kind: "mixed" },
+      { id: categoryId(4), label: "Kategoria A", type: "labeled", kind: "expense" },
     ]);
     expect(categoryApprovalOptions([tree[0]]).map((option) => option.id)).not.toContain(
       categoryId(1),
     );
+  });
+
+  it("gives a labeled category the labels it uses, and no other category any", () => {
+    const labels = new Map([
+      [categoryId(4), ["Etykieta 1", "Etykieta 2"]],
+      // A category that is not labeled gets none, whatever the map says.
+      [categoryId(6), ["Etykieta 3"]],
+    ]);
+    const options = categoryApprovalOptions(tree, labels);
+    expect(options.find((option) => option.id === categoryId(4))).toEqual({
+      id: categoryId(4),
+      label: "Kategoria A",
+      type: "labeled",
+      kind: "expense",
+      labels: ["Etykieta 1", "Etykieta 2"],
+    });
+    expect(options.filter((option) => option.labels !== undefined)).toHaveLength(1);
+    expect(categoryApprovalOptions(tree, new Map())[2]).not.toHaveProperty("labels");
   });
 
   it("gives no options for an empty tree", () => {

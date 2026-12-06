@@ -9,7 +9,7 @@ import {
   transactions,
 } from "@/lib/db/schema";
 import { testDatabaseUrl, truncateTables } from "@/lib/db/test-database";
-import { insertAccount } from "@/lib/db/test-rows";
+import { insertAccount, insertRootCategory, insertSubcategory } from "@/lib/db/test-rows";
 import type { AccountId, CategoryId, TransactionId } from "@/lib/ids";
 import { type Month, monthLastDay } from "@/lib/reporting/month";
 import {
@@ -25,7 +25,7 @@ import { listTransactions } from "@/lib/transactions/queries";
 const pool = new pg.Pool({ connectionString: testDatabaseUrl(), max: 1 });
 const db = drizzle({ client: pool });
 
-/** Makes category names and positions unique within a test. */
+/** Makes category names unique within a test. */
 let categoryCount = 0;
 
 beforeEach(async () => {
@@ -42,14 +42,13 @@ type NewTransaction = Omit<typeof transactions.$inferInsert, "accountId" | "amou
 type NewPart = Omit<typeof transactionParts.$inferInsert, "transactionId">;
 
 
-/** A category with a unique name and position, under `parentId` when given. */
-async function insertCategory(kind: Category["kind"], parentId?: CategoryId): Promise<CategoryId> {
+/** A category with a unique name, after its siblings, under `parentId` when given. */
+function insertCategory(kind: Category["kind"], parentId?: CategoryId): Promise<CategoryId> {
   categoryCount += 1;
-  const [row] = await db
-    .insert(categories)
-    .values({ name: `Kategoria ${categoryCount}`, kind, parentId, position: categoryCount })
-    .returning({ id: categories.id });
-  return row.id;
+  const fields = { name: `Kategoria ${categoryCount}`, kind };
+  return parentId === undefined
+    ? insertRootCategory(db, fields)
+    : insertSubcategory(db, parentId, fields);
 }
 
 /** An approved part in `categoryId`. */
@@ -191,26 +190,16 @@ describe("monthTotals", () => {
     );
   });
 
-  it("puts a mixed part into income or expense by its sign, with its class in the subsets", async () => {
+  it("counts a part by the kind of its category, not by its sign", async () => {
     const account = await insertAccount(db);
-    const mixed = await insertCategory("mixed");
-    await insertApproved(account, mixed, 800n);
-    await insertApproved(account, mixed, -300n, {}, { reportingClass: "business_tax" });
-    await insertApproved(account, mixed, -200n, {}, { reportingClass: "savings_investment" });
-    await insertApproved(account, mixed, 0n);
+    const income = await insertCategory("income");
+    // An outflow in an income category lowers income, as a refund lowers expense.
+    await insertApproved(account, income, 800n);
+    await insertApproved(account, income, -300n, {}, { reportingClass: "business_tax" });
+    await insertApproved(account, income, 0n);
 
     expect(await totalsOf()).toEqual(
-      expected({
-        income: 800n,
-        expense: 500n,
-        businessTax: 300n,
-        savingsInvestment: 200n,
-        expenseWithoutBusinessTax: 200n,
-        expenseWithoutBusinessTaxAndSavings: 0n,
-        net: 300n,
-        transactionCount: 4,
-        approvedCount: 4,
-      }),
+      expected({ income: 500n, net: 500n, transactionCount: 3, approvedCount: 3 }),
     );
   });
 
@@ -243,9 +232,8 @@ describe("monthTotals", () => {
   it("ignores the class of a part counted as income", async () => {
     const account = await insertAccount(db);
     const income = await insertCategory("income");
-    const mixed = await insertCategory("mixed");
     await insertApproved(account, income, 5000n, {}, { reportingClass: "business_tax" });
-    await insertApproved(account, mixed, 2000n, {}, { reportingClass: "savings_investment" });
+    await insertApproved(account, income, 2000n, {}, { reportingClass: "savings_investment" });
 
     expect(await totalsOf()).toEqual(
       expected({ income: 7000n, net: 7000n, transactionCount: 2, approvedCount: 2 }),

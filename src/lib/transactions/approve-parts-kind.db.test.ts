@@ -57,7 +57,12 @@ describe("approveParts", () => {
       .returning({ id: categories.id });
     const [transaction] = await db
       .insert(transactions)
-      .values({ accountId, amountMinor: -1250n, bookingDate: "2026-03-15" })
+      .values({
+        accountId,
+        amountMinor: -1250n,
+        bookingDate: "2026-03-15",
+        origin: "legacy_migration",
+      })
       .returning({ id: transactions.id });
     await db.insert(transactionParts).values({
       transactionId: transaction.id,

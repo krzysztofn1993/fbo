@@ -34,6 +34,7 @@ const TRANSACTION_VERSION_WRITE = "src/lib/transactions/transaction-version-writ
 const ACCOUNT_MOVE_WRITE = "src/lib/transactions/account-move-write.ts";
 const ACCOUNT_MERGE_WRITE = "src/lib/catalog/account-merge-write.ts";
 const REFERENCE_WRITE = "src/lib/catalog/reference-write.ts";
+const MANUAL_WRITE = "src/lib/transactions/manual-write.ts";
 
 export const historyCoverage: readonly HistoryCoverage[] = [
   {
@@ -79,9 +80,12 @@ export const historyCoverage: readonly HistoryCoverage[] = [
   {
     module: SETTINGS_WRITE,
     fn: "updateTransactionSettings",
-    // One entry for each field that changed; a save that changes no field writes nothing.
+    // One entry for each field that changed, the date, amount and description
+    // of a transaction added by hand in one; a save that changes no field
+    // writes nothing.
     kinds: [
       "transaction_account_changed",
+      "transaction_updated",
       "transaction_person_changed",
       "transaction_scope_changed",
       "transaction_comment_changed",
@@ -100,6 +104,10 @@ export const historyCoverage: readonly HistoryCoverage[] = [
     fn: "moveLockedTransactions",
     kinds: ["transaction_account_changed"],
   },
+  // A transaction added by hand, with its part when a category was chosen, is
+  // one entry, not an addition and an approval.
+  { module: MANUAL_WRITE, fn: "createManualTransaction", kinds: ["transaction_created"] },
+  { module: MANUAL_WRITE, fn: "deleteManualTransaction", kinds: ["transaction_deleted"] },
   // One entry for the whole merge, none for each transaction it moves.
   { module: ACCOUNT_MERGE_WRITE, fn: "mergeAccounts", kinds: ["account_merged"] },
   {

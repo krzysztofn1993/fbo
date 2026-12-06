@@ -304,6 +304,61 @@ describe("parseHistoryDetails", () => {
     ).toThrow("toAccountId: invalid_type");
   });
 
+  it("reads a transaction added or deleted by hand without its description or comment", () => {
+    const snapshot = {
+      accountId: "019a1b2c-3d4e-7f00-8a00-0000000000a1",
+      bookingDate: "2026-03-10",
+      amountMinor: "-1250",
+      currency: "PLN",
+      parts: [
+        {
+          categoryId: CATEGORY_ID,
+          amountMinor: "-1250",
+          label: null,
+          reportingClass: "standard",
+          approved: true,
+        },
+      ],
+    };
+    for (const kind of ["transaction_created", "transaction_deleted"] as const) {
+      expect(parseHistoryDetails(kind, snapshot), kind).toEqual({
+        ...snapshot,
+        amountMinor: -1250n,
+        parts: [{ ...snapshot.parts[0], amountMinor: -1250n }],
+      });
+      expect(() => parseHistoryDetails(kind, { ...snapshot, description: "opis 1" }), kind).toThrow(
+        "(root): unrecognized_keys",
+      );
+      expect(() => parseHistoryDetails(kind, { ...snapshot, bookingDate: "2026-02-30" }), kind).toThrow(
+        "bookingDate: invalid_format",
+      );
+      expect(() => parseHistoryDetails(kind, { ...snapshot, amountMinor: -1250 }), kind).toThrow(
+        "amountMinor: invalid_type",
+      );
+    }
+  });
+
+  it("reads a correction of a transaction added by hand with only the fields that changed", () => {
+    const updated = {
+      before: { bookingDate: "2026-03-10", amountMinor: "-1250" },
+      after: { bookingDate: "2026-03-11", amountMinor: "-1500" },
+      descriptionChanged: false,
+    };
+    expect(parseHistoryDetails("transaction_updated", updated)).toEqual({
+      before: { bookingDate: "2026-03-10", amountMinor: -1250n },
+      after: { bookingDate: "2026-03-11", amountMinor: -1500n },
+      descriptionChanged: false,
+    });
+    const descriptionOnly = { before: {}, after: {}, descriptionChanged: true };
+    expect(parseHistoryDetails("transaction_updated", descriptionOnly)).toEqual(descriptionOnly);
+    expect(() =>
+      parseHistoryDetails("transaction_updated", { ...descriptionOnly, after: { description: "x" } }),
+    ).toThrow("after: unrecognized_keys");
+    expect(() =>
+      parseHistoryDetails("transaction_updated", { before: {}, after: {} }),
+    ).toThrow("descriptionChanged: invalid_type");
+  });
+
   it("reads a merge of accounts with the numbers it moved and the name of the account gone", () => {
     const merged = {
       sourceId: "019a1b2c-3d4e-7f00-8a00-0000000000a1",

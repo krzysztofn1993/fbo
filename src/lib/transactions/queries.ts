@@ -137,7 +137,7 @@ export type SourceTrace = Pick<
 >;
 
 export type TransactionDetails = Omit<TransactionListItem, "parts" | "hasComment"> &
-  Pick<Transaction, "accountId" | "operationDate" | "personOverrideId" | "comment"> & {
+  Pick<Transaction, "accountId" | "operationDate" | "personOverrideId" | "comment" | "origin"> & {
     accountReportingScope: Account["reportingScope"];
     /** The person of the transaction: `personOverrideId` when set, else the person of its account. */
     personId: PersonId;
@@ -467,6 +467,7 @@ export async function getTransaction(
       reportingScopeOverride: transactions.reportingScopeOverride,
       personOverrideId: transactions.personOverrideId,
       comment: transactions.comment,
+      origin: transactions.origin,
       accountId: transactions.accountId,
       accountName: accounts.name,
       currency: accounts.currency,

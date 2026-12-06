@@ -174,6 +174,52 @@ export const AccountMergedDetailsSchema = z.strictObject({
   legacyMapRows: z.int().nonnegative(),
 });
 
+/** A date as `YYYY-MM-DD`. */
+const IsoDateSchema = z.iso.date();
+
+/**
+ * A transaction as it was added or deleted by hand: its account, booking date,
+ * amount with its currency and its parts, never its description or comment.
+ */
+const TransactionSnapshotSchema = z.strictObject({
+  accountId: AccountIdSchema,
+  bookingDate: IsoDateSchema,
+  amountMinor: AmountMinorSchema,
+  currency: CurrencySchema,
+  parts: z.array(PartSnapshotSchema),
+});
+
+/**
+ * A transaction added by hand, with the part it was added with when a category
+ * was chosen: one entry, not a separate approval.
+ */
+export const TransactionCreatedDetailsSchema = TransactionSnapshotSchema;
+
+/**
+ * A transaction added by hand deleted: a snapshot of it as it was, since the
+ * record is gone; the description and the comment stay out of it.
+ */
+export const TransactionDeletedDetailsSchema = TransactionSnapshotSchema;
+
+/** The fields of a transaction added by hand that a correction changed, on one side of it. */
+const TransactionFieldChangesSchema = z.strictObject({
+  bookingDate: IsoDateSchema.optional(),
+  amountMinor: AmountMinorSchema.optional(),
+});
+
+/**
+ * A transaction added by hand corrected: its booking date and amount before
+ * and after, with the same fields on both sides and only those that changed,
+ * and whether its description changed (never its text). A new account is an
+ * entry of its own (`transaction_account_changed`).
+ */
+export const TransactionUpdatedDetailsSchema = z.strictObject({
+  before: TransactionFieldChangesSchema,
+  after: TransactionFieldChangesSchema,
+  descriptionChanged: z.boolean(),
+});
+export type TransactionUpdatedDetails = z.output<typeof TransactionUpdatedDetailsSchema>;
+
 /** The details schema of every kind; a kind without one does not compile. */
 export const historyDetailsSchemas = {
   classification_assigned: ClassificationChangeDetailsSchema,
@@ -195,6 +241,9 @@ export const historyDetailsSchemas = {
   transaction_comment_changed: TransactionCommentChangedDetailsSchema,
   transaction_account_changed: TransactionAccountChangedDetailsSchema,
   account_merged: AccountMergedDetailsSchema,
+  transaction_created: TransactionCreatedDetailsSchema,
+  transaction_updated: TransactionUpdatedDetailsSchema,
+  transaction_deleted: TransactionDeletedDetailsSchema,
 } satisfies Record<HistoryEntryKind, z.ZodType>;
 
 /** The details of an entry of kind `K`, as code works with them. */

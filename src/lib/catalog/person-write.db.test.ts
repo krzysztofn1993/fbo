@@ -186,6 +186,7 @@ describe("deletePerson", () => {
       bookingDate: "2026-03-01",
       amountMinor: -100n,
       personOverrideId: id,
+      origin: "legacy_migration",
     });
 
     expect(await deletePerson(db, { id })).toEqual({ ok: false, reason: "in-use" });
@@ -209,6 +210,7 @@ describe("the people queries", () => {
         bookingDate: "2026-03-01",
         amountMinor: -100n,
         personOverrideId,
+        origin: "legacy_migration" as const,
       })),
     );
 

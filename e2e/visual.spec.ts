@@ -1,14 +1,22 @@
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
+import { and, eq, isNotNull } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/node-postgres";
+import pg from "pg";
 
+import { accounts, categories, transactionParts, transactions } from "../src/lib/db/schema.ts";
+import type { TransactionId } from "../src/lib/ids.ts";
 import { password, username } from "./fixtures/test-account";
+import { e2eDatabaseUrl } from "./global-setup";
 
 // The visual gate of the UI contract: the kitchen sink (every component and
 // state of the views on the theme, made-up data), the transaction list (also
 // filtered), the history (also of one transaction and of one batch), the month overview, the
 // accounts (also the forms of a new and of an edited account, and the preview of a merge), the people and the category tree with the E2E data, on a desktop and on a phone, plus hover and keyboard focus (on the
 // category tree with a folded group), and at the narrowest tablet width (next
-// to the sidebar) the month overview and the parts table of the details. The
+// to the sidebar) the month overview and the parts table of the details; also
+// the form of a new transaction and the details of one added by hand, which
+// the test writes in a month no other spec opens and deletes after. The
 // full-page captures longer than the screen (desktop and tablet) also show the
 // sidebar background down to the bottom of the page.
 // Update a baseline (`npx playwright test e2e/visual.spec.ts
@@ -47,6 +55,39 @@ async function settled(page: Page, heading: string, currentSection?: string): Pr
     }
   }
   await page.evaluate(() => document.fonts.ready);
+}
+
+/**
+ * Writes a cash expense added by hand with one approved part to the fixture
+ * account "Dom", in a month no other spec opens, and gives its ID.
+ */
+async function insertManualTransaction(pool: pg.Pool): Promise<TransactionId> {
+  const db = drizzle({ client: pool });
+  const [account] = await db
+    .select({ id: accounts.id })
+    .from(accounts)
+    .where(eq(accounts.name, "Dom"));
+  const [category] = await db
+    .select({ id: categories.id })
+    .from(categories)
+    .where(and(eq(categories.name, "Podkategoria 1"), isNotNull(categories.parentId)));
+  const [row] = await db
+    .insert(transactions)
+    .values({
+      accountId: account.id,
+      bookingDate: "2025-07-14",
+      amountMinor: -4550n,
+      description: "Wydatek gotówką dodany ręcznie",
+      origin: "manual",
+    })
+    .returning({ id: transactions.id });
+  await db.insert(transactionParts).values({
+    transactionId: row.id,
+    categoryId: category.id,
+    amountMinor: -4550n,
+    approved: true,
+  });
+  return row.id;
 }
 
 /** Opens the details of a transaction on the first page of the list. */
@@ -270,6 +311,36 @@ for (const [name, viewport] of [
         page.getByText("Wspólne", { exact: true }).filter({ visible: true }),
       ).toBeVisible();
       await expect(page).toHaveScreenshot(`people-${name}.png`, { fullPage: true });
+    });
+
+    test("the form of a new transaction", async ({ page }) => {
+      await signIn(page);
+      await page.goto("/transactions/new");
+      await settled(page, "Nowa transakcja", "Transakcje");
+      // The form starts with today; the screenshot with a fixed date.
+      const date = page.getByLabel("Data księgowania", { exact: true }).filter({ visible: true });
+      await date.fill("2026-03-14");
+      await date.blur();
+      await expect(page).toHaveScreenshot(`transaction-new-${name}.png`, { fullPage: true });
+    });
+
+    test("the details of a transaction added by hand", async ({ page }) => {
+      const pool = new pg.Pool({ connectionString: e2eDatabaseUrl(), max: 1 });
+      try {
+        const id = await insertManualTransaction(pool);
+        await signIn(page);
+        await page.goto(`/transactions/${id}`);
+        await settled(page, "Transakcja", "Transakcje");
+        await expect(
+          page.getByRole("form", { name: "Usuwanie transakcji" }).filter({ visible: true }),
+        ).toBeVisible();
+        await expect(page).toHaveScreenshot(`transaction-manual-${name}.png`, { fullPage: true });
+      } finally {
+        await drizzle({ client: pool })
+          .delete(transactions)
+          .where(eq(transactions.description, "Wydatek gotówką dodany ręcznie"));
+        await pool.end();
+      }
     });
 
     test("the category tree", async ({ page }) => {

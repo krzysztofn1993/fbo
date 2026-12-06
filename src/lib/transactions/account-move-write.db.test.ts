@@ -62,6 +62,7 @@ async function insertTransaction(fields: NewTransaction): Promise<TransactionId>
       bookingDate: "2026-03-15",
       reportingScopeOverride: fields.reportingScopeOverride,
       personOverrideId: fields.personOverrideId,
+      origin: "legacy_migration",
     })
     .returning({ id: transactions.id });
   await db.insert(transactionParts).values({

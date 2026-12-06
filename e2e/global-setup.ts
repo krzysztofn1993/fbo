@@ -98,6 +98,7 @@ export default async function globalSetup(): Promise<void> {
           personOverrideId:
             fixture.person === undefined ? undefined : lookUp(personIds, fixture.person),
           comment: fixture.comment,
+          origin: "legacy_migration",
         })
         .returning({ id: transactions.id });
       if (fixture.description !== null) {

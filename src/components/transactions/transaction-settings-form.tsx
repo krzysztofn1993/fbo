@@ -3,10 +3,12 @@
 // The settings card of a transaction: its account (any account of its
 // currency, which moves it there), the person and the reporting scope set on
 // it by hand in place of those of its account ("Jak konto" keeps the
-// account's, and names the values of the account chosen), and its comment. A
-// save writes only what changed, all of it or nothing, and keeps the
-// classification as it is, so an approved transaction stays approved when its
-// scope moves it to another view of the month. `TransactionSettingsForm` holds
+// account's, and names the values of the account chosen), and its comment;
+// for a transaction added by hand also its booking date, direction, amount and
+// description. A save writes only what changed, all of it or nothing, and
+// keeps the classification as it is, so an approved transaction stays approved
+// when its scope moves it to another view of the month; a new amount moves
+// onto the one part of a transaction added by hand. `TransactionSettingsForm` holds
 // the action state, `TransactionSettingsFormPreview` shows made-up states in
 // the kitchen sink and never submits, and both render the same view.
 
@@ -20,6 +22,7 @@ import {
   useState,
 } from "react";
 
+import { ManualFieldInputs } from "@/components/transactions/manual-transaction-form";
 import { FieldError } from "@/components/transactions/split-editor";
 import { Alert, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -29,8 +32,10 @@ import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { Textarea } from "@/components/ui/textarea";
 import { asAccountName, reportingScopeNames } from "@/i18n/pl";
 import type { AccountListItem, PersonListItem } from "@/lib/catalog/queries";
+import { formatAmountInput } from "@/lib/money/parse";
 import { updateTransactionSettingsAction } from "@/lib/transactions/actions";
 import { COMMENT_MAX_LENGTH } from "@/lib/transactions/comment";
+import { directionOf } from "@/lib/transactions/manual-fields";
 import type { TransactionDetails } from "@/lib/transactions/queries";
 import {
   initialSettingsActionState,
@@ -51,6 +56,10 @@ export type SettingsTransaction = Pick<
   | "comment"
   | "accountPersonName"
   | "accountReportingScope"
+  | "origin"
+  | "bookingDate"
+  | "amountMinor"
+  | "description"
 >;
 
 /** A person to choose for the transaction. */
@@ -212,13 +221,16 @@ function SettingsFormView({
   // after a save would otherwise put back to its first option.
   const [accountId, setAccountId] = useState<string>(transaction.accountId);
   const account = options.find((option) => option.id === accountId) ?? options[0];
+  const manual = transaction.origin === "manual";
+  const typed = shown.status === "error" ? shown.values : undefined;
   return (
     <Card>
       <CardHeader>
         <CardTitle className="font-heading text-base">Ustawienia transakcji</CardTitle>
         <CardDescription>
-          Osoba i zakres ustawione tutaj zastępują te z konta tylko dla tej transakcji. Zapis nie
-          zmienia jej klasyfikacji.
+          {manual
+            ? "Transakcja dodana ręcznie: jej datę, kwotę i opis można poprawić, a nowa kwota przechodzi na jej jedyną część. Osoba i zakres ustawione tutaj zastępują te z konta tylko dla tej transakcji."
+            : "Osoba i zakres ustawione tutaj zastępują te z konta tylko dla tej transakcji. Zapis nie zmienia jej klasyfikacji."}
         </CardDescription>
       </CardHeader>
       <CardContent>
@@ -230,6 +242,7 @@ function SettingsFormView({
           className="flex flex-col gap-5"
         >
           <input type="hidden" name="version" value={transaction.version} />
+          {manual && <input type="hidden" name="manual" value="1" />}
           <GeneralError state={shown} />
           <div className="grid gap-5 md:grid-cols-2">
             <Field
@@ -259,6 +272,19 @@ function SettingsFormView({
                 </NativeSelect>
               )}
             </Field>
+            {manual && (
+              <ManualFieldInputs
+                defaults={{
+                  bookingDate: typed?.bookingDate ?? transaction.bookingDate,
+                  direction: directionOf(transaction.amountMinor),
+                  amount:
+                    typed?.amount ?? formatAmountInput(transaction.amountMinor, transaction.currency),
+                  description: typed?.description ?? transaction.description ?? "",
+                }}
+                currency={transaction.currency}
+                error={(field) => fieldError(shown, field)}
+              />
+            )}
             <Field label="Osoba" error={fieldError(shown, "personOverrideId")}>
               {({ id, describedBy, invalid }) => (
                 <NativeSelect

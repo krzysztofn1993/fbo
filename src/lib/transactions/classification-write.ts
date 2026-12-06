@@ -69,7 +69,6 @@ import {
   type CategoryType,
   isSelectableCategory,
   type LabelProblem,
-  normalizeLabel,
   samePartLayout,
   type SplitPartDraft,
   type SplitProblem,
@@ -78,6 +77,7 @@ import {
   withdrawApprovalProblem,
 } from "./classification-approval.ts";
 import type { ReportingClass } from "./filters.ts";
+import { partCategoryLabel } from "./part-category.ts";
 import { lockTransaction, touchTransaction } from "./transaction-version-write.ts";
 
 export type ApprovalFailure =
@@ -241,21 +241,7 @@ export async function approveCategory(
       return failure("split-not-editable");
     }
 
-    const [category] = await tx
-      .select({
-        parentId: categories.parentId,
-        type: categories.type,
-        hasChildren: categoryHasChildren,
-      })
-      .from(categories)
-      .where(eq(categories.id, input.categoryId));
-    if (category === undefined) {
-      return failure("category-not-found");
-    }
-    if (!isSelectableCategory(category)) {
-      return failure("category-not-selectable");
-    }
-    const label = normalizeLabel(category.type, input.label);
+    const label = await partCategoryLabel(tx, input.categoryId, input.label);
     if (!label.ok) {
       return failure(label.reason);
     }

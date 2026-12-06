@@ -77,6 +77,7 @@ async function insertTransaction(
     amountMinor: -1250n,
     reportingScopeOverride,
     personOverrideId,
+    origin: "legacy_migration",
   });
 }
 

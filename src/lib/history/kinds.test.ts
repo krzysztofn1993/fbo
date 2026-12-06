@@ -164,6 +164,40 @@ const ENTRIES: { [K in NewHistoryEntry["kind"]]: Extract<NewHistoryEntry, { kind
       legacyMapRows: 1,
     },
   },
+  transaction_created: {
+    kind: "transaction_created",
+    source: "manual",
+    transactionId: TRANSACTION_ID,
+    details: {
+      accountId: ACCOUNT,
+      bookingDate: "2026-03-10",
+      amountMinor: -1250n,
+      currency: "PLN",
+      parts: [PART],
+    },
+  },
+  transaction_updated: {
+    kind: "transaction_updated",
+    source: "manual",
+    transactionId: TRANSACTION_ID,
+    details: {
+      before: { amountMinor: -1250n },
+      after: { amountMinor: -1500n },
+      descriptionChanged: true,
+    },
+  },
+  transaction_deleted: {
+    kind: "transaction_deleted",
+    source: "manual",
+    transactionId: TRANSACTION_ID,
+    details: {
+      accountId: ACCOUNT,
+      bookingDate: "2026-03-10",
+      amountMinor: -1250n,
+      currency: "PLN",
+      parts: [],
+    },
+  },
 };
 
 /** The kinds whose entries are about one person, named in their details. */
@@ -179,6 +213,8 @@ const KINDS_WITH_SUBJECTS: readonly string[] = [
   "transaction_person_changed",
   "transaction_account_changed",
   "account_merged",
+  "transaction_created",
+  "transaction_deleted",
 ];
 
 describe("historyKinds", () => {
@@ -216,6 +252,9 @@ describe("historyKinds", () => {
       transaction_comment_changed: "transactions",
       transaction_account_changed: "transactions",
       account_merged: "catalog",
+      transaction_created: "transactions",
+      transaction_updated: "transactions",
+      transaction_deleted: "transactions",
     });
   });
 });
@@ -306,6 +345,11 @@ describe("subjectsOf", () => {
       { kind: "account", id: ACCOUNT },
       { kind: "account", id: OTHER_ACCOUNT },
     ]);
+  });
+
+  it("gives the account of a transaction added or deleted by hand", () => {
+    expect(subjectsOf(ENTRIES.transaction_created)).toEqual([{ kind: "account", id: ACCOUNT }]);
+    expect(subjectsOf(ENTRIES.transaction_deleted)).toEqual([{ kind: "account", id: ACCOUNT }]);
   });
 
   it("gives an account named twice by a real kind once", () => {

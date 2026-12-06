@@ -248,6 +248,7 @@ export async function writeMigrationPlan(
           description: transaction.description,
           reportingScopeOverride: transaction.reportingScopeOverride,
           comment: transaction.comment,
+          origin: "legacy_migration",
           createdAt: transaction.createdAt,
           updatedAt: transaction.updatedAt,
         })

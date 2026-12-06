@@ -310,7 +310,13 @@ async function insertTransaction(overrides: Partial<typeof transactions.$inferIn
   const accountId = overrides.accountId ?? (await insertAccount(db));
   const [row] = await db
     .insert(transactions)
-    .values({ accountId, bookingDate: "2025-01-15", amountMinor: -1250n, ...overrides })
+    .values({
+      accountId,
+      bookingDate: "2025-01-15",
+      amountMinor: -1250n,
+      origin: "legacy_migration",
+      ...overrides,
+    })
     .returning();
   return row;
 }

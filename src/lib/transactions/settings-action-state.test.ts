@@ -9,13 +9,17 @@ import { COMMENT_MAX_LENGTH } from "@/lib/transactions/comment";
 import {
   ACCOUNT_CURRENCY_MESSAGE,
   ACCOUNT_FROM_LIST_MESSAGE,
+  AMOUNT_ZERO_MESSAGE,
   COMMENT_TOO_LONG_MESSAGE,
+  DATE_INVALID_MESSAGE,
+  NOT_MANUAL_MESSAGE,
   PERSON_FROM_LIST_MESSAGE,
   SCOPE_FROM_LIST_MESSAGE,
   SETTINGS_SAVED_MESSAGE,
   SETTINGS_UNCHANGED_MESSAGE,
   settingsErrorState,
   settingsSavedState,
+  SPLIT_AMOUNT_CHANGED_MESSAGE,
 } from "@/lib/transactions/settings-action-state";
 
 describe("settingsSavedState", () => {
@@ -75,5 +79,36 @@ describe("settingsErrorState", () => {
   it("sends back at most one character past the limit of the typed comment", () => {
     const state = settingsErrorState("comment-too-long", "ż".repeat(COMMENT_MAX_LENGTH + 50));
     expect(state).toMatchObject({ comment: "ż".repeat(COMMENT_MAX_LENGTH + 1) });
+  });
+});
+
+describe("settingsErrorState of a transaction added by hand", () => {
+  const values = { bookingDate: "2026-03-15", amount: "12,505", description: "opis 1" };
+
+  it("marks the field of the date, amount or description and sends the typed fields back", () => {
+    expect(settingsErrorState("amount-too-precise", "notatka", { values, currency: "PLN" })).toEqual({
+      status: "error",
+      message: "Kwota może mieć najwyżej 2 miejsca po przecinku.",
+      field: "amount",
+      comment: "notatka",
+      values,
+    });
+    expect(settingsErrorState("date-invalid", "", { values })).toMatchObject({
+      message: DATE_INVALID_MESSAGE,
+      field: "bookingDate",
+    });
+    expect(settingsErrorState("amount-zero", "", { values })).toMatchObject({
+      message: AMOUNT_ZERO_MESSAGE,
+      field: "amount",
+    });
+    expect(settingsErrorState("split-amount-changed", "", { values })).toMatchObject({
+      message: SPLIT_AMOUNT_CHANGED_MESSAGE,
+      field: "amount",
+    });
+  });
+
+  it("shows a transaction not added by hand above the form", () => {
+    const state = settingsErrorState("not-manual", "");
+    expect(state).toEqual({ status: "error", message: NOT_MANUAL_MESSAGE, comment: "" });
   });
 });

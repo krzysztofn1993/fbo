@@ -65,6 +65,7 @@ test.beforeEach(async () => {
       bookingDate: `${MONTH}-14`,
       amountMinor: AMOUNT_MINOR,
       description: DESCRIPTION,
+      origin: "legacy_migration",
     })
     .returning({ id: transactions.id });
   transactionId = row.id;

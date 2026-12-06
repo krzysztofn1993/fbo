@@ -38,7 +38,9 @@ afterAll(async () => {
   await pool.end();
 });
 
-type NewTransaction = Omit<typeof transactions.$inferInsert, "accountId">;
+/** A transaction moved over from the old version unless the test says otherwise. */
+type NewTransaction = Omit<typeof transactions.$inferInsert, "accountId" | "origin"> &
+  Partial<Pick<typeof transactions.$inferInsert, "origin">>;
 type NewPart = Omit<typeof transactionParts.$inferInsert, "transactionId" | "categoryId"> & {
   categoryId?: CategoryId;
 };
@@ -58,7 +60,7 @@ async function insertTransaction(
 ): Promise<TransactionId> {
   const [row] = await db
     .insert(transactions)
-    .values({ accountId, ...values })
+    .values({ accountId, origin: "legacy_migration", ...values })
     .returning({ id: transactions.id });
   for (const part of parts) {
     await db
@@ -714,6 +716,7 @@ describe("getTransaction", () => {
       operationDate: "2026-07-01",
       description: "opis 1",
       amountMinor: -3000n,
+      origin: "legacy_migration",
       reportingScopeOverride: "personal",
       personOverrideId: null,
       comment: "notatka 1",

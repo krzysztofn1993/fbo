@@ -58,6 +58,8 @@ const part = (
 export const sampleHistoryItems: HistoryListItem[] = [
   {
     id: entryId(8),
+    batch: null,
+    subjects: [],
     recordedAt: new Date("2026-01-22T10:15:00Z"),
     kind: "approval_withdrawn",
     source: "manual",
@@ -70,6 +72,8 @@ export const sampleHistoryItems: HistoryListItem[] = [
   },
   {
     id: entryId(9),
+    batch: null,
+    subjects: [],
     recordedAt: new Date("2026-01-21T19:40:00Z"),
     kind: "approval_withdrawn",
     source: "manual",
@@ -94,6 +98,8 @@ export const sampleHistoryItems: HistoryListItem[] = [
   },
   {
     id: entryId(1),
+    batch: null,
+    subjects: [],
     recordedAt: new Date("2026-01-20T14:05:00Z"),
     kind: "classification_changed",
     source: "manual",
@@ -106,6 +112,8 @@ export const sampleHistoryItems: HistoryListItem[] = [
   },
   {
     id: entryId(2),
+    batch: null,
+    subjects: [],
     recordedAt: new Date("2026-01-18T09:30:00Z"),
     kind: "classification_approved",
     source: "manual",
@@ -118,6 +126,8 @@ export const sampleHistoryItems: HistoryListItem[] = [
   },
   {
     id: entryId(13),
+    batch: null,
+    subjects: [],
     recordedAt: new Date("2026-01-17T12:10:00Z"),
     kind: "split_saved",
     source: "manual",
@@ -140,6 +150,8 @@ export const sampleHistoryItems: HistoryListItem[] = [
   },
   {
     id: entryId(3),
+    batch: null,
+    subjects: [],
     recordedAt: new Date("2026-01-16T22:45:00Z"),
     kind: "classification_changed",
     source: "manual",
@@ -162,6 +174,8 @@ export const sampleHistoryItems: HistoryListItem[] = [
   },
   {
     id: entryId(4),
+    batch: null,
+    subjects: [],
     recordedAt: new Date("2026-01-15T11:00:00Z"),
     kind: "classification_changed",
     source: "manual",
@@ -180,6 +194,8 @@ export const sampleHistoryItems: HistoryListItem[] = [
   },
   {
     id: entryId(5),
+    batch: null,
+    subjects: [],
     recordedAt: new Date("2026-01-14T08:20:00Z"),
     kind: "classification_approved",
     source: "manual",
@@ -201,6 +217,8 @@ export const sampleHistoryItems: HistoryListItem[] = [
   },
   {
     id: entryId(6),
+    batch: null,
+    subjects: [],
     recordedAt: new Date("2026-01-13T17:10:00Z"),
     kind: "classification_assigned",
     source: "manual",
@@ -211,6 +229,8 @@ export const sampleHistoryItems: HistoryListItem[] = [
   },
   {
     id: entryId(10),
+    batch: null,
+    subjects: [],
     recordedAt: new Date("2026-01-12T16:30:00Z"),
     kind: "classification_changed",
     source: "manual",
@@ -224,6 +244,8 @@ export const sampleHistoryItems: HistoryListItem[] = [
   },
   {
     id: entryId(11),
+    batch: null,
+    subjects: [],
     recordedAt: new Date("2026-01-12T16:20:00Z"),
     kind: "classification_changed",
     source: "manual",
@@ -237,6 +259,8 @@ export const sampleHistoryItems: HistoryListItem[] = [
   {
     // Written by a newer version, for example, and read after a rollback.
     id: entryId(12),
+    batch: null,
+    subjects: [],
     recordedAt: new Date("2026-01-08T12:00:00Z"),
     kind: null,
     transactionId: sampleHistoryTransaction.id,
@@ -244,6 +268,8 @@ export const sampleHistoryItems: HistoryListItem[] = [
   },
   {
     id: entryId(7),
+    batch: null,
+    subjects: [],
     recordedAt: new Date("2026-01-05T07:00:00Z"),
     kind: "legacy_data_migrated",
     source: "migration",

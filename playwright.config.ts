@@ -1,11 +1,19 @@
 import { randomBytes } from "node:crypto";
 
 import { defineConfig, devices } from "@playwright/test";
+import { z } from "zod";
 
 import { passwordHash, username } from "./e2e/fixtures/test-account";
 import { e2eDatabaseUrl } from "./e2e/global-setup";
 
-const PORT = 3100;
+// Another server may already listen on the default port on a shared machine,
+// and outside CI an existing server is reused, so the port can be overridden.
+const PortSchema = z.coerce.number().int().min(1024).max(65535).default(3100);
+const port = PortSchema.safeParse(process.env.E2E_PORT || undefined);
+if (!port.success) {
+  throw new Error("E2E_PORT must be a port number from 1024 to 65535");
+}
+const PORT = port.data;
 const BASE_URL = `http://localhost:${PORT}`;
 
 // A fresh secret on every run, so no session from an earlier run is valid.

@@ -289,9 +289,11 @@ history of decisions.
 | `npm run report:months`      | Print the month totals of `DATABASE_URL` as CSV                       |
 | `npm run auth:hash-password` | Print the `ADMIN_PASSWORD_HASH` line                                  |
 
-`npm run test:e2e` starts the production build on port 3100 with a test-only
-account and the `fbo_e2e` database filled with made-up accounts, categories
-and transactions, so run `npm run build` first and keep PostgreSQL running.
+`npm run test:e2e` starts the production build on port 3100 (or the port in
+`E2E_PORT`) with a test-only account and the `fbo_e2e` database filled with
+made-up accounts, categories and transactions, so run `npm run build` first
+and keep PostgreSQL running. Outside CI a server already listening on that port
+is reused, so when another app holds port 3100, set `E2E_PORT` to a free one.
 The first run needs the browser: `npx playwright install chromium`.
 
 `npm run report:months` prints CSV with one line per reporting view (all,

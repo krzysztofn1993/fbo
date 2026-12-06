@@ -22,6 +22,7 @@ import {
 import { monthTotals } from "@/lib/reporting/month-totals";
 import { transactionVersion } from "@/lib/transactions/approval-sql";
 import { COMMENT_MAX_LENGTH } from "@/lib/transactions/comment";
+import { DESCRIPTION_MAX_LENGTH } from "@/lib/transactions/manual-fields";
 import { getTransaction } from "@/lib/transactions/queries";
 import {
   type TransactionSettingsInput,
@@ -54,7 +55,12 @@ async function approvedTransaction() {
     .returning({ id: categories.id });
   const [row] = await db
     .insert(transactions)
-    .values({ accountId: account, amountMinor: -1250n, bookingDate: "2026-03-15" })
+    .values({
+      accountId: account,
+      amountMinor: -1250n,
+      bookingDate: "2026-03-15",
+      origin: "legacy_migration",
+    })
     .returning({ id: transactions.id });
   await db.insert(transactionParts).values({
     transactionId: row.id,
@@ -456,5 +462,233 @@ describe("updateTransactionSettings with another account", () => {
       }),
     ).toEqual({ ok: false, reason: "account-not-found" });
     expect(await snapshot(id)).toEqual(before);
+  });
+});
+
+/**
+ * A cash expense of 12,50 PLN on 2026-03-15 added by hand, with one approved
+ * part, or two that sum to it.
+ */
+async function manualTransaction(parts: 1 | 2 = 1) {
+  const account = await insertAccount(db, { name: "gotówka", type: "cash" });
+  const [category] = await db
+    .insert(categories)
+    .values({ name: "Kategoria 1", kind: "expense", position: 1 })
+    .returning({ id: categories.id });
+  const [row] = await db
+    .insert(transactions)
+    .values({
+      accountId: account,
+      amountMinor: -1250n,
+      bookingDate: "2026-03-15",
+      description: "opis 1",
+      origin: "manual",
+    })
+    .returning({ id: transactions.id });
+  const amounts = parts === 1 ? [-1250n] : [-1000n, -250n];
+  await db.insert(transactionParts).values(
+    amounts.map((amountMinor) => ({
+      transactionId: row.id,
+      categoryId: category.id,
+      amountMinor,
+      approved: true,
+    })),
+  );
+  return { id: row.id, account };
+}
+
+/** The fields of a transaction added by hand as stored, with the amounts of its parts. */
+async function manualFieldsOf(id: TransactionId) {
+  const [row] = await db
+    .select({
+      bookingDate: transactions.bookingDate,
+      amountMinor: transactions.amountMinor,
+      description: transactions.description,
+    })
+    .from(transactions)
+    .where(eq(transactions.id, id));
+  const parts = await db
+    .select({ amountMinor: transactionParts.amountMinor })
+    .from(transactionParts)
+    .where(eq(transactionParts.transactionId, id))
+    .orderBy(asc(transactionParts.id));
+  return { ...row, parts: parts.map((part) => part.amountMinor) };
+}
+
+/** The settings of the transaction with its own fields as they are, as the form sends them. */
+async function asIs(id: TransactionId): Promise<TransactionSettingsInput> {
+  return {
+    ...(await asAccount(id)),
+    manual: { bookingDate: "2026-03-15", direction: "expense", amount: "12,50", description: "opis 1" },
+  };
+}
+
+describe("updateTransactionSettings of a transaction added by hand", () => {
+  it("corrects the date, amount and description with the version, and the one part takes the amount", async () => {
+    const { id } = await manualTransaction();
+    const version = await versionOf(id);
+
+    expect(
+      await updateTransactionSettings(db, {
+        ...(await asIs(id)),
+        manual: {
+          bookingDate: "2026-03-16",
+          direction: "expense",
+          amount: "20",
+          description: " opis 2 ",
+        },
+      }),
+    ).toEqual({ ok: true, unchanged: false });
+
+    expect(await manualFieldsOf(id)).toEqual({
+      bookingDate: "2026-03-16",
+      amountMinor: -2000n,
+      description: "opis 2",
+      parts: [-2000n],
+    });
+    expect((await getTransaction(db, id))?.state).toBe("approved");
+    expect(await versionOf(id)).not.toBe(version);
+    expect(await historyOf()).toEqual([
+      {
+        kind: "transaction_updated",
+        source: "manual",
+        transactionId: id,
+        batchId: null,
+        details: {
+          before: { bookingDate: "2026-03-15", amountMinor: -1250n },
+          after: { bookingDate: "2026-03-16", amountMinor: -2000n },
+          descriptionChanged: true,
+        },
+      },
+    ]);
+    // Never the text of the description.
+    expect(
+      JSON.stringify(await db.select({ details: historyEntries.details }).from(historyEntries)),
+    ).not.toContain("opis");
+    expect(await marchIn("personal")).toEqual({ expense: 2000n, approvedCount: 1 });
+  });
+
+  it("names only what changed: a new direction turns the amount into an inflow", async () => {
+    const { id } = await manualTransaction();
+
+    await updateTransactionSettings(db, {
+      ...(await asIs(id)),
+      manual: { bookingDate: "2026-03-15", direction: "income", amount: "12,50", description: "opis 1" },
+    });
+
+    expect(await manualFieldsOf(id)).toMatchObject({ amountMinor: 1250n, parts: [1250n] });
+    expect((await historyOf()).map((entry) => entry.details)).toEqual([
+      { before: { amountMinor: -1250n }, after: { amountMinor: 1250n }, descriptionChanged: false },
+    ]);
+  });
+
+  it("writes one entry for a new description alone, and nothing for the fields as they are", async () => {
+    const { id } = await manualTransaction();
+    const version = await versionOf(id);
+
+    expect(await updateTransactionSettings(db, await asIs(id))).toEqual({
+      ok: true,
+      unchanged: true,
+    });
+    expect(await versionOf(id)).toBe(version);
+    expect(await historyOf()).toEqual([]);
+
+    await updateTransactionSettings(db, {
+      ...(await asIs(id)),
+      manual: { bookingDate: "2026-03-15", direction: "expense", amount: "12,5", description: "" },
+    });
+    expect(await manualFieldsOf(id)).toMatchObject({ amountMinor: -1250n, description: null });
+    expect((await historyOf()).map((entry) => entry.details)).toEqual([
+      { before: {}, after: {}, descriptionChanged: true },
+    ]);
+  });
+
+  it("refuses a new amount of a split transaction, but takes a new date", async () => {
+    const { id } = await manualTransaction(2);
+    const before = await snapshot(id);
+
+    expect(
+      await updateTransactionSettings(db, {
+        ...(await asIs(id)),
+        manual: { bookingDate: "2026-03-16", direction: "expense", amount: "20", description: "opis 1" },
+        comment: "notatka",
+      }),
+    ).toEqual({ ok: false, reason: "split-amount-changed" });
+    expect(await snapshot(id)).toEqual(before);
+    expect(await manualFieldsOf(id)).toMatchObject({ amountMinor: -1250n, parts: [-1000n, -250n] });
+
+    expect(
+      await updateTransactionSettings(db, {
+        ...(await asIs(id)),
+        manual: { bookingDate: "2026-03-16", direction: "expense", amount: "12,50", description: "opis 1" },
+      }),
+    ).toEqual({ ok: true, unchanged: false });
+    expect(await manualFieldsOf(id)).toEqual({
+      bookingDate: "2026-03-16",
+      amountMinor: -1250n,
+      description: "opis 1",
+      parts: [-1000n, -250n],
+    });
+  });
+
+  it("refuses the fields of a transaction not added by hand, writing nothing", async () => {
+    const { id } = await approvedTransaction();
+    const before = await snapshot(id);
+
+    expect(
+      await updateTransactionSettings(db, {
+        ...(await asAccount(id)),
+        comment: "notatka",
+        manual: { bookingDate: "2026-03-15", direction: "expense", amount: "12,50", description: "" },
+      }),
+    ).toEqual({ ok: false, reason: "not-manual" });
+    expect(await snapshot(id)).toEqual(before);
+  });
+
+  it("refuses a stale version, zero, a bad amount or date and a long description, writing nothing", async () => {
+    const { id } = await manualTransaction();
+    const before = await snapshot(id);
+    const fields = (await asIs(id)).manual!;
+
+    expect(
+      await updateTransactionSettings(db, { ...(await asIs(id)), version: "1" }),
+    ).toEqual({ ok: false, reason: "stale" });
+    for (const [change, reason] of [
+      [{ amount: "0" }, "amount-zero"],
+      [{ amount: "12,5x" }, "amount-invalid"],
+      [{ amount: "" }, "amount-missing"],
+      [{ amount: "12,505" }, "amount-too-precise"],
+      [{ bookingDate: "2026-02-30" }, "date-invalid"],
+      [{ description: "o".repeat(DESCRIPTION_MAX_LENGTH + 1) }, "description-too-long"],
+    ] as const) {
+      expect(
+        await updateTransactionSettings(db, {
+          ...(await asIs(id)),
+          comment: "notatka",
+          manual: { ...fields, ...change },
+        }),
+      ).toEqual({ ok: false, reason, currency: "PLN" });
+    }
+    expect(await snapshot(id)).toEqual(before);
+  });
+
+  it("moves the transaction and corrects its amount in one save, the account entry first", async () => {
+    const { id } = await manualTransaction();
+    const other = await insertAccount(db, { name: "gotówka 2", type: "cash" });
+
+    expect(
+      await updateTransactionSettings(db, {
+        ...(await asIs(id)),
+        accountId: other,
+        manual: { bookingDate: "2026-03-15", direction: "expense", amount: "13", description: "opis 1" },
+      }),
+    ).toEqual({ ok: true, unchanged: false });
+
+    expect((await settingsOf(id)).accountId).toBe(other);
+    expect(await manualFieldsOf(id)).toMatchObject({ amountMinor: -1300n, parts: [-1300n] });
+    expect((await historyOf()).map((entry) => entry.kind)).toEqual([
+      "transaction_account_changed",
+      "transaction_updated",
+    ]);
   });
 });

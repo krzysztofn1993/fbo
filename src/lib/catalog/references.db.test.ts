@@ -121,9 +121,9 @@ describe("repointReferences", () => {
     const source = await insertAccount(db, { name: "bank 1" });
     const target = await insertAccount(db, { name: "bank 2" });
     await db.insert(transactions).values([
-      { accountId: source, bookingDate: "2026-03-01", amountMinor: -100n },
-      { accountId: source, bookingDate: "2026-03-02", amountMinor: -200n },
-      { accountId: target, bookingDate: "2026-03-03", amountMinor: -300n },
+      { accountId: source, bookingDate: "2026-03-01", amountMinor: -100n, origin: "legacy_migration" },
+      { accountId: source, bookingDate: "2026-03-02", amountMinor: -200n, origin: "legacy_migration" },
+      { accountId: target, bookingDate: "2026-03-03", amountMinor: -300n, origin: "legacy_migration" },
     ]);
     await db.insert(legacyAccountMap).values({
       legacyId: LegacyAccountIdSchema.parse("01900000-0000-7000-8000-00000000b001"),

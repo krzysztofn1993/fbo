@@ -57,6 +57,7 @@ async function insertTransaction(
       amountMinor: -1250n,
       reportingScopeOverride: options.scope ?? null,
       personOverrideId: options.person ?? null,
+      origin: "legacy_migration",
     })
     .returning({ id: transactions.id });
   if (options.approved === true) {

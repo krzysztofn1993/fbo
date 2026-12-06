@@ -49,6 +49,11 @@ import { NoAccounts } from "@/components/no-accounts";
 import { PageError } from "@/components/page-error";
 import { PossibleDuplicateBadge, StateBadge } from "@/components/transactions/badges";
 import { ClassificationFormPreview } from "@/components/transactions/classification-form";
+import {
+  DeleteTransactionCardPreview,
+  NewTransactionFormPreview,
+  NoAccountsForTransaction,
+} from "@/components/transactions/manual-transaction-form";
 import { TransactionSettingsFormPreview } from "@/components/transactions/transaction-settings-form";
 import { SplitEditorPreview } from "@/components/transactions/split-editor";
 import {
@@ -100,6 +105,10 @@ import {
   withdrawalSavedState,
 } from "@/lib/transactions/approval-action-state";
 import type { TransactionFilters } from "@/lib/transactions/filters";
+import {
+  deleteTransactionErrorState,
+  newTransactionErrorState,
+} from "@/lib/transactions/manual-action-state";
 import { moveErrorState } from "@/lib/transactions/move-action-state";
 import type { MoveGroup } from "@/lib/transactions/move-impact";
 import type { TransactionListItem } from "@/lib/transactions/queries";
@@ -120,9 +129,11 @@ import {
   samplePersonHistoryItems,
   sampleSubjectHistoryItems,
   sampleTransactionHistoryItems,
+  sampleManualTransactionHistoryItems,
   sampleTransactionSettingsHistoryItems,
 } from "./history-samples";
 import {
+  sampleAddedByHandTransactionDetails,
   sampleApprovalOptions,
   sampleApprovedSplitClassification,
   sampleApprovedTransactionDetails,
@@ -141,6 +152,12 @@ import {
   sampleUnapprovableSplitClassification,
   sampleUnwithdrawableClassification,
 } from "./transaction-details-samples";
+
+/** The date the form of a new transaction starts with: a fixed "today". */
+const SAMPLE_TODAY = "2026-03-14";
+
+/** The labeled category of `sampleApprovalOptions`. */
+const SAMPLE_LABELED_CATEGORY = sampleApprovalOptions.find((option) => option.type === "labeled")!.id;
 
 export const metadata: Metadata = { title: "Stany komponentów — FBO" };
 
@@ -883,6 +900,115 @@ export default function KitchenSinkPage() {
         />
       </Section>
 
+      <Section title="Nowa transakcja — pusty formularz">
+        <NewTransactionFormPreview
+          accounts={sampleAccounts}
+          options={sampleApprovalOptions}
+          taxLabels={sampleTaxLabels}
+          today={SAMPLE_TODAY}
+        />
+      </Section>
+
+      <Section title="Nowa transakcja — z błędem kwoty">
+        <NewTransactionFormPreview
+          accounts={sampleAccounts}
+          options={sampleApprovalOptions}
+          taxLabels={sampleTaxLabels}
+          today={SAMPLE_TODAY}
+          initial={{ accountId: sampleAccounts[3].id }}
+          state={newTransactionErrorState(
+            "amount-too-precise",
+            {
+              bookingDate: SAMPLE_TODAY,
+              amount: "45,505",
+              description: "Wydatek gotówką",
+              comment: "",
+              label: "",
+            },
+            "PLN",
+          )}
+        />
+      </Section>
+
+      <Section title="Nowa transakcja — z kategorią z etykietą, bez etykiety">
+        <NewTransactionFormPreview
+          accounts={sampleAccounts}
+          options={sampleApprovalOptions}
+          taxLabels={sampleTaxLabels}
+          today={SAMPLE_TODAY}
+          initial={{
+            accountId: sampleAccounts[3].id,
+            fields: { direction: "income" },
+            categoryId: SAMPLE_LABELED_CATEGORY,
+          }}
+          state={newTransactionErrorState("label-required", {
+            bookingDate: SAMPLE_TODAY,
+            amount: "120,00",
+            description: "Wpływ gotówką",
+            comment: "Komentarz do wpływu.",
+            label: "",
+          })}
+        />
+      </Section>
+
+      <Section title="Nowa transakcja — z kategorią z etykietą">
+        <NewTransactionFormPreview
+          accounts={sampleAccounts}
+          options={sampleApprovalOptions}
+          taxLabels={sampleTaxLabels}
+          today={SAMPLE_TODAY}
+          initial={{
+            accountId: sampleAccounts[3].id,
+            fields: { amount: "45,50", description: "Wydatek gotówką" },
+            categoryId: SAMPLE_LABELED_CATEGORY,
+            label: "etykieta 1",
+          }}
+        />
+      </Section>
+
+      <Section title="Nowa transakcja — bez kont">
+        <NoAccountsForTransaction />
+      </Section>
+
+      <Section title="Szczegóły transakcji — dodana ręcznie">
+        <TransactionDetailsView
+          transaction={sampleAddedByHandTransactionDetails}
+          classification={
+            <ClassificationFormPreview
+              transaction={sampleAddedByHandTransactionDetails}
+              options={sampleApprovalOptions}
+            />
+          }
+          settings={
+            <TransactionSettingsFormPreview
+              transaction={sampleAddedByHandTransactionDetails}
+              accounts={sampleAccounts}
+              people={samplePeople}
+            />
+          }
+          deletion={<DeleteTransactionCardPreview transaction={sampleAddedByHandTransactionDetails} />}
+        />
+      </Section>
+
+      <Section title="Ustawienia transakcji dodanej ręcznie — nowa kwota podzielonej">
+        <TransactionSettingsFormPreview
+          transaction={sampleAddedByHandTransactionDetails}
+          accounts={sampleAccounts}
+          people={samplePeople}
+          state={settingsErrorState("split-amount-changed", "", {
+            values: { bookingDate: "2026-03-14", amount: "50,00", description: "Wydatek gotówką" },
+          })}
+        />
+      </Section>
+
+      <Section title="Usuwanie transakcji — pytanie i błąd">
+        <DeleteTransactionCardPreview
+          transaction={sampleAddedByHandTransactionDetails}
+          confirming
+          state={deleteTransactionErrorState("stale")}
+        />
+      </Section>
+
       <Section title="Szczegóły transakcji — bez części">
         <TransactionDetailsView
           transaction={sampleBareTransactionDetails}
@@ -1206,6 +1332,19 @@ export default function KitchenSinkPage() {
           <HistoryList
             items={sampleTransactionSettingsHistoryItems}
             total={sampleTransactionSettingsHistoryItems.length}
+            page={1}
+            pageCount={1}
+            filters={{}}
+            categoryPaths={sampleHistoryCategoryPaths}
+          />
+        </FilteredHistory>
+      </Section>
+
+      <Section title="Historia zmian — transakcje dodane ręcznie">
+        <FilteredHistory filters={{}}>
+          <HistoryList
+            items={sampleManualTransactionHistoryItems}
+            total={sampleManualTransactionHistoryItems.length}
             page={1}
             pageCount={1}
             filters={{}}

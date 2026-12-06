@@ -127,6 +127,11 @@ export const historyKinds: { [K in HistoryEntryKind]: HistoryKindDefinition<K> }
   transaction_comment_changed: { area: "transactions", subjects: noSubjects },
   transaction_account_changed: { area: "transactions", subjects: transactionAccountSubjects },
   account_merged: { area: "catalog", subjects: accountMergedSubjects },
+  // A transaction added or deleted by hand is about its account; the
+  // transaction itself is the transaction of the entry.
+  transaction_created: { area: "transactions", subjects: accountSubject },
+  transaction_updated: { area: "transactions", subjects: noSubjects },
+  transaction_deleted: { area: "transactions", subjects: accountSubject },
 };
 
 /**

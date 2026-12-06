@@ -120,6 +120,7 @@ async function addTransaction(amountMinor: bigint): Promise<TransactionId> {
       bookingDate: `${MONTH}-14`,
       amountMinor,
       description: DESCRIPTION,
+      origin: "legacy_migration",
     })
     .returning({ id: transactions.id });
   transactionIds.push(row.id);

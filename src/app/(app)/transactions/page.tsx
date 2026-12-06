@@ -1,4 +1,7 @@
+import { Plus } from "lucide-react";
+import Link from "next/link";
 import { Suspense } from "react";
+
 import { PageHeader } from "@/components/app-shell/page-header";
 import { DatabaseNotConfigured } from "@/components/database-not-configured";
 import { TransactionFiltersView } from "@/components/transactions/transaction-filters";
@@ -9,6 +12,7 @@ import {
   TransactionList,
   TransactionListSkeleton,
 } from "@/components/transactions/transaction-list";
+import { Button } from "@/components/ui/button";
 import { verifySession } from "@/lib/auth/dal";
 import { listAccounts, listCategoryTree, listPeople } from "@/lib/catalog/queries";
 import { getDb } from "@/lib/db/client";
@@ -29,7 +33,18 @@ export default function TransactionsPage({ searchParams }: PageProps<"/transacti
   // depends on the filters (the form, the count, an empty result) is inside it.
   return (
     <>
-      <PageHeader title="Transakcje" description="Operacje od najnowszej; zawęź je filtrami." />
+      <PageHeader
+        title="Transakcje"
+        description="Operacje od najnowszej; zawęź je filtrami."
+        actions={
+          <Button asChild>
+            <Link href="/transactions/new">
+              <Plus aria-hidden="true" data-icon="inline-start" />
+              Dodaj transakcję
+            </Link>
+          </Button>
+        }
+      />
       {/* The session, the query string and the data are read at request time, inside this boundary. */}
       <Suspense fallback={<TransactionListSkeleton />}>
         <Transactions searchParams={searchParams} />

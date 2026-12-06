@@ -7,6 +7,7 @@
 import type { ReactNode } from "react";
 
 import { Amount } from "@/components/amount";
+import { DateText } from "@/components/date-text";
 import {
   accountTypeNames,
   asAccountName,
@@ -331,6 +332,84 @@ function transactionScopeText(
   return scope === null ? asAccountName : reportingScopeNames[scope];
 }
 
+/**
+ * A transaction added or deleted by hand, as its entry keeps it: its account by
+ * the name it has now, its booking date, its amount in its own currency, which
+ * the entry carries, so it shows after the transaction is gone too, and its
+ * parts, or "Bez kategorii" for none. One part has the amount of the
+ * transaction, so only several parts show theirs.
+ */
+function TransactionSnapshot({
+  details,
+  context,
+}: {
+  details: HistoryDetails<"transaction_created" | "transaction_deleted">;
+  context: ChangeContext;
+}) {
+  const own: ChangeContext = { ...context, currency: details.currency };
+  const { parts } = details;
+  return (
+    <div className="flex flex-col gap-1">
+      <span className="fbo-label">Konto: {subjectName(context, "account", details.accountId)}</span>
+      <span>
+        Data księgowania: <DateText value={details.bookingDate} />
+      </span>
+      <span>
+        Kwota: <Amount amountMinor={details.amountMinor} currency={details.currency} />
+      </span>
+      {parts.length === 0 ? (
+        <span className="text-muted-foreground">Bez kategorii</span>
+      ) : parts.length === 1 ? (
+        <span className="fbo-label">
+          Kategoria:{" "}
+          <PartText part={parts[0]} context={own} showAmount={false} markSuggestion={false} />
+        </span>
+      ) : (
+        <PartList title="Części" parts={parts} context={own} markSuggestion={false} />
+      )}
+    </div>
+  );
+}
+
+/**
+ * A transaction added by hand corrected: the booking date and the amount
+ * before → after when they changed (the amounts only while the transaction is
+ * there to give their currency), and a changed description without its text.
+ */
+function TransactionUpdated({
+  details,
+  context,
+}: {
+  details: HistoryDetails<"transaction_updated">;
+  context: ChangeContext;
+}) {
+  const { before, after, descriptionChanged } = details;
+  const { currency } = context;
+  return (
+    <ul className="flex flex-col gap-1">
+      {before.bookingDate !== undefined && after.bookingDate !== undefined && (
+        <li>
+          Data księgowania: <DateText value={before.bookingDate} /> →{" "}
+          <DateText value={after.bookingDate} />
+        </li>
+      )}
+      {before.amountMinor !== undefined && after.amountMinor !== undefined && (
+        <li>
+          {currency === null ? (
+            "Zmieniono kwotę"
+          ) : (
+            <>
+              Kwota: <Amount amountMinor={before.amountMinor} currency={currency} /> →{" "}
+              <Amount amountMinor={after.amountMinor} currency={currency} />
+            </>
+          )}
+        </li>
+      )}
+      {descriptionChanged && <li>Zmieniono opis</li>}
+    </ul>
+  );
+}
+
 /** How the details of every kind are shown; a kind missing here is a type error. */
 const entryChangeRenderers: {
   [K in HistoryEntryKind]: (details: HistoryDetails<K>, context: ChangeContext) => ReactNode;
@@ -400,6 +479,17 @@ const entryChangeRenderers: {
           : []),
       ]}
     />
+  ),
+  transaction_created: (details, context) => (
+    <TransactionSnapshot details={details} context={context} />
+  ),
+  transaction_updated: (details, context) => (
+    <TransactionUpdated details={details} context={context} />
+  ),
+  // The transaction is gone, so its entry keeps what it was, without its
+  // description and comment.
+  transaction_deleted: (details, context) => (
+    <TransactionSnapshot details={details} context={context} />
   ),
 };
 

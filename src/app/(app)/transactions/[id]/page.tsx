@@ -4,6 +4,7 @@ import { Suspense } from "react";
 import { PageHeader } from "@/components/app-shell/page-header";
 import { DatabaseNotConfigured } from "@/components/database-not-configured";
 import { ClassificationForm } from "@/components/transactions/classification-form";
+import { DeleteTransactionCard } from "@/components/transactions/manual-transaction-form";
 import { TransactionSettingsForm } from "@/components/transactions/transaction-settings-form";
 import {
   TransactionDetailsSkeleton,
@@ -115,6 +116,9 @@ async function TransactionDetails({
       }
       settings={
         <TransactionSettingsForm transaction={transaction} accounts={accounts} people={people} />
+      }
+      deletion={
+        transaction.origin === "manual" ? <DeleteTransactionCard transaction={transaction} /> : null
       }
     />
   );

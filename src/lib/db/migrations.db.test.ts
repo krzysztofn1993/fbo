@@ -14,6 +14,9 @@ import {
   truncateTables,
 } from "@/lib/db/test-database";
 
+/** The last migration before the origin of a transaction. */
+const BEFORE_TRANSACTION_ORIGIN = "0018_history_account_merged_kind";
+
 /** The last migration before the people. */
 const BEFORE_PERSONS = "0011_history_entry_subjects_append_only";
 
@@ -150,8 +153,8 @@ describe("the migration of the person and comment of a transaction", () => {
     );
     const insert = (comment: string | null, person = "NULL") =>
       db.query(
-        "INSERT INTO transactions (account_id, booking_date, amount_minor, comment, person_override_id)" +
-          ` SELECT id, '2026-03-01', -100, $1, ${person} FROM accounts`,
+        "INSERT INTO transactions (account_id, booking_date, amount_minor, comment, person_override_id, origin)" +
+          ` SELECT id, '2026-03-01', -100, $1, ${person}, 'legacy_migration' FROM accounts`,
         [comment],
       );
 
@@ -175,5 +178,47 @@ describe("the migration of the person and comment of a transaction", () => {
       code: "23001",
       constraint: "transactions_person_override_id_persons_id_fk",
     });
+  });
+});
+
+describe("the migration of the origin of a transaction", () => {
+  it("gives every transaction that exists the origin of the migration from the old version", async () => {
+    await prepareTestDatabase(url, { untilMigration: BEFORE_TRANSACTION_ORIGIN });
+    await connect().query(
+      "INSERT INTO accounts (name, type, currency, reporting_scope, person_id)" +
+        " SELECT 'bank 1', 'bank', 'PLN', 'personal', id FROM persons",
+    );
+    await connect().query(
+      "INSERT INTO transactions (account_id, booking_date, amount_minor)" +
+        " SELECT id, '2026-03-01', -100 FROM accounts",
+    );
+    await pool?.end();
+    pool = undefined;
+
+    await applyMigrations(url);
+
+    const rows = await connect().query("SELECT origin FROM transactions");
+    expect(rows.rows).toEqual([{ origin: "legacy_migration" }]);
+  });
+
+  it("requires an origin of a new transaction, with no default", async () => {
+    await prepareTestDatabase(url);
+    const db = connect();
+    await db.query(
+      "INSERT INTO accounts (name, type, currency, reporting_scope, person_id)" +
+        " SELECT 'bank 1', 'bank', 'PLN', 'personal', id FROM persons",
+    );
+
+    await expect(
+      db.query(
+        "INSERT INTO transactions (account_id, booking_date, amount_minor)" +
+          " SELECT id, '2026-03-01', -100 FROM accounts",
+      ),
+    ).rejects.toMatchObject({ code: "23502", column: "origin" });
+    await db.query(
+      "INSERT INTO transactions (account_id, booking_date, amount_minor, origin)" +
+        " SELECT id, '2026-03-01', -100, 'manual' FROM accounts",
+    );
+    expect((await db.query("SELECT origin FROM transactions")).rows).toEqual([{ origin: "manual" }]);
   });
 });

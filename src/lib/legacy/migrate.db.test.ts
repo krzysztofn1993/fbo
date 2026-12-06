@@ -360,6 +360,7 @@ describe("runLegacyMigration", () => {
     const transactionRows = await db.select().from(transactions);
     for (const row of transactionRows) {
       expect(row.id).toMatch(UUID_V7);
+      expect(row.origin).toBe("legacy_migration");
     }
     const transactionOf = new Map(transactionRows.map((row) => [row.id, row]));
     expect(transactionOf.get(newId(TX_SHEET_CASH))).toMatchObject({
@@ -647,7 +648,12 @@ describe("runLegacyMigration", () => {
         const accountId = await insertAccount(db, { name: "bank 9" });
         await db
           .insert(transactions)
-          .values({ accountId, bookingDate: "2024-05-01", amountMinor: -100n });
+          .values({
+            accountId,
+            bookingDate: "2024-05-01",
+            amountMinor: -100n,
+            origin: "legacy_migration",
+          });
       },
     ],
     [

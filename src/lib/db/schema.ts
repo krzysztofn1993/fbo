@@ -96,6 +96,9 @@ export const historyEntryKind = pgEnum("history_entry_kind", [
   "transaction_comment_changed",
   "transaction_account_changed",
   "account_merged",
+  "transaction_created",
+  "transaction_updated",
+  "transaction_deleted",
 ]);
 
 /** Who or what made the decision a history entry records. */
@@ -110,6 +113,13 @@ export const historySubjectKind = pgEnum("history_subject_kind", [
   "category",
   "person",
 ]);
+
+/**
+ * Where a transaction came from: moved over from the old version, or added by
+ * hand. Only a transaction added by hand may have its date, amount and
+ * description corrected, or be deleted.
+ */
+export const transactionOrigin = pgEnum("transaction_origin", ["legacy_migration", "manual"]);
 
 /** Where a transaction of the old version came from. */
 export const legacySourceKind = pgEnum("legacy_source_kind", [
@@ -267,6 +277,8 @@ export const transactions = pgTable(
      * (`src/lib/transactions/comment.ts`); none is null, never blank text.
      */
     comment: text("comment"),
+    /** Where the transaction came from; set when it is written, never changed. */
+    origin: transactionOrigin("origin").notNull(),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },

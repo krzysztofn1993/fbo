@@ -13,12 +13,14 @@ import type {
   legacySourceKind,
   reportingClass,
   reportingScope,
+  transactionOrigin,
 } from "@/lib/db/schema";
 import type { HistoryArea } from "@/lib/history/areas";
 import type { CommentChange } from "@/lib/history/entries";
 import type { MonthTotals, ReportingView } from "@/lib/reporting/month-totals";
 import type { ClassificationState } from "@/lib/transactions/classification-state";
 import type { Direction } from "@/lib/transactions/filters";
+import type { ManualDirection } from "@/lib/transactions/manual-fields";
 import type { SourceTrace } from "@/lib/transactions/queries";
 
 type EnumValue<E extends { enumValues: readonly string[] }> = E["enumValues"][number];
@@ -81,6 +83,18 @@ export const directionNames: Record<Direction, string> = {
   expense: "Wydatki",
 };
 
+/** The direction of one transaction added by hand, in its form. */
+export const manualDirectionNames: Record<ManualDirection, string> = {
+  expense: "Wydatek",
+  income: "Wpływ",
+};
+
+/** Where a transaction came from, in its details. */
+export const transactionOriginNames: Record<EnumValue<typeof transactionOrigin>, string> = {
+  legacy_migration: "Przeniesiona ze starej wersji",
+  manual: "Dodana ręcznie",
+};
+
 /** The badge of a transaction that may be a duplicate of another one. */
 export const possibleDuplicateName = "Możliwy duplikat";
 
@@ -128,6 +142,9 @@ export const historyEntryKindNames: Record<EnumValue<typeof historyEntryKind>, s
   transaction_comment_changed: "Zmieniono komentarz transakcji",
   transaction_account_changed: "Przeniesiono na inne konto",
   account_merged: "Scalono konta",
+  transaction_created: "Dodano transakcję",
+  transaction_updated: "Poprawiono transakcję",
+  transaction_deleted: "Usunięto transakcję",
 };
 
 /** What happened to the comment of a transaction, as the history says it. */

@@ -70,7 +70,7 @@ async function insertTransaction(
 ): Promise<TransactionId> {
   const [row] = await db
     .insert(transactions)
-    .values({ accountId, amountMinor, bookingDate: "2026-03-15", ...values })
+    .values({ accountId, amountMinor, bookingDate: "2026-03-15", origin: "legacy_migration", ...values })
     .returning({ id: transactions.id });
   for (const partValues of parts) {
     await db.insert(transactionParts).values({ transactionId: row.id, ...partValues });

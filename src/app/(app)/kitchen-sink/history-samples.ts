@@ -11,7 +11,8 @@
 // renamed and deleted, and about accounts: added, edited (its name, its scope
 // and its person, the person before deleted since) and deleted. Then the
 // settings of a transaction: its person set by hand and back to the account's,
-// its scope, and its comment added, changed and removed.
+// its scope, and its comment added, changed and removed. Last, transactions
+// added by hand, corrected and deleted.
 
 import type { CategoryPaths } from "@/components/history/entry-change";
 import type { PartSnapshot } from "@/lib/history/entries";
@@ -669,5 +670,88 @@ export const sampleTransactionSettingsHistoryItems: HistoryListItem[] = [
     details: { before: null, after: OTHER_PERSON },
     transactionId: sampleHistoryTransaction.id,
     transaction: sampleHistoryTransaction,
+  },
+];
+
+/** A transaction added by hand, of the entries below. */
+const sampleManualHistoryTransaction: HistoryTransaction = {
+  id: transactionId(9),
+  bookingDate: "2026-03-08",
+  amountMinor: -4550n,
+  accountName: "Dom",
+  currency: "PLN",
+};
+
+/**
+ * Transactions added by hand: one with a category, then corrected (its date,
+ * amount and description, never the text), one without a category, and one
+ * deleted since with its parts, never with its description or comment.
+ */
+export const sampleManualTransactionHistoryItems: HistoryListItem[] = [
+  {
+    id: entryId(72),
+    batch: null,
+    subjects: [{ kind: "account", id: accountId(2), name: "Dom" }],
+    recordedAt: new Date("2026-03-09T12:00:00Z"),
+    kind: "transaction_deleted",
+    source: "manual",
+    details: {
+      accountId: accountId(2),
+      bookingDate: "2026-03-07",
+      amountMinor: -12000n,
+      currency: "PLN",
+      parts: [part(SUBCATEGORY_1, -8000n), part(LABELED, -4000n, { label: "etykieta 1" })],
+    },
+    transactionId: transactionId(10),
+    transaction: null,
+  },
+  {
+    id: entryId(71),
+    batch: null,
+    subjects: [{ kind: "account", id: accountId(2), name: "Dom" }],
+    recordedAt: new Date("2026-03-09T11:00:00Z"),
+    kind: "transaction_created",
+    source: "manual",
+    details: {
+      accountId: accountId(2),
+      bookingDate: "2026-03-09",
+      amountMinor: 20000n,
+      currency: "PLN",
+      parts: [],
+    },
+    transactionId: transactionId(11),
+    transaction: null,
+  },
+  {
+    id: entryId(70),
+    batch: null,
+    subjects: [],
+    recordedAt: new Date("2026-03-09T10:00:00Z"),
+    kind: "transaction_updated",
+    source: "manual",
+    details: {
+      before: { bookingDate: "2026-03-09", amountMinor: -4500n },
+      after: { bookingDate: "2026-03-08", amountMinor: -4550n },
+      descriptionChanged: true,
+    },
+    transactionId: sampleManualHistoryTransaction.id,
+    transaction: sampleManualHistoryTransaction,
+  },
+  {
+    id: entryId(69),
+    batch: null,
+    subjects: [{ kind: "account", id: accountId(2), name: "Dom" }],
+    recordedAt: new Date("2026-03-09T09:00:00Z"),
+    kind: "transaction_created",
+    source: "manual",
+    details: {
+      accountId: accountId(2),
+      bookingDate: "2026-03-09",
+      amountMinor: -4500n,
+      currency: "PLN",
+      parts: [part(SUBCATEGORY_1, -4500n)],
+    },
+    transactionId: sampleManualHistoryTransaction.id,
+    transaction: sampleManualHistoryTransaction,
   },
 ];

@@ -51,6 +51,7 @@ import {
   reportingClassNames,
   reportingScopeNames,
   sourceTraceFieldNames,
+  transactionOriginNames,
 } from "@/i18n/pl";
 import { dayInWarsaw } from "@/lib/dates/day";
 import { historyHref } from "@/lib/history/filters";
@@ -239,7 +240,11 @@ function Summary({
               ({transaction.personOverrideId === null ? "jak konto" : "ustawiona ręcznie"})
             </span>
           </Field>
-          <Field name="Źródło">{sourceName(transaction.sourceKind)}</Field>
+          <Field name="Źródło">
+            {transaction.origin === "manual"
+              ? transactionOriginNames.manual
+              : sourceName(transaction.sourceKind)}
+          </Field>
           {transaction.comment !== null && (
             <Field name="Komentarz" className="col-span-full">
               <span className="break-words whitespace-pre-line">{transaction.comment}</span>
@@ -452,6 +457,7 @@ export function TransactionDetailsView({
   sourceTraceOpen = false,
   classification,
   settings,
+  deletion,
   returnFilters = {},
 }: {
   transaction: TransactionDetails;
@@ -461,6 +467,8 @@ export function TransactionDetailsView({
   classification?: ReactNode;
   /** The settings of the transaction (person, scope, comment), a card after the parts. */
   settings?: ReactNode;
+  /** The deletion of a transaction added by hand, a card after its settings. */
+  deletion?: ReactNode;
   /**
    * The filters of the list the transaction was opened from. The links to its
    * possible duplicates carry them, without the page (a duplicate may be on
@@ -473,6 +481,7 @@ export function TransactionDetailsView({
       <Summary transaction={transaction} sourceTraceOpen={sourceTraceOpen} />
       <Parts transaction={transaction} classification={classification} />
       {settings}
+      {deletion}
       {transaction.possibleDuplicates.length > 0 && (
         <Duplicates duplicates={transaction.possibleDuplicates} returnFilters={returnFilters} />
       )}

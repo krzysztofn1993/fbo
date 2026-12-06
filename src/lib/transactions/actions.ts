@@ -5,13 +5,16 @@
 // approving the existing parts as they are, saving and approving a split, and
 // withdrawing the approval of an approved transaction (its parts kept); the
 // settings of a transaction (its account, person, reporting scope and
-// comment); and the move of transactions chosen on the list to another
-// account. Each takes the session first, then the database, the form parsed,
-// the write of `classification-write.ts`, `settings-write.ts` or
-// `account-move-write.ts`, a Polish message, and after a write that changed
+// comment, and the date, direction, amount and description of one added by
+// hand); the move of transactions chosen on the list to another account; and
+// adding a transaction by hand and deleting one added so. Each takes the
+// session first, then the database, the form parsed, the write of
+// `classification-write.ts`, `settings-write.ts`, `account-move-write.ts` or
+// `manual-write.ts`, a Polish message, and after a write that changed
 // something every page refreshed. Those of the details never navigate, so the
 // address of the details, with the filters of the list it came from, stays;
-// the move goes back to the list it came from.
+// the move goes back to the list it came from, a transaction added goes to its
+// details and a deleted one to the list.
 //
 // The ID of the transaction is bound by the form (`action.bind(null, id)`);
 // like every other argument it comes from the browser and is parsed here.
@@ -41,6 +44,17 @@ import {
   TransactionIdSchema,
 } from "@/lib/ids";
 import { moveTransactionsToAccount } from "@/lib/transactions/account-move-write";
+import {
+  type DeleteTransactionActionState,
+  deleteTransactionErrorState,
+  type NewTransactionActionState,
+  newTransactionErrorState,
+} from "@/lib/transactions/manual-action-state";
+import { MANUAL_DIRECTIONS, type ManualFieldsInput } from "@/lib/transactions/manual-fields";
+import {
+  createManualTransaction,
+  deleteManualTransaction,
+} from "@/lib/transactions/manual-write";
 import {
   type ApprovalActionState,
   approvalErrorState,
@@ -306,15 +320,39 @@ const SettingsFormSchema = z.object({
     .nullable()
     .catch(null),
   comment: z.string().catch(""),
+  /** `1` when the form has the fields of a transaction added by hand. */
+  manual: z.literal("1").nullable().catch(null),
 });
+
+// The fields of a transaction added by hand, in its settings and in the form
+// that adds one. A missing text field, or a file in its place, is empty, and
+// the write refuses it with its message; a direction that is none of the two
+// is null.
+const ManualFieldsFormSchema = z.object({
+  bookingDate: z.string().catch(""),
+  direction: z.enum(MANUAL_DIRECTIONS).nullable().catch(null),
+  amount: z.string().catch(""),
+  description: z.string().catch(""),
+});
+
+function readManualFieldsForm(formData: FormData): z.infer<typeof ManualFieldsFormSchema> {
+  return ManualFieldsFormSchema.parse({
+    bookingDate: formData.get("bookingDate"),
+    direction: formData.get("direction"),
+    amount: formData.get("amount"),
+    description: formData.get("description"),
+  });
+}
 
 /**
  * Saves the account, the person, the reporting scope and the comment of a
  * transaction. Fields: `version`, `accountId` (an account of the currency of
  * the transaction), `personOverrideId` (a person, or `account` for the person
  * of the account), `scopeOverride` (a scope, or `account`) and `comment`
- * (empty for none). An error sends the typed comment back. A save that
- * changes nothing answers "no change" and refreshes no page.
+ * (empty for none); for a transaction added by hand also `manual` (`1`),
+ * `bookingDate` (`YYYY-MM-DD`), `direction` (`expense` or `income`), `amount`
+ * (without a sign) and `description`. An error sends the typed texts back. A
+ * save that changes nothing answers "no change" and refreshes no page.
  */
 export async function updateTransactionSettingsAction(
   transactionId: string,
@@ -323,33 +361,47 @@ export async function updateTransactionSettingsAction(
 ): Promise<SettingsActionState> {
   await verifySession();
 
-  const { version, accountId, personOverrideId, scopeOverride, comment } = SettingsFormSchema.parse({
-    version: formData.get("version"),
-    accountId: formData.get("accountId"),
-    personOverrideId: formData.get("personOverrideId"),
-    scopeOverride: formData.get("scopeOverride"),
-    comment: formData.get("comment"),
-  });
+  const { version, accountId, personOverrideId, scopeOverride, comment, manual } =
+    SettingsFormSchema.parse({
+      version: formData.get("version"),
+      accountId: formData.get("accountId"),
+      personOverrideId: formData.get("personOverrideId"),
+      scopeOverride: formData.get("scopeOverride"),
+      comment: formData.get("comment"),
+      manual: formData.get("manual"),
+    });
+  const fields = manual === null ? null : readManualFieldsForm(formData);
+  const typed = fields === null ? undefined : { values: fields };
+  const error = (problem: Parameters<typeof settingsErrorState>[0], currency?: string) =>
+    settingsErrorState(problem, comment, typed === undefined ? undefined : { ...typed, currency });
+
   const id = TransactionIdSchema.safeParse(transactionId);
   if (!id.success) {
-    return settingsErrorState("not-found", comment);
+    return error("not-found");
   }
   const db = getDb();
   if (!db.ok) {
-    return settingsErrorState("database-not-configured", comment);
+    return error("database-not-configured");
   }
   if (version === null) {
-    return settingsErrorState("stale", comment);
+    return error("stale");
   }
   if (accountId === null) {
-    return settingsErrorState("account-missing", comment);
+    return error("account-missing");
   }
   if (personOverrideId === null) {
-    return settingsErrorState("person-missing", comment);
+    return error("person-missing");
   }
   if (scopeOverride === null) {
-    return settingsErrorState("scope-missing", comment);
+    return error("scope-missing");
   }
+  if (fields !== null && fields.direction === null) {
+    return error("direction-missing");
+  }
+  const manualInput: ManualFieldsInput | undefined =
+    fields === null || fields.direction === null
+      ? undefined
+      : { ...fields, direction: fields.direction };
 
   const result = await tryWrite(
     () =>
@@ -360,14 +412,15 @@ export async function updateTransactionSettingsAction(
         personOverrideId,
         scopeOverride,
         comment,
+        manual: manualInput,
       }),
     "Saving the settings of a transaction failed:",
   );
   if (result === null) {
-    return settingsErrorState("write-failed", comment);
+    return error("write-failed");
   }
   if (!result.ok) {
-    return settingsErrorState(result.reason, comment);
+    return error(result.reason, result.currency);
   }
   if (!result.unchanged) {
     refreshPages();
@@ -455,4 +508,129 @@ export async function moveTransactionsAction(
       accountId: targetAccountId,
     }),
   );
+}
+
+// A missing field, a file in place of a text field, or a malformed choice is
+// null (a text: empty), and the action answers with its message.
+const NewTransactionFormSchema = z.object({
+  accountId: AccountIdSchema.nullable().catch(null),
+  comment: z.string().catch(""),
+  /** Empty for a transaction added without a category. */
+  categoryId: z.string().catch(""),
+  label: z.string().catch(""),
+  reportingClass: z.enum(reportingClassEnum.enumValues).nullable().catch(null),
+});
+
+/**
+ * Adds a transaction by hand and goes to its details. Fields: `accountId`,
+ * `bookingDate` (`YYYY-MM-DD`), `direction` (`expense` or `income`), `amount`
+ * (without a sign), `description`, `comment`, and for a category, which is
+ * optional, `categoryId`, `label` (for a labeled one) and `reportingClass`.
+ * An error sends the typed texts back.
+ */
+export async function createManualTransactionAction(
+  _prev: NewTransactionActionState,
+  formData: FormData,
+): Promise<NewTransactionActionState> {
+  await verifySession();
+
+  const fields = readManualFieldsForm(formData);
+  const form = NewTransactionFormSchema.parse({
+    accountId: formData.get("accountId"),
+    comment: formData.get("comment"),
+    categoryId: formData.get("categoryId"),
+    label: formData.get("label"),
+    reportingClass: formData.get("reportingClass"),
+  });
+  const typed = {
+    bookingDate: fields.bookingDate,
+    amount: fields.amount,
+    description: fields.description,
+    comment: form.comment,
+    label: form.label,
+  };
+  const db = getDb();
+  if (!db.ok) {
+    return newTransactionErrorState("database-not-configured", typed);
+  }
+  if (form.accountId === null) {
+    return newTransactionErrorState("account-missing", typed);
+  }
+  if (fields.direction === null) {
+    return newTransactionErrorState("direction-missing", typed);
+  }
+  let category = null;
+  if (form.categoryId !== "") {
+    // An ID that is no ID of a category names no category there is.
+    const categoryId = CategoryIdSchema.safeParse(form.categoryId);
+    if (!categoryId.success) {
+      return newTransactionErrorState("category-not-found", typed);
+    }
+    if (form.reportingClass === null) {
+      return newTransactionErrorState("reporting-class-missing", typed);
+    }
+    category = {
+      categoryId: categoryId.data,
+      label: form.label,
+      reportingClass: form.reportingClass,
+    };
+  }
+
+  const input = {
+    ...fields,
+    direction: fields.direction,
+    accountId: form.accountId,
+    comment: form.comment,
+    category,
+  };
+  const result = await tryWrite(
+    () => createManualTransaction(db.db, input),
+    "Adding a transaction by hand failed:",
+  );
+  if (result === null) {
+    return newTransactionErrorState("write-failed", typed);
+  }
+  if (!result.ok) {
+    return newTransactionErrorState(result.reason, typed, result.currency);
+  }
+  refreshPages();
+  redirect(`/transactions/${result.id}`);
+}
+
+/**
+ * Deletes a transaction added by hand and goes to the list of transactions.
+ * Field: `version`.
+ */
+export async function deleteManualTransactionAction(
+  transactionId: string,
+  _prev: DeleteTransactionActionState,
+  formData: FormData,
+): Promise<DeleteTransactionActionState> {
+  await verifySession();
+
+  const { version } = readApprovalForm(formData);
+  const id = TransactionIdSchema.safeParse(transactionId);
+  if (!id.success) {
+    return deleteTransactionErrorState("not-found");
+  }
+  const db = getDb();
+  if (!db.ok) {
+    return deleteTransactionErrorState("database-not-configured");
+  }
+  if (version === null) {
+    return deleteTransactionErrorState("stale");
+  }
+
+  const result = await tryWrite(
+    () => deleteManualTransaction(db.db, { transactionId: id.data, version }),
+    "Deleting a transaction failed:",
+  );
+  if (result === null) {
+    return deleteTransactionErrorState("write-failed");
+  }
+  if (!result.ok) {
+    return deleteTransactionErrorState(result.reason);
+  }
+  refreshPages();
+  redirect("/transactions");
 }

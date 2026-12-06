@@ -83,7 +83,13 @@ async function insertTransaction(
 ): Promise<TransactionId> {
   const [row] = await db
     .insert(transactions)
-    .values({ accountId, bookingDate: "2026-03-01", amountMinor: -1250n, ...values })
+    .values({
+      accountId,
+      bookingDate: "2026-03-01",
+      amountMinor: -1250n,
+      origin: "legacy_migration",
+      ...values,
+    })
     .returning({ id: transactions.id });
   return row.id;
 }

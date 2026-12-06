@@ -5,13 +5,13 @@
 // Playwright loads this file as CommonJS, so it imports only packages and
 // relative `.ts` paths and never uses `import.meta`.
 
-import { drizzle } from "drizzle-orm/node-postgres";
+import { sql } from "drizzle-orm";
+import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import pg from "pg";
 
 import {
   accounts,
   categories,
-  historyEntries,
   legacyTransactionSources,
   possibleDuplicates,
   transactionParts,
@@ -20,11 +20,19 @@ import {
 import { prepareTestDatabase } from "../src/lib/db/test-database.ts";
 import { type Env, nonBlankOr } from "../src/lib/env.ts";
 import type { NewHistoryEntry, PartSnapshot } from "../src/lib/history/entries.ts";
-import { historyEntryValues } from "../src/lib/history/write.ts";
-import type { AccountId, CategoryId, TransactionId } from "../src/lib/ids.ts";
+import { insertFixtureHistoryEntry } from "../src/lib/history/fixture-insert.ts";
+import type { HistorySubject } from "../src/lib/history/kinds.ts";
+import {
+  type AccountId,
+  type CategoryId,
+  type HistoryBatchId,
+  HistoryBatchIdSchema,
+  type TransactionId,
+} from "../src/lib/ids.ts";
 import { fixtureAccounts, fixtureCategories } from "./fixtures/catalog.ts";
 import {
   type FixtureHistoryEntry,
+  type FixtureHistorySubject,
   fixtureHistoryEntries,
   type FixturePartSnapshot,
 } from "./fixtures/history.ts";
@@ -129,12 +137,19 @@ export default async function globalSetup(): Promise<void> {
     }
 
     // Through the same strict schema and serialization as the application,
-    // with the fixed time of the fixture, which the application never gives.
+    // with the fixed time of the fixture, which the application never gives,
+    // and the subjects of the fixture rather than those its kind derives.
+    const batchIds = new Map<string, HistoryBatchId>();
     for (const fixture of fixtureHistoryEntries) {
-      const entry = historyEntry(fixture, transactionIds, categoryIds);
-      await db
-        .insert(historyEntries)
-        .values({ ...historyEntryValues(entry), recordedAt: new Date(fixture.recordedAt) });
+      const batchId =
+        fixture.batch === undefined ? null : await batchIdOf(db, batchIds, fixture.batch);
+      await insertFixtureHistoryEntry(db, {
+        entry: { ...historyEntry(fixture, transactionIds, categoryIds), batchId },
+        recordedAt: new Date(fixture.recordedAt),
+        subjects: (fixture.subjects ?? []).map((subject) =>
+          historySubject(subject, accountIds, categoryIds),
+        ),
+      });
     }
   } finally {
     await pool.end();
@@ -148,6 +163,39 @@ function lookUp<T>(ids: ReadonlyMap<string, T>, name: string): T {
     throw new Error(`The E2E fixtures refer to an unknown record: ${name}`);
   }
   return id;
+}
+
+/**
+ * The ID of the batch named `name`: a new UUIDv7 from the database for the
+ * first entry of the batch, the same one for the others.
+ */
+async function batchIdOf(
+  db: NodePgDatabase,
+  batchIds: Map<string, HistoryBatchId>,
+  name: string,
+): Promise<HistoryBatchId> {
+  const known = batchIds.get(name);
+  if (known !== undefined) {
+    return known;
+  }
+  const { rows } = await db.execute<{ id: string }>(sql`select uuidv7() as id`);
+  const id = HistoryBatchIdSchema.parse(rows[0]?.id);
+  batchIds.set(name, id);
+  return id;
+}
+
+/** The subject a fixture names, with the ID of its record. */
+function historySubject(
+  subject: FixtureHistorySubject,
+  accountIds: ReadonlyMap<string, AccountId>,
+  categoryIds: ReadonlyMap<string, CategoryId>,
+): HistorySubject {
+  switch (subject.kind) {
+    case "account":
+      return { kind: "account", id: lookUp(accountIds, subject.account) };
+    case "category":
+      return { kind: "category", id: lookUp(categoryIds, subject.category) };
+  }
 }
 
 /** The entry a history fixture stands for, with the IDs of the records it names. */
@@ -174,7 +222,8 @@ function historyEntry(
   return {
     kind: fixture.kind,
     source: fixture.source,
-    transactionId: lookUp(transactionIds, fixture.transaction),
+    transactionId:
+      fixture.transaction === null ? null : lookUp(transactionIds, fixture.transaction),
     details: { before: fixture.before.map(snapshot), after: fixture.after.map(snapshot) },
   };
 }

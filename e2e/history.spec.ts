@@ -241,7 +241,16 @@ test("the decisions about a transaction are recorded in its history", async ({ p
 
   await test.step("the kind filter narrows the history of the transaction", async () => {
     const filters = page.getByRole("search", { name: "Filtry historii" });
-    await filters.getByLabel("Operacja").selectOption({ label: "Przypisano kategorię" });
+    // The field searches its options by a fragment, as the category field does.
+    await filters.getByRole("combobox", { name: "Operacja" }).click();
+    await page.getByRole("combobox", { name: "Szukaj operacji" }).fill("przypisano");
+    await page
+      .getByRole("listbox", { name: "Operacje" })
+      .getByRole("option", { name: "Przypisano kategorię", exact: true })
+      .click();
+    await expect(filters.getByRole("combobox", { name: "Operacja" })).toHaveText(
+      "Przypisano kategorię",
+    );
     await filters.getByRole("button", { name: "Pokaż", exact: true }).click();
     await expect(page).toHaveURL(
       historyUrl(`transaction=${insertedId()}&kind=classification_assigned`),
@@ -256,8 +265,10 @@ test("the decisions about a transaction are recorded in its history", async ({ p
     await expect(page).toHaveURL(historyUrl(""));
     await expect(filteredTransactionLink(page)).toHaveCount(0);
     await expect(
-      page.getByRole("search", { name: "Filtry historii" }).getByLabel("Operacja"),
-    ).toHaveValue("");
+      page.getByRole("search", { name: "Filtry historii" }).getByRole("combobox", {
+        name: "Operacja",
+      }),
+    ).toHaveText("Wszystkie operacje");
     // Both entries of the transaction are among the newest.
     const own = historyRows(page).filter({
       has: page.getByRole("link", { name: BOOKING_DATE, exact: true }),

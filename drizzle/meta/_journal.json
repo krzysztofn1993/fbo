@@ -71,6 +71,20 @@
       "when": 1796307333950,
       "tag": "0009_history_split_saved",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1796561605361,
+      "tag": "0010_history_entry_subjects",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1796561608338,
+      "tag": "0011_history_entry_subjects_append_only",
+      "breakpoints": true
     }
   ]
 }

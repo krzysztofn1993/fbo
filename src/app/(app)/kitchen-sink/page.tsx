@@ -18,13 +18,21 @@ import {
   NoCategories,
 } from "@/components/categories/category-tree";
 import { DatabaseNotConfigured } from "@/components/database-not-configured";
-import { HistoryFiltersView } from "@/components/history/history-filters";
+import {
+  HistoryFilterCards,
+  HistoryFiltersView,
+  type HistoryLookups,
+  HistoryOperationListPreview,
+} from "@/components/history/history-filters";
 import {
   HistoryList,
   HistoryListSkeleton,
   NoHistoryEntries,
   NoMatchingHistoryEntries,
+  NoSubjectHistory,
   NoTransactionHistory,
+  UnknownBatchHistory,
+  UnknownSubjectHistory,
   UnknownTransactionHistory,
 } from "@/components/history/history-list";
 import { MonthOverviewSkeleton, MonthOverviewView } from "@/components/month-overview/month-overview";
@@ -61,9 +69,15 @@ import type { TransactionListItem } from "@/lib/transactions/queries";
 import { splitProblemsState, splitSavedState } from "@/lib/transactions/split-action-state";
 
 import {
+  sampleAccountHistoryItem,
+  sampleBatchHistoryItems,
+  sampleHistoryAccount,
+  sampleHistoryBatch,
+  sampleHistoryCategory,
   sampleHistoryCategoryPaths,
   sampleHistoryItems,
   sampleHistoryTransaction,
+  sampleSubjectHistoryItems,
   sampleTransactionHistoryItems,
 } from "./history-samples";
 import {
@@ -297,22 +311,42 @@ const sampleHistoryNoMatchFilters: HistoryFilters = {
   to: "2026-02-28",
 };
 
+// Made-up filters of the cards: a batch, an account and a category.
+const sampleHistoryBatchFilters: HistoryFilters = { batchId: sampleHistoryBatch.id };
+const sampleHistoryAccountFilters: HistoryFilters = { subject: sampleHistoryAccount };
+const sampleHistoryCategoryFilters: HistoryFilters = { subject: sampleHistoryCategory };
+// An area and a source chosen in the form.
+const sampleHistoryAreaFilters: HistoryFilters = { area: "migration", source: "migration" };
+// Only filters of the cards, which no entry matches together.
+const sampleHistoryCardsNoMatchFilters: HistoryFilters = {
+  batchId: sampleHistoryBatch.id,
+  subject: sampleHistoryAccount,
+};
+
 /** The history page below its header: the filters, then the list or its empty state. */
 function FilteredHistory({
   filters,
-  transaction,
   children,
-}: {
+  ...lookups
+}: HistoryLookups & {
   filters: HistoryFilters;
-  transaction?: HistoryTransactionLookup;
   children: ReactNode;
 }) {
   return (
     <div className="flex flex-col gap-4">
-      <HistoryFiltersView filters={filters} transaction={transaction} />
+      <HistoryFiltersView
+        filters={filters}
+        categoryPaths={sampleHistoryCategoryPaths}
+        {...lookups}
+      />
       {children}
     </div>
   );
+}
+
+/** The card of one filter alone, as the page shows it above the form. */
+function FilterCardSample(props: HistoryLookups & { filters: HistoryFilters }) {
+  return <HistoryFilterCards categoryPaths={sampleHistoryCategoryPaths} {...props} />;
 }
 
 export default function KitchenSinkPage() {
@@ -799,6 +833,168 @@ export default function KitchenSinkPage() {
           transaction={{ status: "unknown" }}
         >
           <UnknownTransactionHistory />
+        </FilteredHistory>
+      </Section>
+
+      <Section title="Historia zmian — konta, kategorie i partie">
+        <FilteredHistory filters={{}}>
+          <HistoryList
+            items={sampleSubjectHistoryItems}
+            total={sampleSubjectHistoryItems.length}
+            page={1}
+            pageCount={1}
+            filters={{}}
+            categoryPaths={sampleHistoryCategoryPaths}
+          />
+        </FilteredHistory>
+      </Section>
+
+      <Section title="Historia zmian — filtr partii">
+        <FilteredHistory
+          filters={sampleHistoryBatchFilters}
+          batch={{ status: "found", size: sampleHistoryBatch.size }}
+        >
+          <HistoryList
+            items={sampleBatchHistoryItems}
+            total={sampleBatchHistoryItems.length}
+            page={1}
+            pageCount={1}
+            filters={sampleHistoryBatchFilters}
+            categoryPaths={sampleHistoryCategoryPaths}
+          />
+        </FilteredHistory>
+      </Section>
+
+      <Section title="Historia zmian — filtr konta">
+        <FilteredHistory
+          filters={sampleHistoryAccountFilters}
+          subject={{ kind: "account", status: "found", name: "bank 1" }}
+        >
+          <HistoryList
+            items={[sampleAccountHistoryItem]}
+            total={1}
+            page={1}
+            pageCount={1}
+            filters={sampleHistoryAccountFilters}
+            categoryPaths={sampleHistoryCategoryPaths}
+          />
+        </FilteredHistory>
+      </Section>
+
+      <Section title="Historia zmian — karty filtrów">
+        <div className="flex flex-col gap-4">
+          <FilterCardSample
+            filters={sampleHistoryBatchFilters}
+            batch={{ status: "found", size: 1 }}
+          />
+          <FilterCardSample
+            filters={sampleHistoryBatchFilters}
+            batch={{ status: "found", size: 3 }}
+          />
+          <FilterCardSample
+            filters={sampleHistoryBatchFilters}
+            batch={{ status: "found", size: 5 }}
+          />
+          <FilterCardSample filters={sampleHistoryBatchFilters} batch={{ status: "unknown" }} />
+          <FilterCardSample
+            filters={sampleHistoryAccountFilters}
+            subject={{ kind: "account", status: "found", name: "bank 1" }}
+          />
+          <FilterCardSample
+            filters={sampleHistoryAccountFilters}
+            subject={{ kind: "account", status: "deleted" }}
+          />
+          <FilterCardSample
+            filters={sampleHistoryAccountFilters}
+            subject={{ kind: "account", status: "unknown" }}
+          />
+          <FilterCardSample
+            filters={sampleHistoryCategoryFilters}
+            subject={{ kind: "category", status: "found" }}
+          />
+          <FilterCardSample
+            filters={sampleHistoryCategoryFilters}
+            subject={{ kind: "category", status: "deleted" }}
+          />
+          <FilterCardSample
+            filters={sampleHistoryCategoryFilters}
+            subject={{ kind: "category", status: "unknown" }}
+          />
+        </div>
+      </Section>
+
+      <Section title="Historia zmian — obszar i źródło">
+        <FilteredHistory filters={sampleHistoryAreaFilters}>
+          <HistoryList
+            items={sampleHistoryItems.filter((item) => item.kind === "legacy_data_migrated")}
+            total={1}
+            page={1}
+            pageCount={1}
+            filters={sampleHistoryAreaFilters}
+            categoryPaths={sampleHistoryCategoryPaths}
+          />
+        </FilteredHistory>
+      </Section>
+
+      <Section title="Historia zmian — pole Operacja">
+        {/* The list open under the field: as it opens on a chosen kind, after
+            typing a fragment, and with nothing found. */}
+        <div className="flex flex-wrap items-start gap-4">
+          <HistoryOperationListPreview value={{ kind: "classification_approved" }} />
+          <HistoryOperationListPreview search="twierdz" />
+          <HistoryOperationListPreview search="saldo" />
+        </div>
+      </Section>
+
+      <Section title="Historia zmian — konto bez wpisów">
+        <FilteredHistory
+          filters={sampleHistoryAccountFilters}
+          subject={{ kind: "account", status: "found", name: "bank 1" }}
+        >
+          <NoSubjectHistory kind="account" />
+        </FilteredHistory>
+      </Section>
+
+      <Section title="Historia zmian — kategoria bez wpisów">
+        <FilteredHistory
+          filters={sampleHistoryCategoryFilters}
+          subject={{ kind: "category", status: "found" }}
+        >
+          <NoSubjectHistory kind="category" />
+        </FilteredHistory>
+      </Section>
+
+      <Section title="Historia zmian — nieznana partia">
+        <FilteredHistory filters={sampleHistoryBatchFilters} batch={{ status: "unknown" }}>
+          <UnknownBatchHistory />
+        </FilteredHistory>
+      </Section>
+
+      <Section title="Historia zmian — nieznane konto">
+        <FilteredHistory
+          filters={sampleHistoryAccountFilters}
+          subject={{ kind: "account", status: "unknown" }}
+        >
+          <UnknownSubjectHistory kind="account" />
+        </FilteredHistory>
+      </Section>
+
+      <Section title="Historia zmian — nieznana kategoria">
+        <FilteredHistory
+          filters={sampleHistoryCategoryFilters}
+          subject={{ kind: "category", status: "unknown" }}
+        >
+          <UnknownSubjectHistory kind="category" />
+        </FilteredHistory>
+      </Section>
+
+      <Section title="Historia zmian — brak wyników przy filtrach z kart">
+        <FilteredHistory
+          filters={sampleHistoryCardsNoMatchFilters}
+          batch={{ status: "found", size: sampleHistoryBatch.size }}
+          subject={{ kind: "account", status: "found", name: "bank 1" }}
+        >
+          <NoMatchingHistoryEntries filters={sampleHistoryCardsNoMatchFilters} />
         </FilteredHistory>
       </Section>
 

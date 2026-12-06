@@ -1,21 +1,42 @@
 import { describe, expect, it } from "vitest";
 
+import { HISTORY_AREAS } from "@/lib/history/areas";
 import {
   hasHistoryFilters,
+  hasHistoryFormFilters,
+  historyCardFilters,
   type HistoryFilters,
   historyHref,
   parseHistoryFilters,
   parseHistoryPage,
 } from "@/lib/history/filters";
-import { TransactionIdSchema } from "@/lib/ids";
+import {
+  AccountIdSchema,
+  CategoryIdSchema,
+  HistoryBatchIdSchema,
+  TransactionIdSchema,
+} from "@/lib/ids";
 
 const transactionId = TransactionIdSchema.parse("01900000-0000-7000-8000-000000000003");
+const batchId = HistoryBatchIdSchema.parse("01900000-0000-7000-8000-000000000004");
+const accountId = AccountIdSchema.parse("01900000-0000-7000-8000-000000000005");
+const categoryId = CategoryIdSchema.parse("01900000-0000-7000-8000-000000000006");
 
 const allFilters: HistoryFilters = {
   transactionId,
   kind: "classification_changed",
+  source: "manual",
+  batchId,
+  subject: { kind: "account", id: accountId },
   from: "2026-03-01",
   to: "2026-03-31",
+};
+
+/** Every filter but the kind, which leaves out the area. */
+const allFiltersWithArea: HistoryFilters = {
+  ...allFilters,
+  kind: undefined,
+  area: "classification",
 };
 
 describe("parseHistoryFilters", () => {
@@ -24,11 +45,18 @@ describe("parseHistoryFilters", () => {
       parseHistoryFilters({
         transaction: transactionId,
         kind: "classification_changed",
+        source: "manual",
+        batch: batchId,
+        subject: `account:${accountId}`,
         from: "2026-03-01",
         to: "2026-03-31",
         page: "2",
       }),
     ).toEqual(allFilters);
+    expect(parseHistoryFilters({ area: "migration", source: "migration" })).toEqual({
+      area: "migration",
+      source: "migration",
+    });
   });
 
   it("gives no filters for no parameters", () => {
@@ -36,14 +64,29 @@ describe("parseHistoryFilters", () => {
   });
 
   it("treats empty values as no filter", () => {
-    expect(parseHistoryFilters({ transaction: "", kind: "", from: "", to: "" })).toEqual({});
+    expect(
+      parseHistoryFilters({
+        transaction: "",
+        area: "",
+        kind: "",
+        source: "",
+        batch: "",
+        subject: "",
+        from: "",
+        to: "",
+      }),
+    ).toEqual({});
   });
 
   it("treats a repeated parameter as no filter", () => {
     expect(
       parseHistoryFilters({
         transaction: [transactionId, transactionId],
+        area: ["migration", "catalog"],
         kind: ["classification_changed"],
+        source: ["manual"],
+        batch: [batchId, batchId],
+        subject: [`account:${accountId}`],
         from: ["2026-03-01", "2026-03-02"],
         to: ["2026-03-31"],
       }),
@@ -63,6 +106,98 @@ describe("parseHistoryFilters", () => {
     }
     for (const value of ["Classification_changed", "category_renamed", "manual", " "]) {
       expect(parseHistoryFilters({ kind: value })).toEqual({});
+    }
+  });
+
+  it("reads the value of the Operacja field: an area, a prefixed kind or a bare kind", () => {
+    expect(parseHistoryFilters({ kind: "area:migration" })).toEqual({ area: "migration" });
+    expect(parseHistoryFilters({ kind: "kind:split_saved" })).toEqual({ kind: "split_saved" });
+    expect(parseHistoryFilters({ kind: "split_saved" })).toEqual({ kind: "split_saved" });
+    for (const area of HISTORY_AREAS) {
+      expect(parseHistoryFilters({ kind: `area:${area}` })).toEqual({ area });
+      expect(parseHistoryFilters({ area })).toEqual({ area });
+    }
+  });
+
+  it("gives no filter for a bad value after the prefix of the Operacja field", () => {
+    for (const value of [
+      "area:",
+      "area:Migration",
+      "area:split_saved",
+      "area:migration ",
+      "kind:",
+      "kind:migration",
+      "kind:area:migration",
+      "area:kind:split_saved",
+      "split_saved:area",
+      "migration",
+    ]) {
+      expect(parseHistoryFilters({ kind: value })).toEqual({});
+    }
+  });
+
+  it("leaves out the area when a kind is set, also an area from its own parameter", () => {
+    expect(parseHistoryFilters({ area: "migration", kind: "split_saved" })).toEqual({
+      kind: "split_saved",
+    });
+    expect(parseHistoryFilters({ area: "migration", kind: "kind:split_saved" })).toEqual({
+      kind: "split_saved",
+    });
+    // The field comes before the parameter of its canonical address.
+    expect(parseHistoryFilters({ area: "catalog", kind: "area:migration" })).toEqual({
+      area: "migration",
+    });
+    // A kind that is not understood is no kind, so the area stays.
+    expect(parseHistoryFilters({ area: "migration", kind: "kind:x" })).toEqual({
+      area: "migration",
+    });
+  });
+
+  it("accepts every area and source and rejects anything else", () => {
+    for (const value of ["Migration", "classification_changed", "area:migration", " "]) {
+      expect(parseHistoryFilters({ area: value })).toEqual({});
+    }
+    for (const source of ["manual", "migration"] as const) {
+      expect(parseHistoryFilters({ source })).toEqual({ source });
+    }
+    for (const value of ["Manual", "chat", " "]) {
+      expect(parseHistoryFilters({ source: value })).toEqual({});
+    }
+  });
+
+  it("reads a subject as <kind>:<id>, its ID branded by its kind", () => {
+    expect(parseHistoryFilters({ subject: `account:${accountId}` })).toEqual({
+      subject: { kind: "account", id: accountId },
+    });
+    expect(parseHistoryFilters({ subject: `category:${categoryId}` })).toEqual({
+      subject: { kind: "category", id: categoryId },
+    });
+  });
+
+  it("rejects a subject of an unknown kind, without a kind or with a bad ID", () => {
+    for (const value of [
+      accountId,
+      `merchant:${accountId}`,
+      `Account:${accountId}`,
+      `:${accountId}`,
+      "account:",
+      "account:not-an-id",
+      "account:01900000-0000-4000-8000-000000000005",
+      `account:${accountId}:1`,
+      `account ${accountId}`,
+    ]) {
+      expect(parseHistoryFilters({ subject: value })).toEqual({});
+    }
+  });
+
+  it("rejects a batch ID that is not a UUIDv7", () => {
+    for (const value of [
+      "not-an-id",
+      "01900000-0000-4000-8000-000000000004",
+      "01900000000070008000000000000004",
+      `batch:${batchId}`,
+    ]) {
+      expect(parseHistoryFilters({ batch: value })).toEqual({});
     }
   });
 
@@ -117,11 +252,34 @@ describe("historyHref", () => {
 
   it("puts the parameters in a fixed order whatever the order of the keys", () => {
     const reversed = Object.fromEntries(Object.entries(allFilters).reverse()) as HistoryFilters;
+    const subject = encodeURIComponent(`account:${accountId}`);
     const expected =
-      `/history?transaction=${transactionId}&kind=classification_changed` +
-      "&from=2026-03-01&to=2026-03-31&page=3";
+      `/history?transaction=${transactionId}&kind=classification_changed&source=manual` +
+      `&batch=${batchId}&subject=${subject}&from=2026-03-01&to=2026-03-31&page=3`;
     expect(historyHref(allFilters, 3)).toBe(expected);
     expect(historyHref(reversed, 3)).toBe(expected);
+  });
+
+  it("puts the area between the transaction and the source", () => {
+    const reversed = Object.fromEntries(
+      Object.entries(allFiltersWithArea).reverse(),
+    ) as HistoryFilters;
+    const subject = encodeURIComponent(`account:${accountId}`);
+    const expected =
+      `/history?transaction=${transactionId}&area=classification&source=manual` +
+      `&batch=${batchId}&subject=${subject}&from=2026-03-01&to=2026-03-31`;
+    expect(historyHref(allFiltersWithArea)).toBe(expected);
+    expect(historyHref(reversed)).toBe(expected);
+  });
+
+  it("writes a subject as <kind>:<id> and a kind bare", () => {
+    expect(historyHref({ subject: { kind: "category", id: categoryId } })).toBe(
+      `/history?subject=category%3A${categoryId}`,
+    );
+    expect(historyHref({ kind: "legacy_data_migrated" })).toBe(
+      "/history?kind=legacy_data_migrated",
+    );
+    expect(historyHref({ area: "migration" })).toBe("/history?area=migration");
   });
 
   it("adds the page only beyond the first page", () => {
@@ -144,6 +302,23 @@ describe("historyHref", () => {
     const params = Object.fromEntries(new URLSearchParams(href.slice(href.indexOf("?") + 1)));
     expect(parseHistoryFilters(params)).toEqual(allFilters);
     expect(parseHistoryPage(params)).toBe(4);
+
+    const withArea = historyHref(allFiltersWithArea);
+    const areaParams = Object.fromEntries(
+      new URLSearchParams(withArea.slice(withArea.indexOf("?") + 1)),
+    );
+    expect(parseHistoryFilters(areaParams)).toEqual(
+      Object.fromEntries(Object.entries(allFiltersWithArea).filter(([, v]) => v !== undefined)),
+    );
+  });
+
+  it("gives the canonical address of a value sent by the Operacja field", () => {
+    expect(historyHref(parseHistoryFilters({ kind: "area:migration", from: "2026-01-01" }))).toBe(
+      "/history?area=migration&from=2026-01-01",
+    );
+    expect(historyHref(parseHistoryFilters({ kind: "kind:split_saved" }))).toBe(
+      "/history?kind=split_saved",
+    );
   });
 });
 
@@ -162,8 +337,44 @@ describe("hasHistoryFilters", () => {
   it("is false without filters and true with any one", () => {
     expect(hasHistoryFilters({})).toBe(false);
     expect(hasHistoryFilters({ kind: undefined })).toBe(false);
-    for (const [key, value] of Object.entries(allFilters)) {
+    for (const [key, value] of Object.entries({ ...allFilters, area: "migration" })) {
       expect(hasHistoryFilters({ [key]: value })).toBe(true);
+    }
+  });
+});
+
+describe("historyCardFilters", () => {
+  it("keeps only the transaction, the batch and the subject", () => {
+    expect(historyCardFilters(allFilters)).toEqual({
+      transactionId,
+      batchId,
+      subject: { kind: "account", id: accountId },
+    });
+    expect(historyCardFilters({ batchId, area: "migration", from: "2026-01-01" })).toEqual({
+      batchId,
+    });
+    expect(historyCardFilters({ area: "migration", kind: undefined })).toEqual({});
+  });
+});
+
+describe("hasHistoryFormFilters", () => {
+  it("is true with a field of the form set, and false with only card filters", () => {
+    expect(hasHistoryFormFilters({})).toBe(false);
+    expect(
+      hasHistoryFormFilters({
+        transactionId,
+        batchId,
+        subject: { kind: "category", id: categoryId },
+      }),
+    ).toBe(false);
+    for (const filters of [
+      { area: "migration" },
+      { kind: "split_saved" },
+      { source: "manual" },
+      { from: "2026-01-01" },
+      { to: "2026-01-31" },
+    ] satisfies HistoryFilters[]) {
+      expect(hasHistoryFormFilters({ transactionId, ...filters })).toBe(true);
     }
   });
 });

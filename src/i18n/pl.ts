@@ -9,10 +9,12 @@ import type {
   categoryType,
   historyEntryKind,
   historySource,
+  historySubjectKind,
   legacySourceKind,
   reportingClass,
   reportingScope,
 } from "@/lib/db/schema";
+import type { HistoryArea } from "@/lib/history/areas";
 import type { MonthTotals, ReportingView } from "@/lib/reporting/month-totals";
 import type { ClassificationState } from "@/lib/transactions/classification-state";
 import type { Direction } from "@/lib/transactions/filters";
@@ -125,6 +127,41 @@ export const historySourceNames: Record<EnumValue<typeof historySource>, string>
   migration: "Migracja",
 };
 
+/** The areas of the app whose decisions the history shows, as groups of the "Operacja" field. */
+export const historyAreaNames: Record<HistoryArea, string> = {
+  classification: "Klasyfikacja",
+  catalog: "Konta i kategorie",
+  transactions: "Transakcje",
+  rules: "Reguły",
+  bank: "Połączenie z bankiem",
+  balances: "Salda",
+  planning: "Planowanie",
+  chat: "Czat",
+  migration: "Migracja",
+};
+
+/** The first choice of an area in the "Operacja" field: every kind of that area. */
+export const wholeHistoryAreaName = "Wszystkie w tym obszarze";
+
+/** What a record an entry is about is, before its name: "Konto: bank 1". */
+export const historySubjectKindNames: Record<EnumValue<typeof historySubjectKind>, string> = {
+  account: "Konto",
+  category: "Kategoria",
+};
+
+/** What the history shows for a record an entry is about that was deleted since. */
+export const historyMissingSubjectNames: Record<EnumValue<typeof historySubjectKind>, string> = {
+  account: "Usunięte konto",
+  category: "Usunięta kategoria",
+};
+
+/** The link from an entry to every entry of its batch, followed by their number. */
+export const historyBatchLinkName = "Cała partia";
+
+/** The source field of the history filters and its empty choice. */
+export const historySourceFieldName = "Źródło";
+export const allHistorySourcesName = "Wszystkie źródła";
+
 export const reportingViewNames: Record<ReportingView, string> = {
   all: "Łącznie",
   personal: "Prywatne",
@@ -154,4 +191,13 @@ export function subcategoryCountName(count: number): string {
     few: "podkategorie",
   };
   return `${count} ${forms[polishPlural.select(count)] ?? "podkategorii"}`;
+}
+
+/** "1 wpis", "2 wpisy", "5 wpisów", "12 wpisów", "22 wpisy". */
+export function historyEntryCountName(count: number): string {
+  const forms: Partial<Record<Intl.LDMLPluralRule, string>> = {
+    one: "wpis",
+    few: "wpisy",
+  };
+  return `${count} ${forms[polishPlural.select(count)] ?? "wpisów"}`;
 }

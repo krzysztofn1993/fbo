@@ -1,0 +1,189 @@
+import { afterEach, describe, expect, expectTypeOf, it, vi } from "vitest";
+
+import { historyEntryKind, historySubjectKind } from "@/lib/db/schema";
+import { HISTORY_AREAS } from "@/lib/history/areas";
+import { historyDetailsSchemas, type NewHistoryEntry } from "@/lib/history/entries";
+import {
+  type HistorySubject,
+  type HistorySubjectKind,
+  HistorySubjectSchema,
+  historyKinds,
+  subjectsOf,
+} from "@/lib/history/kinds";
+import {
+  type AccountId,
+  AccountIdSchema,
+  type CategoryId,
+  CategoryIdSchema,
+  TransactionIdSchema,
+} from "@/lib/ids";
+
+const ACCOUNT_ID = "019a1b2c-3d4e-7f00-8a00-0000000000a1";
+const CATEGORY_ID = "019a1b2c-3d4e-7f00-8a00-0000000000c1";
+const TRANSACTION_ID = TransactionIdSchema.parse("019a1b2c-3d4e-7f00-8a00-0000000000d1");
+
+const PART = {
+  categoryId: CategoryIdSchema.parse(CATEGORY_ID),
+  amountMinor: -1250n,
+  label: null,
+  reportingClass: "standard",
+  approved: true,
+} as const;
+
+/** One valid entry of every kind. */
+const ENTRIES: { [K in NewHistoryEntry["kind"]]: Extract<NewHistoryEntry, { kind: K }> } = {
+  classification_assigned: {
+    kind: "classification_assigned",
+    source: "manual",
+    transactionId: TRANSACTION_ID,
+    details: { before: [], after: [PART] },
+  },
+  classification_changed: {
+    kind: "classification_changed",
+    source: "manual",
+    transactionId: TRANSACTION_ID,
+    details: { before: [PART], after: [{ ...PART, reportingClass: "business_expense" }] },
+  },
+  classification_approved: {
+    kind: "classification_approved",
+    source: "manual",
+    transactionId: TRANSACTION_ID,
+    details: { before: [{ ...PART, approved: false }], after: [PART] },
+  },
+  legacy_data_migrated: {
+    kind: "legacy_data_migrated",
+    source: "migration",
+    transactionId: null,
+    details: { accounts: 2, categories: 5, transactions: 40 },
+  },
+  approval_withdrawn: {
+    kind: "approval_withdrawn",
+    source: "manual",
+    transactionId: TRANSACTION_ID,
+    details: { before: [PART], after: [{ ...PART, approved: false }] },
+  },
+  split_saved: {
+    kind: "split_saved",
+    source: "manual",
+    transactionId: TRANSACTION_ID,
+    details: {
+      before: [PART],
+      after: [
+        { ...PART, amountMinor: -1000n },
+        { ...PART, amountMinor: -250n },
+      ],
+    },
+  },
+};
+
+describe("historyKinds", () => {
+  it("has an entry for every kind, and only for kinds", () => {
+    expect(Object.keys(historyKinds).sort()).toEqual([...historyEntryKind.enumValues].sort());
+    expect(Object.keys(historyKinds).sort()).toEqual(Object.keys(historyDetailsSchemas).sort());
+  });
+
+  it("puts every kind in an area of the list", () => {
+    for (const kind of historyEntryKind.enumValues) {
+      expect(HISTORY_AREAS, kind).toContain(historyKinds[kind].area);
+    }
+  });
+
+  it("puts the decisions about classification and the migration in their areas", () => {
+    expect(
+      Object.fromEntries(
+        historyEntryKind.enumValues.map((kind) => [kind, historyKinds[kind].area]),
+      ),
+    ).toEqual({
+      classification_assigned: "classification",
+      classification_changed: "classification",
+      classification_approved: "classification",
+      legacy_data_migrated: "migration",
+      approval_withdrawn: "classification",
+      split_saved: "classification",
+    });
+  });
+});
+
+describe("HISTORY_AREAS", () => {
+  it("lists every area once, in the order the history shows them", () => {
+    expect(HISTORY_AREAS).toEqual([
+      "classification",
+      "catalog",
+      "transactions",
+      "rules",
+      "bank",
+      "balances",
+      "planning",
+      "chat",
+      "migration",
+    ]);
+  });
+});
+
+describe("subjectsOf", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("gives no subjects for the kinds about a transaction or about no record", () => {
+    for (const entry of Object.values(ENTRIES)) {
+      expect(subjectsOf(entry), entry.kind).toEqual([]);
+    }
+  });
+
+  it("gives each record once, in the order of its first mention", () => {
+    const account = { kind: "account", id: AccountIdSchema.parse(ACCOUNT_ID) } as const;
+    const category = { kind: "category", id: CategoryIdSchema.parse(CATEGORY_ID) } as const;
+    // An account and a category with the same ID are different records.
+    const sameIdCategory = { kind: "category", id: CategoryIdSchema.parse(ACCOUNT_ID) } as const;
+    // No kind derives subjects yet, so the registry entry of one is replaced for this test.
+    vi.spyOn(historyKinds.legacy_data_migrated, "subjects").mockReturnValue([
+      account,
+      category,
+      { ...account },
+      sameIdCategory,
+      { ...category },
+    ]);
+
+    expect(subjectsOf(ENTRIES.legacy_data_migrated)).toEqual([account, category, sameIdCategory]);
+  });
+});
+
+describe("HistorySubjectSchema", () => {
+  it("has a branch for every subject kind of the database", () => {
+    expect(HistorySubjectSchema.options.map((option) => option.shape.kind.value).sort()).toEqual(
+      [...historySubjectKind.enumValues].sort(),
+    );
+    expectTypeOf<HistorySubject["kind"]>().toEqualTypeOf<HistorySubjectKind>();
+  });
+
+  it("brands the ID by the kind of the subject", () => {
+    const account = HistorySubjectSchema.parse({ kind: "account", id: ACCOUNT_ID });
+    const category = HistorySubjectSchema.parse({ kind: "category", id: CATEGORY_ID });
+
+    expect(account).toEqual({ kind: "account", id: AccountIdSchema.parse(ACCOUNT_ID) });
+    expect(category).toEqual({ kind: "category", id: CategoryIdSchema.parse(CATEGORY_ID) });
+    expectTypeOf<Extract<HistorySubject, { kind: "account" }>["id"]>().toEqualTypeOf<AccountId>();
+    expectTypeOf<
+      Extract<HistorySubject, { kind: "category" }>["id"]
+    >().toEqualTypeOf<CategoryId>();
+  });
+
+  it("rejects an unknown kind, an ID that is not a UUIDv7 and an extra field", () => {
+    expect(HistorySubjectSchema.safeParse({ kind: "transaction", id: ACCOUNT_ID }).success).toBe(
+      false,
+    );
+    expect(HistorySubjectSchema.safeParse({ kind: "account", id: "not-a-uuid" }).success).toBe(
+      false,
+    );
+    expect(
+      HistorySubjectSchema.safeParse({
+        kind: "category",
+        id: "019a1b2c-3d4e-4f00-8a00-0000000000c1",
+      }).success,
+    ).toBe(false);
+    expect(
+      HistorySubjectSchema.safeParse({ kind: "account", id: ACCOUNT_ID, name: "konto 1" }).success,
+    ).toBe(false);
+  });
+});

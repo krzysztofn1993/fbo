@@ -30,6 +30,24 @@ const LITERAL_STYLE_MESSAGE =
 const STYLE_ATTRIBUTE_MESSAGE =
   "Style a view with classes on the theme tokens, not with a style attribute or a literal colour.";
 
+// Writes through the database handle, which is always named `db` or `tx`:
+// only a write function in src/lib/<area>/*-write.ts, which the test in
+// src/lib/history/coverage.test.ts holds to the kinds of history entries it
+// declares, may insert, update or delete. `execute` runs raw SQL, which can
+// change data as well; a raw-SQL read gets its file added to the ignores below
+// with the reason. The rule looks at names only, so `getDb().insert(...)` or a
+// handle with another name slips through; the database test of each write
+// function is the last guard.
+const DATA_WRITE_MESSAGE =
+  "Write data only in a write function in src/lib/<area>/*-write.ts, which appends its history entry (see the history rule under Coding Style in AGENTS.md).";
+const DATA_WRITE_RESTRICTIONS = ["db", "tx"].flatMap((object) =>
+  ["insert", "update", "delete", "execute"].map((property) => ({
+    object,
+    property,
+    message: DATA_WRITE_MESSAGE,
+  })),
+);
+
 const eslintConfig = defineConfig([
   ...nextVitals,
   ...nextTs,
@@ -70,6 +88,25 @@ const eslintConfig = defineConfig([
           message: STYLE_ATTRIBUTE_MESSAGE,
         },
       ],
+    },
+  },
+  {
+    files: ["src/**/*.{ts,tsx}"],
+    ignores: [
+      // The same pattern the coverage test collects.
+      "src/lib/**/*-write.ts",
+      // The migration from the old version, also collected by the coverage test.
+      "src/lib/legacy/write.ts",
+      // The history itself: the helper every write calls, and the insert for tests and fixtures.
+      "src/lib/history/write.ts",
+      "src/lib/history/fixture-insert.ts",
+      // Tests and the database setup of the tests.
+      "src/**/*.test.ts",
+      "src/lib/db/test-database.ts",
+      "src/lib/db/db-global-setup.ts",
+    ],
+    rules: {
+      "no-restricted-properties": ["error", ...DATA_WRITE_RESTRICTIONS],
     },
   },
   {

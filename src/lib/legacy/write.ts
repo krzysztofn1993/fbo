@@ -10,9 +10,10 @@
 // batches, since PostgreSQL takes at most 65 535 parameters per statement.
 // The history of decisions starts with the migration: its entry, with the
 // counts of the accounts, categories and transactions moved, is the last
-// insert of the same transaction, so it never exists without the data. Its
-// table is locked and checked with the others, so a non-empty history alone
-// also refuses a second run.
+// insert of the same transaction, so it never exists without the data. The
+// tables of the history, its entries and their subjects, are locked and
+// checked with the others, so any trace of history alone also refuses a
+// second run.
 //
 // Loaded by the `legacy:migrate` script under plain `node`, so it imports only
 // packages and relative `.ts` paths and uses only erasable syntax.
@@ -24,6 +25,7 @@ import {
   accounts,
   categories,
   historyEntries,
+  historyEntrySubjects,
   legacyAccountMap,
   legacyCategoryMap,
   legacyClassificationResults,
@@ -102,6 +104,7 @@ export async function writeMigrationPlan(
       legacyClassificationResults,
       possibleDuplicates,
       historyEntries,
+      historyEntrySubjects,
     ];
     await tx.execute(
       sql`LOCK TABLE ${sql.join(

@@ -1,7 +1,8 @@
 // Reads the history of decisions in the shape the history page shows it: one
-// page of entries narrowed by the filters of `filters.ts`, the transaction a
-// transaction filter is about, and the current names of the categories the
-// entries point at.
+// page of entries narrowed by the filters of `filters.ts`, with their subjects
+// and the size of their batch; the transaction, the subject or the batch a
+// filter card is about; and the current names of the categories the entries
+// point at.
 //
 // Takes the database handle as a parameter and knows nothing about Next, so
 // the database tests can load it. Enum values stay the English identifiers and
@@ -10,18 +11,36 @@
 // (`parseHistoryDetails`), the same one they were written with. An entry this
 // version cannot read (a kind, a source or a field written by a newer version,
 // still there after the deployment is rolled back) is listed as unreadable and
-// its problem logged, so one entry does not take the whole history down.
+// its problem logged, so one entry does not take the whole history down. Its
+// subjects and batch come from the subjects table and the `batch_id` column,
+// never from its details, so an unreadable entry has them too; a subject of a
+// kind this version does not know is left out and logged the same way.
 // Imports only packages and relative `.ts` paths.
 
-import { and, count, eq, type SQL, sql } from "drizzle-orm";
+import { and, count, eq, inArray, type SQL, sql } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { z } from "zod";
 
 import { categoryFilterOptions } from "../catalog/category-options.ts";
 import type { RootCategoryNode } from "../catalog/queries.ts";
 import { APP_TIME_ZONE } from "../dates/time-zone.ts";
-import { accounts, historyEntries, historySource, transactions } from "../db/schema.ts";
-import type { CategoryId, HistoryEntryId, TransactionId } from "../ids.ts";
+import {
+  accounts,
+  categories,
+  historyEntries,
+  historyEntryKind,
+  historyEntrySubjects,
+  historySource,
+  transactions,
+} from "../db/schema.ts";
+import type {
+  AccountId,
+  CategoryId,
+  HistoryBatchId,
+  HistoryEntryId,
+  TransactionId,
+} from "../ids.ts";
+import type { HistoryArea } from "./areas.ts";
 import {
   type HistoryDetails,
   type HistoryEntryKind,
@@ -29,6 +48,12 @@ import {
   parseHistoryDetails,
 } from "./entries.ts";
 import type { HistoryFilters } from "./filters.ts";
+import {
+  historyKinds,
+  type HistorySubject,
+  type HistorySubjectKind,
+  HistorySubjectSchema,
+} from "./kinds.ts";
 
 type Transaction = typeof transactions.$inferSelect;
 
@@ -46,6 +71,30 @@ export type HistoryTransaction = Pick<Transaction, "id" | "bookingDate" | "amoun
   currency: string;
 };
 
+/** The subject of kind `K`. */
+type HistorySubjectOf<K extends HistorySubjectKind> = Extract<HistorySubject, { kind: K }>;
+
+/**
+ * The kinds of subject whose name the query resolves, with the type of the
+ * name: null when the record is gone. The view names the other kinds itself
+ * (a category by its path from `historyCategoryPaths`).
+ */
+type ResolvedSubjectNames = {
+  account: string | null;
+};
+
+/**
+ * A subject of an entry of the list: `{ kind, id }`, and its current `name`
+ * for a kind the query resolves (an account, null when it is gone).
+ */
+export type HistorySubjectItem = {
+  [K in HistorySubjectKind]: HistorySubjectOf<K> &
+    (K extends keyof ResolvedSubjectNames ? { name: ResolvedSubjectNames[K] } : unknown);
+}[HistorySubjectKind];
+
+/** The batch of an entry, with the number of entries in it. */
+export type HistoryBatch = { id: HistoryBatchId; size: number };
+
 /** What every entry of the list has, whether it can be read or not. */
 type HistoryListItemBase = {
   id: HistoryEntryId;
@@ -54,6 +103,10 @@ type HistoryListItemBase = {
   transactionId: TransactionId | null;
   /** Null for an entry about no transaction and for a transaction that no longer exists. */
   transaction: HistoryTransaction | null;
+  /** Null for an entry of no batch. */
+  batch: HistoryBatch | null;
+  /** The records the entry is about besides its transaction, in a fixed order. */
+  subjects: HistorySubjectItem[];
 };
 
 /** One entry of the history, its details typed by its kind. */
@@ -87,6 +140,11 @@ function clamp(value: number, min: number, max: number): number {
   return Math.min(Math.max(value, min), max);
 }
 
+/** The kinds of the area, by the registry; none for an area without kinds yet. */
+function kindsOfArea(area: HistoryArea): HistoryEntryKind[] {
+  return historyEntryKind.enumValues.filter((kind) => historyKinds[kind].area === area);
+}
+
 /**
  * The conditions of the filters, all of which must hold. The period is made of
  * calendar days in Poland, both inclusive: from midnight of `from` to before
@@ -98,8 +156,29 @@ function filterConditions(filters: HistoryFilters): SQL | undefined {
   if (filters.transactionId !== undefined) {
     conditions.push(eq(historyEntries.transactionId, filters.transactionId));
   }
+  if (filters.area !== undefined) {
+    const kinds = kindsOfArea(filters.area);
+    // An area without kinds has no entries, rather than no filter.
+    conditions.push(kinds.length === 0 ? sql`false` : inArray(historyEntries.kind, kinds));
+  }
   if (filters.kind !== undefined) {
     conditions.push(eq(historyEntries.kind, filters.kind));
+  }
+  if (filters.source !== undefined) {
+    conditions.push(eq(historyEntries.source, filters.source));
+  }
+  if (filters.batchId !== undefined) {
+    conditions.push(eq(historyEntries.batchId, filters.batchId));
+  }
+  if (filters.subject !== undefined) {
+    // By history_entry_subjects_subject_kind_subject_id_entry_id_idx.
+    conditions.push(
+      sql`exists (select 1 from ${historyEntrySubjects} where ${and(
+        eq(historyEntrySubjects.subjectKind, filters.subject.kind),
+        eq(historyEntrySubjects.subjectId, filters.subject.id),
+        eq(historyEntrySubjects.entryId, historyEntries.id),
+      )})`,
+    );
   }
   if (filters.from !== undefined) {
     conditions.push(
@@ -139,6 +218,7 @@ export async function listHistoryEntries(
       source: historyEntries.source,
       details: historyEntries.details,
       transactionId: historyEntries.transactionId,
+      batchId: historyEntries.batchId,
       // Null when the entry has no transaction or its transaction is gone.
       foundTransactionId: transactions.id,
       bookingDate: transactions.bookingDate,
@@ -160,6 +240,16 @@ export async function listHistoryEntries(
     .limit(HISTORY_PAGE_SIZE)
     .offset((shown - 1) * HISTORY_PAGE_SIZE);
 
+  // Read for the entries of the page only, so the page query keeps its index.
+  const entryIds = rows.map((row) => row.id);
+  const batchIds = [
+    ...new Set(rows.flatMap((row) => (row.batchId === null ? [] : [row.batchId]))),
+  ];
+  const [subjects, batchSizes] = await Promise.all([
+    listSubjects(db, entryIds),
+    countBatchEntries(db, batchIds),
+  ]);
+
   const items = rows.map((row) => {
     const { foundTransactionId, bookingDate, amountMinor, accountName, currency } = row;
     const transaction =
@@ -175,6 +265,11 @@ export async function listHistoryEntries(
       recordedAt: row.recordedAt,
       transactionId: row.transactionId,
       transaction,
+      batch:
+        row.batchId === null
+          ? null
+          : { id: row.batchId, size: batchSizes.get(row.batchId) ?? 0 },
+      subjects: subjects.get(row.id) ?? [],
     };
     try {
       // The details are typed by the kind of the same row, which TypeScript cannot follow.
@@ -198,6 +293,123 @@ export async function listHistoryEntries(
   });
 
   return { items, total, page: shown, pageCount };
+}
+
+/** A subject as stored, its kind as the database gives it. */
+export type HistorySubjectRow = {
+  entryId: HistoryEntryId;
+  subjectKind: string;
+  subjectId: string;
+};
+
+/**
+ * The subjects of the rows by entry, in the order of the rows. A row whose
+ * kind this version does not know (a value of `history_subject_kind` added by
+ * a newer version, still there after the deployment is rolled back) or whose
+ * ID does not fit its kind is left out and logged with the ID of its entry,
+ * never its values, so the entry is still listed.
+ */
+export function readHistorySubjects(
+  rows: readonly HistorySubjectRow[],
+): Map<HistoryEntryId, HistorySubject[]> {
+  const subjects = new Map<HistoryEntryId, HistorySubject[]>();
+  for (const row of rows) {
+    const parsed = HistorySubjectSchema.safeParse({ kind: row.subjectKind, id: row.subjectId });
+    if (!parsed.success) {
+      const problem = parsed.error.issues.map((issue) => issue.code).join(", ");
+      console.error(`A subject of history entry ${row.entryId} cannot be read: ${problem}`);
+      continue;
+    }
+    subjects.set(row.entryId, [...(subjects.get(row.entryId) ?? []), parsed.data]);
+  }
+  return subjects;
+}
+
+/** The subject with its name, for a kind whose name the query resolves. */
+function namedSubject(
+  subject: HistorySubject,
+  accountNames: ReadonlyMap<AccountId, string>,
+): HistorySubjectItem {
+  switch (subject.kind) {
+    case "account":
+      return { ...subject, name: accountNames.get(subject.id) ?? null };
+    case "category":
+      return subject;
+  }
+}
+
+/**
+ * The subjects with the names the query resolves: the current names of the
+ * accounts, in one query for all of them; null for an account that is gone.
+ */
+async function resolveSubjectNames(
+  db: NodePgDatabase,
+  subjects: ReadonlyMap<HistoryEntryId, HistorySubject[]>,
+): Promise<Map<HistoryEntryId, HistorySubjectItem[]>> {
+  const accountIds = [
+    ...new Set(
+      [...subjects.values()]
+        .flat()
+        .flatMap((subject) => (subject.kind === "account" ? [subject.id] : [])),
+    ),
+  ];
+  const accountRows =
+    accountIds.length === 0
+      ? []
+      : await db
+          .select({ id: accounts.id, name: accounts.name })
+          .from(accounts)
+          .where(inArray(accounts.id, accountIds));
+  const accountNames = new Map(accountRows.map((row) => [row.id, row.name]));
+  return new Map(
+    [...subjects].map(([entryId, entrySubjects]) => [
+      entryId,
+      entrySubjects.map((subject) => namedSubject(subject, accountNames)),
+    ]),
+  );
+}
+
+/** The subjects of the entries, with their names, by entry. */
+async function listSubjects(
+  db: NodePgDatabase,
+  entryIds: readonly HistoryEntryId[],
+): Promise<Map<HistoryEntryId, HistorySubjectItem[]>> {
+  if (entryIds.length === 0) {
+    return new Map();
+  }
+  const rows = await db
+    .select({
+      entryId: historyEntrySubjects.entryId,
+      // As text, so a value this version's enum does not know is still read.
+      subjectKind: sql<string>`${historyEntrySubjects.subjectKind}::text`,
+      subjectId: historyEntrySubjects.subjectId,
+    })
+    .from(historyEntrySubjects)
+    .where(inArray(historyEntrySubjects.entryId, [...entryIds]))
+    .orderBy(
+      historyEntrySubjects.entryId,
+      historyEntrySubjects.subjectKind,
+      historyEntrySubjects.subjectId,
+    );
+  return resolveSubjectNames(db, readHistorySubjects(rows));
+}
+
+/** The number of entries of each batch, in one query. */
+async function countBatchEntries(
+  db: NodePgDatabase,
+  batchIds: readonly HistoryBatchId[],
+): Promise<Map<HistoryBatchId, number>> {
+  if (batchIds.length === 0) {
+    return new Map();
+  }
+  const rows = await db
+    .select({ batchId: historyEntries.batchId, size: count() })
+    .from(historyEntries)
+    .where(inArray(historyEntries.batchId, [...batchIds]))
+    .groupBy(historyEntries.batchId);
+  return new Map(
+    rows.flatMap(({ batchId, size }) => (batchId === null ? [] : [[batchId, size] as const])),
+  );
 }
 
 /**
@@ -250,4 +462,83 @@ export function historyCategoryPaths(
   tree: readonly RootCategoryNode[],
 ): ReadonlyMap<CategoryId, string> {
   return new Map(categoryFilterOptions(tree).map((option) => [option.id, option.label]));
+}
+
+/**
+ * The record of a subject filter, by kind: found (an account with its current
+ * name; a category is named by the view from `historyCategoryPaths`), gone but
+ * with entries about it (deleted), or unknown, with neither the record nor an
+ * entry about it, as for a transaction filter.
+ */
+export type HistorySubjectLookup = {
+  [K in HistorySubjectKind]:
+    | ({ kind: K; status: "found" } & (K extends keyof ResolvedSubjectNames
+        ? { name: NonNullable<ResolvedSubjectNames[K]> }
+        : unknown))
+    | { kind: K; status: "deleted" }
+    | { kind: K; status: "unknown" };
+}[HistorySubjectKind];
+
+/** The record of `subject` when it exists, as a found lookup. */
+async function findSubjectRecord(
+  db: NodePgDatabase,
+  subject: HistorySubject,
+): Promise<HistorySubjectLookup | null> {
+  switch (subject.kind) {
+    case "account": {
+      const [row] = await db
+        .select({ name: accounts.name })
+        .from(accounts)
+        .where(eq(accounts.id, subject.id));
+      return row === undefined ? null : { kind: "account", status: "found", name: row.name };
+    }
+    case "category": {
+      const [row] = await db
+        .select({ id: categories.id })
+        .from(categories)
+        .where(eq(categories.id, subject.id));
+      return row === undefined ? null : { kind: "category", status: "found" };
+    }
+  }
+}
+
+/** The record a subject filter is about, also when it has no entries. */
+export async function getHistorySubject(
+  db: NodePgDatabase,
+  subject: HistorySubject,
+): Promise<HistorySubjectLookup> {
+  const found = await findSubjectRecord(db, subject);
+  if (found !== null) {
+    return found;
+  }
+  const [entry] = await db
+    .select({ entryId: historyEntrySubjects.entryId })
+    .from(historyEntrySubjects)
+    .where(
+      and(
+        eq(historyEntrySubjects.subjectKind, subject.kind),
+        eq(historyEntrySubjects.subjectId, subject.id),
+      ),
+    )
+    .limit(1);
+  return { kind: subject.kind, status: entry === undefined ? "unknown" : "deleted" };
+}
+
+/**
+ * The batch of a batch filter: found with the number of its entries, or
+ * unknown when no entry has it. A batch is never deleted, since its entries
+ * never change.
+ */
+export type HistoryBatchLookup = { status: "found"; size: number } | { status: "unknown" };
+
+/** The batch a batch filter is about. */
+export async function getHistoryBatch(
+  db: NodePgDatabase,
+  id: HistoryBatchId,
+): Promise<HistoryBatchLookup> {
+  const [{ size }] = await db
+    .select({ size: count() })
+    .from(historyEntries)
+    .where(eq(historyEntries.batchId, id));
+  return size === 0 ? { status: "unknown" } : { status: "found", size };
 }

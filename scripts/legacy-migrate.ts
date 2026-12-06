@@ -2,8 +2,9 @@
 // version into the empty tables of the new one, once, marks the pairs of
 // possible duplicates among the transactions, and prints a summary: the names
 // of the renamed and merged accounts, of the renamed, merged, labeled and
-// appended categories and any layout file warnings, and the transactions as
-// counts only (no descriptions or amounts).
+// appended categories and any layout file warnings, the transactions as
+// counts only (no descriptions or amounts), and a last line saying that the
+// migration's entry was recorded in the history of decisions.
 //
 // Needs DATABASE_URL (the new database), LEGACY_DATABASE_URL (a separate
 // database restored from the old version's dump) and
@@ -88,6 +89,7 @@ function formatReport(report: MigrationReport): string {
     ),
     ...list("Layout file warnings", report.layoutWarnings),
     ...formatTransactions(report.transactions),
+    "The migration was recorded as one entry in the history of decisions (/history).",
   ];
   return `${lines.join("\n")}\n`;
 }

@@ -7,7 +7,7 @@
 import type { ReactNode } from "react";
 
 import { Amount } from "@/components/amount";
-import { reportingClassNames } from "@/i18n/pl";
+import { historyMissingSubjectNames, reportingClassNames } from "@/i18n/pl";
 import type { HistoryDetails, HistoryEntryKind, PartSnapshot } from "@/lib/history/entries";
 import { onePartChangeView } from "@/lib/history/part-change-view";
 import type { CategoryId } from "@/lib/ids";
@@ -24,7 +24,7 @@ type ChangeContext = {
 
 /** The name a category has now; a category that is no longer there was deleted. */
 function categoryName(categoryPaths: CategoryPaths, id: CategoryId): string {
-  return categoryPaths.get(id) ?? "Usunięta kategoria";
+  return categoryPaths.get(id) ?? historyMissingSubjectNames.category;
 }
 
 /**

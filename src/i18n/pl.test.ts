@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { subcategoryCountName } from "@/i18n/pl";
+import { historyEntryCountName, subcategoryCountName } from "@/i18n/pl";
 
 describe("subcategoryCountName", () => {
   it.each([
@@ -16,5 +16,20 @@ describe("subcategoryCountName", () => {
     [112, "112 podkategorii"],
   ])("names %i subcategories in the Polish plural form", (count, name) => {
     expect(subcategoryCountName(count)).toBe(name);
+  });
+});
+
+describe("historyEntryCountName", () => {
+  it.each([
+    [1, "1 wpis"],
+    [2, "2 wpisy"],
+    [4, "4 wpisy"],
+    [5, "5 wpisów"],
+    [12, "12 wpisów"],
+    [14, "14 wpisów"],
+    [22, "22 wpisy"],
+    [25, "25 wpisów"],
+  ])("names %i entries in the Polish plural form", (count, name) => {
+    expect(historyEntryCountName(count)).toBe(name);
   });
 });

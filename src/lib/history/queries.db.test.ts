@@ -4,22 +4,37 @@ import pg from "pg";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { listCategoryTree } from "@/lib/catalog/queries";
-import { accounts, categories, historyEntries, transactions } from "@/lib/db/schema";
+import {
+  accounts,
+  categories,
+  historyEntries,
+  historyEntrySubjects,
+  transactions,
+} from "@/lib/db/schema";
 import { testDatabaseUrl, truncateTables } from "@/lib/db/test-database";
 import type { NewHistoryEntry } from "@/lib/history/entries";
 import type { HistoryFilters } from "@/lib/history/filters";
+import { insertFixtureHistoryEntry } from "@/lib/history/fixture-insert";
+import type { HistorySubject } from "@/lib/history/kinds";
 import {
+  getHistoryBatch,
+  getHistorySubject,
   getHistoryTransaction,
   HISTORY_PAGE_SIZE,
   historyCategoryPaths,
   listHistoryEntries,
+  readHistorySubjects,
 } from "@/lib/history/queries";
 import { historyEntryValues } from "@/lib/history/write";
 import {
   type AccountId,
+  AccountIdSchema,
   type CategoryId,
   CategoryIdSchema,
+  type HistoryBatchId,
+  HistoryBatchIdSchema,
   type HistoryEntryId,
+  HistoryEntryIdSchema,
   type TransactionId,
   TransactionIdSchema,
 } from "@/lib/ids";
@@ -50,6 +65,8 @@ afterAll(async () => {
 const CATEGORY_A = CategoryIdSchema.parse("019a1b2c-3d4e-7f00-8a00-0000000000c1");
 const CATEGORY_B = CategoryIdSchema.parse("019a1b2c-3d4e-7f00-8a00-0000000000c2");
 const MISSING_TRANSACTION = TransactionIdSchema.parse("019a1b2c-3d4e-7f00-8a00-0000000000d9");
+const MISSING_ACCOUNT = AccountIdSchema.parse("019a1b2c-3d4e-7f00-8a00-0000000000a9");
+const MISSING_CATEGORY = CategoryIdSchema.parse("019a1b2c-3d4e-7f00-8a00-0000000000c9");
 
 async function insertAccount(
   values: Partial<typeof accounts.$inferInsert> = {},
@@ -152,6 +169,31 @@ async function insertEntry(entry: NewHistoryEntry, recordedAt: string): Promise<
   return row.id;
 }
 
+/** A new batch ID, a UUIDv7 from the database as the app would get it. */
+async function newBatchId(): Promise<HistoryBatchId> {
+  const { rows } = await pool.query<{ id: string }>("select uuidv7() as id");
+  return HistoryBatchIdSchema.parse(rows[0].id);
+}
+
+/**
+ * Inserts an entry recorded at `recordedAt` with the given subjects and
+ * batch, through the fixture helper.
+ */
+async function insertWith(
+  entry: NewHistoryEntry,
+  recordedAt: string,
+  {
+    subjects = [],
+    batchId = null,
+  }: { subjects?: HistorySubject[]; batchId?: HistoryBatchId | null },
+): Promise<HistoryEntryId> {
+  return insertFixtureHistoryEntry(db, {
+    entry: { ...entry, batchId },
+    recordedAt: new Date(recordedAt),
+    subjects,
+  });
+}
+
 /** The IDs of the first page with the filters, in list order. */
 async function listedIds(
   filters: HistoryFilters,
@@ -205,6 +247,8 @@ describe("listHistoryEntries", () => {
           accountName: "konto 1",
           currency: "EUR",
         },
+        batch: null,
+        subjects: [],
       },
     ]);
   });
@@ -232,6 +276,8 @@ describe("listHistoryEntries", () => {
         details: { accounts: 2, categories: 5, transactions: 40 },
         transactionId: null,
         transaction: null,
+        batch: null,
+        subjects: [],
       },
     ]);
   });
@@ -282,6 +328,8 @@ describe("listHistoryEntries", () => {
         kind: null,
         transactionId: MISSING_TRANSACTION,
         transaction: null,
+        batch: null,
+        subjects: [],
       });
       // The problem is logged with the entry's ID and the path, never the value.
       expect(logged).toHaveBeenCalledOnce();
@@ -503,6 +551,344 @@ describe("listHistoryEntries filters", () => {
       expect(await listedIds(filters, farZoneDb)).toEqual(expected);
     });
   }
+});
+
+describe("listHistoryEntries subjects and batches", () => {
+  it("gives every entry its subjects, an account with its current name", async () => {
+    const account = await insertAccount({ name: "konto 1" });
+    const id = await insertWith(MIGRATED, "2026-04-03T08:15:00Z", {
+      subjects: [
+        { kind: "category", id: CATEGORY_A },
+        { kind: "account", id: account },
+        { kind: "account", id: MISSING_ACCOUNT },
+      ],
+    });
+    const plain = await insertEntry(assigned(null), "2026-04-03T08:16:00Z");
+
+    const { items } = await listHistoryEntries(db, {}, 1);
+    expect(items.map((item) => item.id)).toEqual([plain, id]);
+    expect(items[0].subjects).toEqual([]);
+    // Accounts before categories, by the order of history_subject_kind; a
+    // missing account is named null, and a category has no name at all.
+    expect(items[1].subjects).toHaveLength(3);
+    expect(items[1].subjects).toEqual(
+      expect.arrayContaining([
+        { kind: "account", id: account, name: "konto 1" },
+        { kind: "account", id: MISSING_ACCOUNT, name: null },
+        { kind: "category", id: CATEGORY_A },
+      ]),
+    );
+    expect(items[1].subjects.map((subject) => subject.kind)).toEqual([
+      "account",
+      "account",
+      "category",
+    ]);
+    const category = items[1].subjects.find((subject) => subject.kind === "category");
+    expect(category).not.toHaveProperty("name");
+  });
+
+  it("names an account by its current name, and null once it is deleted", async () => {
+    const account = await insertAccount({ name: "konto 1" });
+    await insertWith(MIGRATED, "2026-04-03T08:15:00Z", {
+      subjects: [{ kind: "account", id: account }],
+    });
+
+    await db.update(accounts).set({ name: "konto 2" }).where(eq(accounts.id, account));
+    expect((await listHistoryEntries(db, {}, 1)).items[0].subjects).toEqual([
+      { kind: "account", id: account, name: "konto 2" },
+    ]);
+
+    await db.delete(accounts).where(eq(accounts.id, account));
+    expect((await listHistoryEntries(db, {}, 1)).items[0].subjects).toEqual([
+      { kind: "account", id: account, name: null },
+    ]);
+  });
+
+  it("gives the batch of an entry with the size of the whole batch", async () => {
+    const batch = await newBatchId();
+    const other = await newBatchId();
+    const first = await insertWith(assigned(null), "2026-04-03T08:15:00Z", { batchId: batch });
+    await insertWith(MIGRATED, "2026-04-03T08:15:00Z", { batchId: batch });
+    const third = await insertWith(assigned(null), "2026-04-03T08:15:00Z", { batchId: batch });
+    const alone = await insertWith(assigned(null), "2026-04-03T08:16:00Z", { batchId: other });
+    const none = await insertEntry(assigned(null), "2026-04-03T08:17:00Z");
+
+    const { items } = await listHistoryEntries(db, { kind: "classification_assigned" }, 1);
+    expect(items.map((item) => [item.id, item.batch])).toEqual([
+      [none, null],
+      [alone, { id: other, size: 1 }],
+      [third, { id: batch, size: 3 }],
+      [first, { id: batch, size: 3 }],
+    ]);
+  });
+
+  it("gives an unreadable entry its subjects and batch", async () => {
+    const account = await insertAccount({ name: "konto 1" });
+    const batch = await newBatchId();
+    // As a newer version would write it: a field this version does not know.
+    const [unreadable] = await db
+      .insert(historyEntries)
+      .values({
+        kind: "classification_changed",
+        source: "manual",
+        transactionId: null,
+        batchId: batch,
+        details: { before: [], after: [], note: "opis 1" },
+        recordedAt: new Date("2026-04-03T08:16:00Z"),
+      })
+      .returning({ id: historyEntries.id });
+    await db.insert(historyEntrySubjects).values([
+      { entryId: unreadable.id, subjectKind: "account", subjectId: account },
+      { entryId: unreadable.id, subjectKind: "category", subjectId: CATEGORY_B },
+    ]);
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    try {
+      const { items } = await listHistoryEntries(db, { batchId: batch }, 1);
+      expect(items).toEqual([
+        {
+          id: unreadable.id,
+          recordedAt: new Date("2026-04-03T08:16:00Z"),
+          kind: null,
+          transactionId: null,
+          transaction: null,
+          batch: { id: batch, size: 1 },
+          subjects: [
+            { kind: "account", id: account, name: "konto 1" },
+            { kind: "category", id: CATEGORY_B },
+          ],
+        },
+      ]);
+      expect(logged).toHaveBeenCalledOnce();
+      expect(await listedIds({ subject: { kind: "category", id: CATEGORY_B } })).toEqual([
+        unreadable.id,
+      ]);
+    } finally {
+      logged.mockRestore();
+    }
+  });
+
+  it("lists the migration entry and an entry of a gone transaction with subjects", async () => {
+    const migration = await insertWith(MIGRATED, "2026-04-03T08:15:00Z", {
+      subjects: [{ kind: "account", id: MISSING_ACCOUNT }],
+    });
+    const gone = await insertWith(changed(MISSING_TRANSACTION), "2026-04-03T08:16:00Z", {
+      subjects: [{ kind: "category", id: CATEGORY_A }],
+    });
+
+    const { items } = await listHistoryEntries(db, {}, 1);
+    expect(
+      items.map((item) => [item.id, item.transactionId, item.transaction, item.subjects]),
+    ).toEqual([
+      [gone, MISSING_TRANSACTION, null, [{ kind: "category", id: CATEGORY_A }]],
+      [migration, null, null, [{ kind: "account", id: MISSING_ACCOUNT, name: null }]],
+    ]);
+  });
+});
+
+describe("listHistoryEntries filters of S-10", () => {
+  it("narrows to the kinds of an area, and to nothing for an area without kinds", async () => {
+    const assignedOne = await insertEntry(assigned(null), "2026-03-01T10:00:00Z");
+    const migration = await insertEntry(MIGRATED, "2026-03-02T10:00:00Z");
+    const changedOne = await insertEntry(changed(MISSING_TRANSACTION), "2026-03-03T10:00:00Z");
+
+    expect(await listedIds({ area: "classification" })).toEqual([changedOne, assignedOne]);
+    expect(await listedIds({ area: "migration" })).toEqual([migration]);
+    expect(await listHistoryEntries(db, { area: "chat" }, 1)).toEqual({
+      items: [],
+      total: 0,
+      page: 1,
+      pageCount: 1,
+    });
+  });
+
+  it("narrows to one source", async () => {
+    const manual = await insertEntry(assigned(null), "2026-03-01T10:00:00Z");
+    const migration = await insertEntry(MIGRATED, "2026-03-02T10:00:00Z");
+
+    expect(await listedIds({ source: "manual" })).toEqual([manual]);
+    expect(await listedIds({ source: "migration" })).toEqual([migration]);
+  });
+
+  it("narrows to one batch and counts only its entries", async () => {
+    const batch = await newBatchId();
+    const first = await insertWith(assigned(null), "2026-03-01T10:00:00Z", { batchId: batch });
+    await insertWith(assigned(null), "2026-03-01T10:00:00Z", { batchId: await newBatchId() });
+    await insertEntry(assigned(null), "2026-03-01T10:00:00Z");
+    const second = await insertWith(changed(null), "2026-03-02T10:00:00Z", { batchId: batch });
+
+    const list = await listHistoryEntries(db, { batchId: batch }, 1);
+    expect(list.items.map((item) => item.id)).toEqual([second, first]);
+    expect(list.total).toBe(2);
+    expect(await listedIds({ batchId: await newBatchId() })).toEqual([]);
+  });
+
+  it("narrows to the entries about one subject, by its kind and ID", async () => {
+    const account = await insertAccount();
+    // The same UUID as an account and as a category must not match each other.
+    const sameAsAccount = CategoryIdSchema.parse(account);
+    const both = await insertWith(MIGRATED, "2026-03-01T10:00:00Z", {
+      subjects: [
+        { kind: "account", id: account },
+        { kind: "category", id: CATEGORY_A },
+      ],
+    });
+    const accountOnly = await insertWith(assigned(null), "2026-03-02T10:00:00Z", {
+      subjects: [{ kind: "account", id: account }],
+    });
+    const categoryLikeAccount = await insertWith(assigned(null), "2026-03-03T10:00:00Z", {
+      subjects: [{ kind: "category", id: sameAsAccount }],
+    });
+    await insertEntry(assigned(null), "2026-03-04T10:00:00Z");
+
+    const list = await listHistoryEntries(db, { subject: { kind: "account", id: account } }, 1);
+    expect(list.items.map((item) => item.id)).toEqual([accountOnly, both]);
+    expect(list.total).toBe(2);
+    expect(await listedIds({ subject: { kind: "category", id: CATEGORY_A } })).toEqual([both]);
+    expect(await listedIds({ subject: { kind: "category", id: sameAsAccount } })).toEqual([
+      categoryLikeAccount,
+    ]);
+    expect(await listedIds({ subject: { kind: "account", id: MISSING_ACCOUNT } })).toEqual([]);
+  });
+
+  it("combines the new filters with the others", async () => {
+    const batch = await newBatchId();
+    const subject: HistorySubject = { kind: "category", id: CATEGORY_A };
+    const match = await insertWith(changed(null), "2026-04-10T10:00:00Z", {
+      batchId: batch,
+      subjects: [subject],
+    });
+    await insertWith(changed(null), "2026-04-10T10:00:00Z", { batchId: batch });
+    await insertWith(changed(null), "2026-05-10T10:00:00Z", {
+      batchId: batch,
+      subjects: [subject],
+    });
+    await insertWith(MIGRATED, "2026-04-10T10:00:00Z", { batchId: batch, subjects: [subject] });
+
+    expect(
+      await listedIds({
+        area: "classification",
+        source: "manual",
+        batchId: batch,
+        subject,
+        from: "2026-04-01",
+        to: "2026-04-30",
+      }),
+    ).toEqual([match]);
+  });
+});
+
+describe("readHistorySubjects", () => {
+  const ENTRY = HistoryEntryIdSchema.parse("019a1b2c-3d4e-7f00-8a00-0000000000e1");
+  const OTHER_ENTRY = HistoryEntryIdSchema.parse("019a1b2c-3d4e-7f00-8a00-0000000000e2");
+
+  it("groups the subjects by entry, in the order of the rows", () => {
+    const subjects = readHistorySubjects([
+      { entryId: ENTRY, subjectKind: "account", subjectId: MISSING_ACCOUNT },
+      { entryId: OTHER_ENTRY, subjectKind: "category", subjectId: CATEGORY_B },
+      { entryId: ENTRY, subjectKind: "category", subjectId: CATEGORY_A },
+    ]);
+    expect(Object.fromEntries(subjects)).toEqual({
+      [ENTRY]: [
+        { kind: "account", id: MISSING_ACCOUNT },
+        { kind: "category", id: CATEGORY_A },
+      ],
+      [OTHER_ENTRY]: [{ kind: "category", id: CATEGORY_B }],
+    });
+  });
+
+  it("leaves out a subject of a kind this version does not know, and logs its entry", () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    const unknownId = "019a1b2c-3d4e-7f00-8a00-0000000000f1";
+    try {
+      const subjects = readHistorySubjects([
+        // As a newer version would write it, read back after a rollback.
+        { entryId: ENTRY, subjectKind: "merchant", subjectId: unknownId },
+        { entryId: ENTRY, subjectKind: "category", subjectId: CATEGORY_A },
+        { entryId: OTHER_ENTRY, subjectKind: "merchant", subjectId: unknownId },
+      ]);
+      expect(Object.fromEntries(subjects)).toEqual({
+        [ENTRY]: [{ kind: "category", id: CATEGORY_A }],
+      });
+      expect(logged).toHaveBeenCalledTimes(2);
+      const [message] = logged.mock.calls[0];
+      expect(message).toContain(ENTRY);
+      expect(message).not.toContain(unknownId);
+      expect(message).not.toContain("merchant");
+      expect(logged.mock.calls[1][0]).toContain(OTHER_ENTRY);
+    } finally {
+      logged.mockRestore();
+    }
+  });
+});
+
+describe("getHistorySubject", () => {
+  it("gives an account with its current name, and a category, also without entries", async () => {
+    const account = await insertAccount({ name: "konto 1" });
+    const category = await insertCategory({ name: "Kategoria A", kind: "expense", position: 0 });
+
+    expect(await getHistorySubject(db, { kind: "account", id: account })).toEqual({
+      kind: "account",
+      status: "found",
+      name: "konto 1",
+    });
+    expect(await getHistorySubject(db, { kind: "category", id: category })).toEqual({
+      kind: "category",
+      status: "found",
+    });
+  });
+
+  it("names a record that is gone but has entries deleted", async () => {
+    await insertWith(MIGRATED, "2026-04-03T08:15:00Z", {
+      subjects: [
+        { kind: "account", id: MISSING_ACCOUNT },
+        { kind: "category", id: MISSING_CATEGORY },
+      ],
+    });
+
+    expect(await getHistorySubject(db, { kind: "account", id: MISSING_ACCOUNT })).toEqual({
+      kind: "account",
+      status: "deleted",
+    });
+    expect(await getHistorySubject(db, { kind: "category", id: MISSING_CATEGORY })).toEqual({
+      kind: "category",
+      status: "deleted",
+    });
+  });
+
+  it("names a record without a row or an entry unknown", async () => {
+    // An entry about another record, or about the same ID as another kind,
+    // does not make this one known.
+    await insertWith(MIGRATED, "2026-04-03T08:15:00Z", {
+      subjects: [{ kind: "category", id: CategoryIdSchema.parse(MISSING_ACCOUNT) }],
+    });
+
+    expect(await getHistorySubject(db, { kind: "account", id: MISSING_ACCOUNT })).toEqual({
+      kind: "account",
+      status: "unknown",
+    });
+    expect(await getHistorySubject(db, { kind: "category", id: MISSING_CATEGORY })).toEqual({
+      kind: "category",
+      status: "unknown",
+    });
+  });
+});
+
+describe("getHistoryBatch", () => {
+  it("gives the number of entries of a batch", async () => {
+    const batch = await newBatchId();
+    await insertWith(assigned(null), "2026-04-03T08:15:00Z", { batchId: batch });
+    await insertWith(changed(null), "2026-04-03T08:15:00Z", { batchId: batch });
+    await insertWith(assigned(null), "2026-04-03T08:15:00Z", { batchId: await newBatchId() });
+
+    expect(await getHistoryBatch(db, batch)).toEqual({ status: "found", size: 2 });
+  });
+
+  it("names a batch without entries unknown", async () => {
+    await insertWith(assigned(null), "2026-04-03T08:15:00Z", { batchId: await newBatchId() });
+
+    expect(await getHistoryBatch(db, await newBatchId())).toEqual({ status: "unknown" });
+  });
 });
 
 describe("getHistoryTransaction", () => {

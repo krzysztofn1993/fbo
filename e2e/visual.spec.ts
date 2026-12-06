@@ -5,7 +5,7 @@ import { password, username } from "./fixtures/test-account";
 
 // The visual gate of the UI contract: the kitchen sink (every component and
 // state of the views on the theme, made-up data), the transaction list (also
-// filtered), the history (also of one transaction), the month overview, the
+// filtered), the history (also of one transaction and of one batch), the month overview, the
 // accounts and the category tree with the E2E data, on a desktop and on a phone, plus hover and keyboard focus (on the
 // category tree with a folded group), and at the narrowest tablet width (next
 // to the sidebar) the month overview and the parts table of the details. The
@@ -156,6 +156,25 @@ for (const [name, viewport] of [
       await settled(page, "Historia zmian", "Historia zmian");
       await expect(page.getByText("Liczba wpisów: 2")).toBeVisible();
       await expect(page).toHaveScreenshot(`history-transaction-${name}.png`, { fullPage: true });
+    });
+
+    // The batch's ID is given by the database, so the batch is reached by its
+    // link from the February entries of the fixtures.
+    test("the history of one batch", async ({ page }) => {
+      await signIn(page);
+      await page.goto("/history?from=2026-02-01&to=2026-02-28");
+      await settled(page, "Historia zmian", "Historia zmian");
+      await page
+        .getByRole("link", { name: "Cała partia (2)", exact: true })
+        .filter({ visible: true })
+        .first()
+        .click();
+      await expect(page.getByText("Partia: 2 wpisy")).toBeVisible();
+      await settled(page, "Historia zmian", "Historia zmian");
+      await expect(page.getByText("Liczba wpisów: 2")).toBeVisible();
+      // Away from the link just followed, so nothing under the pointer shows a hover state.
+      await page.mouse.move(0, 0);
+      await expect(page).toHaveScreenshot(`history-batch-${name}.png`, { fullPage: true });
     });
 
     test("the month overview", async ({ page }) => {

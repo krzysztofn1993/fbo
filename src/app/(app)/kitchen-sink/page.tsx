@@ -610,7 +610,8 @@ const sampleMoveTargets = sampleAccounts.filter((account) => account.currency ==
 
 // Made-up merges of "Dom": the accounts it can go into (the other accounts in
 // PLN), and previews of a merge into an excluded account of another person,
-// which changes the totals, and into an account of the same scope.
+// which changes the totals, and into an account of the same scope where both
+// accounts have opening balances: summed in two months, deleted in one.
 const sampleMergeSource = sampleAccounts[3];
 const sampleMergeTargets = sampleMoveTargets.filter(
   (account) => account.id !== sampleMergeSource.id,
@@ -647,8 +648,8 @@ const sampleMergeIntoSameScope: AccountMergePreview = {
     scopeChanges: 0,
     approvedScopeChanges: 0,
     personChanges: 11,
-    openingBalancesSummed: 0,
-    openingBalancesDropped: 0,
+    openingBalancesSummed: 2,
+    openingBalancesDropped: 1,
   },
 };
 
@@ -2186,7 +2187,7 @@ export default function KitchenSinkPage() {
         />
       </Section>
 
-      <Section title="Scalanie kont — liczby zmieniły się od podglądu">
+      <Section title="Scalanie kont — salda otwarcia, liczby zmieniły się od podglądu">
         <AccountMergeFormPreview
           source={sampleMergeSource}
           targets={sampleMergeTargets}

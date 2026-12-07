@@ -123,6 +123,20 @@ test("a root category folds its subcategories away and unfolds them again", asyn
   await unfold.click();
   await expect(fold).toHaveAttribute("aria-expanded", "true");
   await expect(rootB.getByRole("listitem")).toHaveCount(2);
+
+  // A click anywhere else on the root row folds and unfolds the group too.
+  const heading = rootB.getByRole("heading", { level: 2, name: "Kategoria B" });
+  await heading.click();
+  await expect(unfold).toHaveAttribute("aria-expanded", "false");
+  await expect(rootB.getByRole("listitem")).toHaveCount(0);
+  await rootB.getByText("2 podkategorie").click();
+  await expect(fold).toHaveAttribute("aria-expanded", "true");
+  await expect(rootB.getByRole("listitem")).toHaveCount(2);
+
+  // The buttons of the row keep their own job: opening the menu folds nothing.
+  await rootB.getByRole("button", { name: "Działania: Kategoria B", exact: true }).click();
+  await expect(page.getByRole("list", { name: "Działania: Kategoria B" })).toBeVisible();
+  await expect(fold).toHaveAttribute("aria-expanded", "true");
 });
 
 test("the home page links to the accounts and the categories", async ({ page }) => {

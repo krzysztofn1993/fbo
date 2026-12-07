@@ -58,6 +58,8 @@ export const BALANCE_UNCHANGED_MESSAGE = "Bez zmian: saldo jest już takie.";
 export const BALANCE_AMOUNT_INVALID_MESSAGE = "Wpisz kwotę salda, np. 1 234,56 albo -250,00.";
 export const BALANCE_AMOUNT_OUT_OF_RANGE_MESSAGE = "Kwota salda jest za duża.";
 export const BALANCE_STALE_MESSAGE = "Wyliczone saldo zmieniło się — odśwież pulpit.";
+export const BALANCE_CURRENCY_CHANGED_MESSAGE =
+  "Waluta konta zmieniła się — odśwież pulpit i wpisz saldo jeszcze raz.";
 export const BALANCE_ACCOUNT_NOT_FOUND_MESSAGE = "Nie ma już tego konta.";
 export const BALANCE_NO_STORED_MESSAGE =
   "To konto nie ma już zapisanego salda w tym miesiącu — odśwież pulpit.";
@@ -92,6 +94,8 @@ function describeProblem(
       return { message: BALANCE_AMOUNT_OUT_OF_RANGE_MESSAGE, field: "amount" };
     case "stale":
       return { message: BALANCE_STALE_MESSAGE };
+    case "currency_changed":
+      return { message: BALANCE_CURRENCY_CHANGED_MESSAGE };
     case "account_not_found":
       return { message: BALANCE_ACCOUNT_NOT_FOUND_MESSAGE };
     case "no_stored_balance":

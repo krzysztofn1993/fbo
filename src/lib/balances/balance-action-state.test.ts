@@ -54,6 +54,14 @@ describe("balanceErrorState", () => {
     expect(BALANCE_STALE_MESSAGE).toBe("Wyliczone saldo zmieniło się — odśwież pulpit.");
   });
 
+  it("asks to refresh the overview and enter the balance again when the currency changed", () => {
+    expect(balanceErrorState("currency_changed", { amount: "1 234,56" })).toEqual({
+      status: "error",
+      message: "Waluta konta zmieniła się — odśwież pulpit i wpisz saldo jeszcze raz.",
+      amount: "1 234,56",
+    });
+  });
+
   it("names no field for a refusal of the write, of the form or a failed write, and keeps the amount", () => {
     for (const problem of [
       "account_not_found",
@@ -61,6 +69,7 @@ describe("balanceErrorState", () => {
       "no_computed_balance",
       "migrated_balance",
       "stale",
+      "currency_changed",
       "form-invalid",
       "database-not-configured",
       "write-failed",

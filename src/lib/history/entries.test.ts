@@ -131,6 +131,39 @@ describe("parseHistoryDetails", () => {
     ).toEqual({ accounts: 3, categories: 12, transactions: 0 });
   });
 
+  it("reads the number of labels a migration gave one spelling, and an entry written without it", () => {
+    const details = { accounts: 3, categories: 12, transactions: 40, labelSpellingsUnified: 2 };
+    expect(parseHistoryDetails("legacy_data_migrated", details)).toEqual(details);
+    expect(
+      parseHistoryDetails("legacy_data_migrated", { accounts: 3, categories: 12, transactions: 40 }),
+    ).not.toHaveProperty("labelSpellingsUnified");
+    expect(() =>
+      parseHistoryDetails("legacy_data_migrated", { ...details, labelSpellingsUnified: -1 }),
+    ).toThrow("labelSpellingsUnified: too_small");
+  });
+
+  it("reads the people a migration created and whether it renamed a built-in category, and an entry written without them", () => {
+    const details = {
+      accounts: 3,
+      categories: 12,
+      transactions: 40,
+      labelSpellingsUnified: 2,
+      people: 2,
+      builtinRenamed: true,
+    };
+    expect(parseHistoryDetails("legacy_data_migrated", details)).toEqual(details);
+    const older = parseHistoryDetails("legacy_data_migrated", {
+      accounts: 3,
+      categories: 12,
+      transactions: 40,
+    });
+    expect(older).not.toHaveProperty("people");
+    expect(older).not.toHaveProperty("builtinRenamed");
+    expect(() => parseHistoryDetails("legacy_data_migrated", { ...details, people: -1 })).toThrow(
+      "people: too_small",
+    );
+  });
+
   it("rejects counts that are negative, fractional or missing, and extra fields", () => {
     for (const details of [
       { accounts: -1, categories: 12, transactions: 0 },
@@ -229,6 +262,278 @@ describe("parseHistoryDetails", () => {
       // @ts-expect-error Not a kind of history entry.
       parseHistoryDetails("category_renamed", { before: [], after: [] }),
     ).toThrow('Unknown history entry kind "category_renamed".');
+  });
+
+  it("reads the ID of a person, and the name only of a deleted one", () => {
+    const personId = "019a1b2c-3d4e-7f00-8a00-0000000000e1";
+    expect(parseHistoryDetails("person_created", { personId })).toEqual({ personId });
+    expect(parseHistoryDetails("person_deleted", { personId, removedName: "osoba A" })).toEqual({
+      personId,
+      removedName: "osoba A",
+    });
+    // A name is no field of a person added or renamed: no history of names.
+    expect(() =>
+      parseHistoryDetails("person_renamed", { personId, name: "osoba A" }),
+    ).toThrow('(root): unrecognized_keys');
+    expect(() => parseHistoryDetails("person_deleted", { personId })).toThrow(
+      "removedName: invalid_type",
+    );
+    expect(() =>
+      parseHistoryDetails("person_created", { personId: "019a1b2c-3d4e-4f00-8a00-0000000000e1" }),
+    ).toThrow("personId: invalid_format");
+  });
+  it("reads the fields of an account, its name only as a snapshot of a deleted one", () => {
+    const accountId = "019a1b2c-3d4e-7f00-8a00-0000000000a1";
+    const personId = "019a1b2c-3d4e-7f00-8a00-0000000000e1";
+    const created = {
+      accountId,
+      type: "cash",
+      currency: "PLN",
+      reportingScope: "personal",
+      personId,
+    };
+    expect(parseHistoryDetails("account_created", created)).toEqual(created);
+    expect(() => parseHistoryDetails("account_created", { ...created, name: "bank 1" })).toThrow(
+      "(root): unrecognized_keys",
+    );
+    expect(() => parseHistoryDetails("account_created", { ...created, currency: "pln" })).toThrow(
+      "currency: invalid_format",
+    );
+
+    const updated = {
+      accountId,
+      nameChanged: false,
+      before: { reportingScope: "personal", currency: "PLN" },
+      after: { reportingScope: "business", currency: "EUR" },
+    };
+    expect(parseHistoryDetails("account_updated", updated)).toEqual(updated);
+    expect(() =>
+      parseHistoryDetails("account_updated", { ...updated, before: { name: "bank 1" } }),
+    ).toThrow("before: unrecognized_keys");
+    expect(() =>
+      parseHistoryDetails("account_updated", { ...updated, after: { type: "card" } }),
+    ).toThrow("after.type: invalid_value");
+
+    expect(parseHistoryDetails("account_deleted", { accountId, removedName: "bank 1" })).toEqual({
+      accountId,
+      removedName: "bank 1",
+    });
+    expect(() => parseHistoryDetails("account_deleted", { accountId })).toThrow(
+      "removedName: invalid_type",
+    );
+  });
+
+  it("reads the accounts a transaction moved between, and nothing more", () => {
+    const moved = {
+      fromAccountId: "019a1b2c-3d4e-7f00-8a00-0000000000a1",
+      toAccountId: "019a1b2c-3d4e-7f00-8a00-0000000000a2",
+    };
+    expect(parseHistoryDetails("transaction_account_changed", moved)).toEqual(moved);
+    expect(() =>
+      parseHistoryDetails("transaction_account_changed", { ...moved, name: "bank 1" }),
+    ).toThrow("(root): unrecognized_keys");
+    expect(() =>
+      parseHistoryDetails("transaction_account_changed", { fromAccountId: moved.fromAccountId }),
+    ).toThrow("toAccountId: invalid_type");
+  });
+
+  it("reads a transaction added or deleted by hand without its description or comment", () => {
+    const snapshot = {
+      accountId: "019a1b2c-3d4e-7f00-8a00-0000000000a1",
+      bookingDate: "2026-03-10",
+      amountMinor: "-1250",
+      currency: "PLN",
+      parts: [
+        {
+          categoryId: CATEGORY_ID,
+          amountMinor: "-1250",
+          label: null,
+          reportingClass: "standard",
+          approved: true,
+        },
+      ],
+    };
+    for (const kind of ["transaction_created", "transaction_deleted"] as const) {
+      expect(parseHistoryDetails(kind, snapshot), kind).toEqual({
+        ...snapshot,
+        amountMinor: -1250n,
+        parts: [{ ...snapshot.parts[0], amountMinor: -1250n }],
+      });
+      expect(() => parseHistoryDetails(kind, { ...snapshot, description: "opis 1" }), kind).toThrow(
+        "(root): unrecognized_keys",
+      );
+      expect(() => parseHistoryDetails(kind, { ...snapshot, bookingDate: "2026-02-30" }), kind).toThrow(
+        "bookingDate: invalid_format",
+      );
+      expect(() => parseHistoryDetails(kind, { ...snapshot, amountMinor: -1250 }), kind).toThrow(
+        "amountMinor: invalid_type",
+      );
+    }
+  });
+
+  it("reads a correction of a transaction added by hand with only the fields that changed", () => {
+    const updated = {
+      before: { bookingDate: "2026-03-10", amountMinor: "-1250" },
+      after: { bookingDate: "2026-03-11", amountMinor: "-1500" },
+      descriptionChanged: false,
+    };
+    expect(parseHistoryDetails("transaction_updated", updated)).toEqual({
+      before: { bookingDate: "2026-03-10", amountMinor: -1250n },
+      after: { bookingDate: "2026-03-11", amountMinor: -1500n },
+      descriptionChanged: false,
+    });
+    const descriptionOnly = { before: {}, after: {}, descriptionChanged: true };
+    expect(parseHistoryDetails("transaction_updated", descriptionOnly)).toEqual(descriptionOnly);
+    expect(() =>
+      parseHistoryDetails("transaction_updated", { ...descriptionOnly, after: { description: "x" } }),
+    ).toThrow("after: unrecognized_keys");
+    expect(() =>
+      parseHistoryDetails("transaction_updated", { before: {}, after: {} }),
+    ).toThrow("descriptionChanged: invalid_type");
+
+    // A new amount that moved the one part records it before and after.
+    const part = {
+      categoryId: "01900000-0000-7000-8000-000000000001",
+      amountMinor: "-1250",
+      label: null,
+      reportingClass: "standard",
+      approved: true,
+    };
+    const withPart = parseHistoryDetails("transaction_updated", {
+      ...updated,
+      parts: { before: [part], after: [{ ...part, amountMinor: "-1500" }] },
+    });
+    expect(withPart.parts).toEqual({
+      before: [{ ...part, amountMinor: -1250n }],
+      after: [{ ...part, amountMinor: -1500n }],
+    });
+    expect(() =>
+      parseHistoryDetails("transaction_updated", { ...updated, parts: { before: [part] } }),
+    ).toThrow("parts.after: invalid_type");
+  });
+
+  it("reads a merge of accounts with the numbers it moved and the name of the account gone", () => {
+    const merged = {
+      sourceId: "019a1b2c-3d4e-7f00-8a00-0000000000a1",
+      targetId: "019a1b2c-3d4e-7f00-8a00-0000000000a2",
+      removedName: "bank 1",
+      transactions: 12,
+      legacyMapRows: 1,
+    };
+    expect(parseHistoryDetails("account_merged", merged)).toEqual(merged);
+    expect(() =>
+      parseHistoryDetails("account_merged", { ...merged, currency: "PLN" }),
+    ).toThrow("(root): unrecognized_keys");
+    expect(() => parseHistoryDetails("account_merged", { ...merged, transactions: -1 })).toThrow(
+      "transactions: too_small",
+    );
+    expect(() => parseHistoryDetails("account_merged", { ...merged, removedName: undefined })).toThrow(
+      "removedName: invalid_type",
+    );
+  });
+
+  it("reads a move of a category with the roots it left and went under, null for the roots", () => {
+    const moved = {
+      categoryId: "019a1b2c-3d4e-7f00-8a00-0000000000c1",
+      fromParentId: "019a1b2c-3d4e-7f00-8a00-0000000000c2",
+      toParentId: null,
+    };
+    expect(parseHistoryDetails("category_moved", moved)).toEqual(moved);
+    expect(() => parseHistoryDetails("category_moved", { ...moved, name: "Kategoria A" })).toThrow(
+      "(root): unrecognized_keys",
+    );
+    expect(() =>
+      parseHistoryDetails("category_moved", {
+        ...moved,
+        toParentId: undefined,
+      }),
+    ).toThrow("toParentId: invalid_type");
+  });
+
+  it("reads a merge of categories with its numbers, the name of the category gone and the kind", () => {
+    const merged = {
+      sourceId: "019a1b2c-3d4e-7f00-8a00-0000000000c1",
+      targetId: "019a1b2c-3d4e-7f00-8a00-0000000000c2",
+      removedName: "Kategoria A",
+      parts: 4,
+      legacyResults: 2,
+      labelsAssigned: 3,
+      labelsUnified: 1,
+      kindChanged: { before: "expense", after: "income" },
+    };
+    expect(parseHistoryDetails("category_merged", merged)).toEqual(merged);
+    expect(parseHistoryDetails("category_merged", { ...merged, kindChanged: null })).toEqual({
+      ...merged,
+      kindChanged: null,
+    });
+    expect(() =>
+      parseHistoryDetails("category_merged", {
+        ...merged,
+        labels: ["Etykieta 1"],
+      }),
+    ).toThrow("(root): unrecognized_keys");
+    expect(() => parseHistoryDetails("category_merged", { ...merged, parts: -1 })).toThrow(
+      "parts: too_small",
+    );
+    expect(() =>
+      parseHistoryDetails("category_merged", {
+        ...merged,
+        kindChanged: { before: "expense", after: "mixed" },
+      }),
+    ).toThrow("kindChanged.after: invalid_value");
+  });
+
+  it("reads the labels of a category given one spelling, with their old spellings and parts", () => {
+    const unified = {
+      categoryId: "019a1b2c-3d4e-7f00-8a00-0000000000c1",
+      labels: [
+        { from: ["etykieta 1", "ETYKIETA 1"], to: "Etykieta 1", parts: 3 },
+        { from: ["etykieta 2"], to: "Etykieta 2", parts: 1 },
+      ],
+    };
+    expect(parseHistoryDetails("label_spellings_unified", unified)).toEqual(unified);
+    expect(() =>
+      parseHistoryDetails("label_spellings_unified", { ...unified, description: "opis 1" }),
+    ).toThrow("(root): unrecognized_keys");
+    expect(() =>
+      parseHistoryDetails("label_spellings_unified", {
+        ...unified,
+        labels: [{ from: ["etykieta 1"], to: "Etykieta 1", parts: 0 }],
+      }),
+    ).toThrow("labels.0.parts: too_small");
+    expect(() =>
+      parseHistoryDetails("label_spellings_unified", { ...unified, categoryId: "kategoria" }),
+    ).toThrow("categoryId");
+  });
+
+  it("reads the person and scope of a transaction before and after, null for the account's", () => {
+    const personId = "019a1b2c-3d4e-7f00-8a00-0000000000e1";
+    const person = { before: null, after: personId };
+    expect(parseHistoryDetails("transaction_person_changed", person)).toEqual(person);
+    expect(() =>
+      parseHistoryDetails("transaction_person_changed", { ...person, name: "osoba A" }),
+    ).toThrow("(root): unrecognized_keys");
+    expect(() => parseHistoryDetails("transaction_person_changed", { before: null })).toThrow(
+      "after: invalid_type",
+    );
+
+    const scope = { before: "personal", after: null };
+    expect(parseHistoryDetails("transaction_scope_changed", scope)).toEqual(scope);
+    expect(() =>
+      parseHistoryDetails("transaction_scope_changed", { ...scope, after: "private" }),
+    ).toThrow("after: invalid_value");
+  });
+
+  it("reads only what happened to a comment, never its text", () => {
+    for (const change of ["added", "changed", "removed"]) {
+      expect(parseHistoryDetails("transaction_comment_changed", { change })).toEqual({ change });
+    }
+    expect(() =>
+      parseHistoryDetails("transaction_comment_changed", { change: "added", text: "notatka" }),
+    ).toThrow("(root): unrecognized_keys");
+    expect(() => parseHistoryDetails("transaction_comment_changed", { change: "edited" })).toThrow(
+      "change: invalid_value",
+    );
   });
 });
 

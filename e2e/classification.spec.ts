@@ -65,6 +65,7 @@ test.beforeEach(async () => {
       bookingDate: `${MONTH}-14`,
       amountMinor: AMOUNT_MINOR,
       description: DESCRIPTION,
+      origin: "legacy_migration",
     })
     .returning({ id: transactions.id });
   transactionId = row.id;
@@ -406,10 +407,11 @@ test("a labeled category needs a label before it is approved", async ({ page }) 
 
   await expect(partsCard(page).getByRole("status")).toHaveText(SAVED_MESSAGE);
   await expect(field(page, "Stan")).toHaveText("Zatwierdzona");
+  // A label new to the category, with a capital first letter.
   await expect(partRows(page).getByRole("cell")).toHaveText([
     "Kategoria A",
     AMOUNT,
-    "etykieta testowa",
+    "Etykieta testowa",
     "Zwykła",
     "tak",
   ]);
@@ -443,7 +445,7 @@ test("a label of the old version that is too long is shortened before the approv
   await expect(partRows(page).getByRole("cell")).toHaveText([
     "Kategoria A",
     AMOUNT,
-    "etykieta skrócona",
+    "Etykieta skrócona",
     "Zwykła",
     "tak",
   ]);

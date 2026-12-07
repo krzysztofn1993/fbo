@@ -1,0 +1,76 @@
+// The pieces the forms of the catalog and of a transaction share: a labeled
+// field with its refusal and note, the IDs that tie them together, the spinner
+// of a pending button, and the handler that keeps a native list's choice after
+// a refused save.
+
+import { Loader2 } from "lucide-react";
+import { type ChangeEvent, type ReactNode, useId } from "react";
+
+import { FieldError } from "@/components/transactions/split-editor";
+import { Label } from "@/components/ui/label";
+
+/** The spinner at the start of a button while its form is sent. */
+export function Spinner() {
+  return (
+    <Loader2
+      aria-hidden="true"
+      data-icon="inline-start"
+      className="animate-spin motion-reduce:animate-none"
+    />
+  );
+}
+
+/**
+ * React resets a form after its action to the defaults of its fields, and a
+ * list keeps the option it was first shown with as its default: the default
+ * follows the choice, so a refused save keeps what was chosen.
+ */
+export function keepChoice(event: ChangeEvent<HTMLSelectElement>): void {
+  for (const option of event.currentTarget.options) {
+    option.defaultSelected = option.selected;
+  }
+}
+
+/** The IDs of a field: its control, its refusal and its note. */
+export function useFieldIds(error: string | null, note: boolean) {
+  const id = useId();
+  const errorId = `${id}-error`;
+  const noteId = `${id}-note`;
+  const describedBy =
+    [error !== null ? errorId : null, note ? noteId : null].filter((part) => part !== null).join(" ") ||
+    undefined;
+  return { id, errorId, noteId, describedBy };
+}
+
+/**
+ * A field with its label, its refusal and a note under it; the control gets
+ * its ID and the IDs that describe it. `className` replaces the column layout
+ * of the field, for one that spans the columns of its form.
+ */
+export function Field({
+  label,
+  error,
+  note,
+  className,
+  children,
+}: {
+  label: string;
+  error: string | null;
+  note?: ReactNode;
+  className?: string;
+  children: (control: { id: string; describedBy: string | undefined; invalid: boolean }) => ReactNode;
+}) {
+  const { id, errorId, noteId, describedBy } = useFieldIds(error, note !== undefined);
+  return (
+    <div className={className ?? "flex min-w-0 flex-col gap-2"}>
+      <Label htmlFor={id}>{label}</Label>
+      {children({ id, describedBy, invalid: error !== null })}
+      {error !== null && <FieldError id={errorId}>{error}</FieldError>}
+      {note !== undefined && (
+        <p id={noteId} className="text-sm text-muted-foreground">
+          {note}
+        </p>
+      )}
+    </div>
+  );
+}

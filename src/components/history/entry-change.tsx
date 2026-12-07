@@ -7,9 +7,22 @@
 import type { ReactNode } from "react";
 
 import { Amount } from "@/components/amount";
-import { historyMissingSubjectNames, reportingClassNames } from "@/i18n/pl";
+import { DateText } from "@/components/date-text";
+import {
+  accountFieldNames,
+  accountTypeNames,
+  asAccountName,
+  categoryKindNames,
+  categoryTypeNames,
+  commentChangeNames,
+  historyMissingSubjectNames,
+  reportingClassNames,
+  reportingScopeNames,
+  UNLABELED_PART_LABEL,
+} from "@/i18n/pl";
 import type { HistoryDetails, HistoryEntryKind, PartSnapshot } from "@/lib/history/entries";
 import { onePartChangeView } from "@/lib/history/part-change-view";
+import type { HistorySubjectItem } from "@/lib/history/queries";
 import type { CategoryId } from "@/lib/ids";
 
 /** The current "Root / Subcategory" name of every category, by ID (`historyCategoryPaths`). */
@@ -20,7 +33,37 @@ type ChangeContext = {
   categoryPaths: CategoryPaths;
   /** The currency of the transaction, or null when it is gone and its amounts cannot be shown. */
   currency: string | null;
+  /** The records the entry is about, with the names the query resolved. */
+  subjects: readonly HistorySubjectItem[];
 };
+
+/** A subject whose name the query resolves. */
+type NamedSubjectItem = Extract<HistorySubjectItem, { name: string | null }>;
+
+/** Whether `item` is the record `id` of the entry, or the record it was merged into. */
+function isRecord(item: HistorySubjectItem, id: string): boolean {
+  if (item.id === id) {
+    return true;
+  }
+  const mergedIds: readonly string[] =
+    item.kind === "account" || item.kind === "category" ? (item.mergedIds ?? []) : [];
+  return mergedIds.includes(id);
+}
+
+/**
+ * The name a record of the entry has now, found by its kind and ID among the
+ * subjects; a record merged into another has the name of that other one. A
+ * record that is gone, or not among them, was deleted.
+ */
+function subjectName(
+  context: ChangeContext,
+  kind: NamedSubjectItem["kind"],
+  id: string,
+): string {
+  const subject = context.subjects.find((item) => item.kind === kind && isRecord(item, id));
+  const name = subject !== undefined && "name" in subject ? subject.name : null;
+  return name ?? historyMissingSubjectNames[kind];
+}
 
 /** The name a category has now; a category that is no longer there was deleted. */
 function categoryName(categoryPaths: CategoryPaths, id: CategoryId): string {
@@ -189,6 +232,255 @@ function WithdrawnApproval({
   );
 }
 
+/** The fields of an account an edit may record, besides the name. */
+type AccountFieldValues = HistoryDetails<"account_updated">["before"];
+type AccountField = keyof AccountFieldValues;
+
+/** The value of each field given, in words; a person by the name it has now. */
+function accountFieldTexts(
+  fields: AccountFieldValues,
+  context: ChangeContext,
+): Partial<Record<AccountField, string>> {
+  return {
+    ...(fields.type !== undefined && { type: accountTypeNames[fields.type] }),
+    ...(fields.currency !== undefined && { currency: fields.currency }),
+    ...(fields.reportingScope !== undefined && {
+      reportingScope: reportingScopeNames[fields.reportingScope],
+    }),
+    ...(fields.personId !== undefined && {
+      personId: subjectName(context, "person", fields.personId),
+    }),
+  };
+}
+
+const ACCOUNT_FIELDS = Object.keys(accountFieldNames) as AccountField[];
+
+/** "1 część", "3 części": the genitive plural and the plural of "część" are one word. */
+function partCount(parts: number): string {
+  return `${parts} ${parts === 1 ? "część" : "części"}`;
+}
+
+/** Lines of text, one under another. */
+function Lines({ lines }: { lines: readonly string[] }) {
+  return (
+    <ul className="flex flex-col gap-1">
+      {lines.map((line) => (
+        <li key={line} className="fbo-label">
+          {line}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/**
+ * An account added: the name it has now (the history keeps no names of the
+ * past) and the fields it was added with.
+ */
+function AccountCreated({
+  details,
+  context,
+}: {
+  details: HistoryDetails<"account_created">;
+  context: ChangeContext;
+}) {
+  const texts = accountFieldTexts(details, context);
+  return (
+    <Lines
+      lines={[
+        `Nazwa: ${subjectName(context, "account", details.accountId)}`,
+        ...ACCOUNT_FIELDS.map((field) => `${accountFieldNames[field]}: ${texts[field] ?? "—"}`),
+      ]}
+    />
+  );
+}
+
+/** An account edited: a changed name by the name it has now, and every other field before → after. */
+function AccountUpdated({
+  details,
+  context,
+}: {
+  details: HistoryDetails<"account_updated">;
+  context: ChangeContext;
+}) {
+  const before = accountFieldTexts(details.before, context);
+  const after = accountFieldTexts(details.after, context);
+  return (
+    <Lines
+      lines={[
+        ...(details.nameChanged
+          ? [`Zmieniono nazwę, obecna: ${subjectName(context, "account", details.accountId)}`]
+          : []),
+        ...ACCOUNT_FIELDS.flatMap((field) =>
+          before[field] === undefined || after[field] === undefined
+            ? []
+            : [`${accountFieldNames[field]}: ${before[field]} → ${after[field]}`],
+        ),
+      ]}
+    />
+  );
+}
+
+/** A person set on a transaction by hand, by the name it has now, or "Jak konto" for none. */
+function transactionPersonText(id: string | null, context: ChangeContext): string {
+  return id === null ? asAccountName : subjectName(context, "person", id);
+}
+
+/** A reporting scope set on a transaction by hand, or "Jak konto" for none. */
+function transactionScopeText(
+  scope: HistoryDetails<"transaction_scope_changed">["before"],
+): string {
+  return scope === null ? asAccountName : reportingScopeNames[scope];
+}
+
+/**
+ * A transaction added or deleted by hand, as its entry keeps it: its account by
+ * the name it has now, its booking date, its amount in its own currency, which
+ * the entry carries, so it shows after the transaction is gone too, and its
+ * parts, or "Bez kategorii" for none. One part has the amount of the
+ * transaction, so only several parts show theirs.
+ */
+function TransactionSnapshot({
+  details,
+  context,
+}: {
+  details: HistoryDetails<"transaction_created" | "transaction_deleted">;
+  context: ChangeContext;
+}) {
+  const own: ChangeContext = { ...context, currency: details.currency };
+  const { parts } = details;
+  return (
+    <div className="flex flex-col gap-1">
+      <span className="fbo-label">Konto: {subjectName(context, "account", details.accountId)}</span>
+      <span>
+        Data księgowania: <DateText value={details.bookingDate} />
+      </span>
+      <span>
+        Kwota: <Amount amountMinor={details.amountMinor} currency={details.currency} />
+      </span>
+      {parts.length === 0 ? (
+        <span className="text-muted-foreground">Bez kategorii</span>
+      ) : parts.length === 1 ? (
+        <span className="fbo-label">
+          Kategoria:{" "}
+          <PartText part={parts[0]} context={own} showAmount={false} markSuggestion={false} />
+        </span>
+      ) : (
+        <PartList title="Części" parts={parts} context={own} markSuggestion={false} />
+      )}
+    </div>
+  );
+}
+
+/**
+ * A transaction added by hand corrected: the booking date and the amount
+ * before → after when they changed (the amounts only while the transaction is
+ * there to give their currency), the part the new amount moved with it, and a
+ * changed description without its text.
+ */
+function TransactionUpdated({
+  details,
+  context,
+}: {
+  details: HistoryDetails<"transaction_updated">;
+  context: ChangeContext;
+}) {
+  const { before, after, descriptionChanged } = details;
+  const { currency } = context;
+  return (
+    <ul className="flex flex-col gap-1">
+      {before.bookingDate !== undefined && after.bookingDate !== undefined && (
+        <li>
+          Data księgowania: <DateText value={before.bookingDate} /> →{" "}
+          <DateText value={after.bookingDate} />
+        </li>
+      )}
+      {before.amountMinor !== undefined && after.amountMinor !== undefined && (
+        <li>
+          {currency === null ? (
+            "Zmieniono kwotę"
+          ) : (
+            <>
+              Kwota: <Amount amountMinor={before.amountMinor} currency={currency} /> →{" "}
+              <Amount amountMinor={after.amountMinor} currency={currency} />
+            </>
+          )}
+        </li>
+      )}
+      {details.parts !== undefined && (
+        <li>
+          Część: <ClassificationChange details={details.parts} context={context} />
+        </li>
+      )}
+      {descriptionChanged && <li>Zmieniono opis</li>}
+    </ul>
+  );
+}
+
+/** The category of an entry by the name it has now: "Kategoria: Root / Subcategory". */
+function categoryLine(context: ChangeContext, id: CategoryId): string {
+  return `Kategoria: ${categoryName(context.categoryPaths, id)}`;
+}
+
+/**
+ * A label renamed: its old spelling → the new one with its parts, or, when it
+ * joined another label of the category, both old spellings → the new one with
+ * the parts of each; then the rows of other areas that took the new name.
+ */
+function labelRenamedLines(
+  details: HistoryDetails<"label_renamed">,
+  context: ChangeContext,
+): string[] {
+  const { from, to, parts, joined } = details;
+  return [
+    categoryLine(context, details.categoryId),
+    joined === null
+      ? `${from} → ${to} (${partCount(parts)})`
+      : `${from} i ${joined.label} → ${to} (${parts} + ${joined.parts} części)`,
+    ...details.references.map(
+      (reference) =>
+        `${reference.table}: zmienione ${reference.updated}, połączone ${reference.merged}`,
+    ),
+  ];
+}
+
+/** Where a category stands in the tree: under a root by its current name, or among the roots. */
+function placeName(context: ChangeContext, parentId: CategoryId | null): string {
+  return parentId === null
+    ? "poziom główny"
+    : `pod „${categoryName(context.categoryPaths, parentId)}”`;
+}
+
+/**
+ * A category merged into another: the name the source had → the target by its
+ * name now, the parts and old results moved, the labels the parts got and the
+ * kind they took, each when there is any.
+ */
+function categoryMergedLines(
+  details: HistoryDetails<"category_merged">,
+  context: ChangeContext,
+): string[] {
+  const { kindChanged } = details;
+  return [
+    `Kategoria: ${details.removedName} → ${categoryName(context.categoryPaths, details.targetId)}`,
+    `Przeniesione części: ${details.parts}`,
+    ...(details.legacyResults > 0
+      ? [`Podpowiedzi ze starej wersji: ${details.legacyResults}`]
+      : []),
+    ...(details.labelsAssigned > 0
+      ? [`Etykieta z nazwy kategorii nadana: ${partCount(details.labelsAssigned)}`]
+      : []),
+    ...(details.labelsUnified > 0
+      ? [`Pisownia etykiety kategorii docelowej: ${partCount(details.labelsUnified)}`]
+      : []),
+    ...(kindChanged === null
+      ? []
+      : [
+          `Rodzaj: ${categoryKindNames[kindChanged.before]} → ${categoryKindNames[kindChanged.after]}`,
+        ]),
+  ];
+}
+
 /** How the details of every kind are shown; a kind missing here is a type error. */
 const entryChangeRenderers: {
   [K in HistoryEntryKind]: (details: HistoryDetails<K>, context: ChangeContext) => ReactNode;
@@ -202,13 +494,156 @@ const entryChangeRenderers: {
   classification_approved: (details, context) => (
     <ClassificationChange details={details} context={context} />
   ),
+  // An entry written before the migration counted the labels it unified, the
+  // people it created or a new name of a built-in category has no such field.
   legacy_data_migrated: (details) =>
-    `Konta: ${details.accounts}, kategorie: ${details.categories}, transakcje: ${details.transactions}`,
+    `Konta: ${details.accounts}, kategorie: ${details.categories}, transakcje: ${details.transactions}` +
+    (details.labelSpellingsUnified === undefined
+      ? ""
+      : `, ujednolicone etykiety: ${details.labelSpellingsUnified}`) +
+    (details.people === undefined ? "" : `, nowe osoby: ${details.people}`) +
+    (details.builtinRenamed === true ? ", zmieniona nazwa kategorii wbudowanej" : ""),
   approval_withdrawn: (details, context) => (
     <WithdrawnApproval details={details} context={context} />
   ),
   // Two or more parts on one side at least, so always the lists of parts.
   split_saved: (details, context) => <ClassificationChange details={details} context={context} />,
+  // The name a person has now; the history keeps no names of the past.
+  person_created: (details, context) => (
+    <span className="fbo-label">Nazwa: {subjectName(context, "person", details.personId)}</span>
+  ),
+  person_renamed: (details, context) => (
+    <span className="fbo-label">
+      Obecna nazwa: {subjectName(context, "person", details.personId)}
+    </span>
+  ),
+  // The person is gone, so its entry keeps the name it had.
+  person_deleted: (details) => <span className="fbo-label">Nazwa: {details.removedName}</span>,
+  account_created: (details, context) => <AccountCreated details={details} context={context} />,
+  account_updated: (details, context) => <AccountUpdated details={details} context={context} />,
+  // The account is gone, so its entry keeps the name it had.
+  account_deleted: (details) => <span className="fbo-label">Nazwa: {details.removedName}</span>,
+  transaction_person_changed: (details, context) => (
+    <span className="fbo-label">
+      Osoba: {transactionPersonText(details.before, context)} →{" "}
+      {transactionPersonText(details.after, context)}
+    </span>
+  ),
+  transaction_scope_changed: (details) => (
+    <span className="fbo-label">
+      Zakres: {transactionScopeText(details.before)} → {transactionScopeText(details.after)}
+    </span>
+  ),
+  // Never the text of the comment, only what happened to it.
+  transaction_comment_changed: (details) => (
+    <span className="fbo-label">{commentChangeNames[details.change]}</span>
+  ),
+  // Both accounts by the names they have now.
+  transaction_account_changed: (details, context) => (
+    <span className="fbo-label">
+      Konto: {subjectName(context, "account", details.fromAccountId)} →{" "}
+      {subjectName(context, "account", details.toAccountId)}
+    </span>
+  ),
+  // The source is gone, so its entry keeps the name it had; the target by the
+  // name it has now.
+  account_merged: (details, context) => (
+    <Lines
+      lines={[
+        `Konto: ${details.removedName} → ${subjectName(context, "account", details.targetId)}`,
+        `Przeniesione transakcje: ${details.transactions}`,
+        ...(details.legacyMapRows > 0
+          ? [`Konta ze starej wersji: ${details.legacyMapRows}`]
+          : []),
+      ]}
+    />
+  ),
+  transaction_created: (details, context) => (
+    <TransactionSnapshot details={details} context={context} />
+  ),
+  transaction_updated: (details, context) => (
+    <TransactionUpdated details={details} context={context} />
+  ),
+  // The transaction is gone, so its entry keeps what it was, without its
+  // description and comment.
+  transaction_deleted: (details, context) => (
+    <TransactionSnapshot details={details} context={context} />
+  ),
+  // The category by its current name, then each label: its old spellings → the one it has now.
+  label_spellings_unified: (details, context) => (
+    <Lines
+      lines={[
+        `Kategoria: ${categoryName(context.categoryPaths, details.categoryId)}`,
+        ...details.labels.map(
+          (label) => `${label.from.join(", ")} → ${label.to} (${partCount(label.parts)})`,
+        ),
+      ]}
+    />
+  ),
+  // The category by the name it has now (the history keeps no names of the
+  // past), with the kind and type it was added with.
+  category_created: (details, context) => (
+    <Lines
+      lines={[
+        categoryLine(context, details.categoryId),
+        `Rodzaj: ${categoryKindNames[details.kind]}`,
+        `Typ: ${categoryTypeNames[details.type]}`,
+      ]}
+    />
+  ),
+  // A changed name by the name it has now, and the kind before → after.
+  category_updated: (details, context) => (
+    <Lines
+      lines={[
+        details.nameChanged
+          ? `Zmieniono nazwę, obecna: ${categoryName(context.categoryPaths, details.categoryId)}`
+          : categoryLine(context, details.categoryId),
+        ...(details.before.kind !== undefined && details.after.kind !== undefined
+          ? [`Rodzaj: ${categoryKindNames[details.before.kind]} → ${categoryKindNames[details.after.kind]}`]
+          : []),
+      ]}
+    />
+  ),
+  // Positions from 1, as a list counts them.
+  category_reordered: (details, context) => (
+    <Lines
+      lines={[
+        categoryLine(context, details.categoryId),
+        `Pozycja: ${details.fromPosition + 1} → ${details.toPosition + 1}`,
+      ]}
+    />
+  ),
+  category_labels_enabled: (details, context) => (
+    <Lines
+      lines={[
+        categoryLine(context, details.categoryId),
+        `Etykieta „${UNLABELED_PART_LABEL}” nadana: ${partCount(details.parts)}`,
+      ]}
+    />
+  ),
+  category_labels_disabled: (details, context) => (
+    <Lines
+      lines={[
+        categoryLine(context, details.categoryId),
+        `Etykieta „${UNLABELED_PART_LABEL}” usunięta: ${partCount(details.parts)}`,
+      ]}
+    />
+  ),
+  // The category is gone, so its entry keeps the name it had.
+  category_deleted: (details) => <span className="fbo-label">Nazwa: {details.removedName}</span>,
+  label_renamed: (details, context) => <Lines lines={labelRenamedLines(details, context)} />,
+  // The category and both places by the names they have now.
+  category_moved: (details, context) => (
+    <Lines
+      lines={[
+        categoryLine(context, details.categoryId),
+        `Miejsce: ${placeName(context, details.fromParentId)} → ${placeName(context, details.toParentId)}`,
+      ]}
+    />
+  ),
+  // The source is gone, so its entry keeps the name it had; the target by the
+  // name it has now.
+  category_merged: (details, context) => <Lines lines={categoryMergedLines(details, context)} />,
 };
 
 /** The change recorded by an entry, by the renderer of its kind. */
@@ -216,10 +651,12 @@ export function EntryChange<K extends HistoryEntryKind>({
   entry,
   categoryPaths,
   currency,
+  subjects,
 }: {
   entry: { kind: K; details: HistoryDetails<K> };
   categoryPaths: CategoryPaths;
   currency: string | null;
+  subjects: readonly HistorySubjectItem[];
 }) {
-  return entryChangeRenderers[entry.kind](entry.details, { categoryPaths, currency });
+  return entryChangeRenderers[entry.kind](entry.details, { categoryPaths, currency, subjects });
 }

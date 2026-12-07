@@ -4,13 +4,20 @@ import { Suspense } from "react";
 import { PageHeader } from "@/components/app-shell/page-header";
 import { DatabaseNotConfigured } from "@/components/database-not-configured";
 import { ClassificationForm } from "@/components/transactions/classification-form";
+import { DeleteTransactionCard } from "@/components/transactions/manual-transaction-form";
+import { TransactionSettingsForm } from "@/components/transactions/transaction-settings-form";
 import {
   TransactionDetailsSkeleton,
   TransactionDetailsView,
 } from "@/components/transactions/transaction-details";
 import { verifySession } from "@/lib/auth/dal";
 import { categoryApprovalOptions } from "@/lib/catalog/category-options";
-import { listCategoryTree } from "@/lib/catalog/queries";
+import {
+  listAccounts,
+  listCategoryTree,
+  listLabeledCategoryLabels,
+  listPeople,
+} from "@/lib/catalog/queries";
 import { getDb } from "@/lib/db/client";
 import { TransactionIdSchema } from "@/lib/ids";
 import {
@@ -89,10 +96,13 @@ async function TransactionDetails({
   if (!id.success) {
     notFound();
   }
-  const [transaction, tree, taxLabels, returnTo] = await Promise.all([
+  const [transaction, tree, labels, taxLabels, accounts, people, returnTo] = await Promise.all([
     getTransaction(result.db, id.data),
     listCategoryTree(result.db),
+    listLabeledCategoryLabels(result.db),
     listTaxLabels(result.db),
+    listAccounts(result.db),
+    listPeople(result.db),
     readReturnTo(searchParams),
   ]);
   if (transaction === null) {
@@ -106,9 +116,15 @@ async function TransactionDetails({
       classification={
         <ClassificationForm
           transaction={transaction}
-          options={categoryApprovalOptions(tree)}
+          options={categoryApprovalOptions(tree, labels)}
           taxLabels={taxLabels}
         />
+      }
+      settings={
+        <TransactionSettingsForm transaction={transaction} accounts={accounts} people={people} />
+      }
+      deletion={
+        transaction.origin === "manual" ? <DeleteTransactionCard transaction={transaction} /> : null
       }
     />
   );

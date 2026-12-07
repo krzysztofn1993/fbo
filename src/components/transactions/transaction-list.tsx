@@ -1,9 +1,12 @@
 // The list of transactions, one page of it: a table on wide screens and
-// labelled cards on a phone, with the page navigation under it. Takes the data
-// as props and reads nothing, so the kitchen sink can show it with made-up
-// rows.
+// labelled cards on a phone, with the page navigation under it. A transaction
+// with a comment has a mark after its description (never the comment itself),
+// and one with a reporting scope set by hand a badge. Every row has a checkbox,
+// and the bar above the rows moves the chosen transactions, or every one of
+// the filters, to another account (`bulk-move-bar.tsx`). Takes the data as
+// props and reads nothing, so the kitchen sink can show it with made-up rows.
 
-import { ChevronLeft, ChevronRight, Inbox, SearchX } from "lucide-react";
+import { ChevronLeft, ChevronRight, CircleCheck, Inbox, SearchX } from "lucide-react";
 import Link from "next/link";
 
 import { cn } from "@/lib/utils";
@@ -12,6 +15,8 @@ import { Amount } from "@/components/amount";
 import { DateText } from "@/components/date-text";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { transactionCountName } from "@/i18n/pl";
+import { formatDate } from "@/lib/dates/format";
 import {
   Empty,
   EmptyContent,
@@ -40,7 +45,18 @@ import type {
   TransactionListItem,
 } from "@/lib/transactions/queries";
 
-import { PossibleDuplicateBadge, StateBadge } from "./badges";
+import {
+  BulkMoveBar,
+  SelectTransaction,
+  TransactionSelection,
+  type TransactionSelectionState,
+} from "./bulk-move-bar";
+import {
+  CommentMark,
+  PossibleDuplicateBadge,
+  ScopeOverriddenBadge,
+  StateBadge,
+} from "./badges";
 import { TransactionFiltersSkeleton } from "./transaction-filters";
 
 /** One part: "root / subcategory" or the root name; several: "split (N)"; none: a dash. */
@@ -53,6 +69,11 @@ function categoryLabel(parts: readonly PartCategory[]): string {
   }
   const [{ categoryName, parentCategoryName }] = parts;
   return parentCategoryName === null ? categoryName : `${parentCategoryName} / ${categoryName}`;
+}
+
+/** How a checkbox names its transaction: the description and the date. */
+function selectionName(item: TransactionListItem): string {
+  return `${item.description ?? "Bez opisu"} (${formatDate(item.bookingDate)})`;
 }
 
 /** The filters and the page of the list shown, which a details link carries. */
@@ -85,6 +106,19 @@ function DescriptionLink({
   );
 }
 
+/** The badges of a transaction that may be a duplicate or has its own scope; nothing without. */
+function Marks({ item }: { item: TransactionListItem }) {
+  if (!item.hasPossibleDuplicate && item.reportingScopeOverride === null) {
+    return null;
+  }
+  return (
+    <span className="flex flex-wrap gap-1.5">
+      {item.hasPossibleDuplicate && <PossibleDuplicateBadge />}
+      {item.reportingScopeOverride !== null && <ScopeOverriddenBadge />}
+    </span>
+  );
+}
+
 function TransactionTable({
   items,
   position,
@@ -96,6 +130,9 @@ function TransactionTable({
     <Table className="hidden md:table">
       <TableHeader>
         <TableRow className="hover:bg-transparent">
+          <TableHead scope="col" className="w-0">
+            <span className="sr-only">Zaznacz</span>
+          </TableHead>
           <TableHead scope="col" className="text-right">
             Data
           </TableHead>
@@ -111,13 +148,19 @@ function TransactionTable({
       <TableBody>
         {items.map((item) => (
           <TableRow key={item.id}>
+            <TableCell className="py-0">
+              <SelectTransaction id={item.id} name={selectionName(item)} />
+            </TableCell>
             <TableCell className="text-right">
               <DateText value={item.bookingDate} />
             </TableCell>
             <TableCell className="min-w-48">
               <div className="flex flex-col items-start gap-1.5">
-                <DescriptionLink item={item} position={position} />
-                {item.hasPossibleDuplicate && <PossibleDuplicateBadge />}
+                <span className="flex items-center gap-1.5">
+                  <DescriptionLink item={item} position={position} />
+                  {item.hasComment && <CommentMark />}
+                </span>
+                <Marks item={item} />
               </div>
             </TableCell>
             <TableCell className="text-muted-foreground">{item.accountName}</TableCell>
@@ -146,11 +189,22 @@ function TransactionCards({
     <ul aria-label="Transakcje" className="divide-y md:hidden">
       {items.map((item) => (
         <li key={item.id} className="relative flex flex-col gap-3 px-4 py-4 hover:bg-muted/50">
-          <div className="flex items-baseline justify-between gap-4">
-            <DateText value={item.bookingDate} className="text-sm text-muted-foreground" />
+          <div className="flex items-center justify-between gap-4">
+            {/* Above the link that covers the card, so a touch here chooses the row. */}
+            <span className="flex items-center">
+              <SelectTransaction
+                id={item.id}
+                name={selectionName(item)}
+                className="relative z-10 -my-3 -ml-3 flex size-11 shrink-0 items-center justify-center"
+              />
+              <DateText value={item.bookingDate} className="text-sm text-muted-foreground" />
+            </span>
             <Amount amountMinor={item.amountMinor} currency={item.currency} />
           </div>
-          <DescriptionLink item={item} position={position} stretched />
+          <span className="flex items-center gap-1.5">
+            <DescriptionLink item={item} position={position} stretched />
+            {item.hasComment && <CommentMark />}
+          </span>
           <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-sm">
             <dt className="text-muted-foreground">Konto</dt>
             <dd className="fbo-label">{item.accountName}</dd>
@@ -161,7 +215,7 @@ function TransactionCards({
               <StateBadge state={item.state} />
             </dd>
           </dl>
-          {item.hasPossibleDuplicate && <PossibleDuplicateBadge />}
+          <Marks item={item} />
         </li>
       ))}
     </ul>
@@ -205,19 +259,34 @@ function PageLink({
   );
 }
 
-/** One page of the list; the page links and the details links keep `filters`. */
+/**
+ * One page of the list; the page links and the details links keep `filters`.
+ * `selection` chooses rows from the start, for the kitchen sink.
+ */
 export function TransactionList({
   items,
   total,
   page,
   pageCount,
   filters,
-}: TransactionPage & { filters: TransactionFilters }) {
+  selection,
+}: TransactionPage & { filters: TransactionFilters; selection?: TransactionSelectionState }) {
   const position: ListPosition = { filters, page };
+  const pageIds = items.map((item) => item.id);
   return (
     <Card className="gap-0 py-0">
-      <TransactionTable items={items} position={position} />
-      <TransactionCards items={items} position={position} />
+      {/* A new page or new filters start with nothing chosen. */}
+      <TransactionSelection
+        key={`${page}:${pageIds.join(",")}`}
+        pageIds={pageIds}
+        filters={filters}
+        total={total}
+        initial={selection}
+      >
+        <BulkMoveBar />
+        <TransactionTable items={items} position={position} />
+        <TransactionCards items={items} position={position} />
+      </TransactionSelection>
       <div className="flex flex-col gap-3 border-t px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
         <p className="text-sm text-muted-foreground">Liczba transakcji: {total}</p>
         {/* On a phone the counter takes its own row and the buttons half of the next each. */}
@@ -278,6 +347,13 @@ export function TransactionListSkeleton() {
     >
       <TransactionFiltersSkeleton />
       <Card className="gap-0 py-0">
+        <div className="flex flex-col gap-3 border-b px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+          <Skeleton className="h-11 w-56 md:h-10" />
+          <div className="flex flex-col gap-3 sm:flex-row">
+            <Skeleton className="h-11 sm:w-44 md:h-10" />
+            <Skeleton className="h-11 sm:w-44 md:h-10" />
+          </div>
+        </div>
         <div className="hidden flex-col divide-y md:flex">
           {Array.from({ length: 8 }, (_, index) => (
             <div key={index} className="flex items-center gap-4 px-4 py-3">
@@ -303,6 +379,34 @@ export function TransactionListSkeleton() {
         </div>
       </Card>
     </div>
+  );
+}
+
+/**
+ * What a move to another account did, above the list it went back to: how
+ * many moved, to which account, and how many were on it already.
+ */
+export function MovedNotice({
+  moved,
+  alreadyThere,
+  accountName,
+}: {
+  moved: number;
+  alreadyThere: number;
+  /** Null for an account that is gone since. */
+  accountName: string | null;
+}) {
+  const account = accountName === null ? "" : ` na konto „${accountName}”`;
+  const skipped =
+    alreadyThere === 0 ? "" : ` Pominięto ${transactionCountName(alreadyThere)} już na tym koncie.`;
+  return (
+    <p
+      role="status"
+      className="fbo-label flex items-start gap-2 rounded-lg bg-success px-4 py-3 text-sm font-medium text-success-foreground"
+    >
+      <CircleCheck aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+      {`Przeniesiono ${transactionCountName(moved)}${account}.${skipped}`}
+    </p>
   );
 }
 

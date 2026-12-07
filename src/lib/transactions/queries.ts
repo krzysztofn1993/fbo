@@ -12,7 +12,9 @@
 // whether it can take a part (`isSelectableCategory`), and the version of the
 // transaction that the writes of `classification-write.ts` compare; and the
 // labels that carry the business tax class, which the form suggests the class
-// for. Imports only packages and relative `.ts` paths.
+// for. The person of a transaction is the one set on it by hand, else the
+// person of its account (`effectivePerson`), as its reporting scope is
+// (`effectiveScope`). Imports only packages and relative `.ts` paths.
 
 import {
   and,
@@ -31,15 +33,17 @@ import {
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { alias, QueryBuilder } from "drizzle-orm/pg-core";
 
+import { effectivePerson } from "../catalog/person-sql.ts";
 import {
   accounts,
   categories,
   legacyTransactionSources,
+  persons,
   possibleDuplicates,
   transactionParts,
   transactions,
 } from "../db/schema.ts";
-import type { CategoryId, TransactionId } from "../ids.ts";
+import type { CategoryId, PersonId, TransactionId } from "../ids.ts";
 import { inView } from "../reporting/view-sql.ts";
 import { isSelectableCategory, taxLabelKey } from "./classification-approval.ts";
 import type { ClassificationState } from "./classification-state.ts";
@@ -49,6 +53,8 @@ import {
 } from "./classification-state-sql.ts";
 import { categoryHasChildren, transactionVersion } from "./approval-sql.ts";
 import type { ReportingClass, TransactionFilters } from "./filters.ts";
+import type { MoveGroup } from "./move-impact.ts";
+import type { MoveSelection } from "./move-selection.ts";
 import { hasPossibleDuplicate } from "./possible-duplicate-sql.ts";
 
 type Account = typeof accounts.$inferSelect;
@@ -64,9 +70,11 @@ export type PartCategory = { categoryName: string; parentCategoryName: string | 
 
 export type TransactionListItem = Pick<
   Transaction,
-  "id" | "bookingDate" | "description" | "amountMinor"
+  "id" | "bookingDate" | "description" | "amountMinor" | "reportingScopeOverride"
 > & {
   accountName: string;
+  /** Whether the transaction has a comment; the list shows only that it has one. */
+  hasComment: boolean;
   /** The currency of the account, which is the currency of the transaction. */
   currency: string;
   state: ClassificationState;
@@ -128,9 +136,14 @@ export type SourceTrace = Pick<
   | "bankSyncStartedAt"
 >;
 
-export type TransactionDetails = Omit<TransactionListItem, "parts"> &
-  Pick<Transaction, "operationDate" | "reportingScopeOverride"> & {
+export type TransactionDetails = Omit<TransactionListItem, "parts" | "hasComment"> &
+  Pick<Transaction, "accountId" | "operationDate" | "personOverrideId" | "comment" | "origin"> & {
     accountReportingScope: Account["reportingScope"];
+    /** The person of the transaction: `personOverrideId` when set, else the person of its account. */
+    personId: PersonId;
+    personName: string;
+    /** The name of the person of the account, which the transaction takes without its own. */
+    accountPersonName: string;
     /** Null for a transaction without a trace of the old version. */
     sourceKind: LegacySourceKind | null;
     /** Null exactly when `sourceKind` is null. */
@@ -148,6 +161,7 @@ export type TransactionDetails = Omit<TransactionListItem, "parts"> &
   };
 
 const parentCategories = alias(categories, "parent_categories");
+const accountPersons = alias(persons, "account_persons");
 
 /** The columns of a part that the list and the details both show. */
 const partColumns = {
@@ -247,19 +261,36 @@ function hasPartOfClass(reportingClass: ReportingClass): SQL {
 }
 
 /**
+ * A part of a positive amount in a category of the kind `expense`, whatever
+ * the direction of the transaction: an inflow booked as expense, such as a
+ * refund before the refunds had their own category.
+ */
+const hasIncomeInExpense: SQL = exists(
+  new QueryBuilder()
+    .select({ one: sql`1` })
+    .from(transactionParts)
+    .innerJoin(categories, eq(categories.id, transactionParts.categoryId))
+    .where(
+      and(ownPart, sql`${transactionParts.amountMinor} > 0`, eq(categories.kind, "expense")),
+    ),
+);
+
+/**
  * The conditions of the filters, all of which must hold. The query must join
  * `accounts` and `classificationStates`.
  */
 function filterConditions(filters: TransactionFilters): SQL | undefined {
   const conditions: SQL[] = [];
   if (filters.q !== undefined) {
-    // Both sides without diacritics; ILIKE ignores case. A missing description never matches.
-    // `\`, `%` and `_` are made literal after unaccent(), which turns their fullwidth
+    // The description or the comment; both sides without diacritics, and ILIKE
+    // ignores case. A missing description or comment never matches. `\`, `%`
+    // and `_` are made literal after unaccent(), which turns their fullwidth
     // forms (such as "％") into the ASCII pattern characters.
+    const pattern = sql`('%' || replace(replace(replace(unaccent(${filters.q}::text),
+          '\\', '\\\\'), '%', '\\%'), '_', '\\_') || '%')`;
     conditions.push(
-      sql`unaccent(${transactions.description})
-        ILIKE ('%' || replace(replace(replace(unaccent(${filters.q}::text),
-          '\\', '\\\\'), '%', '\\%'), '_', '\\_') || '%') ESCAPE '\\'`,
+      sql`(unaccent(${transactions.description}) ILIKE ${pattern} ESCAPE '\\'
+        OR unaccent(${transactions.comment}) ILIKE ${pattern} ESCAPE '\\')`,
     );
   }
   if (filters.from !== undefined) {
@@ -270,6 +301,9 @@ function filterConditions(filters: TransactionFilters): SQL | undefined {
   }
   if (filters.account !== undefined) {
     conditions.push(eq(transactions.accountId, filters.account));
+  }
+  if (filters.person !== undefined) {
+    conditions.push(sql`${effectivePerson} = ${filters.person}`);
   }
   if (filters.category !== undefined) {
     conditions.push(hasPartInCategory(filters.category));
@@ -291,10 +325,28 @@ function filterConditions(filters: TransactionFilters): SQL | undefined {
   if (filters.duplicates === true) {
     conditions.push(hasPossibleDuplicate);
   }
+  if (filters.attention === "income-in-expense") {
+    conditions.push(hasIncomeInExpense);
+  }
   if (filters.state !== undefined) {
     conditions.push(sql`${classificationStateColumn} = ${filters.state}`);
   }
   return and(...conditions);
+}
+
+/**
+ * The IDs of the transactions that match the filters, as a subquery with the
+ * joins `filterConditions` needs. The count of the list, the confirmation of a
+ * move and the move itself take the set of a filter from here, so all three
+ * see the same transactions.
+ */
+export function filteredTransactionIds(filters: TransactionFilters) {
+  return new QueryBuilder()
+    .select({ id: transactions.id })
+    .from(transactions)
+    .innerJoin(accounts, eq(accounts.id, transactions.accountId))
+    .innerJoin(classificationStates, eq(classificationStates.transactionId, transactions.id))
+    .where(filterConditions(filters));
 }
 
 /**
@@ -310,10 +362,7 @@ export async function listTransactions(
   const where = filterConditions(filters);
   const [{ total }] = await db
     .select({ total: count() })
-    .from(transactions)
-    .innerJoin(accounts, eq(accounts.id, transactions.accountId))
-    .innerJoin(classificationStates, eq(classificationStates.transactionId, transactions.id))
-    .where(where);
+    .from(filteredTransactionIds(filters).as("filtered"));
   const pageCount = Math.max(1, Math.ceil(total / TRANSACTIONS_PAGE_SIZE));
   const shown = clamp(Number.isInteger(page) ? page : 1, 1, pageCount);
 
@@ -325,6 +374,8 @@ export async function listTransactions(
       accountName: accounts.name,
       currency: accounts.currency,
       amountMinor: transactions.amountMinor,
+      reportingScopeOverride: transactions.reportingScopeOverride,
+      hasComment: sql<boolean>`(${transactions.comment} is not null)`,
       state: classificationStateColumn,
     })
     .from(transactions)
@@ -371,6 +422,54 @@ export async function listTransactions(
   return { items, total, page: shown, pageCount };
 }
 
+/**
+ * The transactions of a move's selection, grouped by what decides what the
+ * move changes (`moveImpact`): the account with its currency, scope and
+ * person, a scope and a person set by hand, and the approval. Chosen IDs that
+ * no transaction has are left out; the set of filters is the set of the list
+ * (`filteredTransactionIds`).
+ */
+export async function listMoveGroups(
+  db: NodePgDatabase,
+  selection: MoveSelection,
+): Promise<MoveGroup[]> {
+  if ("ids" in selection && selection.ids.length === 0) {
+    return [];
+  }
+  const ownScope = sql<boolean>`(${transactions.reportingScopeOverride} is not null)`;
+  const ownPerson = sql<boolean>`(${transactions.personOverrideId} is not null)`;
+  const approved = sql<boolean>`(${classificationStateColumn} = 'approved')`;
+  return db
+    .select({
+      accountId: transactions.accountId,
+      currency: accounts.currency,
+      accountScope: accounts.reportingScope,
+      accountPersonId: accounts.personId,
+      ownScope,
+      ownPerson,
+      approved,
+      count: count(),
+    })
+    .from(transactions)
+    .innerJoin(accounts, eq(accounts.id, transactions.accountId))
+    .innerJoin(classificationStates, eq(classificationStates.transactionId, transactions.id))
+    .where(
+      "ids" in selection
+        ? inArray(transactions.id, [...selection.ids])
+        : inArray(transactions.id, filteredTransactionIds(selection.filters)),
+    )
+    .groupBy(
+      transactions.accountId,
+      accounts.currency,
+      accounts.reportingScope,
+      accounts.personId,
+      ownScope,
+      ownPerson,
+      approved,
+    )
+    .orderBy(asc(transactions.accountId), ownScope, ownPerson, approved);
+}
+
 /** The details of one transaction, or null when there is none with this ID. */
 export async function getTransaction(
   db: NodePgDatabase,
@@ -384,9 +483,16 @@ export async function getTransaction(
       description: transactions.description,
       amountMinor: transactions.amountMinor,
       reportingScopeOverride: transactions.reportingScopeOverride,
+      personOverrideId: transactions.personOverrideId,
+      comment: transactions.comment,
+      origin: transactions.origin,
+      accountId: transactions.accountId,
       accountName: accounts.name,
       currency: accounts.currency,
       accountReportingScope: accounts.reportingScope,
+      personId: persons.id,
+      personName: persons.name,
+      accountPersonName: accountPersons.name,
       sourceKind: legacyTransactionSources.sourceKind,
       sourceFileName: legacyTransactionSources.sourceFileName,
       sourceSheet: legacyTransactionSources.sourceSheet,
@@ -404,6 +510,8 @@ export async function getTransaction(
     })
     .from(transactions)
     .innerJoin(accounts, eq(accounts.id, transactions.accountId))
+    .innerJoin(accountPersons, eq(accountPersons.id, accounts.personId))
+    .innerJoin(persons, eq(persons.id, effectivePerson))
     .innerJoin(classificationStates, eq(classificationStates.transactionId, transactions.id))
     .leftJoin(legacyTransactionSources, eq(legacyTransactionSources.transactionId, transactions.id))
     .where(eq(transactions.id, id));

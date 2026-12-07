@@ -1,14 +1,22 @@
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
+import { and, eq, isNotNull } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/node-postgres";
+import pg from "pg";
 
+import { accounts, categories, transactionParts, transactions } from "../src/lib/db/schema.ts";
+import type { TransactionId } from "../src/lib/ids.ts";
 import { password, username } from "./fixtures/test-account";
+import { e2eDatabaseUrl } from "./global-setup";
 
 // The visual gate of the UI contract: the kitchen sink (every component and
 // state of the views on the theme, made-up data), the transaction list (also
 // filtered), the history (also of one transaction and of one batch), the month overview, the
-// accounts and the category tree with the E2E data, on a desktop and on a phone, plus hover and keyboard focus (on the
+// accounts (also the forms of a new and of an edited account, and the preview of a merge), the 404 of a transaction, an account, a category and a person, the people and the category tree (also the forms of a new and of an edited category, the labels of one with the preview of a rename, and the previews of a move and of a merge of a category) with the E2E data, on a desktop and on a phone, plus hover and keyboard focus (on the
 // category tree with a folded group), and at the narrowest tablet width (next
-// to the sidebar) the month overview and the parts table of the details. The
+// to the sidebar) the month overview and the parts table of the details; also
+// the form of a new transaction and the details of one added by hand, which
+// the test writes in a month no other spec opens and deletes after. The
 // full-page captures longer than the screen (desktop and tablet) also show the
 // sidebar background down to the bottom of the page.
 // Update a baseline (`npx playwright test e2e/visual.spec.ts
@@ -49,12 +57,60 @@ async function settled(page: Page, heading: string, currentSection?: string): Pr
   await page.evaluate(() => document.fonts.ready);
 }
 
+/**
+ * Writes a cash expense added by hand with one approved part to the fixture
+ * account "Dom", in a month no other spec opens, and gives its ID.
+ */
+async function insertManualTransaction(pool: pg.Pool): Promise<TransactionId> {
+  const db = drizzle({ client: pool });
+  const [account] = await db
+    .select({ id: accounts.id })
+    .from(accounts)
+    .where(eq(accounts.name, "Dom"));
+  const [category] = await db
+    .select({ id: categories.id })
+    .from(categories)
+    .where(and(eq(categories.name, "Podkategoria 1"), isNotNull(categories.parentId)));
+  const [row] = await db
+    .insert(transactions)
+    .values({
+      accountId: account.id,
+      bookingDate: "2025-07-14",
+      amountMinor: -4550n,
+      description: "Wydatek gotówką dodany ręcznie",
+      origin: "manual",
+    })
+    .returning({ id: transactions.id });
+  await db.insert(transactionParts).values({
+    transactionId: row.id,
+    categoryId: category.id,
+    amountMinor: -4550n,
+    approved: true,
+  });
+  return row.id;
+}
+
 /** Opens the details of a transaction on the first page of the list. */
 async function openDetails(page: Page, description: string): Promise<void> {
   await page.goto("/transactions");
   await page.getByRole("link", { name: description, exact: true }).click();
   await settled(page, "Transakcja", "Transakcje");
   await expect(page.getByRole("region", { name: "Możliwy duplikat" })).toBeVisible();
+}
+
+/** Chooses `option` in the category field `label`, found by typing `fragment` into its search. */
+async function chooseCategory(
+  page: Page,
+  label: string,
+  fragment: string,
+  option: string,
+): Promise<void> {
+  await page.getByRole("combobox", { name: label }).filter({ visible: true }).click();
+  await page.getByRole("combobox", { name: "Szukaj kategorii" }).fill(fragment);
+  await page.getByRole("option", { name: option, exact: true }).click();
+  await expect(page.getByRole("combobox", { name: label }).filter({ visible: true })).toContainText(
+    option,
+  );
 }
 
 for (const [name, viewport] of [
@@ -70,7 +126,12 @@ for (const [name, viewport] of [
       await signIn(page);
       await page.goto("/kitchen-sink");
       await settled(page, "Stany komponentów");
-      await expect(page).toHaveScreenshot(`kitchen-sink-${name}.png`, { fullPage: true });
+      // The longest page of the gate: a CI runner needs more than the default
+      // 5 s to take it whole.
+      await expect(page).toHaveScreenshot(`kitchen-sink-${name}.png`, {
+        fullPage: true,
+        timeout: 20_000,
+      });
     });
 
     test("the transaction list", async ({ page }) => {
@@ -79,6 +140,32 @@ for (const [name, viewport] of [
       await settled(page, "Transakcje", "Transakcje");
       await expect(page.getByText("Strona 2 z 2")).toBeVisible();
       await expect(page).toHaveScreenshot(`transactions-${name}.png`, { fullPage: true });
+    });
+
+    // Two rows of the page chosen, which the bar above the list counts.
+    test("the transaction list with a selection", async ({ page }) => {
+      await signIn(page);
+      await page.goto("/transactions?page=2");
+      await settled(page, "Transakcje", "Transakcje");
+      const rows = page.getByRole("checkbox", { name: /^Zaznacz: / }).filter({ visible: true });
+      await rows.nth(0).check();
+      await rows.nth(1).check();
+      await expect(page.getByText("Zaznaczone: 2")).toBeVisible();
+      await expect(page).toHaveScreenshot(`transactions-selection-${name}.png`, {
+        fullPage: true,
+      });
+    });
+
+    // Every transaction of a filter, an account chosen and what the move changes.
+    test("the confirmation of a move to another account", async ({ page }) => {
+      await signIn(page);
+      await page.goto(`/transactions/move?q=${encodeURIComponent("Ten sam dzień")}&all=1`);
+      await settled(page, "Przeniesienie na inne konto", "Transakcje");
+      await page
+        .getByLabel("Konto docelowe")
+        .selectOption({ label: "Cyfrowe konto — Wyłączone, osoba A" });
+      await expect(page.getByText("Do przeniesienia", { exact: true })).toBeVisible();
+      await expect(page).toHaveScreenshot(`transaction-move-${name}.png`, { fullPage: true });
     });
 
     // A chosen state and a filter behind "more filters", which therefore starts open.
@@ -138,6 +225,40 @@ for (const [name, viewport] of [
       await expect(page).toHaveScreenshot(`transaction-not-found-${name}.png`, { fullPage: true });
     });
 
+    // The 404 of each other record, named for it and leading back to its list.
+    for (const record of [
+      {
+        title: "an account",
+        file: "account",
+        path: "/accounts/abc/edit",
+        heading: "Nie znaleziono konta",
+        section: "Konta",
+      },
+      {
+        title: "a category",
+        file: "category",
+        path: "/categories/abc/edit",
+        heading: "Nie znaleziono kategorii",
+        section: "Kategorie",
+      },
+      {
+        title: "a person",
+        file: "person",
+        path: "/people/abc/edit",
+        heading: "Nie znaleziono osoby",
+        section: "Osoby",
+      },
+    ]) {
+      test(`the 404 of ${record.title} that does not exist`, async ({ page }) => {
+        await signIn(page);
+        await page.goto(record.path);
+        await settled(page, record.heading, record.section);
+        await expect(page).toHaveScreenshot(`${record.file}-not-found-${name}.png`, {
+          fullPage: true,
+        });
+      });
+    }
+
     // A fixed period: the entries recorded by other tests have the time of the run.
     test("the history", async ({ page }) => {
       await signIn(page);
@@ -194,12 +315,179 @@ for (const [name, viewport] of [
       await expect(page).toHaveScreenshot(`accounts-${name}.png`, { fullPage: true });
     });
 
+    test("the form of a new account", async ({ page }) => {
+      await signIn(page);
+      await page.goto("/accounts/new");
+      await settled(page, "Nowe konto", "Konta");
+      // Streamed content waits hidden until it is put in place.
+      await expect(
+        page.getByLabel("Waluta", { exact: true }).filter({ visible: true }),
+      ).toHaveValue("PLN");
+      await expect(page).toHaveScreenshot(`account-new-${name}.png`, { fullPage: true });
+    });
+
+    test("the form of an account with transactions", async ({ page }) => {
+      await signIn(page);
+      await page.goto("/accounts");
+      await page.getByRole("link", { name: "Edytuj: Dom" }).click();
+      await settled(page, "Konto", "Konta");
+      await expect(
+        page.getByLabel("Waluta", { exact: true }).filter({ visible: true }),
+      ).toBeDisabled();
+      await expect(page).toHaveScreenshot(`account-edit-${name}.png`, { fullPage: true });
+    });
+
+    test("the preview of a merge of accounts", async ({ page }) => {
+      await signIn(page);
+      await page.goto("/accounts");
+      await page.getByRole("link", { name: "Edytuj: Dom" }).click();
+      await settled(page, "Konto", "Konta");
+      await page.getByRole("link", { name: "Scal z…" }).filter({ visible: true }).click();
+      await settled(page, "Scalanie kont", "Konta");
+      const choice = page.getByRole("form", { name: "Wybór konta docelowego" });
+      await choice
+        .getByLabel("Konto docelowe")
+        .selectOption({ label: "bank 1 — Prywatne, osoba A" });
+      await choice.getByRole("button", { name: "Pokaż skutki" }).click();
+      await expect(page).toHaveURL(/\/merge\?target=/);
+      // Nothing is merged: the screenshot is of the preview only.
+      await expect(
+        page.getByRole("button", { name: "Scal konta" }).filter({ visible: true }),
+      ).toBeVisible();
+      await expect(page).toHaveScreenshot(`account-merge-${name}.png`, { fullPage: true });
+    });
+
+    test("the people", async ({ page }) => {
+      await signIn(page);
+      await page.goto("/people");
+      await settled(page, "Osoby", "Osoby");
+      await expect(
+        page.getByText("Wspólne", { exact: true }).filter({ visible: true }),
+      ).toBeVisible();
+      await expect(page).toHaveScreenshot(`people-${name}.png`, { fullPage: true });
+    });
+
+    test("the form of a new transaction", async ({ page }) => {
+      await signIn(page);
+      await page.goto("/transactions/new");
+      await settled(page, "Nowa transakcja", "Transakcje");
+      // The form starts with today; the screenshot with a fixed date.
+      const date = page.getByLabel("Data księgowania", { exact: true }).filter({ visible: true });
+      await date.fill("2026-03-14");
+      await date.blur();
+      await expect(page).toHaveScreenshot(`transaction-new-${name}.png`, { fullPage: true });
+    });
+
+    test("the details of a transaction added by hand", async ({ page }) => {
+      const pool = new pg.Pool({ connectionString: e2eDatabaseUrl(), max: 1 });
+      try {
+        const id = await insertManualTransaction(pool);
+        await signIn(page);
+        await page.goto(`/transactions/${id}`);
+        await settled(page, "Transakcja", "Transakcje");
+        await expect(
+          page.getByRole("form", { name: "Usuwanie transakcji" }).filter({ visible: true }),
+        ).toBeVisible();
+        await expect(page).toHaveScreenshot(`transaction-manual-${name}.png`, { fullPage: true });
+      } finally {
+        await drizzle({ client: pool })
+          .delete(transactions)
+          .where(eq(transactions.description, "Wydatek gotówką dodany ręcznie"));
+        await pool.end();
+      }
+    });
+
     test("the category tree", async ({ page }) => {
       await signIn(page);
       await page.goto("/categories");
       await settled(page, "Kategorie", "Kategorie");
       await expect(page.getByRole("list", { name: "Drzewo kategorii" })).toBeVisible();
       await expect(page).toHaveScreenshot(`categories-${name}.png`, { fullPage: true });
+    });
+
+    test("the form of a new subcategory", async ({ page }) => {
+      await signIn(page);
+      await page.goto("/categories");
+      await settled(page, "Kategorie", "Kategorie");
+      await page.getByRole("button", { name: "Działania: Kategoria C", exact: true }).click();
+      await page.getByRole("link", { name: "Dodaj podkategorię" }).click();
+      await settled(page, "Nowa kategoria", "Kategorie");
+      await expect(
+        page.getByLabel("Rodzaj", { exact: true }).filter({ visible: true }),
+      ).toHaveValue("income");
+      await expect(page).toHaveScreenshot(`category-new-${name}.png`, { fullPage: true });
+    });
+
+    test("the form of a labeled category with transactions", async ({ page }) => {
+      await signIn(page);
+      await page.goto("/categories");
+      await settled(page, "Kategorie", "Kategorie");
+      await page.getByRole("button", { name: "Działania: Kategoria A", exact: true }).click();
+      await page.getByRole("link", { name: "Edytuj" }).click();
+      await settled(page, "Kategoria", "Kategorie");
+      await expect(
+        page.getByRole("button", { name: "Usuń", exact: true }).filter({ visible: true }),
+      ).toBeDisabled();
+      await expect(page).toHaveScreenshot(`category-edit-${name}.png`, { fullPage: true });
+    });
+
+    test("the labels of a category with the preview of a rename", async ({ page }) => {
+      await signIn(page);
+      await page.goto("/categories");
+      await settled(page, "Kategorie", "Kategorie");
+      await page.getByRole("button", { name: "Działania: Kategoria A", exact: true }).click();
+      await page.getByRole("link", { name: "Etykiety" }).click();
+      await settled(page, "Etykiety", "Kategorie");
+      await page.getByRole("link", { name: "Zmień nazwę: etykieta 1" }).click();
+      const to = page.getByLabel("Nowa nazwa", { exact: true }).filter({ visible: true });
+      await to.fill("Etykieta 2");
+      await page.getByRole("button", { name: "Pokaż skutki" }).filter({ visible: true }).click();
+      // Nothing is renamed: the screenshot is of the preview only.
+      await expect(
+        page.getByText("„etykieta 1” → „Etykieta 2”: 1 część").filter({ visible: true }),
+      ).toBeVisible();
+      await expect(page).toHaveScreenshot(`category-labels-${name}.png`, { fullPage: true });
+    });
+
+    test("the preview of a move of a category", async ({ page }) => {
+      await signIn(page);
+      await page.goto("/categories");
+      await settled(page, "Kategorie", "Kategorie");
+      await page.getByRole("button", { name: "Działania: Podkategoria 3", exact: true }).click();
+      await page.getByRole("link", { name: "Przenieś…" }).click();
+      await settled(page, "Przenoszenie kategorii", "Kategorie");
+      await chooseCategory(page, "Nowe miejsce", "kategoria b", "Kategoria B");
+      await page.getByRole("button", { name: "Pokaż skutki" }).filter({ visible: true }).click();
+      await expect(page).toHaveURL(/\/move\?parent=/);
+      // Nothing is moved: the screenshot is of the preview only.
+      await expect(
+        page.getByRole("button", { name: "Przenieś kategorię" }).filter({ visible: true }),
+      ).toBeVisible();
+      await page.mouse.move(0, 0);
+      await expect(page).toHaveScreenshot(`category-move-${name}.png`, { fullPage: true });
+    });
+
+    test("the preview of a merge of categories", async ({ page }) => {
+      await signIn(page);
+      await page.goto("/categories");
+      await settled(page, "Kategorie", "Kategorie");
+      await page.getByRole("button", { name: "Działania: Podkategoria 3", exact: true }).click();
+      await page.getByRole("link", { name: "Scal z…" }).click();
+      await settled(page, "Scalanie kategorii", "Kategorie");
+      await chooseCategory(
+        page,
+        "Kategoria docelowa",
+        "podkategoria 1",
+        "Kategoria B / Podkategoria 1",
+      );
+      await page.getByRole("button", { name: "Pokaż skutki" }).filter({ visible: true }).click();
+      await expect(page).toHaveURL(/\/merge\?target=/);
+      // Nothing is merged: the screenshot is of the preview only.
+      await expect(
+        page.getByRole("button", { name: "Scal kategorie" }).filter({ visible: true }),
+      ).toBeVisible();
+      await page.mouse.move(0, 0);
+      await expect(page).toHaveScreenshot(`category-merge-${name}.png`, { fullPage: true });
     });
   });
 }
@@ -320,7 +608,7 @@ test("hover, keyboard focus and a folded group are visible on the category tree"
   const root = (name: string) =>
     tree.getByRole("listitem").filter({ has: page.getByRole("heading", { level: 2, name }) });
 
-  await root("Kategoria C").getByRole("button").hover();
+  await root("Kategoria C").getByRole("button", { name: "Zwiń podkategorie: Kategoria C" }).hover();
   await expect(root("Kategoria C")).toHaveScreenshot("categories-hover.png", STATE);
 
   // Folded from the keyboard, so that the button keeps a :focus-visible ring.

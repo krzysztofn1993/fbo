@@ -9,7 +9,16 @@ import type { Metadata } from "next";
 import type { ReactNode } from "react";
 
 import { LoginFormPreview } from "@/app/login/login-form";
+import { EditAccountFormsPreview, NewAccountFormPreview } from "@/components/accounts/account-form";
+import { AccountFormSkeleton } from "@/components/accounts/account-form-skeleton";
 import { AccountList, AccountListSkeleton } from "@/components/accounts/account-list";
+import {
+  AccountMergeFormPreview,
+  AccountMergeSkeleton,
+  NoMergeTargets,
+} from "@/components/accounts/account-merge";
+import { NoPeople, PeopleList, PeopleListSkeleton } from "@/components/people/people-list";
+import { AddPersonFormPreview, EditPersonFormsPreview } from "@/components/people/person-forms";
 import { Amount } from "@/components/amount";
 import { PageHeader } from "@/components/app-shell/page-header";
 import {
@@ -17,6 +26,23 @@ import {
   CategoryTreeSkeleton,
   NoCategories,
 } from "@/components/categories/category-tree";
+import {
+  CategoryFormSkeleton,
+  EditCategoryFormsPreview,
+  NewCategoryFormPreview,
+} from "@/components/categories/category-form";
+import {
+  CategoryLabelsPreview,
+  CategoryLabelsSkeleton,
+  CategoryWithoutLabels,
+} from "@/components/categories/category-labels";
+import {
+  CategoryMergeFormPreview,
+  CategoryNotMergeable,
+  CategoryPlaceSkeleton,
+} from "@/components/categories/category-merge";
+import { CategoryMoveFormPreview, CategoryNotMovable } from "@/components/categories/category-move";
+import { CategoryOrderButtonsPreview } from "@/components/categories/category-row-actions";
 import { DatabaseNotConfigured } from "@/components/database-not-configured";
 import {
   HistoryFilterCards,
@@ -40,13 +66,27 @@ import { NoAccounts } from "@/components/no-accounts";
 import { PageError } from "@/components/page-error";
 import { PossibleDuplicateBadge, StateBadge } from "@/components/transactions/badges";
 import { ClassificationFormPreview } from "@/components/transactions/classification-form";
+import {
+  DeleteTransactionCardPreview,
+  NewTransactionFormPreview,
+  NoAccountsForTransaction,
+} from "@/components/transactions/manual-transaction-form";
+import { TransactionSettingsFormPreview } from "@/components/transactions/transaction-settings-form";
 import { SplitEditorPreview } from "@/components/transactions/split-editor";
 import {
   TransactionDetailsSkeleton,
   TransactionDetailsView,
 } from "@/components/transactions/transaction-details";
+import { LabelInputPreview } from "@/components/transactions/label-input";
 import { TransactionFiltersView } from "@/components/transactions/transaction-filters";
 import {
+  MixedCurrencies,
+  MoveConfirmationSkeleton,
+  MoveTransactionsFormPreview,
+  NothingToMove,
+} from "@/components/transactions/move-confirmation";
+import {
+  MovedNotice,
   NoMatchingTransactions,
   NoTransactions,
   TransactionList,
@@ -54,10 +94,39 @@ import {
 } from "@/components/transactions/transaction-list";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import type { AccountListItem, RootCategoryNode } from "@/lib/catalog/queries";
+import { accountErrorState } from "@/lib/catalog/account-action-state";
+import {
+  CATEGORY_NOT_FOUND_MESSAGE,
+  CATEGORY_PARENT_HAS_PARTS_MESSAGE,
+  categoryErrorState,
+  categoryMergeErrorState,
+  categoryMoveErrorState,
+  renameLabelErrorState,
+} from "@/lib/catalog/category-action-state";
+import { mergeErrorState } from "@/lib/catalog/merge-action-state";
+import type { AccountMergePreview, CategoryMergePreview } from "@/lib/catalog/merge-queries";
+import {
+  initialPersonActionState,
+  personCreatedState,
+  personErrorState,
+} from "@/lib/catalog/person-action-state";
+import type {
+  AccountEditImpact,
+  AccountListItem,
+  CategoryDetails,
+  CategoryEditImpact,
+  CategoryLabelGroup,
+  CategoryTreeRoot,
+  PersonListItem,
+} from "@/lib/catalog/queries";
 import type { HistoryFilters } from "@/lib/history/filters";
 import type { HistoryTransactionLookup } from "@/lib/history/queries";
-import { AccountIdSchema, CategoryIdSchema, TransactionIdSchema } from "@/lib/ids";
+import {
+  AccountIdSchema,
+  CategoryIdSchema,
+  PersonIdSchema,
+  TransactionIdSchema,
+} from "@/lib/ids";
 import { emptyMonthTotals, type MonthTotals } from "@/lib/reporting/month-totals";
 import {
   approvalErrorState,
@@ -65,10 +134,18 @@ import {
   withdrawalSavedState,
 } from "@/lib/transactions/approval-action-state";
 import type { TransactionFilters } from "@/lib/transactions/filters";
+import {
+  deleteTransactionErrorState,
+  newTransactionErrorState,
+} from "@/lib/transactions/manual-action-state";
+import { moveErrorState } from "@/lib/transactions/move-action-state";
+import type { MoveGroup } from "@/lib/transactions/move-impact";
 import type { TransactionListItem } from "@/lib/transactions/queries";
+import { settingsErrorState, settingsSavedState } from "@/lib/transactions/settings-action-state";
 import { splitProblemsState, splitSavedState } from "@/lib/transactions/split-action-state";
 
 import {
+  sampleAccountEntryHistoryItems,
   sampleAccountHistoryItem,
   sampleBatchHistoryItems,
   sampleHistoryAccount,
@@ -76,11 +153,19 @@ import {
   sampleHistoryCategory,
   sampleHistoryCategoryPaths,
   sampleHistoryItems,
+  sampleHistoryPerson,
   sampleHistoryTransaction,
+  samplePersonHistoryItems,
   sampleSubjectHistoryItems,
   sampleTransactionHistoryItems,
+  sampleLabelSpellingsHistoryItems,
+  sampleCategoryHistoryItems,
+  sampleCategoryPlaceHistoryItems,
+  sampleManualTransactionHistoryItems,
+  sampleTransactionSettingsHistoryItems,
 } from "./history-samples";
 import {
+  sampleAddedByHandTransactionDetails,
   sampleApprovalOptions,
   sampleApprovedSplitClassification,
   sampleApprovedTransactionDetails,
@@ -100,6 +185,12 @@ import {
   sampleUnwithdrawableClassification,
 } from "./transaction-details-samples";
 
+/** The date the form of a new transaction starts with: a fixed "today". */
+const SAMPLE_TODAY = "2026-03-14";
+
+/** The labeled category of `sampleApprovalOptions`. */
+const SAMPLE_LABELED_CATEGORY = sampleApprovalOptions.find((option) => option.type === "labeled")!.id;
+
 export const metadata: Metadata = { title: "Stany komponentów — FBO" };
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
@@ -114,7 +205,8 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 const id = (n: number) => TransactionIdSchema.parse(`01900000-0000-7000-8000-00000000000${n}`);
 
 // Made-up rows covering every state, a possible duplicate, a split, a missing
-// category and description, income, expense and another currency.
+// category and description, income, expense, another currency, a comment and
+// a reporting scope set by hand.
 const sampleItems: TransactionListItem[] = [
   {
     id: id(1),
@@ -126,6 +218,8 @@ const sampleItems: TransactionListItem[] = [
     state: "approved",
     parts: [{ categoryName: "Podkategoria 3", parentCategoryName: "Kategoria C" }],
     hasPossibleDuplicate: false,
+    reportingScopeOverride: null,
+    hasComment: true,
   },
   {
     id: id(2),
@@ -140,6 +234,8 @@ const sampleItems: TransactionListItem[] = [
       { categoryName: "Kategoria A", parentCategoryName: null },
     ],
     hasPossibleDuplicate: true,
+    reportingScopeOverride: "business",
+    hasComment: false,
   },
   {
     id: id(3),
@@ -151,6 +247,8 @@ const sampleItems: TransactionListItem[] = [
     state: "unclassified",
     parts: [],
     hasPossibleDuplicate: false,
+    reportingScopeOverride: null,
+    hasComment: false,
   },
   {
     id: id(4),
@@ -162,6 +260,8 @@ const sampleItems: TransactionListItem[] = [
     state: "approved",
     parts: [{ categoryName: "Kategoria A", parentCategoryName: null }],
     hasPossibleDuplicate: false,
+    reportingScopeOverride: null,
+    hasComment: false,
   },
 ];
 
@@ -191,14 +291,40 @@ const accountId = (n: number) => AccountIdSchema.parse(`01900000-0000-7000-8000-
 
 // Made-up accounts covering every reporting scope, several types, another
 // currency and a name long enough to wrap.
+const personId = (n: number) => PersonIdSchema.parse(`01900000-0000-7000-8000-00000000020${n}`);
+
+// Made-up people: the starter one, two with accounts (one of them also set by
+// hand on transactions), one without, and a name long enough to wrap.
+const samplePeople: PersonListItem[] = [
+  { id: personId(1), name: "osoba A", accountCount: 2, overrideCount: 0 },
+  { id: personId(2), name: "osoba B", accountCount: 1, overrideCount: 3 },
+  {
+    id: personId(3),
+    name: "Osoba C z bardzo długą nazwą, która na telefonie musi się zawinąć w karcie",
+    accountCount: 0,
+    overrideCount: 0,
+  },
+  { id: personId(4), name: "Wspólne", accountCount: 5, overrideCount: 0 },
+];
+
 const sampleAccounts: AccountListItem[] = [
-  { id: accountId(1), name: "bank 1", type: "bank", currency: "PLN", reportingScope: "personal" },
+  {
+    id: accountId(1),
+    name: "bank 1",
+    type: "bank",
+    currency: "PLN",
+    reportingScope: "personal",
+    personId: personId(1),
+    personName: "osoba A",
+  },
   {
     id: accountId(2),
     name: "Ćwiczebne konto firmowe osoby A z bardzo długą nazwą, która musi się zawinąć",
     type: "investment",
     currency: "EUR",
     reportingScope: "business",
+    personId: personId(1),
+    personName: "osoba A",
   },
   {
     id: accountId(3),
@@ -206,21 +332,147 @@ const sampleAccounts: AccountListItem[] = [
     type: "liability",
     currency: "PLN",
     reportingScope: "excluded",
+    personId: personId(2),
+    personName: "osoba B",
   },
-  { id: accountId(4), name: "Dom", type: "cash", currency: "PLN", reportingScope: "personal" },
+  {
+    id: accountId(4),
+    name: "Dom",
+    type: "cash",
+    currency: "PLN",
+    reportingScope: "personal",
+    personId: personId(4),
+    personName: "Wspólne",
+  },
 ];
+
+// Made-up groups of a move: transactions of "Dom" (approved, to review, one
+// with its own scope and person) and of "bank 1", all in PLN; then the same
+// with transactions in EUR, which cannot be moved together.
+const sampleMoveGroups: MoveGroup[] = [
+  {
+    accountId: accountId(4),
+    currency: "PLN",
+    accountScope: "personal",
+    accountPersonId: personId(4),
+    ownScope: false,
+    ownPerson: false,
+    approved: true,
+    count: 9,
+  },
+  {
+    accountId: accountId(4),
+    currency: "PLN",
+    accountScope: "personal",
+    accountPersonId: personId(4),
+    ownScope: false,
+    ownPerson: false,
+    approved: false,
+    count: 2,
+  },
+  {
+    accountId: accountId(4),
+    currency: "PLN",
+    accountScope: "personal",
+    accountPersonId: personId(4),
+    ownScope: true,
+    ownPerson: true,
+    approved: true,
+    count: 1,
+  },
+  {
+    accountId: accountId(1),
+    currency: "PLN",
+    accountScope: "personal",
+    accountPersonId: personId(1),
+    ownScope: false,
+    ownPerson: false,
+    approved: true,
+    count: 3,
+  },
+];
+const sampleMixedMoveGroups: MoveGroup[] = [
+  ...sampleMoveGroups,
+  {
+    accountId: accountId(2),
+    currency: "EUR",
+    accountScope: "business",
+    accountPersonId: personId(1),
+    ownScope: false,
+    ownPerson: false,
+    approved: true,
+    count: 4,
+  },
+];
+const sampleMoveTargets = sampleAccounts.filter((account) => account.currency === "PLN");
+
+// Made-up merges of "Dom": the accounts it can go into (the other accounts in
+// PLN), and previews of a merge into an excluded account of another person,
+// which changes the totals, and into an account of the same scope.
+const sampleMergeSource = sampleAccounts[3];
+const sampleMergeTargets = sampleMoveTargets.filter(
+  (account) => account.id !== sampleMergeSource.id,
+);
+const mergeSide = (account: AccountListItem) => ({
+  id: account.id,
+  name: account.name,
+  currency: account.currency,
+  reportingScope: account.reportingScope,
+  personId: account.personId,
+  personName: account.personName,
+});
+const sampleMergeIntoExcluded: AccountMergePreview = {
+  ok: true,
+  source: mergeSide(sampleMergeSource),
+  target: mergeSide(sampleAccounts[2]),
+  counts: {
+    transactions: 42,
+    approved: 30,
+    scopeChanges: 38,
+    approvedScopeChanges: 27,
+    personChanges: 40,
+  },
+};
+const sampleMergeIntoSameScope: AccountMergePreview = {
+  ok: true,
+  source: mergeSide(sampleMergeSource),
+  target: mergeSide(sampleAccounts[0]),
+  counts: {
+    transactions: 12,
+    approved: 8,
+    scopeChanges: 0,
+    approvedScopeChanges: 0,
+    personChanges: 11,
+  },
+};
+
+// Made-up counts for the edit page: an account with transactions, two of them
+// with their scope set by hand, and an account nothing points at.
+const sampleUsedAccountImpact: AccountEditImpact = {
+  transactions: 12,
+  followingScope: 10,
+  followingPerson: 12,
+  references: 13,
+};
+const sampleEmptyAccountImpact: AccountEditImpact = {
+  transactions: 0,
+  followingScope: 0,
+  followingPerson: 0,
+  references: 0,
+};
 
 const categoryId = (n: number) =>
   CategoryIdSchema.parse(`01900000-0000-7000-8000-0000000001${String(n).padStart(2, "0")}`);
 
 // Made-up categories: every kind, a labeled root, a root without
-// subcategories and a long name that has to wrap.
-const sampleTree: RootCategoryNode[] = [
+// subcategories, a long name that has to wrap, and the built-in refunds.
+const sampleTree: CategoryTreeRoot[] = [
   {
     id: categoryId(1),
     name: "Kategoria A",
     kind: "expense",
     type: "standard",
+    builtinRole: null,
     children: [
       { id: categoryId(2), name: "Podkategoria 1", kind: "expense", type: "standard" },
       {
@@ -231,15 +483,169 @@ const sampleTree: RootCategoryNode[] = [
       },
     ],
   },
-  { id: categoryId(4), name: "Kategoria B", kind: "mixed", type: "labeled", children: [] },
+  {
+    id: categoryId(4),
+    name: "Kategoria B",
+    kind: "expense",
+    type: "labeled",
+    builtinRole: null,
+    children: [],
+  },
   {
     id: categoryId(5),
     name: "Kategoria C",
     kind: "income",
     type: "standard",
+    builtinRole: null,
     children: [{ id: categoryId(6), name: "Podkategoria 2", kind: "income", type: "standard" }],
   },
+  {
+    id: categoryId(7),
+    name: "Zwroty",
+    kind: "income",
+    type: "labeled",
+    builtinRole: "refunds",
+    children: [],
+  },
 ];
+
+// A made-up root with subcategories and its edit page, a subcategory and the
+// labels of a labeled category.
+const sampleRootCategory: CategoryDetails = {
+  id: categoryId(1),
+  parentId: null,
+  name: "Kategoria A",
+  kind: "expense",
+  type: "standard",
+  builtinRole: null,
+  parent: null,
+};
+const sampleSubcategory: CategoryDetails = {
+  id: categoryId(2),
+  parentId: categoryId(1),
+  name: "Podkategoria 1",
+  kind: "expense",
+  type: "standard",
+  builtinRole: null,
+  parent: { id: categoryId(1), name: "Kategoria A", kind: "expense", type: "standard" },
+};
+const sampleCategoryParent = { id: categoryId(1), name: "Kategoria A", kind: "expense" } as const;
+const sampleCategoryImpact: CategoryEditImpact = {
+  parts: 14,
+  approvedTransactions: 9,
+  mixedSplits: { income: 2, transfer: 2 },
+  unlabeledParts: 14,
+  unlabeledLabelParts: 0,
+  otherLabelParts: 0,
+  children: 0,
+  references: 15,
+};
+const sampleEmptyCategoryImpact: CategoryEditImpact = {
+  parts: 0,
+  approvedTransactions: 0,
+  mixedSplits: {},
+  unlabeledParts: 0,
+  unlabeledLabelParts: 0,
+  otherLabelParts: 0,
+  children: 0,
+  references: 0,
+};
+const sampleLabelCategory = { id: categoryId(4), name: "Kategoria B" };
+/** The labels a labeled category uses, the most used first, as its label field suggests them. */
+const sampleLabelSuggestions = ["Etykieta 1", "Paliwo", "Etykieta 2", "Subskrypcja 1", "Etykieta 3"];
+
+const sampleLabelGroups: CategoryLabelGroup[] = [
+  { key: "etykieta 1", label: "Etykieta 1", parts: 3 },
+  { key: "etykieta 2", label: "Etykieta 2", parts: 1 },
+  {
+    key: "etykieta z bardzo długą nazwą, która musi się zawinąć w wąskiej kolumnie",
+    label: "Etykieta z bardzo długą nazwą, która musi się zawinąć w wąskiej kolumnie",
+    parts: 12,
+  },
+];
+
+// Made-up moves of "Podkategoria 1": under "Kategoria C", the only root that
+// takes subcategories, and to the level of the roots.
+const sampleMoveCategory = {
+  id: categoryId(2),
+  name: "Podkategoria 1",
+  parentId: categoryId(1),
+  path: "Kategoria A / Podkategoria 1",
+};
+const sampleMoveParents = [{ id: categoryId(5), label: "Kategoria C" }];
+const sampleMoveCategoryDetails = {
+  id: categoryId(2),
+  name: "Podkategoria 1",
+  kind: "expense",
+  type: "standard",
+} as const;
+
+// Made-up merges: "Podkategoria 1" into the labeled "Kategoria B", which
+// changes nothing of the kind but gives labels, and into "Podkategoria 2",
+// an income category, which changes the totals.
+const sampleCategoryMergeSource = {
+  id: categoryId(2),
+  name: "Podkategoria 1",
+  type: "standard",
+  path: "Kategoria A / Podkategoria 1",
+} as const;
+const sampleCategoryMergeTargets = [
+  {
+    id: categoryId(3),
+    label:
+      "Kategoria A / Podkategoria z bardzo długą nazwą, która musi się zawinąć w wąskiej kolumnie",
+  },
+  { id: categoryId(4), label: "Kategoria B" },
+  { id: categoryId(6), label: "Kategoria C / Podkategoria 2" },
+];
+const sampleCategoryMergeSide = {
+  ...sampleCategoryMergeSource,
+  kind: "expense",
+} as const;
+const sampleCategoryMergeIntoLabeled: CategoryMergePreview = {
+  ok: true,
+  source: sampleCategoryMergeSide,
+  target: {
+    id: categoryId(4),
+    name: "Kategoria B",
+    kind: "expense",
+    type: "labeled",
+    path: "Kategoria B",
+  },
+  counts: {
+    parts: 14,
+    approvedTransactions: 9,
+    labelsAssigned: 12,
+    labelsUnified: 0,
+    legacyResults: 3,
+    sourceKind: "expense",
+    targetKind: "expense",
+  },
+  kindChange: null,
+  labels: [{ from: null, to: "Podkategoria 1", parts: 12 }],
+};
+const sampleCategoryMergeKindChange: CategoryMergePreview = {
+  ok: true,
+  source: sampleCategoryMergeSide,
+  target: {
+    id: categoryId(6),
+    name: "Podkategoria 2",
+    kind: "income",
+    type: "standard",
+    path: "Kategoria C / Podkategoria 2",
+  },
+  counts: {
+    parts: 14,
+    approvedTransactions: 9,
+    labelsAssigned: 0,
+    labelsUnified: 0,
+    legacyResults: 0,
+    sourceKind: "expense",
+    targetKind: "income",
+  },
+  kindChange: { before: "expense", after: "income" },
+  labels: [],
+};
 
 // Made-up filters: several set, one of them behind "more filters", and the
 // "needs review" state.
@@ -253,10 +659,11 @@ const sampleFilters: TransactionFilters = {
   state: "needs_review",
 };
 
-// Made-up filters that no transaction matches.
+// Made-up filters that no transaction matches, two behind "more filters".
 const sampleNoMatchFilters: TransactionFilters = {
   account: accountId(4),
   duplicates: true,
+  attention: "income-in-expense",
 };
 
 /** The approval form alone, in a card like the parts card it belongs to. */
@@ -288,6 +695,7 @@ function FilteredList({ filters, children }: { filters: TransactionFilters; chil
       <TransactionFiltersView
         filters={filters}
         accounts={sampleAccounts}
+        people={samplePeople}
         categories={sampleTree}
         currencies={sampleCurrencies}
       />
@@ -315,6 +723,7 @@ const sampleHistoryNoMatchFilters: HistoryFilters = {
 const sampleHistoryBatchFilters: HistoryFilters = { batchId: sampleHistoryBatch.id };
 const sampleHistoryAccountFilters: HistoryFilters = { subject: sampleHistoryAccount };
 const sampleHistoryCategoryFilters: HistoryFilters = { subject: sampleHistoryCategory };
+const sampleHistoryPersonFilters: HistoryFilters = { subject: sampleHistoryPerson };
 // An area and a source chosen in the form.
 const sampleHistoryAreaFilters: HistoryFilters = { area: "migration", source: "migration" };
 // Only filters of the cards, which no entry matches together.
@@ -442,6 +851,75 @@ export default function KitchenSinkPage() {
         </FilteredList>
       </Section>
 
+      <Section title="Lista transakcji — zaznaczone wiersze">
+        <TransactionList
+          items={sampleItems}
+          total={54}
+          page={1}
+          pageCount={2}
+          filters={{}}
+          selection={[sampleItems[0].id, sampleItems[2].id]}
+        />
+      </Section>
+
+      <Section title="Lista transakcji — wszystkie z filtra, po przeniesieniu">
+        <div className="flex flex-col gap-4">
+          <MovedNotice moved={12} alreadyThere={2} accountName="bank 1" />
+          <TransactionList
+            items={sampleItems.slice(0, 2)}
+            total={54}
+            page={1}
+            pageCount={2}
+            filters={{}}
+            selection="filter"
+          />
+        </div>
+      </Section>
+
+      <Section title="Przeniesienie na inne konto — wybrane konto">
+        <MoveTransactionsFormPreview
+          groups={sampleMoveGroups}
+          targets={sampleMoveTargets}
+          initialTarget={accountId(3)}
+        />
+      </Section>
+
+      <Section title="Przeniesienie na inne konto — liczba się zmieniła, konto nie wybrane">
+        <MoveTransactionsFormPreview
+          groups={sampleMoveGroups}
+          targets={sampleMoveTargets}
+          state={moveErrorState("count-changed")}
+        />
+      </Section>
+
+      <Section title="Przeniesienie na inne konto — wszystkie już na koncie">
+        <MoveTransactionsFormPreview
+          groups={sampleMoveGroups.slice(0, 1)}
+          targets={sampleMoveTargets}
+          initialTarget={accountId(4)}
+        />
+      </Section>
+
+      <Section title="Przeniesienie na inne konto — konto spoza listy">
+        <MoveTransactionsFormPreview
+          groups={sampleMoveGroups}
+          targets={sampleMoveTargets}
+          state={moveErrorState("account-missing")}
+        />
+      </Section>
+
+      <Section title="Przeniesienie na inne konto — różne waluty">
+        <MixedCurrencies groups={sampleMixedMoveGroups} filters={{}} />
+      </Section>
+
+      <Section title="Przeniesienie na inne konto — brak transakcji">
+        <NothingToMove backHref="/transactions" />
+      </Section>
+
+      <Section title="Przeniesienie na inne konto — ładowanie">
+        <MoveConfirmationSkeleton />
+      </Section>
+
       <Section title="Lista transakcji — filtry">
         <FilteredList filters={sampleFilters}>
           <TransactionList
@@ -528,6 +1006,13 @@ export default function KitchenSinkPage() {
               options={sampleApprovalOptions}
             />
           }
+          settings={
+            <TransactionSettingsFormPreview
+              transaction={sampleTransactionDetails}
+              accounts={sampleAccounts}
+              people={samplePeople}
+            />
+          }
         />
       </Section>
 
@@ -541,6 +1026,52 @@ export default function KitchenSinkPage() {
               options={sampleApprovalOptions}
             />
           }
+          settings={
+            <TransactionSettingsFormPreview
+              transaction={sampleApprovedTransactionDetails}
+              accounts={sampleAccounts}
+              people={samplePeople}
+            />
+          }
+        />
+      </Section>
+
+      <Section title="Ustawienia transakcji — zapisane">
+        <TransactionSettingsFormPreview
+          transaction={sampleApprovedTransactionDetails}
+          accounts={sampleAccounts}
+          people={samplePeople}
+          state={settingsSavedState(false)}
+        />
+      </Section>
+
+      <Section title="Ustawienia transakcji — komentarz za długi">
+        <TransactionSettingsFormPreview
+          transaction={sampleApprovedTransactionDetails}
+          accounts={sampleAccounts}
+          people={samplePeople}
+          state={settingsErrorState(
+            "comment-too-long",
+            "Komentarz, który przekroczył limit znaków i wraca do pola, by go skrócić.",
+          )}
+        />
+      </Section>
+
+      <Section title="Ustawienia transakcji — konto w innej walucie">
+        <TransactionSettingsFormPreview
+          transaction={sampleApprovedTransactionDetails}
+          accounts={sampleAccounts}
+          people={samplePeople}
+          state={settingsErrorState("currency-mismatch", "")}
+        />
+      </Section>
+
+      <Section title="Ustawienia transakcji — transakcja zmieniła się w międzyczasie">
+        <TransactionSettingsFormPreview
+          transaction={sampleTransactionDetails}
+          accounts={sampleAccounts}
+          people={samplePeople}
+          state={settingsErrorState("stale", sampleTransactionDetails.comment ?? "")}
         />
       </Section>
 
@@ -554,6 +1085,126 @@ export default function KitchenSinkPage() {
               options={sampleApprovalOptions}
             />
           }
+        />
+      </Section>
+
+      <Section title="Nowa transakcja — pusty formularz">
+        <NewTransactionFormPreview
+          accounts={sampleAccounts}
+          options={sampleApprovalOptions}
+          taxLabels={sampleTaxLabels}
+          today={SAMPLE_TODAY}
+        />
+      </Section>
+
+      <Section title="Nowa transakcja — z błędem kwoty">
+        <NewTransactionFormPreview
+          accounts={sampleAccounts}
+          options={sampleApprovalOptions}
+          taxLabels={sampleTaxLabels}
+          today={SAMPLE_TODAY}
+          initial={{ accountId: sampleAccounts[3].id }}
+          state={newTransactionErrorState(
+            "amount-too-precise",
+            {
+              bookingDate: SAMPLE_TODAY,
+              amount: "45,505",
+              description: "Wydatek gotówką",
+              comment: "",
+              label: "",
+            },
+            "PLN",
+          )}
+        />
+      </Section>
+
+      <Section title="Nowa transakcja — z kategorią z etykietą, bez etykiety">
+        <NewTransactionFormPreview
+          accounts={sampleAccounts}
+          options={sampleApprovalOptions}
+          taxLabels={sampleTaxLabels}
+          today={SAMPLE_TODAY}
+          initial={{
+            accountId: sampleAccounts[3].id,
+            fields: { direction: "income" },
+            categoryId: SAMPLE_LABELED_CATEGORY,
+          }}
+          state={newTransactionErrorState("label-required", {
+            bookingDate: SAMPLE_TODAY,
+            amount: "120,00",
+            description: "Wpływ gotówką",
+            comment: "Komentarz do wpływu.",
+            label: "",
+          })}
+        />
+      </Section>
+
+      <Section title="Nowa transakcja — z kategorią z etykietą">
+        <NewTransactionFormPreview
+          accounts={sampleAccounts}
+          options={sampleApprovalOptions}
+          taxLabels={sampleTaxLabels}
+          today={SAMPLE_TODAY}
+          initial={{
+            accountId: sampleAccounts[3].id,
+            fields: { amount: "45,50", description: "Wydatek gotówką" },
+            categoryId: SAMPLE_LABELED_CATEGORY,
+            label: "etykieta 1",
+          }}
+        />
+      </Section>
+
+      <Section title="Pole etykiety — podpowiedzi">
+        {/* The suggestions open in the page under the field: all of them, as
+            the field opens empty, narrowed by a fragment with the option of
+            the arrow keys marked, and none for a new label. */}
+        <div className="flex flex-wrap items-start gap-4">
+          <LabelInputPreview labels={sampleLabelSuggestions} />
+          <LabelInputPreview labels={sampleLabelSuggestions} text="ety" active={1} />
+          <LabelInputPreview labels={sampleLabelSuggestions} text="nowa etykieta" />
+        </div>
+      </Section>
+
+      <Section title="Nowa transakcja — bez kont">
+        <NoAccountsForTransaction />
+      </Section>
+
+      <Section title="Szczegóły transakcji — dodana ręcznie">
+        <TransactionDetailsView
+          transaction={sampleAddedByHandTransactionDetails}
+          classification={
+            <ClassificationFormPreview
+              transaction={sampleAddedByHandTransactionDetails}
+              options={sampleApprovalOptions}
+            />
+          }
+          settings={
+            <TransactionSettingsFormPreview
+              transaction={sampleAddedByHandTransactionDetails}
+              accounts={sampleAccounts}
+              people={samplePeople}
+            />
+          }
+          deletion={<DeleteTransactionCardPreview transaction={sampleAddedByHandTransactionDetails} />}
+        />
+      </Section>
+
+      <Section title="Ustawienia transakcji dodanej ręcznie — nowa kwota podzielonej">
+        <TransactionSettingsFormPreview
+          transaction={sampleAddedByHandTransactionDetails}
+          accounts={sampleAccounts}
+          people={samplePeople}
+          state={settingsErrorState("split-amount-changed", "", {
+            values: { bookingDate: "2026-03-14", amount: "50,00", description: "Wydatek gotówką" },
+          })}
+        />
+      </Section>
+
+      <Section title="Usuwanie transakcji — pytanie i błąd">
+        <DeleteTransactionCardPreview
+          transaction={sampleAddedByHandTransactionDetails}
+          confirming
+          state={deleteTransactionErrorState("stale")}
         />
       </Section>
 
@@ -849,6 +1500,97 @@ export default function KitchenSinkPage() {
         </FilteredHistory>
       </Section>
 
+      <Section title="Historia zmian — osoby">
+        <FilteredHistory filters={{}}>
+          <HistoryList
+            items={samplePersonHistoryItems}
+            total={samplePersonHistoryItems.length}
+            page={1}
+            pageCount={1}
+            filters={{}}
+            categoryPaths={sampleHistoryCategoryPaths}
+          />
+        </FilteredHistory>
+      </Section>
+
+      <Section title="Historia zmian — konta">
+        <FilteredHistory filters={{}}>
+          <HistoryList
+            items={sampleAccountEntryHistoryItems}
+            total={sampleAccountEntryHistoryItems.length}
+            page={1}
+            pageCount={1}
+            filters={{}}
+            categoryPaths={sampleHistoryCategoryPaths}
+          />
+        </FilteredHistory>
+      </Section>
+
+      <Section title="Historia zmian — ustawienia transakcji">
+        <FilteredHistory filters={{}}>
+          <HistoryList
+            items={sampleTransactionSettingsHistoryItems}
+            total={sampleTransactionSettingsHistoryItems.length}
+            page={1}
+            pageCount={1}
+            filters={{}}
+            categoryPaths={sampleHistoryCategoryPaths}
+          />
+        </FilteredHistory>
+      </Section>
+
+      <Section title="Historia zmian — transakcje dodane ręcznie">
+        <FilteredHistory filters={{}}>
+          <HistoryList
+            items={sampleManualTransactionHistoryItems}
+            total={sampleManualTransactionHistoryItems.length}
+            page={1}
+            pageCount={1}
+            filters={{}}
+            categoryPaths={sampleHistoryCategoryPaths}
+          />
+        </FilteredHistory>
+      </Section>
+
+      <Section title="Historia zmian — pisownia etykiet">
+        <FilteredHistory filters={{}}>
+          <HistoryList
+            items={sampleLabelSpellingsHistoryItems}
+            total={sampleLabelSpellingsHistoryItems.length}
+            page={1}
+            pageCount={1}
+            filters={{}}
+            categoryPaths={sampleHistoryCategoryPaths}
+          />
+        </FilteredHistory>
+      </Section>
+
+      <Section title="Historia zmian — drzewo kategorii i nazwy etykiet">
+        <FilteredHistory filters={{}}>
+          <HistoryList
+            items={sampleCategoryHistoryItems}
+            total={sampleCategoryHistoryItems.length}
+            page={1}
+            pageCount={1}
+            filters={{}}
+            categoryPaths={sampleHistoryCategoryPaths}
+          />
+        </FilteredHistory>
+      </Section>
+
+      <Section title="Historia zmian — przeniesienie i scalenie kategorii">
+        <FilteredHistory filters={{}}>
+          <HistoryList
+            items={sampleCategoryPlaceHistoryItems}
+            total={sampleCategoryPlaceHistoryItems.length}
+            page={1}
+            pageCount={1}
+            filters={{}}
+            categoryPaths={sampleHistoryCategoryPaths}
+          />
+        </FilteredHistory>
+      </Section>
+
       <Section title="Historia zmian — filtr partii">
         <FilteredHistory
           filters={sampleHistoryBatchFilters}
@@ -920,6 +1662,18 @@ export default function KitchenSinkPage() {
             filters={sampleHistoryCategoryFilters}
             subject={{ kind: "category", status: "unknown" }}
           />
+          <FilterCardSample
+            filters={sampleHistoryPersonFilters}
+            subject={{ kind: "person", status: "found", name: "osoba A" }}
+          />
+          <FilterCardSample
+            filters={sampleHistoryPersonFilters}
+            subject={{ kind: "person", status: "deleted" }}
+          />
+          <FilterCardSample
+            filters={sampleHistoryPersonFilters}
+            subject={{ kind: "person", status: "unknown" }}
+          />
         </div>
       </Section>
 
@@ -964,6 +1718,15 @@ export default function KitchenSinkPage() {
         </FilteredHistory>
       </Section>
 
+      <Section title="Historia zmian — osoba bez wpisów">
+        <FilteredHistory
+          filters={sampleHistoryPersonFilters}
+          subject={{ kind: "person", status: "found", name: "osoba A" }}
+        >
+          <NoSubjectHistory kind="person" />
+        </FilteredHistory>
+      </Section>
+
       <Section title="Historia zmian — nieznana partia">
         <FilteredHistory filters={sampleHistoryBatchFilters} batch={{ status: "unknown" }}>
           <UnknownBatchHistory />
@@ -988,6 +1751,15 @@ export default function KitchenSinkPage() {
         </FilteredHistory>
       </Section>
 
+      <Section title="Historia zmian — nieznana osoba">
+        <FilteredHistory
+          filters={sampleHistoryPersonFilters}
+          subject={{ kind: "person", status: "unknown" }}
+        >
+          <UnknownSubjectHistory kind="person" />
+        </FilteredHistory>
+      </Section>
+
       <Section title="Historia zmian — brak wyników przy filtrach z kart">
         <FilteredHistory
           filters={sampleHistoryCardsNoMatchFilters}
@@ -1006,6 +1778,40 @@ export default function KitchenSinkPage() {
         <HistoryListSkeleton />
       </Section>
 
+      <Section title="Osoby">
+        <div className="flex flex-col gap-6">
+          <AddPersonFormPreview state={initialPersonActionState} />
+          <PeopleList people={samplePeople} />
+        </div>
+      </Section>
+
+      <Section title="Dodawanie osoby — zapisano i błąd nazwy">
+        <div className="flex flex-col gap-6">
+          <AddPersonFormPreview state={personCreatedState("osoba D")} />
+          <AddPersonFormPreview state={personErrorState("name-taken", "OSOBA A")} />
+        </div>
+      </Section>
+
+      <Section title="Brak osób">
+        <NoPeople />
+      </Section>
+
+      <Section title="Ładowanie osób">
+        <PeopleListSkeleton />
+      </Section>
+
+      <Section title="Edycja osoby z kontami — usunięcie wyłączone">
+        <EditPersonFormsPreview person={samplePeople[0]} />
+      </Section>
+
+      <Section title="Edycja osoby bez kont — błąd nazwy i odmowa usunięcia">
+        <EditPersonFormsPreview
+          person={samplePeople[2]}
+          renameState={personErrorState("name-required", "")}
+          deleteState={personErrorState("in-use")}
+        />
+      </Section>
+
       <Section title="Lista kont">
         <AccountList accounts={sampleAccounts} />
       </Section>
@@ -1014,8 +1820,95 @@ export default function KitchenSinkPage() {
         <AccountListSkeleton />
       </Section>
 
+      <Section title="Nowe konto">
+        <NewAccountFormPreview people={samplePeople} />
+      </Section>
+
+      <Section title="Nowe konto — błąd waluty">
+        <NewAccountFormPreview
+          people={samplePeople}
+          state={accountErrorState("currency-invalid", { name: "gotówka 2", currency: "ZL" })}
+        />
+      </Section>
+
+      <Section title="Edycja konta z transakcjami — waluta zablokowana, usunięcie wyłączone">
+        <EditAccountFormsPreview
+          account={sampleAccounts[0]}
+          impact={sampleUsedAccountImpact}
+          people={samplePeople}
+        />
+      </Section>
+
+      <Section title="Edycja konta bez transakcji — błąd nazwy i potwierdzenie usunięcia">
+        <EditAccountFormsPreview
+          account={sampleAccounts[3]}
+          impact={sampleEmptyAccountImpact}
+          people={samplePeople}
+          editState={accountErrorState("name-required", { name: "", currency: "PLN" })}
+          confirmingDelete
+        />
+      </Section>
+
+      <Section title="Edycja konta — odmowa usunięcia">
+        <EditAccountFormsPreview
+          account={sampleAccounts[2]}
+          impact={sampleEmptyAccountImpact}
+          people={samplePeople}
+          deleteState={accountErrorState("in-use")}
+        />
+      </Section>
+
+      <Section title="Ładowanie konta">
+        <AccountFormSkeleton withDelete />
+      </Section>
+
+      <Section title="Scalanie kont — wybór konta">
+        <AccountMergeFormPreview
+          source={sampleMergeSource}
+          targets={sampleMergeTargets}
+          chosenId={null}
+          preview={null}
+        />
+      </Section>
+
+      <Section title="Scalanie kont — podgląd, inny zakres i osoba">
+        <AccountMergeFormPreview
+          source={sampleMergeSource}
+          targets={sampleMergeTargets}
+          chosenId={sampleAccounts[2].id}
+          preview={sampleMergeIntoExcluded}
+        />
+      </Section>
+
+      <Section title="Scalanie kont — liczby zmieniły się od podglądu">
+        <AccountMergeFormPreview
+          source={sampleMergeSource}
+          targets={sampleMergeTargets}
+          chosenId={sampleAccounts[0].id}
+          preview={sampleMergeIntoSameScope}
+          state={mergeErrorState("count-changed")}
+        />
+      </Section>
+
+      <Section title="Scalanie kont — konto w innej walucie">
+        <AccountMergeFormPreview
+          source={sampleMergeSource}
+          targets={sampleMergeTargets}
+          chosenId={sampleAccounts[1].id}
+          preview={{ ok: false, reason: "currency-mismatch" }}
+        />
+      </Section>
+
+      <Section title="Scalanie kont — brak kont tej samej waluty">
+        <NoMergeTargets source={sampleAccounts[1]} />
+      </Section>
+
+      <Section title="Scalanie kont — ładowanie">
+        <AccountMergeSkeleton />
+      </Section>
+
       <Section title="Drzewo kategorii">
-        <CategoryTree tree={sampleTree} />
+        <CategoryTree tree={sampleTree} preview />
       </Section>
 
       <Section title="Brak kategorii">
@@ -1024,6 +1917,252 @@ export default function KitchenSinkPage() {
 
       <Section title="Ładowanie kategorii">
         <CategoryTreeSkeleton />
+      </Section>
+
+      <Section title="Kolejność kategorii — jedyna w grupie, błąd">
+        <div className="flex flex-wrap items-start gap-6">
+          <CategoryOrderButtonsPreview id={categoryId(2)} name="Podkategoria 1" first last />
+          <CategoryOrderButtonsPreview
+            id={categoryId(3)}
+            name="Podkategoria 2"
+            first
+            last={false}
+            state={{ status: "error", message: CATEGORY_NOT_FOUND_MESSAGE }}
+          />
+        </div>
+      </Section>
+
+      <Section title="Nowa kategoria główna">
+        <NewCategoryFormPreview parent={null} />
+      </Section>
+
+      <Section title="Nowa podkategoria — błąd nazwy">
+        <NewCategoryFormPreview
+          parent={{ ...sampleCategoryParent, problem: null }}
+          state={categoryErrorState("name-taken", { name: "Podkategoria 1", labeled: false })}
+        />
+      </Section>
+
+      <Section title="Nowa podkategoria — kategoria z transakcjami">
+        <NewCategoryFormPreview
+          parent={{ ...sampleCategoryParent, problem: CATEGORY_PARENT_HAS_PARTS_MESSAGE }}
+        />
+      </Section>
+
+      <Section title="Edycja kategorii głównej — skutki zmiany rodzaju i włączenia etykiet">
+        <EditCategoryFormsPreview category={sampleRootCategory} impact={sampleCategoryImpact} />
+      </Section>
+
+      <Section title="Edycja kategorii z etykietami — wyłączenie zablokowane, odmowa usunięcia">
+        <EditCategoryFormsPreview
+          category={{ ...sampleRootCategory, type: "labeled" }}
+          impact={{ ...sampleCategoryImpact, unlabeledParts: 0, otherLabelParts: 2 }}
+          deleteState={categoryErrorState("in-use")}
+        />
+      </Section>
+
+      <Section title="Edycja kategorii wbudowanej">
+        <EditCategoryFormsPreview
+          category={{
+            ...sampleRootCategory,
+            name: "Zwroty",
+            kind: "income",
+            type: "labeled",
+            builtinRole: "refunds",
+          }}
+          impact={{ ...sampleCategoryImpact, unlabeledParts: 0 }}
+        />
+      </Section>
+
+      <Section title="Edycja podkategorii — błąd nazwy i potwierdzenie usunięcia">
+        <EditCategoryFormsPreview
+          category={sampleSubcategory}
+          impact={sampleEmptyCategoryImpact}
+          editState={categoryErrorState("name-required", { name: "", labeled: false })}
+          confirmingDelete
+        />
+      </Section>
+
+      <Section title="Edycja kategorii — odmowa etykiet">
+        <EditCategoryFormsPreview
+          category={sampleRootCategory}
+          impact={sampleEmptyCategoryImpact}
+          editState={categoryErrorState("labeled-has-children", {
+            name: "Kategoria A",
+            labeled: true,
+          })}
+        />
+      </Section>
+
+      <Section title="Ładowanie kategorii — formularz">
+        <CategoryFormSkeleton withDelete />
+      </Section>
+
+      <Section title="Etykiety kategorii">
+        <CategoryLabelsPreview
+          category={sampleLabelCategory}
+          labels={sampleLabelGroups}
+          selectedKey={null}
+          to={null}
+          preview={null}
+        />
+      </Section>
+
+      <Section title="Etykiety — zmiana nazwy, podgląd">
+        <CategoryLabelsPreview
+          category={sampleLabelCategory}
+          labels={sampleLabelGroups}
+          selectedKey="etykieta 1"
+          to="Etykieta 4"
+          preview={{
+            ok: true,
+            from: sampleLabelGroups[0],
+            to: "Etykieta 4",
+            joined: null,
+            references: [],
+          }}
+        />
+      </Section>
+
+      <Section title="Etykiety — połączenie z inną etykietą, lista się zmieniła">
+        <CategoryLabelsPreview
+          category={sampleLabelCategory}
+          labels={sampleLabelGroups}
+          selectedKey="etykieta 1"
+          to="etykieta 2"
+          preview={{
+            ok: true,
+            from: sampleLabelGroups[0],
+            to: "Etykieta 2",
+            joined: sampleLabelGroups[1],
+            references: [],
+          }}
+          state={renameLabelErrorState("stale")}
+        />
+      </Section>
+
+      <Section title="Etykiety — ta sama nazwa">
+        <CategoryLabelsPreview
+          category={sampleLabelCategory}
+          labels={sampleLabelGroups}
+          selectedKey="etykieta 2"
+          to="Etykieta 2"
+          preview={{ ok: false, reason: "unchanged" }}
+        />
+      </Section>
+
+      <Section title="Etykiety — kategoria bez etykiet">
+        <CategoryWithoutLabels category={sampleLabelCategory} />
+      </Section>
+
+      <Section title="Ładowanie etykiet">
+        <CategoryLabelsSkeleton />
+      </Section>
+
+      <Section title="Przenoszenie kategorii — wybór miejsca">
+        <CategoryMoveFormPreview
+          source={sampleMoveCategory}
+          parents={sampleMoveParents}
+          chosen={null}
+          preview={null}
+        />
+      </Section>
+
+      <Section title="Przenoszenie kategorii — podgląd na poziom główny">
+        <CategoryMoveFormPreview
+          source={sampleMoveCategory}
+          parents={sampleMoveParents}
+          chosen=""
+          preview={{
+            ok: true,
+            category: sampleMoveCategoryDetails,
+            from: { id: categoryId(1), name: "Kategoria A" },
+            to: null,
+          }}
+        />
+      </Section>
+
+      <Section title="Przenoszenie kategorii — podgląd pod kategorię, nazwa zajęta">
+        <CategoryMoveFormPreview
+          source={sampleMoveCategory}
+          parents={sampleMoveParents}
+          chosen={categoryId(5)}
+          preview={{
+            ok: true,
+            category: sampleMoveCategoryDetails,
+            from: { id: categoryId(1), name: "Kategoria A" },
+            to: { id: categoryId(5), name: "Kategoria C" },
+          }}
+          state={categoryMoveErrorState("name-taken")}
+        />
+      </Section>
+
+      <Section title="Przenoszenie kategorii — odmowa podglądu">
+        <CategoryMoveFormPreview
+          source={sampleMoveCategory}
+          parents={sampleMoveParents}
+          chosen={categoryId(5)}
+          preview={{ ok: false, reason: "parent-has-parts" }}
+        />
+      </Section>
+
+      <Section title="Przenoszenie kategorii — nie można przenieść">
+        <div className="flex flex-col gap-4">
+          <CategoryNotMovable reason="builtin" />
+          <CategoryNotMovable reason="has-children" />
+        </div>
+      </Section>
+
+      <Section title="Przenoszenie kategorii — ładowanie">
+        <CategoryPlaceSkeleton label="Ładowanie przenoszenia" />
+      </Section>
+
+      <Section title="Scalanie kategorii — wybór kategorii">
+        <CategoryMergeFormPreview
+          source={sampleCategoryMergeSource}
+          targets={sampleCategoryMergeTargets}
+          chosenId={null}
+          preview={null}
+        />
+      </Section>
+
+      <Section title="Scalanie kategorii — podgląd, etykiety z nazwy">
+        <CategoryMergeFormPreview
+          source={sampleCategoryMergeSource}
+          targets={sampleCategoryMergeTargets}
+          chosenId={categoryId(4)}
+          preview={sampleCategoryMergeIntoLabeled}
+        />
+      </Section>
+
+      <Section title="Scalanie kategorii — zmiana rodzaju, liczby zmieniły się od podglądu">
+        <CategoryMergeFormPreview
+          source={sampleCategoryMergeSource}
+          targets={sampleCategoryMergeTargets}
+          chosenId={categoryId(6)}
+          preview={sampleCategoryMergeKindChange}
+          state={categoryMergeErrorState("count-changed")}
+        />
+      </Section>
+
+      <Section title="Scalanie kategorii — odmowa podglądu">
+        <CategoryMergeFormPreview
+          source={{ ...sampleCategoryMergeSource, type: "labeled" }}
+          targets={sampleCategoryMergeTargets}
+          chosenId={categoryId(6)}
+          preview={{ ok: false, reason: "labeled-into-standard" }}
+        />
+      </Section>
+
+      <Section title="Scalanie kategorii — nie można scalić">
+        <div className="flex flex-col gap-4">
+          <CategoryNotMergeable reason="has-children" />
+          <CategoryNotMergeable reason="no-targets" />
+        </div>
+      </Section>
+
+      <Section title="Scalanie kategorii — ładowanie">
+        <CategoryPlaceSkeleton label="Ładowanie scalania" />
       </Section>
     </>
   );

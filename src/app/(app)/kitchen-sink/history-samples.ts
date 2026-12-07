@@ -7,7 +7,13 @@
 // names of the categories they point at, and the transaction of a
 // transaction filter. Last, entries about an account or a category instead of
 // a transaction (also deleted since), entries of a batch, and the records and
-// batches of the filter cards.
+// batches of the filter cards. Last of all, the entries about people: added,
+// renamed and deleted, and about accounts: added, edited (its name, its scope
+// and its person, the person before deleted since) and deleted. Then the
+// settings of a transaction: its person set by hand and back to the account's,
+// its scope, and its comment added, changed and removed. Then transactions
+// added by hand, corrected and deleted. Last, the labels of categories given
+// one spelling, two categories in a batch, and a migration that counted them.
 
 import type { CategoryPaths } from "@/components/history/entry-change";
 import type { PartSnapshot } from "@/lib/history/entries";
@@ -18,6 +24,7 @@ import {
   CategoryIdSchema,
   HistoryBatchIdSchema,
   HistoryEntryIdSchema,
+  PersonIdSchema,
   TransactionIdSchema,
 } from "@/lib/ids";
 
@@ -32,6 +39,10 @@ const CATEGORY_A = categoryId(1);
 const SUBCATEGORY_1 = categoryId(2);
 const SUBCATEGORY_2 = categoryId(3);
 const LABELED = categoryId(4);
+const CATEGORY_B = categoryId(5);
+// Merged into other categories since, so the map gives the path of each target.
+const MERGED_INTO_SUBCATEGORY = categoryId(7);
+const MERGED_INTO_LABELED = categoryId(8);
 // Not in `sampleHistoryCategoryPaths`: deleted since the entry was recorded.
 const DELETED_CATEGORY = categoryId(9);
 
@@ -40,6 +51,9 @@ export const sampleHistoryCategoryPaths: CategoryPaths = new Map([
   [SUBCATEGORY_1, "Kategoria B / Podkategoria 1"],
   [SUBCATEGORY_2, "Kategoria B / Podkategoria 2"],
   [LABELED, "Kategoria z etykietami"],
+  [CATEGORY_B, "Kategoria B"],
+  [MERGED_INTO_SUBCATEGORY, "Kategoria B / Podkategoria 1"],
+  [MERGED_INTO_LABELED, "Kategoria z etykietami"],
 ]);
 
 /** The transaction most entries below are about, and of the transaction filter. */
@@ -412,4 +426,591 @@ export const sampleSubjectHistoryItems: HistoryListItem[] = [
     transaction: null,
   },
   ...sampleHistoryItems.filter((item) => item.kind === "legacy_data_migrated"),
+];
+
+const personId = (n: number) =>
+  PersonIdSchema.parse(`01900000-0000-7000-8000-0000000009${String(n).padStart(2, "0")}`);
+
+const SAMPLE_PERSON = personId(1);
+const DELETED_PERSON = personId(9);
+
+/** A person the entries below are about, named "osoba A". */
+export const sampleHistoryPerson: HistorySubject = { kind: "person", id: SAMPLE_PERSON };
+
+/**
+ * The entries about people: one added and renamed since, shown by the name
+ * it has now, and one deleted, shown by the name its entry kept.
+ */
+export const samplePersonHistoryItems: HistoryListItem[] = [
+  {
+    id: entryId(42),
+    batch: null,
+    subjects: [{ kind: "person", id: DELETED_PERSON, name: null }],
+    recordedAt: new Date("2026-03-02T10:15:00Z"),
+    kind: "person_deleted",
+    source: "manual",
+    details: { personId: DELETED_PERSON, removedName: "osoba C" },
+    transactionId: null,
+    transaction: null,
+  },
+  {
+    id: entryId(41),
+    batch: null,
+    subjects: [{ kind: "person", id: SAMPLE_PERSON, name: "osoba A" }],
+    recordedAt: new Date("2026-03-01T09:30:00Z"),
+    kind: "person_renamed",
+    source: "manual",
+    details: { personId: SAMPLE_PERSON },
+    transactionId: null,
+    transaction: null,
+  },
+  {
+    id: entryId(40),
+    batch: null,
+    subjects: [{ kind: "person", id: SAMPLE_PERSON, name: "osoba A" }],
+    recordedAt: new Date("2026-03-01T09:00:00Z"),
+    kind: "person_created",
+    source: "manual",
+    details: { personId: SAMPLE_PERSON },
+    transactionId: null,
+    transaction: null,
+  },
+];
+
+const OTHER_PERSON = personId(2);
+
+/**
+ * The entries about accounts: one added and edited twice since, shown by the
+ * names its account and people have now, one deleted, shown by the name its
+ * entry kept, and one merged into it, shown once, as the account it went into.
+ */
+export const sampleAccountEntryHistoryItems: HistoryListItem[] = [
+  {
+    id: entryId(54),
+    batch: null,
+    subjects: [{ kind: "account", id: SAMPLE_ACCOUNT, name: "bank 1", mergedIds: [accountId(7)] }],
+    recordedAt: new Date("2026-03-04T09:00:00Z"),
+    kind: "account_merged",
+    source: "manual",
+    details: {
+      sourceId: accountId(7),
+      targetId: SAMPLE_ACCOUNT,
+      removedName: "gotówka 3",
+      transactions: 14,
+      legacyMapRows: 1,
+    },
+    transactionId: null,
+    transaction: null,
+  },
+  {
+    id: entryId(53),
+    batch: null,
+    subjects: [{ kind: "account", id: accountId(8), name: null }],
+    recordedAt: new Date("2026-03-04T08:00:00Z"),
+    kind: "account_deleted",
+    source: "manual",
+    details: { accountId: accountId(8), removedName: "gotówka 2" },
+    transactionId: null,
+    transaction: null,
+  },
+  {
+    id: entryId(52),
+    batch: null,
+    subjects: [
+      { kind: "account", id: SAMPLE_ACCOUNT, name: "bank 1" },
+      { kind: "person", id: DELETED_PERSON, name: null },
+      { kind: "person", id: OTHER_PERSON, name: "osoba B" },
+    ],
+    recordedAt: new Date("2026-03-03T12:00:00Z"),
+    kind: "account_updated",
+    source: "manual",
+    details: {
+      accountId: SAMPLE_ACCOUNT,
+      nameChanged: false,
+      before: { reportingScope: "personal", personId: DELETED_PERSON },
+      after: { reportingScope: "business", personId: OTHER_PERSON },
+    },
+    transactionId: null,
+    transaction: null,
+  },
+  {
+    id: entryId(51),
+    batch: null,
+    subjects: [{ kind: "account", id: SAMPLE_ACCOUNT, name: "bank 1" }],
+    recordedAt: new Date("2026-03-03T11:00:00Z"),
+    kind: "account_updated",
+    source: "manual",
+    details: { accountId: SAMPLE_ACCOUNT, nameChanged: true, before: {}, after: {} },
+    transactionId: null,
+    transaction: null,
+  },
+  {
+    id: entryId(50),
+    batch: null,
+    subjects: [
+      { kind: "account", id: SAMPLE_ACCOUNT, name: "bank 1" },
+      { kind: "person", id: DELETED_PERSON, name: null },
+    ],
+    recordedAt: new Date("2026-03-03T10:00:00Z"),
+    kind: "account_created",
+    source: "manual",
+    details: {
+      accountId: SAMPLE_ACCOUNT,
+      type: "bank",
+      currency: "PLN",
+      reportingScope: "personal",
+      personId: DELETED_PERSON,
+    },
+    transactionId: null,
+    transaction: null,
+  },
+];
+
+/**
+ * The settings of `sampleHistoryTransaction`: a move to another account as one
+ * of a batch, and one alone from an account deleted since; a person set by
+ * hand and back to the account's (one of them deleted since), a scope set by
+ * hand and changed, and a comment added, changed and removed, never with its
+ * text.
+ */
+export const sampleTransactionSettingsHistoryItems: HistoryListItem[] = [
+  {
+    id: entryId(68),
+    batch: LARGER_BATCH,
+    subjects: [
+      { kind: "account", id: SAMPLE_ACCOUNT, name: "bank 1" },
+      { kind: "account", id: accountId(2), name: "Dom" },
+    ],
+    recordedAt: new Date("2026-03-06T10:00:00Z"),
+    kind: "transaction_account_changed",
+    source: "manual",
+    details: { fromAccountId: SAMPLE_ACCOUNT, toAccountId: accountId(2) },
+    transactionId: sampleHistoryTransaction.id,
+    transaction: sampleHistoryTransaction,
+  },
+  {
+    id: entryId(67),
+    batch: null,
+    subjects: [
+      { kind: "account", id: accountId(9), name: null },
+      { kind: "account", id: SAMPLE_ACCOUNT, name: "bank 1" },
+    ],
+    recordedAt: new Date("2026-03-05T13:00:00Z"),
+    kind: "transaction_account_changed",
+    source: "manual",
+    details: { fromAccountId: accountId(9), toAccountId: SAMPLE_ACCOUNT },
+    transactionId: sampleHistoryTransaction.id,
+    transaction: sampleHistoryTransaction,
+  },
+  {
+    id: entryId(66),
+    batch: null,
+    subjects: [],
+    recordedAt: new Date("2026-03-05T12:00:00Z"),
+    kind: "transaction_comment_changed",
+    source: "manual",
+    details: { change: "removed" },
+    transactionId: sampleHistoryTransaction.id,
+    transaction: sampleHistoryTransaction,
+  },
+  {
+    id: entryId(65),
+    batch: null,
+    subjects: [],
+    recordedAt: new Date("2026-03-05T11:00:00Z"),
+    kind: "transaction_comment_changed",
+    source: "manual",
+    details: { change: "changed" },
+    transactionId: sampleHistoryTransaction.id,
+    transaction: sampleHistoryTransaction,
+  },
+  {
+    id: entryId(64),
+    batch: null,
+    subjects: [{ kind: "person", id: DELETED_PERSON, name: null }],
+    recordedAt: new Date("2026-03-05T10:00:00Z"),
+    kind: "transaction_person_changed",
+    source: "manual",
+    details: { before: DELETED_PERSON, after: null },
+    transactionId: sampleHistoryTransaction.id,
+    transaction: sampleHistoryTransaction,
+  },
+  {
+    id: entryId(63),
+    batch: null,
+    subjects: [],
+    recordedAt: new Date("2026-03-04T10:00:00Z"),
+    kind: "transaction_scope_changed",
+    source: "manual",
+    details: { before: "business", after: "excluded" },
+    transactionId: sampleHistoryTransaction.id,
+    transaction: sampleHistoryTransaction,
+  },
+  {
+    id: entryId(62),
+    batch: null,
+    subjects: [],
+    recordedAt: new Date("2026-03-04T09:00:02Z"),
+    kind: "transaction_comment_changed",
+    source: "manual",
+    details: { change: "added" },
+    transactionId: sampleHistoryTransaction.id,
+    transaction: sampleHistoryTransaction,
+  },
+  {
+    id: entryId(61),
+    batch: null,
+    subjects: [],
+    recordedAt: new Date("2026-03-04T09:00:01Z"),
+    kind: "transaction_scope_changed",
+    source: "manual",
+    details: { before: null, after: "business" },
+    transactionId: sampleHistoryTransaction.id,
+    transaction: sampleHistoryTransaction,
+  },
+  {
+    id: entryId(60),
+    batch: null,
+    subjects: [{ kind: "person", id: OTHER_PERSON, name: "osoba B" }],
+    recordedAt: new Date("2026-03-04T09:00:00Z"),
+    kind: "transaction_person_changed",
+    source: "manual",
+    details: { before: null, after: OTHER_PERSON },
+    transactionId: sampleHistoryTransaction.id,
+    transaction: sampleHistoryTransaction,
+  },
+];
+
+/** A transaction added by hand, of the entries below. */
+const sampleManualHistoryTransaction: HistoryTransaction = {
+  id: transactionId(9),
+  bookingDate: "2026-03-08",
+  amountMinor: -4550n,
+  accountName: "Dom",
+  currency: "PLN",
+};
+
+/**
+ * Transactions added by hand: one with a category, then corrected (its date,
+ * amount and description, never the text), one without a category, and one
+ * deleted since with its parts, never with its description or comment.
+ */
+export const sampleManualTransactionHistoryItems: HistoryListItem[] = [
+  {
+    id: entryId(72),
+    batch: null,
+    subjects: [{ kind: "account", id: accountId(2), name: "Dom" }],
+    recordedAt: new Date("2026-03-09T12:00:00Z"),
+    kind: "transaction_deleted",
+    source: "manual",
+    details: {
+      accountId: accountId(2),
+      bookingDate: "2026-03-07",
+      amountMinor: -12000n,
+      currency: "PLN",
+      parts: [part(SUBCATEGORY_1, -8000n), part(LABELED, -4000n, { label: "etykieta 1" })],
+    },
+    transactionId: transactionId(10),
+    transaction: null,
+  },
+  {
+    id: entryId(71),
+    batch: null,
+    subjects: [{ kind: "account", id: accountId(2), name: "Dom" }],
+    recordedAt: new Date("2026-03-09T11:00:00Z"),
+    kind: "transaction_created",
+    source: "manual",
+    details: {
+      accountId: accountId(2),
+      bookingDate: "2026-03-09",
+      amountMinor: 20000n,
+      currency: "PLN",
+      parts: [],
+    },
+    transactionId: transactionId(11),
+    transaction: null,
+  },
+  {
+    id: entryId(70),
+    batch: null,
+    subjects: [],
+    recordedAt: new Date("2026-03-09T10:00:00Z"),
+    kind: "transaction_updated",
+    source: "manual",
+    details: {
+      before: { bookingDate: "2026-03-09", amountMinor: -4500n },
+      after: { bookingDate: "2026-03-08", amountMinor: -4550n },
+      descriptionChanged: true,
+      parts: {
+        before: [part(SUBCATEGORY_1, -4500n)],
+        after: [part(SUBCATEGORY_1, -4550n)],
+      },
+    },
+    transactionId: sampleManualHistoryTransaction.id,
+    transaction: sampleManualHistoryTransaction,
+  },
+  {
+    id: entryId(69),
+    batch: null,
+    subjects: [{ kind: "account", id: accountId(2), name: "Dom" }],
+    recordedAt: new Date("2026-03-09T09:00:00Z"),
+    kind: "transaction_created",
+    source: "manual",
+    details: {
+      accountId: accountId(2),
+      bookingDate: "2026-03-09",
+      amountMinor: -4500n,
+      currency: "PLN",
+      parts: [part(SUBCATEGORY_1, -4500n)],
+    },
+    transactionId: sampleManualHistoryTransaction.id,
+    transaction: sampleManualHistoryTransaction,
+  },
+];
+
+/** A batch of the two entries below. */
+const LABELS_BATCH: HistoryBatch = { id: batchId(3), size: 2 };
+
+/**
+ * The labels of categories given one spelling: several old spellings of a
+ * label and a small first letter alone, in a category with a name and in one
+ * deleted since, as one batch; and a migration from the old version that gave
+ * labels one spelling and counted them.
+ */
+export const sampleLabelSpellingsHistoryItems: HistoryListItem[] = [
+  {
+    id: entryId(75),
+    batch: LABELS_BATCH,
+    subjects: [{ kind: "category", id: LABELED }],
+    recordedAt: new Date("2026-03-10T08:00:01Z"),
+    kind: "label_spellings_unified",
+    source: "migration",
+    details: {
+      categoryId: LABELED,
+      labels: [
+        { from: ["ETYKIETA 1", "etykieta 1"], to: "Etykieta 1", parts: 12 },
+        { from: ["etykieta 2"], to: "Etykieta 2", parts: 1 },
+      ],
+    },
+    transactionId: null,
+    transaction: null,
+  },
+  {
+    id: entryId(74),
+    batch: LABELS_BATCH,
+    subjects: [{ kind: "category", id: DELETED_CATEGORY }],
+    recordedAt: new Date("2026-03-10T08:00:00Z"),
+    kind: "label_spellings_unified",
+    source: "migration",
+    details: {
+      categoryId: DELETED_CATEGORY,
+      labels: [{ from: ["Etykieta 3"], to: "EtykietA 3", parts: 2 }],
+    },
+    transactionId: null,
+    transaction: null,
+  },
+  {
+    id: entryId(73),
+    batch: null,
+    subjects: [],
+    recordedAt: new Date("2026-03-01T07:00:00Z"),
+    kind: "legacy_data_migrated",
+    source: "migration",
+    details: {
+      accounts: 4,
+      categories: 12,
+      transactions: 345,
+      labelSpellingsUnified: 3,
+      people: 2,
+      builtinRenamed: true,
+    },
+    transactionId: null,
+    transaction: null,
+  },
+];
+
+/**
+ * Categories moved and merged: a subcategory moved under another root and one
+ * made a root, a merge that changes the kind of the parts, and a merge into a
+ * labeled category that gives labels; each merge lists the target once, with
+ * the category merged away.
+ */
+export const sampleCategoryPlaceHistoryItems: HistoryListItem[] = [
+  {
+    id: entryId(87),
+    batch: null,
+    subjects: [{ kind: "category", id: LABELED, mergedIds: [MERGED_INTO_LABELED] }],
+    recordedAt: new Date("2026-03-12T09:03:00Z"),
+    kind: "category_merged",
+    source: "manual",
+    details: {
+      sourceId: MERGED_INTO_LABELED,
+      targetId: LABELED,
+      removedName: "Kategoria E",
+      parts: 14,
+      legacyResults: 3,
+      labelsAssigned: 12,
+      labelsUnified: 2,
+      kindChanged: null,
+    },
+    transactionId: null,
+    transaction: null,
+  },
+  {
+    id: entryId(86),
+    batch: null,
+    subjects: [{ kind: "category", id: SUBCATEGORY_1, mergedIds: [MERGED_INTO_SUBCATEGORY] }],
+    recordedAt: new Date("2026-03-12T09:02:00Z"),
+    kind: "category_merged",
+    source: "manual",
+    details: {
+      sourceId: MERGED_INTO_SUBCATEGORY,
+      targetId: SUBCATEGORY_1,
+      removedName: "Podkategoria 3",
+      parts: 5,
+      legacyResults: 0,
+      labelsAssigned: 0,
+      labelsUnified: 0,
+      kindChanged: { before: "income", after: "expense" },
+    },
+    transactionId: null,
+    transaction: null,
+  },
+  {
+    id: entryId(85),
+    batch: null,
+    subjects: [{ kind: "category", id: CATEGORY_A }],
+    recordedAt: new Date("2026-03-12T09:01:00Z"),
+    kind: "category_moved",
+    source: "manual",
+    details: { categoryId: CATEGORY_A, fromParentId: CATEGORY_B, toParentId: null },
+    transactionId: null,
+    transaction: null,
+  },
+  {
+    id: entryId(84),
+    batch: null,
+    subjects: [{ kind: "category", id: SUBCATEGORY_2 }],
+    recordedAt: new Date("2026-03-12T09:00:00Z"),
+    kind: "category_moved",
+    source: "manual",
+    details: { categoryId: SUBCATEGORY_2, fromParentId: CATEGORY_A, toParentId: CATEGORY_B },
+    transactionId: null,
+    transaction: null,
+  },
+];
+
+/**
+ * The category tree edited: a root added, a subcategory renamed with a new
+ * kind, moved up, labels turned on and off, a category deleted (only its name
+ * kept), and a label renamed, alone and joined with another label.
+ */
+export const sampleCategoryHistoryItems: HistoryListItem[] = [
+  {
+    id: entryId(83),
+    batch: null,
+    subjects: [{ kind: "category", id: LABELED }],
+    recordedAt: new Date("2026-03-11T10:07:00Z"),
+    kind: "label_renamed",
+    source: "manual",
+    details: {
+      categoryId: LABELED,
+      from: "ETYKIETA 1",
+      to: "Etykieta 2",
+      parts: 3,
+      joined: { label: "Etykieta 2", parts: 1 },
+      references: [],
+    },
+    transactionId: null,
+    transaction: null,
+  },
+  {
+    id: entryId(82),
+    batch: null,
+    subjects: [{ kind: "category", id: LABELED }],
+    recordedAt: new Date("2026-03-11T10:06:00Z"),
+    kind: "label_renamed",
+    source: "manual",
+    details: {
+      categoryId: LABELED,
+      from: "etykieta 3",
+      to: "Etykieta 4",
+      parts: 2,
+      joined: null,
+      references: [],
+    },
+    transactionId: null,
+    transaction: null,
+  },
+  {
+    id: entryId(81),
+    batch: null,
+    subjects: [{ kind: "category", id: DELETED_CATEGORY }],
+    recordedAt: new Date("2026-03-11T10:05:00Z"),
+    kind: "category_deleted",
+    source: "manual",
+    details: { categoryId: DELETED_CATEGORY, removedName: "Kategoria D" },
+    transactionId: null,
+    transaction: null,
+  },
+  {
+    id: entryId(80),
+    batch: null,
+    subjects: [{ kind: "category", id: LABELED }],
+    recordedAt: new Date("2026-03-11T10:04:00Z"),
+    kind: "category_labels_disabled",
+    source: "manual",
+    details: { categoryId: LABELED, parts: 0 },
+    transactionId: null,
+    transaction: null,
+  },
+  {
+    id: entryId(79),
+    batch: null,
+    subjects: [{ kind: "category", id: LABELED }],
+    recordedAt: new Date("2026-03-11T10:03:00Z"),
+    kind: "category_labels_enabled",
+    source: "manual",
+    details: { categoryId: LABELED, parts: 7 },
+    transactionId: null,
+    transaction: null,
+  },
+  {
+    id: entryId(78),
+    batch: null,
+    subjects: [{ kind: "category", id: SUBCATEGORY_2 }],
+    recordedAt: new Date("2026-03-11T10:02:00Z"),
+    kind: "category_reordered",
+    source: "manual",
+    details: { categoryId: SUBCATEGORY_2, fromPosition: 1, toPosition: 0 },
+    transactionId: null,
+    transaction: null,
+  },
+  {
+    id: entryId(77),
+    batch: null,
+    subjects: [{ kind: "category", id: SUBCATEGORY_1 }],
+    recordedAt: new Date("2026-03-11T10:01:00Z"),
+    kind: "category_updated",
+    source: "manual",
+    details: {
+      categoryId: SUBCATEGORY_1,
+      nameChanged: true,
+      before: { kind: "expense" },
+      after: { kind: "transfer" },
+    },
+    transactionId: null,
+    transaction: null,
+  },
+  {
+    id: entryId(76),
+    batch: null,
+    subjects: [{ kind: "category", id: CATEGORY_A }],
+    recordedAt: new Date("2026-03-11T10:00:00Z"),
+    kind: "category_created",
+    source: "manual",
+    details: { categoryId: CATEGORY_A, parentId: null, kind: "expense", type: "standard" },
+    transactionId: null,
+    transaction: null,
+  },
 ];

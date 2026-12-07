@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { AccountIdSchema, CategoryIdSchema, TransactionIdSchema } from "@/lib/ids";
+import {
+  AccountIdSchema,
+  CategoryIdSchema,
+  PersonIdSchema,
+  TransactionIdSchema,
+} from "@/lib/ids";
 import {
   hasFilters,
   parseTransactionFilters,
@@ -13,18 +18,21 @@ import {
 const accountId = AccountIdSchema.parse("01900000-0000-7000-8000-000000000001");
 const categoryId = CategoryIdSchema.parse("01900000-0000-7000-8000-000000000002");
 const transactionId = TransactionIdSchema.parse("01900000-0000-7000-8000-000000000003");
+const personId = PersonIdSchema.parse("01900000-0000-7000-8000-000000000004");
 
 const allFilters: TransactionFilters = {
   q: "opis 1",
   from: "2026-03-01",
   to: "2026-03-31",
   account: accountId,
+  person: personId,
   category: categoryId,
   direction: "expense",
   reportingClass: "business_tax",
   currency: "PLN",
   scope: "all",
   duplicates: true,
+  attention: "income-in-expense",
   state: "needs_review",
 };
 
@@ -36,12 +44,14 @@ describe("parseTransactionFilters", () => {
         from: "2026-03-01",
         to: "2026-03-31",
         account: accountId,
+        person: personId,
         category: categoryId,
         direction: "expense",
         class: "business_tax",
         currency: "PLN",
         scope: "all",
         duplicates: "only",
+        attention: "income-in-expense",
         state: "needs_review",
         page: "2",
       }),
@@ -59,12 +69,14 @@ describe("parseTransactionFilters", () => {
         "from",
         "to",
         "account",
+        "person",
         "category",
         "direction",
         "class",
         "currency",
         "scope",
         "duplicates",
+        "attention",
         "state",
       ].map((name) => [name, ""]),
     );
@@ -123,7 +135,9 @@ describe("parseTransactionFilters", () => {
       "01900000-0000-4000-8000-000000000001",
       "01900000000070008000000000000001",
     ]) {
-      expect(parseTransactionFilters({ account: value, category: value })).toEqual({});
+      expect(
+        parseTransactionFilters({ account: value, person: value, category: value }),
+      ).toEqual({});
     }
   });
 
@@ -134,11 +148,22 @@ describe("parseTransactionFilters", () => {
         class: "business",
         scope: "excluded",
         duplicates: "yes",
+        attention: "income",
         state: "Approved",
         currency: "pln",
       }),
     ).toEqual({});
     expect(parseTransactionFilters({ currency: "PLNX" })).toEqual({});
+  });
+
+  it("reads the person and puts it right after the account in the address", () => {
+    expect(parseTransactionFilters({ person: personId })).toEqual({ person: personId });
+    expect(transactionsHref({ person: personId, account: accountId, q: "x" })).toBe(
+      `/transactions?q=x&account=${accountId}&person=${personId}`,
+    );
+    expect(transactionsHref({ person: personId, category: categoryId })).toBe(
+      `/transactions?person=${personId}&category=${categoryId}`,
+    );
   });
 
   it("keeps the valid filters next to invalid ones", () => {
@@ -160,9 +185,9 @@ describe("transactionsHref", () => {
     ) as TransactionFilters;
     const expected =
       "/transactions?q=opis+1&from=2026-03-01&to=2026-03-31" +
-      `&account=${accountId}&category=${categoryId}` +
+      `&account=${accountId}&person=${personId}&category=${categoryId}` +
       "&direction=expense&class=business_tax&currency=PLN&scope=all" +
-      "&duplicates=only&state=needs_review&page=3";
+      "&duplicates=only&attention=income-in-expense&state=needs_review&page=3";
     expect(transactionsHref(allFilters, 3)).toBe(expected);
     expect(transactionsHref(reversed, 3)).toBe(expected);
   });

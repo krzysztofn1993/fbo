@@ -15,7 +15,7 @@
 import { z } from "zod";
 
 import type { historySubjectKind } from "../db/schema.ts";
-import { AccountIdSchema, CategoryIdSchema } from "../ids.ts";
+import { AccountIdSchema, CategoryIdSchema, PersonIdSchema } from "../ids.ts";
 import type { HistoryArea } from "./areas.ts";
 import type {
   HistoryDetails,
@@ -32,8 +32,12 @@ export type HistorySubjectKind = (typeof historySubjectKind.enumValues)[number];
 export const HistorySubjectSchema = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("account"), id: AccountIdSchema }),
   z.strictObject({ kind: z.literal("category"), id: CategoryIdSchema }),
+  z.strictObject({ kind: z.literal("person"), id: PersonIdSchema }),
 ]);
 export type HistorySubject = z.output<typeof HistorySubjectSchema>;
+
+/** The subject of kind `K`. */
+type HistorySubjectOf<K extends HistorySubjectKind> = Extract<HistorySubject, { kind: K }>;
 
 /** What the registry knows about entries of kind `K`. */
 export type HistoryKindDefinition<K extends HistoryEntryKind> = {
@@ -47,6 +51,83 @@ function noSubjects(): HistorySubject[] {
   return [];
 }
 
+/** For a kind whose entries are about one person, named by `personId` in the details. */
+function personSubject(details: { personId: HistorySubjectOf<"person">["id"] }): HistorySubject[] {
+  return [{ kind: "person", id: details.personId }];
+}
+
+/** For a kind whose entries are about one account, named by `accountId` in the details. */
+function accountSubject(details: {
+  accountId: HistorySubjectOf<"account">["id"];
+}): HistorySubject[] {
+  return [{ kind: "account", id: details.accountId }];
+}
+
+/** An account added is about the account and its person. */
+function accountCreatedSubjects(details: HistoryDetails<"account_created">): HistorySubject[] {
+  return [...accountSubject(details), { kind: "person", id: details.personId }];
+}
+
+/**
+ * An account edited is about the account, and when its person changed, about
+ * the person before and the person after too.
+ */
+function accountUpdatedSubjects(details: HistoryDetails<"account_updated">): HistorySubject[] {
+  const people = [details.before.personId, details.after.personId].flatMap((id) =>
+    id === undefined ? [] : [{ kind: "person" as const, id }],
+  );
+  return [...accountSubject(details), ...people];
+}
+
+/**
+ * A change of the person of a transaction is about the people set by hand
+ * before and after it; "as the account" names no person.
+ */
+function transactionPersonSubjects(
+  details: HistoryDetails<"transaction_person_changed">,
+): HistorySubject[] {
+  return [details.before, details.after].flatMap((id) =>
+    id === null ? [] : [{ kind: "person" as const, id }],
+  );
+}
+
+/** A move of a transaction is about the account it left and the account it went to. */
+function transactionAccountSubjects(
+  details: HistoryDetails<"transaction_account_changed">,
+): HistorySubject[] {
+  return [
+    { kind: "account", id: details.fromAccountId },
+    { kind: "account", id: details.toAccountId },
+  ];
+}
+
+/** A merge of accounts is about the account that went away and the account it went into. */
+function accountMergedSubjects(details: HistoryDetails<"account_merged">): HistorySubject[] {
+  return [
+    { kind: "account", id: details.sourceId },
+    { kind: "account", id: details.targetId },
+  ];
+}
+
+/**
+ * For a kind whose entries are about one category, named by `categoryId` in
+ * the details: a category added, edited, reordered, moved or deleted, its
+ * labels turned on or off, and its labels unified or renamed.
+ */
+function categorySubject(details: {
+  categoryId: HistorySubjectOf<"category">["id"];
+}): HistorySubject[] {
+  return [{ kind: "category", id: details.categoryId }];
+}
+
+/** A merge of categories is about the category that went away and the category it went into. */
+function categoryMergedSubjects(details: HistoryDetails<"category_merged">): HistorySubject[] {
+  return [
+    { kind: "category", id: details.sourceId },
+    { kind: "category", id: details.targetId },
+  ];
+}
+
 export const historyKinds: { [K in HistoryEntryKind]: HistoryKindDefinition<K> } = {
   classification_assigned: { area: "classification", subjects: noSubjects },
   classification_changed: { area: "classification", subjects: noSubjects },
@@ -54,6 +135,32 @@ export const historyKinds: { [K in HistoryEntryKind]: HistoryKindDefinition<K> }
   legacy_data_migrated: { area: "migration", subjects: noSubjects },
   approval_withdrawn: { area: "classification", subjects: noSubjects },
   split_saved: { area: "classification", subjects: noSubjects },
+  person_created: { area: "catalog", subjects: personSubject },
+  person_renamed: { area: "catalog", subjects: personSubject },
+  person_deleted: { area: "catalog", subjects: personSubject },
+  account_created: { area: "catalog", subjects: accountCreatedSubjects },
+  account_updated: { area: "catalog", subjects: accountUpdatedSubjects },
+  account_deleted: { area: "catalog", subjects: accountSubject },
+  transaction_person_changed: { area: "transactions", subjects: transactionPersonSubjects },
+  transaction_scope_changed: { area: "transactions", subjects: noSubjects },
+  transaction_comment_changed: { area: "transactions", subjects: noSubjects },
+  transaction_account_changed: { area: "transactions", subjects: transactionAccountSubjects },
+  account_merged: { area: "catalog", subjects: accountMergedSubjects },
+  // A transaction added or deleted by hand is about its account; the
+  // transaction itself is the transaction of the entry.
+  transaction_created: { area: "transactions", subjects: accountSubject },
+  transaction_updated: { area: "transactions", subjects: noSubjects },
+  transaction_deleted: { area: "transactions", subjects: accountSubject },
+  label_spellings_unified: { area: "catalog", subjects: categorySubject },
+  category_created: { area: "catalog", subjects: categorySubject },
+  category_updated: { area: "catalog", subjects: categorySubject },
+  category_reordered: { area: "catalog", subjects: categorySubject },
+  category_labels_enabled: { area: "catalog", subjects: categorySubject },
+  category_labels_disabled: { area: "catalog", subjects: categorySubject },
+  category_deleted: { area: "catalog", subjects: categorySubject },
+  label_renamed: { area: "catalog", subjects: categorySubject },
+  category_moved: { area: "catalog", subjects: categorySubject },
+  category_merged: { area: "catalog", subjects: categoryMergedSubjects },
 };
 
 /**

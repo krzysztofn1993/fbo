@@ -8,6 +8,7 @@ import {
   normalizeCategoryName,
   parseCategoryLayout,
   readCategoryLayoutFile,
+  resolveLayoutPeople,
 } from "@/lib/legacy/category-layout";
 
 function problemsOf(value: unknown): string[] {
@@ -277,6 +278,328 @@ describe("parseCategoryLayout", () => {
       }),
     );
     expect(result.ok).toBe(true);
+  });
+});
+
+describe("parseCategoryLayout with people", () => {
+  it("reads the people and the person of each account entry", () => {
+    const result = parseCategoryLayout(
+      JSON.stringify({
+        roots: [],
+        people: ["osoba A", "osoba B", "osoba C"],
+        accounts: [
+          { name: "bank 1 konto", legacyNames: ["bank 1 konto"], person: "osoba A" },
+          { name: "gotówka", legacyNames: ["gotówka"], person: "Wspólne" },
+          { name: "bank 2", legacyNames: ["bank 2"] },
+        ],
+      }),
+    );
+    expect(result).toEqual({
+      ok: true,
+      layout: {
+        roots: [],
+        people: ["osoba A", "osoba B", "osoba C"],
+        accounts: [
+          { name: "bank 1 konto", legacyNames: ["bank 1 konto"], person: "osoba A" },
+          { name: "gotówka", legacyNames: ["gotówka"], person: "Wspólne" },
+          { name: "bank 2", legacyNames: ["bank 2"] },
+        ],
+      },
+    });
+  });
+
+  it("rejects a person listed twice, regardless of case and spacing", () => {
+    expect(problemsOf({ roots: [], people: ["osoba A", "osoba B", " OSOBA  a"] })).toEqual([
+      'people[2] " OSOBA  a" repeats the name of people[0].',
+    ]);
+  });
+
+  it("rejects empty names of people and of the person of an account", () => {
+    expect(
+      problemsOf({
+        roots: [],
+        people: ["osoba A", " ", 3],
+        accounts: [
+          { name: "bank 1", legacyNames: ["bank 1"], person: "" },
+          { name: "bank 2", legacyNames: ["bank 2"], person: null },
+        ],
+      }),
+    ).toEqual([
+      'accounts[0] "bank 1": "person" must be a non-empty string when present.',
+      'accounts[1] "bank 2": "person" must be a non-empty string when present.',
+      "people[1] must be a non-empty string.",
+      "people[2] must be a non-empty string.",
+    ]);
+    expect(problemsOf({ roots: [], people: "osoba A" })).toEqual([
+      '"people" must be an array of names.',
+    ]);
+  });
+});
+
+describe("parseCategoryLayout with the built-in refunds", () => {
+  /** A "builtin" entry with the made-up entries of the README, and `fields` on top. */
+  function builtin(fields: Record<string, unknown> = {}) {
+    return {
+      builtin: "refunds",
+      fromSubcategories: {
+        legacyRoot: "Kategoria B",
+        entries: [
+          "refund 1",
+          { legacyName: "refnud 2", label: "refund 2" },
+          { legacyName: "tax refund 1", label: "Podatek" },
+          { legacyName: "tax refund 2", label: "Podatek" },
+        ],
+      },
+      ...fields,
+    };
+  }
+
+  it("places the entry among the roots and reads the subcategories it gathers as labels", () => {
+    const result = parseCategoryLayout(
+      JSON.stringify({
+        roots: [
+          { name: "Kategoria A" },
+          builtin({ name: "Zwroty i rabaty" }),
+          { name: "Kategoria B", children: ["Wynagrodzenie"] },
+        ],
+      }),
+    );
+    expect(result).toEqual({
+      ok: true,
+      layout: {
+        roots: [
+          { name: "Kategoria A", labeled: false, children: [] },
+          { name: "Kategoria B", labeled: false, children: ["Wynagrodzenie"] },
+        ],
+        builtin: {
+          role: "refunds",
+          name: "Zwroty i rabaty",
+          before: 1,
+          legacyRoot: "Kategoria B",
+          gathered: [
+            { legacyName: "refund 1", label: "refund 1" },
+            { legacyName: "refnud 2", label: "refund 2" },
+            { legacyName: "tax refund 1", label: "Podatek" },
+            { legacyName: "tax refund 2", label: "Podatek" },
+          ],
+        },
+      },
+    });
+  });
+
+  it("keeps the name of the built-in category when the entry gives none", () => {
+    const result = parseCategoryLayout(JSON.stringify({ roots: [builtin()] }));
+    expect(result.ok && result.layout.builtin).toMatchObject({ role: "refunds", before: 0 });
+    expect(result.ok && result.layout.builtin !== undefined && "name" in result.layout.builtin).toBe(
+      false,
+    );
+  });
+
+  it("rejects a second builtin entry", () => {
+    expect(problemsOf({ roots: [builtin(), { name: "Kategoria A" }, builtin()] })).toEqual([
+      'roots[2] is a second "builtin" entry; roots[0] is the first.',
+    ]);
+  });
+
+  it("rejects legacyName, type and children on the builtin entry, and unknown fields", () => {
+    expect(
+      problemsOf({
+        roots: [
+          builtin({
+            legacyName: "Kategoria B",
+            type: "labeled",
+            children: ["refund 1"],
+            label: "Zwroty",
+          }),
+        ],
+      }),
+    ).toEqual([
+      'roots[0] (built-in "refunds") cannot have "legacyName": the built-in category is no old root category.',
+      'roots[0] (built-in "refunds") cannot have "type": the built-in category is no old root category.',
+      'roots[0] (built-in "refunds") cannot have "children": the built-in category is no old root category.',
+      'roots[0] (built-in "refunds") has an unknown field "label".',
+    ]);
+  });
+
+  it("rejects an empty list of subcategories and a missing or malformed one", () => {
+    expect(
+      problemsOf({
+        roots: [{ builtin: "refunds", fromSubcategories: { legacyRoot: "Kategoria B", entries: [] } }],
+      }),
+    ).toEqual([
+      'roots[0] (built-in "refunds"): fromSubcategories.entries must be a non-empty array.',
+    ]);
+    expect(problemsOf({ roots: [{ builtin: "refunds" }] })).toEqual([
+      'roots[0] (built-in "refunds"): "fromSubcategories" must be an object.',
+    ]);
+    expect(
+      problemsOf({
+        roots: [
+          {
+            builtin: "refunds",
+            fromSubcategories: { legacyRoot: " ", entries: ["refund 1"], root: "Kategoria B" },
+          },
+        ],
+      }),
+    ).toEqual([
+      'roots[0] (built-in "refunds"): fromSubcategories has an unknown field "root".',
+      'roots[0] (built-in "refunds"): fromSubcategories.legacyRoot must be a non-empty string.',
+    ]);
+  });
+
+  it("rejects the same old subcategory twice, regardless of case and spacing", () => {
+    const problems = problemsOf({
+      roots: [
+        builtin({
+          fromSubcategories: {
+            legacyRoot: "Kategoria B",
+            entries: ["refund 1", { legacyName: " REFUND  1", label: "refund 2" }],
+          },
+        }),
+      ],
+    });
+    expect(problems).toEqual([
+      'roots[0] (built-in "refunds"): fromSubcategories.entries[1] " REFUND  1" repeats the old ' +
+        "subcategory of entries[0].",
+    ]);
+  });
+
+  it("rejects two labels with the same key in different spellings", () => {
+    const problems = problemsOf({
+      roots: [
+        builtin({
+          fromSubcategories: {
+            legacyRoot: "Kategoria B",
+            entries: [
+              { legacyName: "tax refund 1", label: "Podatek" },
+              { legacyName: "tax refund 2", label: "podatek" },
+              { legacyName: "refund 1", label: " Podatek " },
+            ],
+          },
+        }),
+      ],
+    });
+    expect(problems).toEqual([
+      'roots[0] (built-in "refunds"): fromSubcategories.entries[1] spells the label "podatek", ' +
+        'but entries[0] spells it "Podatek"; give one label one spelling.',
+    ]);
+  });
+
+  it("rejects another builtin role, malformed entries, a long label and a name of another root", () => {
+    expect(problemsOf({ roots: [builtin({ builtin: "savings" })] })).toEqual([
+      'roots[0]: "builtin" must be "refunds".',
+    ]);
+    expect(
+      problemsOf({
+        roots: [
+          { name: "Kategoria A" },
+          builtin({
+            name: "kategoria  a",
+            fromSubcategories: {
+              legacyRoot: "Kategoria B",
+              entries: [
+                "",
+                7,
+                { legacyName: "refund 1" },
+                { legacyName: "refund 2", label: "refund 2", note: "x" },
+                { legacyName: "refund 3", label: "x".repeat(201) },
+              ],
+            },
+          }),
+        ],
+      }),
+    ).toEqual([
+      'roots[1] (built-in "refunds"): fromSubcategories.entries[0] must be a non-empty string or an object.',
+      'roots[1] (built-in "refunds"): fromSubcategories.entries[1] must be a non-empty string or an object.',
+      'roots[1] (built-in "refunds"): fromSubcategories.entries[2].label must be a non-empty string.',
+      'roots[1] (built-in "refunds"): fromSubcategories.entries[3] has an unknown field "note".',
+      'roots[1] (built-in "refunds"): fromSubcategories.entries[4] gives a label longer than 200 characters.',
+      'roots[1] "kategoria  a" repeats the name of roots[0].',
+    ]);
+  });
+});
+
+describe("resolveLayoutPeople", () => {
+  const STARTER = { id: "id-1", name: "Wspólne" };
+
+  it("creates the people the database lacks and reuses those it has", () => {
+    const result = resolveLayoutPeople({
+      people: [" osoba A ", "wspólne", "osoba B", "osoba C"],
+      accounts: [
+        { account: "bank 1", person: "OSOBA A" },
+        { account: "gotówka", person: "Wspólne" },
+        { account: "bank 2", person: "osoba b" },
+        { account: "bank 3", person: null },
+      ],
+      existing: [STARTER, { id: "id-2", name: "osoba D" }],
+    });
+
+    expect(result).toEqual({
+      ok: true,
+      create: ["osoba A", "osoba B", "osoba C"],
+      people: [
+        { create: "osoba A" },
+        { existing: "id-1" },
+        { create: "osoba B" },
+        { existing: "id-1" },
+      ],
+      report: {
+        created: ["osoba A", "osoba B", "osoba C"],
+        reused: ["Wspólne"],
+        assigned: [
+          { account: "bank 1", person: "osoba A" },
+          { account: "gotówka", person: "Wspólne" },
+          { account: "bank 2", person: "osoba B" },
+        ],
+        defaulted: [{ account: "bank 3", person: "Wspólne" }],
+        unused: ["osoba C"],
+      },
+    });
+  });
+
+  it("assigns a person the database has without listing it in people", () => {
+    const result = resolveLayoutPeople({
+      people: [],
+      accounts: [{ account: "bank 1", person: "osoba D" }],
+      existing: [STARTER, { id: "id-2", name: "osoba D" }],
+    });
+    expect(result).toMatchObject({ ok: true, create: [], people: [{ existing: "id-2" }] });
+  });
+
+  it("rejects an assignment to an unknown person", () => {
+    expect(
+      resolveLayoutPeople({
+        people: ["osoba A"],
+        accounts: [
+          { account: "bank 1", person: "osoba A" },
+          { account: "bank 2", person: "osoba X" },
+        ],
+        existing: [STARTER],
+      }),
+    ).toEqual({
+      ok: false,
+      problems: [
+        'Layout account "bank 2" names the person "osoba X", who is neither in "people" nor in the database.',
+      ],
+    });
+  });
+
+  it("rejects an account without a person when the database has no person", () => {
+    expect(
+      resolveLayoutPeople({
+        people: ["osoba A"],
+        accounts: [
+          { account: "bank 1", person: "osoba A" },
+          { account: "bank 2", person: null },
+        ],
+        existing: [],
+      }),
+    ).toEqual({
+      ok: false,
+      problems: [
+        'There is no person to assign account "bank 2" to: the layout file gives it none and the database has no person.',
+      ],
+    });
   });
 });
 

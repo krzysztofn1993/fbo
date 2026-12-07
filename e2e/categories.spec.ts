@@ -1,0 +1,517 @@
+import { expect, test } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
+import { eq, inArray } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/node-postgres";
+import pg from "pg";
+
+import { accounts, categories, transactionParts, transactions } from "../src/lib/db/schema.ts";
+import { insertRootCategory } from "../src/lib/db/test-rows.ts";
+import type { CategoryId, TransactionId } from "../src/lib/ids.ts";
+import { password, username } from "./fixtures/test-account";
+import { e2eDatabaseUrl } from "./global-setup";
+
+// Editing the category tree: a root and its subcategories added, moved and
+// deleted through the pages; the labels of a category turned on and off; a
+// label renamed and joined with another one; and a category moved to another
+// place and merged into another category. The tests that need
+// transactions write their own made-up categories and transactions into a
+// month no other spec opens (the fixtures are booked in 2026-01…2026-04) and
+// remove them afterwards, as they remove every category they add, so the
+// other files and the screenshots see the fixtures only; their history
+// entries stay, as they do for any deleted record. Only correct sign-ins here:
+// the sign-in throttle is shared by the server. A page left by a link stays in
+// the document, hidden, so every locator takes the visible element.
+
+const MONTH = "2025-06";
+
+/** The roots of the fixtures, in their order. */
+const FIXTURE_ROOTS = ["Zwroty", "Kategoria B", "Kategoria A", "Kategoria C"];
+
+let pool: pg.Pool;
+const addedTransactions: TransactionId[] = [];
+const addedCategories: string[] = [];
+
+function database() {
+  return drizzle({ client: pool });
+}
+
+test.beforeAll(() => {
+  pool = new pg.Pool({ connectionString: e2eDatabaseUrl(), max: 1 });
+});
+
+test.afterAll(async () => {
+  await pool.end();
+});
+
+// Runs after a failed test too: whatever a test added and did not delete goes,
+// the parts with their transactions, the subcategories before their roots.
+test.afterEach(async () => {
+  const db = database();
+  if (addedTransactions.length > 0) {
+    await db.delete(transactions).where(inArray(transactions.id, addedTransactions.splice(0)));
+  }
+  const names = addedCategories.splice(0);
+  if (names.length > 0) {
+    const roots = await db
+      .select({ id: categories.id })
+      .from(categories)
+      .where(inArray(categories.name, names));
+    const ids = roots.map((row) => row.id);
+    if (ids.length > 0) {
+      await db.delete(categories).where(inArray(categories.parentId, ids));
+      await db.delete(categories).where(inArray(categories.id, ids));
+    }
+  }
+});
+
+async function signIn(page: Page): Promise<void> {
+  await page.goto("/login");
+  await page.getByLabel("Nazwa użytkownika").fill(username);
+  await page.getByLabel("Hasło").fill(password);
+  await page.getByRole("button", { name: "Zaloguj się" }).click();
+  await expect(page).toHaveURL("/");
+}
+
+function field(page: Page, name: string): Locator {
+  return page.getByLabel(name, { exact: true }).filter({ visible: true });
+}
+
+function button(page: Page, name: string): Locator {
+  return page.getByRole("button", { name, exact: true }).filter({ visible: true });
+}
+
+function tree(page: Page): Locator {
+  return page.getByRole("list", { name: "Drzewo kategorii" }).filter({ visible: true });
+}
+
+function rootHeadings(page: Page): Locator {
+  return tree(page).getByRole("heading", { level: 2 });
+}
+
+function root(page: Page, name: string): Locator {
+  return tree(page)
+    .getByRole("listitem")
+    .filter({ has: page.getByRole("heading", { level: 2, name, exact: true }) });
+}
+
+/** The rows of the parts table of the details of a transaction. */
+function partCells(page: Page): Locator {
+  return page.getByRole("table").filter({ visible: true }).locator("tbody tr").getByRole("cell");
+}
+
+/** Opens the menu of a category in the tree and follows one of its links. */
+async function openFromMenu(page: Page, category: string, link: string): Promise<void> {
+  const trigger = button(page, `Działania: ${category}`);
+  // The tree is shown again once more after a save sent the browser to it, which
+  // closes a menu opened in between: then it is opened again.
+  await expect(async () => {
+    if ((await trigger.getAttribute("aria-expanded")) !== "true") {
+      await trigger.click();
+    }
+    await page.getByRole("link", { name: link, exact: true }).click({ timeout: 2000 });
+  }).toPass();
+}
+
+/** Chooses `option` in the choice field `label`, found by typing `fragment` into its search. */
+async function choose(page: Page, label: string, fragment: string, option: string): Promise<void> {
+  await page.getByRole("combobox", { name: label }).filter({ visible: true }).click();
+  await page.getByRole("combobox", { name: "Szukaj kategorii" }).fill(fragment);
+  await page.getByRole("option", { name: option, exact: true }).click();
+  await expect(page.getByRole("combobox", { name: label }).filter({ visible: true })).toContainText(
+    option,
+  );
+}
+
+/** The rows of the history list, newest first. */
+function historyRows(page: Page): Locator {
+  return page
+    .getByRole("table")
+    .filter({ has: page.getByRole("columnheader", { name: "Zmiana", exact: true }) })
+    .filter({ visible: true })
+    .locator("tbody tr");
+}
+
+/** Adds a root category of the test after the roots there are, and gives its ID. */
+async function insertRoot(name: string, type: "standard" | "labeled"): Promise<CategoryId> {
+  addedCategories.push(name);
+  return insertRootCategory(database(), { name, kind: "expense", type });
+}
+
+/** Adds an approved expense of the test with one part of `label` in `categoryId`. */
+async function insertPart(
+  categoryId: CategoryId,
+  label: string | null,
+  description: string,
+): Promise<TransactionId> {
+  const db = database();
+  const [account] = await db
+    .select({ id: accounts.id })
+    .from(accounts)
+    .where(eq(accounts.name, "bank 1"));
+  const [row] = await db
+    .insert(transactions)
+    .values({
+      accountId: account.id,
+      bookingDate: `${MONTH}-14`,
+      amountMinor: -1000n,
+      description,
+      origin: "legacy_migration",
+    })
+    .returning({ id: transactions.id });
+  addedTransactions.push(row.id);
+  await db
+    .insert(transactionParts)
+    .values({ transactionId: row.id, categoryId, amountMinor: -1000n, label, approved: true });
+  return row.id;
+}
+
+test("a root category and its subcategories are added, reordered and deleted", async ({
+  page,
+}) => {
+  addedCategories.push("Kategoria testowa");
+  await signIn(page);
+  await page.goto("/categories");
+
+  await test.step("a root is added at the end of the roots", async () => {
+    await page.getByRole("link", { name: "Dodaj kategorię główną" }).click();
+    await expect(page).toHaveURL("/categories/new");
+    await expect(field(page, "Rodzaj")).toHaveValue("expense");
+    await field(page, "Nazwa").fill("  Kategoria testowa ");
+    await field(page, "Rodzaj").selectOption({ label: "Przychód" });
+    await button(page, "Dodaj kategorię").click();
+    await expect(page).toHaveURL("/categories");
+    await expect(rootHeadings(page)).toHaveText([...FIXTURE_ROOTS, "Kategoria testowa"]);
+    await expect(root(page, "Kategoria testowa")).toContainText("Przychód · Bez podkategorii");
+  });
+
+  await test.step("subcategories take the kind of their root and go at the end", async () => {
+    for (const name of ["Podkategoria testowa 1", "Podkategoria testowa 2"]) {
+      await openFromMenu(page, "Kategoria testowa", "Dodaj podkategorię");
+      await expect(page).toHaveURL(/\/categories\/new\?parent=/);
+      await expect(
+        page.getByText("Podkategoria kategorii „Kategoria testowa”").filter({ visible: true }),
+      ).toBeVisible();
+      await expect(field(page, "Rodzaj")).toHaveValue("income");
+      await field(page, "Nazwa").fill(name);
+      await button(page, "Dodaj kategorię").click();
+      await expect(page).toHaveURL("/categories");
+    }
+    await expect(root(page, "Kategoria testowa").getByRole("listitem")).toHaveText([
+      /^Podkategoria testowa 1\s*Przychód$/,
+      /^Podkategoria testowa 2\s*Przychód$/,
+    ]);
+  });
+
+  await test.step("a name taken among the siblings, in any case, is refused", async () => {
+    await openFromMenu(page, "Kategoria testowa", "Dodaj podkategorię");
+    await field(page, "Nazwa").fill("PODKATEGORIA TESTOWA 1");
+    await button(page, "Dodaj kategorię").click();
+    await expect(field(page, "Nazwa")).toHaveAttribute("aria-invalid", "true");
+    await expect(field(page, "Nazwa")).toHaveAccessibleDescription(
+      /^Na tym poziomie jest już kategoria o tej nazwie/,
+    );
+    await expect(field(page, "Nazwa")).toHaveValue("PODKATEGORIA TESTOWA 1");
+    await page.getByRole("link", { name: "Anuluj" }).filter({ visible: true }).click();
+    await expect(page).toHaveURL("/categories");
+  });
+
+  await test.step("the order buttons move a category and keep the focus", async () => {
+    // Submit buttons of a form, so they move the category before the script has loaded too.
+    const form = page.getByRole("form", { name: "Kolejność: Podkategoria testowa 2" });
+    await expect(form.getByRole("button", { name: "W górę: Podkategoria testowa 2" })).toHaveAttribute(
+      "type",
+      "submit",
+    );
+    const subcategories = root(page, "Kategoria testowa").getByRole("listitem");
+    await button(page, "W górę: Podkategoria testowa 2").click();
+    await expect(subcategories).toHaveText([
+      /^Podkategoria testowa 2/,
+      /^Podkategoria testowa 1/,
+    ]);
+    // First now: it moves no further up, so the focus is on "W dół".
+    await expect(button(page, "W górę: Podkategoria testowa 2")).toBeDisabled();
+    await expect(button(page, "W dół: Podkategoria testowa 2")).toBeFocused();
+
+    await button(page, "W górę: Kategoria testowa").click();
+    await expect(rootHeadings(page)).toHaveText([
+      "Zwroty",
+      "Kategoria B",
+      "Kategoria A",
+      "Kategoria testowa",
+      "Kategoria C",
+    ]);
+    await expect(button(page, "W górę: Kategoria testowa")).toBeFocused();
+    await button(page, "W dół: Kategoria testowa").click();
+    await expect(rootHeadings(page)).toHaveText([...FIXTURE_ROOTS, "Kategoria testowa"]);
+    // The last root moves no further down.
+    await expect(button(page, "W dół: Kategoria testowa")).toBeDisabled();
+    await expect(button(page, "W górę: Kategoria testowa")).toBeFocused();
+  });
+
+  await test.step("a root is deleted only after its subcategories", async () => {
+    await openFromMenu(page, "Kategoria testowa", "Edytuj");
+    await expect(page.getByRole("heading", { level: 1, name: "Kategoria" })).toBeVisible();
+    await expect(field(page, "Nazwa")).toHaveValue("Kategoria testowa");
+    const remove = button(page, "Usuń");
+    await expect(remove).toBeDisabled();
+    await expect(remove).toHaveAccessibleDescription(
+      "Kategoria ma podkategorie, więc nie można jej usunąć. Najpierw usuń je.",
+    );
+    // A root with subcategories takes no labels.
+    await expect(
+      page.getByRole("checkbox", { name: "Etykiety zamiast podkategorii" }),
+    ).toBeDisabled();
+
+    for (const name of ["Podkategoria testowa 1", "Podkategoria testowa 2", "Kategoria testowa"]) {
+      await page.goto("/categories");
+      await openFromMenu(page, name, "Edytuj");
+      await expect(field(page, "Nazwa")).toHaveValue(name);
+      await button(page, "Usuń").click();
+      await expect(
+        page.getByText(`Usunąć kategorię „${name}”? Tego nie można cofnąć.`),
+      ).toBeVisible();
+      await button(page, "Tak, usuń kategorię").click();
+      await expect(page).toHaveURL("/categories");
+    }
+    await expect(rootHeadings(page)).toHaveText(FIXTURE_ROOTS);
+  });
+});
+
+test("turning the labels of a category on gives its parts a label, and off takes it away in any case", async ({
+  page,
+}) => {
+  const category = await insertRoot("Kategoria do etykiet", "standard");
+  const transaction = await insertPart(category, null, "Wydatek do etykiet");
+  await signIn(page);
+
+  await test.step("on: the part gets the label for parts without one", async () => {
+    await page.goto(`/categories/${category}/edit`);
+    const labeled = page.getByRole("checkbox", { name: "Etykiety zamiast podkategorii" });
+    await expect(labeled).not.toBeChecked();
+    await expect(labeled).toHaveAccessibleDescription(
+      "Włączenie etykiet nada etykietę „Bez etykiety” 1 części tej kategorii.",
+    );
+    await labeled.check();
+    await button(page, "Zapisz").click();
+    await expect(page).toHaveURL("/categories");
+    await expect(root(page, "Kategoria do etykiet")).toContainText("Z etykietami");
+
+    await page.goto(`/transactions/${transaction}`);
+    await expect(partCells(page).nth(2)).toHaveText("Bez etykiety");
+  });
+
+  await test.step("the label renamed to another case", async () => {
+    await page.goto(`/categories/${category}/labels`);
+    await page.getByRole("link", { name: "Zmień nazwę: Bez etykiety" }).click();
+    await field(page, "Nowa nazwa").fill("BEZ ETYKIETY");
+    await button(page, "Pokaż skutki").click();
+    await expect(page.getByText("„Bez etykiety” → „BEZ ETYKIETY”: 1 część")).toBeVisible();
+    await button(page, "Zapisz").click();
+    await expect(page).toHaveURL(`/categories/${category}/labels`);
+    await expect(
+      page.getByRole("list", { name: "Etykiety: Kategoria do etykiet" }).filter({ visible: true }),
+    ).toContainText("BEZ ETYKIETY");
+  });
+
+  await test.step("off: the label goes, whatever its case", async () => {
+    await page.goto(`/categories/${category}/edit`);
+    const labeled = page.getByRole("checkbox", { name: "Etykiety zamiast podkategorii" });
+    await expect(labeled).toBeChecked();
+    await expect(labeled).toHaveAccessibleDescription(
+      "Wyłączenie etykiet usunie etykietę „Bez etykiety” z 1 części tej kategorii.",
+    );
+    await labeled.uncheck();
+    await button(page, "Zapisz").click();
+    await expect(page).toHaveURL("/categories");
+    await expect(root(page, "Kategoria do etykiet")).not.toContainText("Z etykietami");
+
+    await page.goto(`/transactions/${transaction}`);
+    await expect(partCells(page).nth(0)).toHaveText("Kategoria do etykiet");
+    await expect(partCells(page).nth(2)).not.toHaveText("BEZ ETYKIETY");
+  });
+});
+
+test("a label is renamed and then joined with another label of its category", async ({
+  page,
+}) => {
+  const category = await insertRoot("Kategoria z etykietami testowa", "labeled");
+  const renamed = await insertPart(category, "Etykieta próbna", "Wydatek z etykietą 1");
+  await insertPart(category, "Etykieta próbna", "Wydatek z etykietą 2");
+  const other = await insertPart(category, "Etykieta druga", "Wydatek z etykietą 3");
+  const labels = page
+    .getByRole("list", { name: "Etykiety: Kategoria z etykietami testowa" })
+    .filter({ visible: true })
+    .getByRole("listitem");
+  const history = page
+    .getByRole("table")
+    .filter({ has: page.getByRole("columnheader", { name: "Zmiana", exact: true }) })
+    .filter({ visible: true })
+    .locator("tbody tr");
+  await signIn(page);
+
+  await test.step("a rename gives every part of the label the new name", async () => {
+    await page.goto("/categories");
+    await openFromMenu(page, "Kategoria z etykietami testowa", "Etykiety");
+    await expect(page).toHaveURL(`/categories/${category}/labels`);
+    await expect(labels).toHaveText([/^Etykieta druga\s*1 część/, /^Etykieta próbna\s*2 części/]);
+
+    await page.getByRole("link", { name: "Zmień nazwę: Etykieta próbna" }).click();
+    await expect(field(page, "Nowa nazwa")).toHaveValue("Etykieta próbna");
+    await field(page, "Nowa nazwa").fill("etykieta nowa");
+    await button(page, "Pokaż skutki").click();
+    await expect(page.getByText("„Etykieta próbna” → „Etykieta nowa”: 2 części")).toBeVisible();
+    await button(page, "Zapisz").click();
+    await expect(page).toHaveURL(`/categories/${category}/labels`);
+    await expect(labels).toHaveText([/^Etykieta druga\s*1 część/, /^Etykieta nowa\s*2 części/]);
+
+    await page.goto(`/transactions/${renamed}`);
+    await expect(partCells(page).nth(2)).toHaveText("Etykieta nowa");
+
+    await page.goto(`/history?subject=category:${category}`);
+    await expect(history.first().getByRole("cell").nth(1)).toHaveText("Zmieniono nazwę etykiety");
+    await expect(history.first()).toContainText("Etykieta próbna → Etykieta nowa (2 części)");
+  });
+
+  await test.step("a rename to the name of another label joins the two", async () => {
+    await page.goto(`/categories/${category}/labels`);
+    await page.getByRole("link", { name: "Zmień nazwę: Etykieta nowa" }).click();
+    await field(page, "Nowa nazwa").fill("ETYKIETA DRUGA");
+    await button(page, "Pokaż skutki").click();
+    await expect(
+      page.getByText("Połączy z etykietą „Etykieta druga” (1 część) — razem 2 + 1."),
+    ).toBeVisible();
+    await button(page, "Zapisz").click();
+    await expect(page).toHaveURL(`/categories/${category}/labels`);
+    await expect(labels).toHaveText([/^ETYKIETA DRUGA\s*3 części/]);
+
+    await page.goto(`/transactions/${other}`);
+    await expect(partCells(page).nth(2)).toHaveText("ETYKIETA DRUGA");
+
+    await page.goto(`/history?subject=category:${category}`);
+    await expect(history.first()).toContainText(
+      "Etykieta nowa i Etykieta druga → ETYKIETA DRUGA (2 + 1 części)",
+    );
+  });
+});
+
+test("a category is moved under another root and back to the level of the roots", async ({
+  page,
+}) => {
+  const moved = await insertRoot("Kategoria przenoszona testowa", "standard");
+  const parent = await insertRoot("Kategoria nadrzędna testowa", "standard");
+  const transaction = await insertPart(moved, null, "Wydatek w przenoszonej kategorii");
+  await signIn(page);
+
+  await test.step("a root with transactions goes under another root", async () => {
+    await page.goto("/categories");
+    await openFromMenu(page, "Kategoria przenoszona testowa", "Przenieś…");
+    await expect(page).toHaveURL(`/categories/${moved}/move`);
+    await choose(page, "Nowe miejsce", "nadrzędna testowa", "Kategoria nadrzędna testowa");
+    await button(page, "Pokaż skutki").click();
+    await expect(page).toHaveURL(`/categories/${moved}/move?parent=${parent}`);
+    await expect(
+      page
+        .getByText(
+          "„Kategoria przenoszona testowa”: poziom główny → kategoria „Kategoria nadrzędna testowa”",
+        )
+        .filter({ visible: true }),
+    ).toBeVisible();
+    await button(page, "Przenieś kategorię").click();
+    await expect(page).toHaveURL("/categories");
+    await expect(rootHeadings(page)).toHaveText([...FIXTURE_ROOTS, "Kategoria nadrzędna testowa"]);
+    await expect(root(page, "Kategoria nadrzędna testowa").getByRole("listitem")).toHaveText([
+      /^Kategoria przenoszona testowa\s*Wydatek$/,
+    ]);
+
+    await page.goto(`/transactions/${transaction}`);
+    await expect(partCells(page).nth(0)).toHaveText(
+      "Kategoria nadrzędna testowa / Kategoria przenoszona testowa",
+    );
+  });
+
+  await test.step("a root that holds the category now is no place for another root", async () => {
+    await page.goto(`/categories/${parent}/move`);
+    await expect(page.getByText("Kategoria ma podkategorie").filter({ visible: true })).toBeVisible();
+  });
+
+  await test.step("the subcategory goes back to the level of the roots", async () => {
+    await page.goto("/categories");
+    await openFromMenu(page, "Kategoria przenoszona testowa", "Przenieś…");
+    await choose(page, "Nowe miejsce", "poziom", "Poziom główny");
+    await button(page, "Pokaż skutki").click();
+    await expect(page).toHaveURL(`/categories/${moved}/move?parent=`);
+    await expect(
+      page.getByText("Stanie się kategorią główną, ostatnią na liście.", { exact: false }).filter({
+        visible: true,
+      }),
+    ).toBeVisible();
+    await button(page, "Przenieś kategorię").click();
+    await expect(page).toHaveURL("/categories");
+    await expect(rootHeadings(page)).toHaveText([
+      ...FIXTURE_ROOTS,
+      "Kategoria nadrzędna testowa",
+      "Kategoria przenoszona testowa",
+    ]);
+
+    await page.goto(`/history?subject=category:${moved}`);
+    await expect(historyRows(page).first().getByRole("cell").nth(1)).toHaveText(
+      "Przeniesiono kategorię",
+    );
+    await expect(historyRows(page).first()).toContainText(
+      "pod „Kategoria nadrzędna testowa” → poziom główny",
+    );
+  });
+});
+
+test("a category merged into a labeled one gives its parts its name as a label", async ({
+  page,
+}) => {
+  const source = await insertRoot("Subskrypcja testowa", "standard");
+  const target = await insertRoot("Kategoria docelowa z etykietami", "labeled");
+  const moved = await insertPart(source, null, "Wydatek w scalanej kategorii");
+  await insertPart(target, "Etykieta stała", "Wydatek w kategorii docelowej");
+  await signIn(page);
+
+  await test.step("the preview shows the label the parts get, and the merge removes the category", async () => {
+    await page.goto("/categories");
+    await openFromMenu(page, "Subskrypcja testowa", "Scal z…");
+    await expect(page).toHaveURL(`/categories/${source}/merge`);
+    await choose(page, "Kategoria docelowa", "docelowa z", "Kategoria docelowa z etykietami");
+    await button(page, "Pokaż skutki").click();
+    await expect(page).toHaveURL(`/categories/${source}/merge?target=${target}`);
+    await expect(
+      page
+        .getByText(
+          "Części bez etykiety (1) dostaną etykietę „Subskrypcja testowa”, z nazwy scalanej kategorii.",
+        )
+        .filter({ visible: true }),
+    ).toBeVisible();
+    await button(page, "Scal kategorie").click();
+    await expect(page).toHaveURL("/categories");
+    await expect(rootHeadings(page)).toHaveText([
+      ...FIXTURE_ROOTS,
+      "Kategoria docelowa z etykietami",
+    ]);
+
+    await page.goto(`/transactions/${moved}`);
+    await expect(partCells(page).nth(0)).toHaveText("Kategoria docelowa z etykietami");
+    await expect(partCells(page).nth(2)).toHaveText("Subskrypcja testowa");
+  });
+
+  await test.step("the list filtered by the target shows the transactions of both", async () => {
+    await page.goto(`/transactions?category=${target}&from=${MONTH}-01&to=${MONTH}-30`);
+    for (const description of ["Wydatek w scalanej kategorii", "Wydatek w kategorii docelowej"]) {
+      await expect(page.getByText(description).filter({ visible: true }).first()).toBeVisible();
+    }
+  });
+
+  await test.step("the old address of the merged category shows the history of the target", async () => {
+    await page.goto(`/history?subject=category:${source}`);
+    await expect(historyRows(page).first().getByRole("cell").nth(1)).toHaveText(
+      "Scalono kategorie",
+    );
+    await expect(historyRows(page).first()).toContainText(
+      "Kategoria: Subskrypcja testowa → Kategoria docelowa z etykietami",
+    );
+  });
+});

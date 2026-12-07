@@ -12,6 +12,7 @@ import {
   LayoutGrid,
   type LucideIcon,
   Tag,
+  Users,
   WalletCards,
 } from "lucide-react";
 import Link from "next/link";
@@ -22,7 +23,7 @@ import { cn } from "@/lib/utils";
 type NavItem = {
   /** The first segment below the app layout; null for the home page. */
   segment: string | null;
-  href: "/" | "/transactions" | "/history" | "/accounts" | "/categories";
+  href: "/" | "/transactions" | "/history" | "/accounts" | "/people" | "/categories";
   label: string;
   icon: LucideIcon;
 };
@@ -32,6 +33,7 @@ const NAV_ITEMS: readonly NavItem[] = [
   { segment: "transactions", href: "/transactions", label: "Transakcje", icon: ArrowLeftRight },
   { segment: "history", href: "/history", label: "Historia zmian", icon: History },
   { segment: "accounts", href: "/accounts", label: "Konta", icon: WalletCards },
+  { segment: "people", href: "/people", label: "Osoby", icon: Users },
   { segment: "categories", href: "/categories", label: "Kategorie", icon: Tag },
 ];
 

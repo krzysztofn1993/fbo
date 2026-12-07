@@ -31,6 +31,7 @@ import {
   getHistoryTransaction,
   historyCategoryPaths,
   listHistoryEntries,
+  listMergeRedirects,
 } from "@/lib/history/queries";
 
 type SearchParams = PageProps<"/history">["searchParams"];
@@ -42,7 +43,7 @@ export default function HistoryPage({ searchParams }: PageProps<"/history">) {
     <>
       <PageHeader
         title="Historia zmian"
-        description="Decyzje o klasyfikacji transakcji od najnowszej; zawęź je filtrami."
+        description="Decyzje o danych, od najnowszej; zawęź je filtrami."
       />
       {/* The session, the query string and the data are read at request time, inside this boundary. */}
       <Suspense fallback={<HistoryListSkeleton />}>
@@ -103,9 +104,12 @@ async function HistoryEntries({ searchParams }: { searchParams: SearchParams }) 
   const filters = parseHistoryFilters(params);
   const requested = parseHistoryPage(params);
 
+  // Where merged records went, read once: the list, the subject card and the
+  // names of the categories all show the record a merge went into.
+  const redirects = await listMergeRedirects(db);
   // What the cards of the filters show, read only for the filters that are set.
   const [list, tree, transaction, batch, subject] = await Promise.all([
-    listHistoryEntries(db, filters, requested),
+    listHistoryEntries(db, filters, requested, redirects),
     listCategoryTree(db),
     filters.transactionId === undefined
       ? Promise.resolve(undefined)
@@ -115,13 +119,13 @@ async function HistoryEntries({ searchParams }: { searchParams: SearchParams }) 
       : getHistoryBatch(db, filters.batchId),
     filters.subject === undefined
       ? Promise.resolve(undefined)
-      : getHistorySubject(db, filters.subject),
+      : getHistorySubject(db, filters.subject, redirects),
   ]);
 
   if (list.total === 0 && !hasHistoryFilters(filters)) {
     return <NoHistoryEntries />;
   }
-  const categoryPaths = historyCategoryPaths(tree);
+  const categoryPaths = historyCategoryPaths(tree, redirects);
   const lookups: HistoryLookups = { transaction, batch, subject };
   return (
     <div className="flex flex-col gap-4">

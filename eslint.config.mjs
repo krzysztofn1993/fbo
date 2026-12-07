@@ -62,7 +62,10 @@ const eslintConfig = defineConfig([
       "src/app/(app)/month-overview.tsx",
       "src/app/(app)/kitchen-sink/**/*.{ts,tsx}",
       "src/app/(app)/accounts/**/*.{ts,tsx}",
+      "src/app/(app)/people/**/*.{ts,tsx}",
       "src/app/(app)/transactions/page.tsx",
+      "src/app/(app)/transactions/move/**/*.{ts,tsx}",
+      "src/app/(app)/transactions/new/**/*.{ts,tsx}",
       "src/app/(app)/history/**/*.{ts,tsx}",
       "src/app/(app)/not-found.tsx",
       "src/app/(app)/\\[...missing\\]/page.tsx",
@@ -100,10 +103,11 @@ const eslintConfig = defineConfig([
       // The history itself: the helper every write calls, and the insert for tests and fixtures.
       "src/lib/history/write.ts",
       "src/lib/history/fixture-insert.ts",
-      // Tests and the database setup of the tests.
+      // Tests, the database setup of the tests and the rows they insert.
       "src/**/*.test.ts",
       "src/lib/db/test-database.ts",
       "src/lib/db/db-global-setup.ts",
+      "src/lib/db/test-rows.ts",
     ],
     rules: {
       "no-restricted-properties": ["error", ...DATA_WRITE_RESTRICTIONS],

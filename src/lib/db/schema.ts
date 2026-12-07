@@ -1,4 +1,4 @@
-// Database schema of the new version: accounts, categories, transactions and
+// Database schema of the new version: people, accounts, categories, transactions and
 // their parts, the history of decisions about them, and the tables that map rows of the old version to the records
 // created from them or keep old data that has no target model yet.
 //
@@ -27,6 +27,7 @@ import {
   text,
   timestamp,
   unique,
+  uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
 
@@ -46,6 +47,7 @@ import type {
   LegacyMerchantId,
   LegacySourceFileId,
   LegacyTransactionId,
+  PersonId,
   TransactionId,
   TransactionPartId,
 } from "../ids.ts";
@@ -60,7 +62,14 @@ export const accountType = pgEnum("account_type", [
 
 export const reportingScope = pgEnum("reporting_scope", ["personal", "business", "excluded"]);
 
-export const categoryKind = pgEnum("category_kind", ["income", "expense", "transfer", "mixed"]);
+export const categoryKind = pgEnum("category_kind", ["income", "expense", "transfer"]);
+
+/**
+ * What a built-in category is for. The app recognises a built-in category by
+ * this role, never by its name, which the user may change: `refunds` is the
+ * income category of refunds, labeled, a root, one in the database.
+ */
+export const categoryBuiltinRole = pgEnum("category_builtin_role", ["refunds"]);
 
 /** A `labeled` category takes a label on each entry instead of having subcategories. */
 export const categoryType = pgEnum("category_type", ["standard", "labeled"]);
@@ -84,6 +93,30 @@ export const historyEntryKind = pgEnum("history_entry_kind", [
   "legacy_data_migrated",
   "approval_withdrawn",
   "split_saved",
+  "person_created",
+  "person_renamed",
+  "person_deleted",
+  "account_created",
+  "account_updated",
+  "account_deleted",
+  "transaction_person_changed",
+  "transaction_scope_changed",
+  "transaction_comment_changed",
+  "transaction_account_changed",
+  "account_merged",
+  "transaction_created",
+  "transaction_updated",
+  "transaction_deleted",
+  "label_spellings_unified",
+  "category_created",
+  "category_updated",
+  "category_reordered",
+  "category_labels_enabled",
+  "category_labels_disabled",
+  "category_deleted",
+  "label_renamed",
+  "category_moved",
+  "category_merged",
 ]);
 
 /** Who or what made the decision a history entry records. */
@@ -93,7 +126,18 @@ export const historySource = pgEnum("history_entry_source", ["manual", "migratio
  * The kind of record a history entry is about besides its transaction. An
  * area that adds a kind gives it a name and a way to look its name up.
  */
-export const historySubjectKind = pgEnum("history_subject_kind", ["account", "category"]);
+export const historySubjectKind = pgEnum("history_subject_kind", [
+  "account",
+  "category",
+  "person",
+]);
+
+/**
+ * Where a transaction came from: moved over from the old version, or added by
+ * hand. Only a transaction added by hand may have its date, amount and
+ * description corrected, or be deleted.
+ */
+export const transactionOrigin = pgEnum("transaction_origin", ["legacy_migration", "manual"]);
 
 /** Where a transaction of the old version came from. */
 export const legacySourceKind = pgEnum("legacy_source_kind", [
@@ -129,6 +173,20 @@ function updatedAt() {
   return timestamp("updated_at", { withTimezone: true }).notNull().defaultNow();
 }
 
+// A person accounts belong to; their transactions take the person of their
+// account. Names are unique regardless of case: Drizzle cannot declare an
+// expression index here, so `persons_lower_name_key` on lower(name) lives in a
+// custom migration in drizzle/. The same migration adds the SQL function
+// `fbo_seed_starter_rows()`, which inserts the starter person when there is
+// none (and, since a later migration, the built-in categories): the migrations
+// call it, and so do the test helpers after they empty the tables.
+export const persons = pgTable("persons", {
+  id: uuid("id").$type<PersonId>().primaryKey().default(sql`uuidv7()`),
+  name: text("name").notNull(),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+});
+
 export const accounts = pgTable(
   "accounts",
   {
@@ -138,16 +196,29 @@ export const accounts = pgTable(
     /** ISO 4217 code in capitals, for example "EUR". */
     currency: text("currency").notNull(),
     reportingScope: reportingScope("reporting_scope").notNull(),
+    /** The person of the account, which its transactions take. */
+    personId: uuid("person_id")
+      .$type<PersonId>()
+      .notNull()
+      .references(() => persons.id, { onDelete: "restrict" }),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
-  (t) => [check("accounts_currency_check", sql`${t.currency} ~ '^[A-Z]{3}$'`)],
+  (t) => [
+    check("accounts_currency_check", sql`${t.currency} ~ '^[A-Z]{3}$'`),
+    index("accounts_person_id_idx").on(t.personId),
+  ],
 );
 
 // Names are unique among siblings regardless of case, root categories
 // included. Drizzle cannot express an expression index with NULLS NOT
 // DISTINCT, so the index `categories_parent_id_lower_name_key` on
 // (parent_id, lower(name)) lives in a custom migration in drizzle/.
+//
+// A built-in category has a role, at most one category each, and keeps what
+// the app recognises it by: refunds are an income root with labels. The SQL
+// function `fbo_seed_starter_rows()` inserts it when there is none, last
+// among the roots, as it inserts the starter person.
 export const categories = pgTable(
   "categories",
   {
@@ -161,12 +232,19 @@ export const categories = pgTable(
     type: categoryType("type").notNull().default("standard"),
     /** Order among the siblings, from 0. */
     position: integer("position").notNull(),
+    /** Set on a built-in category only; null for every other one. */
+    builtinRole: categoryBuiltinRole("builtin_role"),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
   (t) => [
     check("categories_position_check", sql`${t.position} >= 0`),
     check("categories_labeled_root_check", sql`${t.type} = 'standard' OR ${t.parentId} IS NULL`),
+    check(
+      "categories_builtin_refunds_check",
+      sql`${t.builtinRole} IS NULL OR (${t.parentId} IS NULL AND ${t.kind} = 'income' AND ${t.type} = 'labeled')`,
+    ),
+    uniqueIndex("categories_builtin_role_key").on(t.builtinRole).where(sql`${t.builtinRole} IS NOT NULL`),
     unique("categories_parent_id_position_key").on(t.parentId, t.position).nullsNotDistinct(),
     index("categories_parent_id_idx").on(t.parentId),
   ],
@@ -187,7 +265,12 @@ export const legacyAccountMap = pgTable("legacy_account_map", {
 
 /**
  * Old category ID → category created from it. Several old rows may point at
- * one category: old names that differ only in case were merged.
+ * one category: old names that differ only in case were merged. An old
+ * subcategory that became a label of a labeled category (the layout file
+ * gathers old subcategories into the built-in refunds, and a merge of a
+ * category without labels into a labeled one names its rows) keeps that
+ * label here, so later data of the old category lands on the category with
+ * the label; null for every other row.
  */
 export const legacyCategoryMap = pgTable("legacy_category_map", {
   legacyId: uuid("legacy_id").$type<LegacyCategoryId>().primaryKey(),
@@ -195,12 +278,14 @@ export const legacyCategoryMap = pgTable("legacy_category_map", {
     .$type<CategoryId>()
     .notNull()
     .references(() => categories.id, { onDelete: "restrict" }),
+  label: text("label"),
   migratedAt: timestamp("migrated_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
 /**
- * A transaction on an account. Its currency is the currency of the account.
- * Inflows are positive, outflows negative. The list orders by booking date,
+ * A transaction on an account. Its currency is the currency of the account,
+ * and its person and reporting scope are those of the account unless set on
+ * the transaction itself. Inflows are positive, outflows negative. The list orders by booking date,
  * then by ID: IDs are UUIDv7, so rows inserted in source order keep it.
  */
 export const transactions = pgTable(
@@ -219,12 +304,28 @@ export const transactions = pgTable(
     description: text("description"),
     /** Replaces the reporting scope of the account for this transaction. */
     reportingScopeOverride: reportingScope("reporting_scope_override"),
+    /** Replaces the person of the account for this transaction. */
+    personOverrideId: uuid("person_override_id")
+      .$type<PersonId>()
+      .references(() => persons.id, { onDelete: "restrict" }),
+    /**
+     * A note of the user, at most `COMMENT_MAX_LENGTH` characters
+     * (`src/lib/transactions/comment.ts`); none is null, never blank text.
+     */
+    comment: text("comment"),
+    /** Where the transaction came from; set when it is written, never changed. */
+    origin: transactionOrigin("origin").notNull(),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
   (t) => [
     index("transactions_booking_date_id_idx").on(t.bookingDate.desc(), t.id.desc()),
     index("transactions_account_id_idx").on(t.accountId),
+    index("transactions_person_override_id_idx").on(t.personOverrideId),
+    check(
+      "transactions_comment_check",
+      sql`${t.comment} IS NULL OR (char_length(${t.comment}) <= 1000 AND btrim(${t.comment}) <> '')`,
+    ),
   ],
 );
 
@@ -409,6 +510,10 @@ export const historyEntries = pgTable(
     index("history_entries_recorded_at_id_idx").on(t.recordedAt.desc(), t.id.desc()),
     index("history_entries_transaction_id_idx").on(t.transactionId),
     index("history_entries_batch_id_idx").on(t.batchId),
+    // The merges, which every history page reads (`listMergeRedirects`). Not
+    // partial: a predicate naming `category_merged` would use a value added in
+    // the same release, which an upgrade applies in the same transaction.
+    index("history_entries_kind_idx").on(t.kind),
   ],
 );
 

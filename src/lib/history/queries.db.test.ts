@@ -3,15 +3,29 @@ import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import pg from "pg";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { mergeAccounts } from "@/lib/catalog/account-merge-write";
+import { updateAccount } from "@/lib/catalog/account-write";
+import { mergeCategories } from "@/lib/catalog/category-merge-write";
+import { deleteCategory, updateCategory } from "@/lib/catalog/category-write";
+import { previewAccountMerge, previewCategoryMerge } from "@/lib/catalog/merge-queries";
 import { listCategoryTree } from "@/lib/catalog/queries";
 import {
   accounts,
   categories,
   historyEntries,
   historyEntrySubjects,
+  persons,
   transactions,
 } from "@/lib/db/schema";
 import { testDatabaseUrl, truncateTables } from "@/lib/db/test-database";
+import {
+  insertAccount,
+  insertPerson,
+  insertRootCategory,
+  insertSubcategory,
+  refundsCategoryId,
+  type TestCategoryFields,
+} from "@/lib/db/test-rows";
 import type { NewHistoryEntry } from "@/lib/history/entries";
 import type { HistoryFilters } from "@/lib/history/filters";
 import { insertFixtureHistoryEntry } from "@/lib/history/fixture-insert";
@@ -23,6 +37,8 @@ import {
   HISTORY_PAGE_SIZE,
   historyCategoryPaths,
   listHistoryEntries,
+  listMergeRedirects,
+  NO_MERGE_REDIRECTS,
   readHistorySubjects,
 } from "@/lib/history/queries";
 import { historyEntryValues } from "@/lib/history/write";
@@ -35,6 +51,7 @@ import {
   HistoryBatchIdSchema,
   type HistoryEntryId,
   HistoryEntryIdSchema,
+  PersonIdSchema,
   type TransactionId,
   TransactionIdSchema,
 } from "@/lib/ids";
@@ -67,22 +84,8 @@ const CATEGORY_B = CategoryIdSchema.parse("019a1b2c-3d4e-7f00-8a00-0000000000c2"
 const MISSING_TRANSACTION = TransactionIdSchema.parse("019a1b2c-3d4e-7f00-8a00-0000000000d9");
 const MISSING_ACCOUNT = AccountIdSchema.parse("019a1b2c-3d4e-7f00-8a00-0000000000a9");
 const MISSING_CATEGORY = CategoryIdSchema.parse("019a1b2c-3d4e-7f00-8a00-0000000000c9");
+const MISSING_PERSON = PersonIdSchema.parse("019a1b2c-3d4e-7f00-8a00-0000000000e9");
 
-async function insertAccount(
-  values: Partial<typeof accounts.$inferInsert> = {},
-): Promise<AccountId> {
-  const [row] = await db
-    .insert(accounts)
-    .values({
-      name: "bank 1",
-      type: "bank",
-      currency: "PLN",
-      reportingScope: "personal",
-      ...values,
-    })
-    .returning({ id: accounts.id });
-  return row.id;
-}
 
 async function insertTransaction(
   accountId: AccountId,
@@ -90,14 +93,29 @@ async function insertTransaction(
 ): Promise<TransactionId> {
   const [row] = await db
     .insert(transactions)
-    .values({ accountId, bookingDate: "2026-03-01", amountMinor: -1250n, ...values })
+    .values({
+      accountId,
+      bookingDate: "2026-03-01",
+      amountMinor: -1250n,
+      origin: "legacy_migration",
+      ...values,
+    })
     .returning({ id: transactions.id });
   return row.id;
 }
 
-async function insertCategory(values: typeof categories.$inferInsert): Promise<CategoryId> {
-  const [row] = await db.insert(categories).values(values).returning({ id: categories.id });
-  return row.id;
+/**
+ * Inserts a category through the shared helper: a root after the roots there
+ * are (a fresh database starts with the built-in refunds), a subcategory at
+ * `position` or after its siblings.
+ */
+function insertCategory(
+  values: TestCategoryFields & { parentId?: CategoryId | null },
+): Promise<CategoryId> {
+  const { parentId, ...fields } = values;
+  return parentId === undefined || parentId === null
+    ? insertRootCategory(db, fields)
+    : insertSubcategory(db, parentId, fields);
 }
 
 /** An entry assigning category A to the transaction. */
@@ -222,7 +240,7 @@ describe("listHistoryEntries", () => {
   });
 
   it("returns the entry with its details and its transaction with the account", async () => {
-    const account = await insertAccount({ name: "konto 1", currency: "EUR" });
+    const account = await insertAccount(db, { name: "konto 1", currency: "EUR" });
     const transaction = await insertTransaction(account, {
       bookingDate: "2026-04-02",
       amountMinor: -1250n,
@@ -283,7 +301,7 @@ describe("listHistoryEntries", () => {
   });
 
   it("keeps the entries of a deleted transaction, with its ID but without its data", async () => {
-    const account = await insertAccount();
+    const account = await insertAccount(db);
     const transaction = await insertTransaction(account);
     await insertEntry(assigned(transaction), "2026-04-03T08:15:00Z");
     await insertEntry(changed(MISSING_TRANSACTION), "2026-04-03T08:16:00Z");
@@ -430,7 +448,7 @@ describe("listHistoryEntries", () => {
 
 describe("listHistoryEntries filters", () => {
   it("narrows to the entries of one transaction", async () => {
-    const account = await insertAccount();
+    const account = await insertAccount(db);
     const mine = await insertTransaction(account);
     const other = await insertTransaction(account);
     const first = await insertEntry(assigned(mine), "2026-03-01T10:00:00Z");
@@ -442,7 +460,7 @@ describe("listHistoryEntries filters", () => {
   });
 
   it("gives an empty list for a transaction without entries", async () => {
-    const account = await insertAccount();
+    const account = await insertAccount(db);
     const quiet = await insertTransaction(account);
     const other = await insertTransaction(account);
     await insertEntry(assigned(other), "2026-03-01T10:00:00Z");
@@ -483,7 +501,7 @@ describe("listHistoryEntries filters", () => {
   });
 
   it("combines all the filters", async () => {
-    const account = await insertAccount();
+    const account = await insertAccount(db);
     const mine = await insertTransaction(account);
     const other = await insertTransaction(account);
     const match = await insertEntry(changed(mine), "2026-04-10T10:00:00Z");
@@ -555,7 +573,7 @@ describe("listHistoryEntries filters", () => {
 
 describe("listHistoryEntries subjects and batches", () => {
   it("gives every entry its subjects, an account with its current name", async () => {
-    const account = await insertAccount({ name: "konto 1" });
+    const account = await insertAccount(db, { name: "konto 1" });
     const id = await insertWith(MIGRATED, "2026-04-03T08:15:00Z", {
       subjects: [
         { kind: "category", id: CATEGORY_A },
@@ -588,7 +606,7 @@ describe("listHistoryEntries subjects and batches", () => {
   });
 
   it("names an account by its current name, and null once it is deleted", async () => {
-    const account = await insertAccount({ name: "konto 1" });
+    const account = await insertAccount(db, { name: "konto 1" });
     await insertWith(MIGRATED, "2026-04-03T08:15:00Z", {
       subjects: [{ kind: "account", id: account }],
     });
@@ -601,6 +619,29 @@ describe("listHistoryEntries subjects and batches", () => {
     await db.delete(accounts).where(eq(accounts.id, account));
     expect((await listHistoryEntries(db, {}, 1)).items[0].subjects).toEqual([
       { kind: "account", id: account, name: null },
+    ]);
+  });
+
+  it("names a person by its current name, and null once it is deleted", async () => {
+    const person = await insertPerson(db, "osoba A");
+    const account = await insertAccount(db, { name: "konto 1" });
+    await insertWith(MIGRATED, "2026-04-03T08:15:00Z", {
+      subjects: [
+        { kind: "account", id: account },
+        { kind: "person", id: person },
+      ],
+    });
+
+    await db.update(persons).set({ name: "osoba B" }).where(eq(persons.id, person));
+    expect((await listHistoryEntries(db, {}, 1)).items[0].subjects).toEqual([
+      { kind: "account", id: account, name: "konto 1" },
+      { kind: "person", id: person, name: "osoba B" },
+    ]);
+
+    await db.delete(persons).where(eq(persons.id, person));
+    expect((await listHistoryEntries(db, {}, 1)).items[0].subjects).toEqual([
+      { kind: "account", id: account, name: "konto 1" },
+      { kind: "person", id: person, name: null },
     ]);
   });
 
@@ -623,7 +664,7 @@ describe("listHistoryEntries subjects and batches", () => {
   });
 
   it("gives an unreadable entry its subjects and batch", async () => {
-    const account = await insertAccount({ name: "konto 1" });
+    const account = await insertAccount(db, { name: "konto 1" });
     const batch = await newBatchId();
     // As a newer version would write it: a field this version does not know.
     const [unreadable] = await db
@@ -724,7 +765,7 @@ describe("listHistoryEntries filters of S-10", () => {
   });
 
   it("narrows to the entries about one subject, by its kind and ID", async () => {
-    const account = await insertAccount();
+    const account = await insertAccount(db);
     // The same UUID as an account and as a category must not match each other.
     const sameAsAccount = CategoryIdSchema.parse(account);
     const both = await insertWith(MIGRATED, "2026-03-01T10:00:00Z", {
@@ -824,8 +865,8 @@ describe("readHistorySubjects", () => {
 
 describe("getHistorySubject", () => {
   it("gives an account with its current name, and a category, also without entries", async () => {
-    const account = await insertAccount({ name: "konto 1" });
-    const category = await insertCategory({ name: "Kategoria A", kind: "expense", position: 0 });
+    const account = await insertAccount(db, { name: "konto 1" });
+    const category = await insertCategory({ name: "Kategoria A", kind: "expense" });
 
     expect(await getHistorySubject(db, { kind: "account", id: account })).toEqual({
       kind: "account",
@@ -874,6 +915,326 @@ describe("getHistorySubject", () => {
   });
 });
 
+describe("getHistorySubject of a person", () => {
+  it("gives a person with its current name, deleted once gone with entries, else unknown", async () => {
+    const person = await insertPerson(db, "osoba A");
+    expect(await getHistorySubject(db, { kind: "person", id: person })).toEqual({
+      kind: "person",
+      status: "found",
+      name: "osoba A",
+    });
+
+    await insertWith(MIGRATED, "2026-04-03T08:15:00Z", {
+      subjects: [{ kind: "person", id: person }],
+    });
+    await db.delete(persons).where(eq(persons.id, person));
+    expect(await getHistorySubject(db, { kind: "person", id: person })).toEqual({
+      kind: "person",
+      status: "deleted",
+    });
+
+    expect(await getHistorySubject(db, { kind: "person", id: MISSING_PERSON })).toEqual({
+      kind: "person",
+      status: "unknown",
+    });
+  });
+});
+
+describe("the history after a merge of accounts", () => {
+  /** Merges `sourceId` into `targetId` as the merge page does, after its preview. */
+  async function merge(sourceId: AccountId, targetId: AccountId): Promise<void> {
+    const preview = await previewAccountMerge(db, sourceId, targetId);
+    if (!preview.ok) {
+      throw new Error(`The preview refused: ${preview.reason}`);
+    }
+    const result = await mergeAccounts(db, { sourceId, targetId, expected: preview.counts });
+    expect(result.ok).toBe(true);
+  }
+
+  /** Renames the account, which leaves an entry about it. */
+  async function rename(id: AccountId, name: string): Promise<void> {
+    const [row] = await db.select().from(accounts).where(eq(accounts.id, id));
+    expect(await updateAccount(db, { ...row, name })).toEqual({ ok: true, changed: true });
+  }
+
+  /** The subjects of the entry `id` on the first page with the filters. */
+  async function subjectsOf(id: HistoryEntryId, filters: HistoryFilters = {}) {
+    const { items } = await listHistoryEntries(db, filters, 1);
+    return items.find((item) => item.id === id)?.subjects;
+  }
+
+  async function latestEntryId(): Promise<HistoryEntryId> {
+    const { items } = await listHistoryEntries(db, {}, 1);
+    return items[0].id;
+  }
+
+  it("leads every merged account to the last account of its chain", async () => {
+    const a = await insertAccount(db, { name: "bank 1" });
+    const b = await insertAccount(db, { name: "bank 2" });
+    const c = await insertAccount(db, { name: "bank 3" });
+    const d = await insertAccount(db, { name: "bank 4" });
+    expect((await listMergeRedirects(db)).accounts).toEqual(new Map());
+
+    await merge(a, b);
+    expect((await listMergeRedirects(db)).accounts).toEqual(new Map([[a, b]]));
+    await merge(b, c);
+    await merge(d, c);
+    expect((await listMergeRedirects(db)).accounts).toEqual(
+      new Map([
+        [a, c],
+        [b, c],
+        [d, c],
+      ]),
+    );
+  });
+
+  it("names an account merged away by the account it went into, also after two merges", async () => {
+    const a = await insertAccount(db, { name: "bank 1" });
+    const b = await insertAccount(db, { name: "bank 2" });
+    const c = await insertAccount(db, { name: "bank 3" });
+    await rename(a, "bank 1a");
+    const aboutA = await latestEntryId();
+
+    await merge(a, b);
+    const mergeAB = await latestEntryId();
+    expect(await subjectsOf(aboutA)).toEqual([
+      { kind: "account", id: b, name: "bank 2", mergedIds: [a] },
+    ]);
+    // The merge itself shows the account it went into once.
+    expect(await subjectsOf(mergeAB)).toEqual([
+      { kind: "account", id: b, name: "bank 2", mergedIds: [a] },
+    ]);
+
+    await merge(b, c);
+    const mergeBC = await latestEntryId();
+    expect(await subjectsOf(aboutA)).toEqual([
+      { kind: "account", id: c, name: "bank 3", mergedIds: [a] },
+    ]);
+    expect(await subjectsOf(mergeAB)).toEqual([
+      { kind: "account", id: c, name: "bank 3", mergedIds: [a, b] },
+    ]);
+    expect(await subjectsOf(mergeBC)).toEqual([
+      { kind: "account", id: c, name: "bank 3", mergedIds: [b] },
+    ]);
+  });
+
+  it("keeps an account deleted without a merge as gone", async () => {
+    const a = await insertAccount(db, { name: "bank 1" });
+    const b = await insertAccount(db, { name: "bank 2" });
+    const gone = await insertWith(MIGRATED, "2026-04-03T08:15:00Z", {
+      subjects: [{ kind: "account", id: MISSING_ACCOUNT }],
+    });
+    await merge(a, b);
+
+    expect(await subjectsOf(gone)).toEqual([
+      { kind: "account", id: MISSING_ACCOUNT, name: null },
+    ]);
+    expect(await getHistorySubject(db, { kind: "account", id: MISSING_ACCOUNT })).toEqual({
+      kind: "account",
+      status: "deleted",
+    });
+  });
+
+  it("narrows the history of an account to its entries and those of the accounts merged into it", async () => {
+    const a = await insertAccount(db, { name: "bank 1" });
+    const b = await insertAccount(db, { name: "bank 2" });
+    const c = await insertAccount(db, { name: "bank 3" });
+    const other = await insertAccount(db, { name: "bank 4" });
+    await rename(a, "bank 1a");
+    const aboutA = await latestEntryId();
+    await rename(b, "bank 2a");
+    const aboutB = await latestEntryId();
+    await rename(other, "bank 4a");
+
+    await merge(a, b);
+    const mergeAB = await latestEntryId();
+    const ofB = [mergeAB, aboutB, aboutA];
+    expect(await listedIds({ subject: { kind: "account", id: b } })).toEqual(ofB);
+    // The old address of the merged account: the same list, and the card of the target.
+    expect(await listedIds({ subject: { kind: "account", id: a } })).toEqual(ofB);
+    expect(
+      (await listHistoryEntries(db, { subject: { kind: "account", id: a } }, 1)).total,
+    ).toBe(3);
+    expect(await getHistorySubject(db, { kind: "account", id: a })).toEqual({
+      kind: "account",
+      status: "found",
+      name: "bank 2a",
+    });
+
+    await merge(b, c);
+    const mergeBC = await latestEntryId();
+    const ofC = [mergeBC, ...ofB];
+    for (const id of [a, b, c]) {
+      expect(await listedIds({ subject: { kind: "account", id } }), id).toEqual(ofC);
+      expect(await getHistorySubject(db, { kind: "account", id }), id).toEqual({
+        kind: "account",
+        status: "found",
+        name: "bank 3",
+      });
+    }
+  });
+});
+
+describe("the history after a merge of categories", () => {
+  /** Merges `sourceId` into `targetId` as the merge page does, after its preview. */
+  async function merge(sourceId: CategoryId, targetId: CategoryId): Promise<void> {
+    const preview = await previewCategoryMerge(db, sourceId, targetId);
+    if (!preview.ok) {
+      throw new Error(`The preview refused: ${preview.reason}`);
+    }
+    const result = await mergeCategories(db, {
+      sourceId,
+      targetId,
+      expected: preview.counts,
+    });
+    expect(result.ok).toBe(true);
+  }
+
+  /** Renames the category, which leaves an entry about it. */
+  async function rename(id: CategoryId, name: string): Promise<void> {
+    const [row] = await db.select().from(categories).where(eq(categories.id, id));
+    expect(
+      await updateCategory(db, {
+        id,
+        name,
+        kind: row.kind,
+        labeled: row.type === "labeled",
+      }),
+    ).toEqual({ ok: true, changed: true });
+  }
+
+  /** The subjects of the entry `id` on the first page with the filters. */
+  async function subjectsOf(id: HistoryEntryId, filters: HistoryFilters = {}) {
+    const { items } = await listHistoryEntries(db, filters, 1);
+    return items.find((item) => item.id === id)?.subjects;
+  }
+
+  async function latestEntryId(): Promise<HistoryEntryId> {
+    const { items } = await listHistoryEntries(db, {}, 1);
+    return items[0].id;
+  }
+
+  /** The names the history gives the categories now. */
+  async function paths(): Promise<ReadonlyMap<CategoryId, string>> {
+    return historyCategoryPaths(await listCategoryTree(db), await listMergeRedirects(db));
+  }
+
+  it("names a category merged away by the path of the category it went into, also after two merges", async () => {
+    const root = await insertCategory({ name: "Kategoria A", kind: "expense" });
+    const a = await insertCategory({
+      parentId: root,
+      name: "Podkategoria 1",
+      kind: "expense",
+    });
+    const b = await insertCategory({
+      parentId: root,
+      name: "Podkategoria 2",
+      kind: "expense",
+    });
+    const c = await insertCategory({ name: "Kategoria C", kind: "expense" });
+    // A decision about a transaction in the category, which only its details name.
+    const classification = await insertEntry(
+      {
+        kind: "classification_assigned",
+        source: "manual",
+        transactionId: null,
+        details: {
+          before: [],
+          after: [
+            {
+              categoryId: a,
+              amountMinor: -1250n,
+              label: null,
+              reportingClass: "standard",
+              approved: true,
+            },
+          ],
+        },
+      },
+      "2026-04-03T08:15:00Z",
+    );
+    expect((await listMergeRedirects(db)).categories).toEqual(new Map());
+
+    await merge(a, b);
+    expect((await listMergeRedirects(db)).categories).toEqual(new Map([[a, b]]));
+    expect((await paths()).get(a)).toBe("Kategoria A / Podkategoria 2");
+
+    await merge(b, c);
+    expect((await listMergeRedirects(db)).categories).toEqual(
+      new Map([
+        [a, c],
+        [b, c],
+      ]),
+    );
+    const now = await paths();
+    expect(now.get(a)).toBe("Kategoria C");
+    expect(now.get(b)).toBe("Kategoria C");
+    // The entry itself never changes: its details still name the category merged away.
+    const { items } = await listHistoryEntries(db, {}, 1);
+    const entry = items.find((item) => item.id === classification);
+    expect(entry?.kind === "classification_assigned" && entry.details.after[0].categoryId).toBe(a);
+  });
+
+  it("keeps a category deleted without a merge as gone", async () => {
+    const a = await insertCategory({ name: "Kategoria A", kind: "expense" });
+    const b = await insertCategory({ name: "Kategoria B", kind: "expense" });
+    const gone = await insertCategory({ name: "Kategoria D", kind: "expense" });
+    await merge(a, b);
+    expect(await deleteCategory(db, { id: gone })).toEqual({ ok: true });
+    const deleted = await latestEntryId();
+
+    expect((await paths()).has(gone)).toBe(false);
+    expect(await subjectsOf(deleted)).toEqual([{ kind: "category", id: gone }]);
+    expect(await getHistorySubject(db, { kind: "category", id: gone })).toEqual({
+      kind: "category",
+      status: "deleted",
+    });
+  });
+
+  it("narrows the history of a category to its entries and those of the categories merged into it", async () => {
+    const a = await insertCategory({ name: "Kategoria A", kind: "expense" });
+    const b = await insertCategory({ name: "Kategoria B", kind: "expense" });
+    const c = await insertCategory({ name: "Kategoria C", kind: "expense" });
+    const other = await insertCategory({
+      name: "Kategoria D",
+      kind: "expense",
+    });
+    await rename(a, "Kategoria A1");
+    const aboutA = await latestEntryId();
+    await rename(b, "Kategoria B1");
+    const aboutB = await latestEntryId();
+    await rename(other, "Kategoria D1");
+
+    await merge(a, b);
+    const mergeAB = await latestEntryId();
+    // The merge itself shows the category it went into once.
+    expect(await subjectsOf(mergeAB)).toEqual([{ kind: "category", id: b, mergedIds: [a] }]);
+    expect(await subjectsOf(aboutA)).toEqual([{ kind: "category", id: b, mergedIds: [a] }]);
+    const ofB = [mergeAB, aboutB, aboutA];
+    expect(await listedIds({ subject: { kind: "category", id: b } })).toEqual(ofB);
+    // The old address of the merged category: the same list, and the card of the target.
+    expect(await listedIds({ subject: { kind: "category", id: a } })).toEqual(ofB);
+    expect(await getHistorySubject(db, { kind: "category", id: a })).toEqual({
+      kind: "category",
+      status: "found",
+    });
+
+    await merge(b, c);
+    const mergeBC = await latestEntryId();
+    const ofC = [mergeBC, ...ofB];
+    for (const id of [a, b, c]) {
+      expect(await listedIds({ subject: { kind: "category", id } }), id).toEqual(ofC);
+      expect(await getHistorySubject(db, { kind: "category", id }), id).toEqual({
+        kind: "category",
+        status: "found",
+      });
+    }
+    expect(await subjectsOf(mergeAB)).toEqual([{ kind: "category", id: c, mergedIds: [a, b] }]);
+    // The card names the record by the path of the target.
+    expect((await paths()).get(a)).toBe("Kategoria C");
+  });
+});
+
 describe("getHistoryBatch", () => {
   it("gives the number of entries of a batch", async () => {
     const batch = await newBatchId();
@@ -893,7 +1254,7 @@ describe("getHistoryBatch", () => {
 
 describe("getHistoryTransaction", () => {
   it("gives the transaction with its account, also without entries", async () => {
-    const account = await insertAccount({ name: "konto 1", currency: "EUR" });
+    const account = await insertAccount(db, { name: "konto 1", currency: "EUR" });
     const id = await insertTransaction(account, {
       bookingDate: "2026-04-02",
       amountMinor: 4200n,
@@ -913,7 +1274,7 @@ describe("getHistoryTransaction", () => {
   });
 
   it("names a transaction that is gone but has entries deleted", async () => {
-    const account = await insertAccount();
+    const account = await insertAccount(db);
     const transaction = await insertTransaction(account);
     await insertEntry(assigned(transaction), "2026-04-03T08:15:00Z");
     await db.delete(transactions).where(eq(transactions.id, transaction));
@@ -934,7 +1295,6 @@ describe("historyCategoryPaths", () => {
     const rootWithChildren = await insertCategory({
       name: "Kategoria A",
       kind: "expense",
-      position: 0,
     });
     const child1 = await insertCategory({
       parentId: rootWithChildren,
@@ -950,13 +1310,14 @@ describe("historyCategoryPaths", () => {
     });
     const rootAlone = await insertCategory({
       name: "Kategoria B",
-      kind: "mixed",
+      kind: "expense",
       type: "labeled",
-      position: 1,
     });
+    const refunds = await refundsCategoryId(db);
 
-    const paths = historyCategoryPaths(await listCategoryTree(db));
+    const paths = historyCategoryPaths(await listCategoryTree(db), NO_MERGE_REDIRECTS);
     expect(Object.fromEntries(paths)).toEqual({
+      [refunds]: "Zwroty",
       [rootWithChildren]: "Kategoria A",
       [child1]: "Kategoria A / Podkategoria 1",
       [child2]: "Kategoria A / Podkategoria 2",
@@ -968,12 +1329,12 @@ describe("historyCategoryPaths", () => {
       .update(categories)
       .set({ name: "Kategoria C" })
       .where(eq(categories.id, rootWithChildren));
-    expect(historyCategoryPaths(await listCategoryTree(db)).get(child1)).toBe(
+    expect(historyCategoryPaths(await listCategoryTree(db), NO_MERGE_REDIRECTS).get(child1)).toBe(
       "Kategoria C / Podkategoria 1",
     );
   });
 
   it("gives no names for an empty tree", () => {
-    expect(historyCategoryPaths([]).size).toBe(0);
+    expect(historyCategoryPaths([], NO_MERGE_REDIRECTS).size).toBe(0);
   });
 });

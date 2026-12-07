@@ -104,6 +104,8 @@ function subjectItemName(subject: HistorySubjectItem, categoryPaths: CategoryPat
       return subject.name;
     case "category":
       return categoryPaths.get(subject.id) ?? null;
+    case "person":
+      return subject.name;
   }
 }
 
@@ -184,6 +186,7 @@ function Change({ item, categoryPaths }: { item: HistoryListItem; categoryPaths:
       entry={item}
       categoryPaths={categoryPaths}
       currency={item.transaction?.currency ?? null}
+      subjects={item.subjects}
     />
   );
 }
@@ -390,7 +393,7 @@ export function NoHistoryEntries() {
         <EmptyTitle>Historia jest pusta</EmptyTitle>
         <EmptyDescription>
           Pierwszy wpis pojawi się po przeniesieniu danych ze starej wersji albo po pierwszej
-          decyzji o klasyfikacji transakcji.
+          decyzji o danych: klasyfikacji transakcji albo zmianie kont, kategorii lub osób.
         </EmptyDescription>
       </EmptyHeader>
     </Empty>
@@ -429,7 +432,9 @@ export function NoTransactionHistory() {
         </EmptyMedia>
         <EmptyTitle>Ta transakcja nie ma jeszcze wpisów w historii</EmptyTitle>
         <EmptyDescription>
-          Wpis pojawi się, gdy przypiszesz, zmienisz albo zatwierdzisz jej klasyfikację.
+          Wpis pojawi się, gdy przypiszesz, zmienisz albo zatwierdzisz jej klasyfikację,
+          przeniesiesz ją na inne konto, zmienisz jej osobę, zakres lub komentarz albo poprawisz
+          transakcję dodaną ręcznie.
         </EmptyDescription>
       </EmptyHeader>
     </Empty>
@@ -457,6 +462,7 @@ export function UnknownBatchHistory() {
 const unknownSubjectDescriptions: Record<HistorySubjectKind, string> = {
   account: "Historia nie ma wpisów o nim z tego adresu. Sprawdź adres albo pokaż całą historię.",
   category: "Historia nie ma wpisów o niej z tego adresu. Sprawdź adres albo pokaż całą historię.",
+  person: "Historia nie ma wpisów o niej z tego adresu. Sprawdź adres albo pokaż całą historię.",
 };
 
 /**
@@ -486,6 +492,11 @@ const noSubjectHistoryTexts: Record<HistorySubjectKind, { title: string; descrip
   category: {
     title: "Ta kategoria nie ma jeszcze wpisów w historii",
     description: "Wpis pojawi się, gdy zmienisz coś w tej kategorii.",
+  },
+  person: {
+    title: "Ta osoba nie ma jeszcze wpisów w historii",
+    description:
+      "Wpis pojawi się, gdy zmienisz nazwę tej osoby albo przypiszesz ją kontu lub transakcji.",
   },
 };
 

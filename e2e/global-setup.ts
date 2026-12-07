@@ -1,16 +1,16 @@
 // Playwright global setup: recreates the `_e2e` database, applies the
-// migrations and writes the made-up accounts, categories, transactions and
-// history entries the pages show.
+// migrations (which give it the starter person and the built-in refunds
+// category) and writes the made-up people,
+// accounts, categories, transactions and history entries the pages show.
 //
 // Playwright loads this file as CommonJS, so it imports only packages and
 // relative `.ts` paths and never uses `import.meta`.
 
-import { sql } from "drizzle-orm";
+import { isNull, sql } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import pg from "pg";
 
 import {
-  accounts,
   categories,
   legacyTransactionSources,
   possibleDuplicates,
@@ -18,6 +18,12 @@ import {
   transactions,
 } from "../src/lib/db/schema.ts";
 import { prepareTestDatabase } from "../src/lib/db/test-database.ts";
+import {
+  insertAccount,
+  insertPerson,
+  insertRootCategory,
+  insertSubcategory,
+} from "../src/lib/db/test-rows.ts";
 import { type Env, nonBlankOr } from "../src/lib/env.ts";
 import type { NewHistoryEntry, PartSnapshot } from "../src/lib/history/entries.ts";
 import { insertFixtureHistoryEntry } from "../src/lib/history/fixture-insert.ts";
@@ -27,9 +33,10 @@ import {
   type CategoryId,
   type HistoryBatchId,
   HistoryBatchIdSchema,
+  type PersonId,
   type TransactionId,
 } from "../src/lib/ids.ts";
-import { fixtureAccounts, fixtureCategories } from "./fixtures/catalog.ts";
+import { fixtureAccounts, fixtureCategories, fixturePeople } from "./fixtures/catalog.ts";
 import {
   type FixtureHistoryEntry,
   type FixtureHistorySubject,
@@ -53,27 +60,38 @@ export default async function globalSetup(): Promise<void> {
   const pool = new pg.Pool({ connectionString: url, max: 1 });
   try {
     const db = drizzle({ client: pool });
-    const accountRows = await db
-      .insert(accounts)
-      .values(fixtureAccounts)
-      .returning({ id: accounts.id, name: accounts.name });
-    const accountIds = new Map<string, AccountId>(accountRows.map((row) => [row.name, row.id]));
+    const personIds = new Map<string, PersonId>();
+    for (const name of fixturePeople) {
+      personIds.set(name, await insertPerson(db, name));
+    }
+    const accountIds = new Map<string, AccountId>();
+    for (const { person, ...account } of fixtureAccounts) {
+      const personId = person === undefined ? undefined : lookUp(personIds, person);
+      accountIds.set(account.name, await insertAccount(db, { ...account, personId }));
+    }
 
-    // Keyed "Root" or "Root / Subcategory", as the transaction fixtures name them.
+    // Keyed "Root" or "Root / Subcategory", as the transaction fixtures name
+    // them. The migrations give the built-in roots (refunds) first; the
+    // fixture roots follow them in their own order.
     const categoryIds = new Map<string, CategoryId>();
+    const builtinRoots = await db
+      .select({ id: categories.id, name: categories.name })
+      .from(categories)
+      .where(isNull(categories.parentId));
+    for (const builtin of builtinRoots) {
+      categoryIds.set(builtin.name, builtin.id);
+    }
     const roots = [...fixtureCategories].sort((a, b) => a.name.localeCompare(b.name));
     for (const root of roots) {
-      const [row] = await db
-        .insert(categories)
-        .values({ name: root.name, kind: root.kind, type: root.type, position: root.position })
-        .returning({ id: categories.id });
-      categoryIds.set(root.name, row.id);
+      const rootId = await insertRootCategory(db, {
+        name: root.name,
+        kind: root.kind,
+        type: root.type,
+        position: builtinRoots.length + root.position,
+      });
+      categoryIds.set(root.name, rootId);
       for (const child of root.children ?? []) {
-        const [childRow] = await db
-          .insert(categories)
-          .values({ parentId: row.id, ...child })
-          .returning({ id: categories.id });
-        categoryIds.set(`${root.name} / ${child.name}`, childRow.id);
+        categoryIds.set(`${root.name} / ${child.name}`, await insertSubcategory(db, rootId, child));
       }
     }
 
@@ -90,6 +108,10 @@ export default async function globalSetup(): Promise<void> {
           amountMinor: fixture.amountMinor,
           description: fixture.description,
           reportingScopeOverride: fixture.reportingScopeOverride,
+          personOverrideId:
+            fixture.person === undefined ? undefined : lookUp(personIds, fixture.person),
+          comment: fixture.comment,
+          origin: "legacy_migration",
         })
         .returning({ id: transactions.id });
       if (fixture.description !== null) {

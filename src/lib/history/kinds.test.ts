@@ -15,12 +15,21 @@ import {
   AccountIdSchema,
   type CategoryId,
   CategoryIdSchema,
+  type PersonId,
+  PersonIdSchema,
   TransactionIdSchema,
 } from "@/lib/ids";
 
 const ACCOUNT_ID = "019a1b2c-3d4e-7f00-8a00-0000000000a1";
 const CATEGORY_ID = "019a1b2c-3d4e-7f00-8a00-0000000000c1";
+const PERSON_ID = "019a1b2c-3d4e-7f00-8a00-0000000000e1";
+const PERSON = PersonIdSchema.parse(PERSON_ID);
+const OTHER_PERSON = PersonIdSchema.parse("019a1b2c-3d4e-7f00-8a00-0000000000e2");
+const ACCOUNT = AccountIdSchema.parse(ACCOUNT_ID);
+const OTHER_ACCOUNT = AccountIdSchema.parse("019a1b2c-3d4e-7f00-8a00-0000000000a2");
 const TRANSACTION_ID = TransactionIdSchema.parse("019a1b2c-3d4e-7f00-8a00-0000000000d1");
+const CATEGORY = CategoryIdSchema.parse(CATEGORY_ID);
+const OTHER_CATEGORY = CategoryIdSchema.parse("019a1b2c-3d4e-7f00-8a00-0000000000c2");
 
 const PART = {
   categoryId: CategoryIdSchema.parse(CATEGORY_ID),
@@ -74,7 +83,244 @@ const ENTRIES: { [K in NewHistoryEntry["kind"]]: Extract<NewHistoryEntry, { kind
       ],
     },
   },
+  person_created: {
+    kind: "person_created",
+    source: "manual",
+    transactionId: null,
+    details: { personId: PERSON },
+  },
+  person_renamed: {
+    kind: "person_renamed",
+    source: "manual",
+    transactionId: null,
+    details: { personId: PERSON },
+  },
+  person_deleted: {
+    kind: "person_deleted",
+    source: "manual",
+    transactionId: null,
+    details: { personId: PERSON, removedName: "osoba A" },
+  },
+  account_created: {
+    kind: "account_created",
+    source: "manual",
+    transactionId: null,
+    details: {
+      accountId: ACCOUNT,
+      type: "cash",
+      currency: "PLN",
+      reportingScope: "personal",
+      personId: PERSON,
+    },
+  },
+  account_updated: {
+    kind: "account_updated",
+    source: "manual",
+    transactionId: null,
+    details: {
+      accountId: ACCOUNT,
+      nameChanged: true,
+      before: { reportingScope: "personal", personId: PERSON },
+      after: { reportingScope: "business", personId: OTHER_PERSON },
+    },
+  },
+  account_deleted: {
+    kind: "account_deleted",
+    source: "manual",
+    transactionId: null,
+    details: { accountId: ACCOUNT, removedName: "bank 1" },
+  },
+  transaction_person_changed: {
+    kind: "transaction_person_changed",
+    source: "manual",
+    transactionId: TRANSACTION_ID,
+    details: { before: PERSON, after: OTHER_PERSON },
+  },
+  transaction_scope_changed: {
+    kind: "transaction_scope_changed",
+    source: "manual",
+    transactionId: TRANSACTION_ID,
+    details: { before: null, after: "business" },
+  },
+  transaction_comment_changed: {
+    kind: "transaction_comment_changed",
+    source: "manual",
+    transactionId: TRANSACTION_ID,
+    details: { change: "added" },
+  },
+  transaction_account_changed: {
+    kind: "transaction_account_changed",
+    source: "manual",
+    transactionId: TRANSACTION_ID,
+    details: { fromAccountId: ACCOUNT, toAccountId: OTHER_ACCOUNT },
+  },
+  account_merged: {
+    kind: "account_merged",
+    source: "manual",
+    transactionId: null,
+    details: {
+      sourceId: ACCOUNT,
+      targetId: OTHER_ACCOUNT,
+      removedName: "bank 1",
+      transactions: 3,
+      legacyMapRows: 1,
+    },
+  },
+  transaction_created: {
+    kind: "transaction_created",
+    source: "manual",
+    transactionId: TRANSACTION_ID,
+    details: {
+      accountId: ACCOUNT,
+      bookingDate: "2026-03-10",
+      amountMinor: -1250n,
+      currency: "PLN",
+      parts: [PART],
+    },
+  },
+  transaction_updated: {
+    kind: "transaction_updated",
+    source: "manual",
+    transactionId: TRANSACTION_ID,
+    details: {
+      before: { amountMinor: -1250n },
+      after: { amountMinor: -1500n },
+      descriptionChanged: true,
+    },
+  },
+  transaction_deleted: {
+    kind: "transaction_deleted",
+    source: "manual",
+    transactionId: TRANSACTION_ID,
+    details: {
+      accountId: ACCOUNT,
+      bookingDate: "2026-03-10",
+      amountMinor: -1250n,
+      currency: "PLN",
+      parts: [],
+    },
+  },
+  label_spellings_unified: {
+    kind: "label_spellings_unified",
+    source: "migration",
+    transactionId: null,
+    details: {
+      categoryId: CategoryIdSchema.parse(CATEGORY_ID),
+      labels: [{ from: ["etykieta 1", "ETYKIETA 1"], to: "Etykieta 1", parts: 3 }],
+    },
+  },
+  category_created: {
+    kind: "category_created",
+    source: "manual",
+    transactionId: null,
+    details: { categoryId: CATEGORY, parentId: OTHER_CATEGORY, kind: "expense", type: "standard" },
+  },
+  category_updated: {
+    kind: "category_updated",
+    source: "manual",
+    transactionId: null,
+    details: {
+      categoryId: CATEGORY,
+      nameChanged: true,
+      before: { kind: "expense" },
+      after: { kind: "income" },
+    },
+  },
+  category_reordered: {
+    kind: "category_reordered",
+    source: "manual",
+    transactionId: null,
+    details: { categoryId: CATEGORY, fromPosition: 2, toPosition: 1 },
+  },
+  category_labels_enabled: {
+    kind: "category_labels_enabled",
+    source: "manual",
+    transactionId: null,
+    details: { categoryId: CATEGORY, parts: 4 },
+  },
+  category_labels_disabled: {
+    kind: "category_labels_disabled",
+    source: "manual",
+    transactionId: null,
+    details: { categoryId: CATEGORY, parts: 0 },
+  },
+  category_deleted: {
+    kind: "category_deleted",
+    source: "manual",
+    transactionId: null,
+    details: { categoryId: CATEGORY, removedName: "Kategoria A" },
+  },
+  label_renamed: {
+    kind: "label_renamed",
+    source: "manual",
+    transactionId: null,
+    details: {
+      categoryId: CATEGORY,
+      from: "Etykieta 1",
+      to: "Etykieta 2",
+      parts: 3,
+      joined: { label: "Etykieta 2", parts: 1 },
+      references: [{ table: "table_1", updated: 2, merged: 1 }],
+    },
+  },
+  category_moved: {
+    kind: "category_moved",
+    source: "manual",
+    transactionId: null,
+    details: {
+      categoryId: CATEGORY,
+      fromParentId: OTHER_CATEGORY,
+      toParentId: null,
+    },
+  },
+  category_merged: {
+    kind: "category_merged",
+    source: "manual",
+    transactionId: null,
+    details: {
+      sourceId: CATEGORY,
+      targetId: OTHER_CATEGORY,
+      removedName: "Kategoria A",
+      parts: 3,
+      legacyResults: 1,
+      labelsAssigned: 2,
+      labelsUnified: 1,
+      kindChanged: { before: "expense", after: "income" },
+    },
+  },
 };
+
+/** The kinds whose entries are about one person, named in their details. */
+const PERSON_KINDS = ["person_created", "person_renamed", "person_deleted"] as const;
+
+/** The kinds whose entries are about an account, and maybe people, named in their details. */
+const ACCOUNT_KINDS = ["account_created", "account_updated", "account_deleted"] as const;
+
+/** The kinds whose entries are about one category, named in their details. */
+const CATEGORY_KINDS = [
+  "label_spellings_unified",
+  "category_created",
+  "category_updated",
+  "category_reordered",
+  "category_labels_enabled",
+  "category_labels_disabled",
+  "category_deleted",
+  "label_renamed",
+  "category_moved",
+] as const;
+
+/** The kinds that give subjects. */
+const KINDS_WITH_SUBJECTS: readonly string[] = [
+  ...CATEGORY_KINDS,
+  ...PERSON_KINDS,
+  ...ACCOUNT_KINDS,
+  "transaction_person_changed",
+  "transaction_account_changed",
+  "account_merged",
+  "transaction_created",
+  "transaction_deleted",
+  "category_merged",
+];
 
 describe("historyKinds", () => {
   it("has an entry for every kind, and only for kinds", () => {
@@ -88,7 +334,7 @@ describe("historyKinds", () => {
     }
   });
 
-  it("puts the decisions about classification and the migration in their areas", () => {
+  it("puts the decisions about classification, the catalog, transactions and the migration in their areas", () => {
     expect(
       Object.fromEntries(
         historyEntryKind.enumValues.map((kind) => [kind, historyKinds[kind].area]),
@@ -100,6 +346,30 @@ describe("historyKinds", () => {
       legacy_data_migrated: "migration",
       approval_withdrawn: "classification",
       split_saved: "classification",
+      person_created: "catalog",
+      person_renamed: "catalog",
+      person_deleted: "catalog",
+      account_created: "catalog",
+      account_updated: "catalog",
+      account_deleted: "catalog",
+      transaction_person_changed: "transactions",
+      transaction_scope_changed: "transactions",
+      transaction_comment_changed: "transactions",
+      transaction_account_changed: "transactions",
+      account_merged: "catalog",
+      transaction_created: "transactions",
+      transaction_updated: "transactions",
+      transaction_deleted: "transactions",
+      label_spellings_unified: "catalog",
+      category_created: "catalog",
+      category_updated: "catalog",
+      category_reordered: "catalog",
+      category_labels_enabled: "catalog",
+      category_labels_disabled: "catalog",
+      category_deleted: "catalog",
+      label_renamed: "catalog",
+      category_moved: "catalog",
+      category_merged: "catalog",
     });
   });
 });
@@ -127,8 +397,95 @@ describe("subjectsOf", () => {
 
   it("gives no subjects for the kinds about a transaction or about no record", () => {
     for (const entry of Object.values(ENTRIES)) {
-      expect(subjectsOf(entry), entry.kind).toEqual([]);
+      if (!KINDS_WITH_SUBJECTS.includes(entry.kind)) {
+        expect(subjectsOf(entry), entry.kind).toEqual([]);
+      }
     }
+  });
+
+  it("gives the person of an entry about a person", () => {
+    for (const kind of PERSON_KINDS) {
+      expect(subjectsOf(ENTRIES[kind]), kind).toEqual([{ kind: "person", id: PERSON }]);
+    }
+  });
+
+  it("gives the account of an entry about an account, and the person it was added with", () => {
+    const account = { kind: "account", id: ACCOUNT } as const;
+    expect(subjectsOf(ENTRIES.account_created)).toEqual([account, { kind: "person", id: PERSON }]);
+    expect(subjectsOf(ENTRIES.account_deleted)).toEqual([account]);
+  });
+
+  it("gives an edited account, and the people before and after when its person changed", () => {
+    const account = { kind: "account", id: ACCOUNT } as const;
+    expect(subjectsOf(ENTRIES.account_updated)).toEqual([
+      account,
+      { kind: "person", id: PERSON },
+      { kind: "person", id: OTHER_PERSON },
+    ]);
+    const scopeOnly = {
+      ...ENTRIES.account_updated,
+      details: {
+        accountId: ACCOUNT,
+        nameChanged: false,
+        before: { reportingScope: "personal" },
+        after: { reportingScope: "excluded" },
+      },
+    } as const;
+    expect(subjectsOf(scopeOnly)).toEqual([account]);
+  });
+
+  it("gives the people set by hand on a transaction before and after, none for the account's", () => {
+    const entry = ENTRIES.transaction_person_changed;
+    expect(subjectsOf(entry)).toEqual([
+      { kind: "person", id: PERSON },
+      { kind: "person", id: OTHER_PERSON },
+    ]);
+    expect(subjectsOf({ ...entry, details: { before: null, after: PERSON } })).toEqual([
+      { kind: "person", id: PERSON },
+    ]);
+    expect(subjectsOf({ ...entry, details: { before: OTHER_PERSON, after: null } })).toEqual([
+      { kind: "person", id: OTHER_PERSON },
+    ]);
+  });
+
+  it("gives the account a transaction left and the account it went to", () => {
+    expect(subjectsOf(ENTRIES.transaction_account_changed)).toEqual([
+      { kind: "account", id: ACCOUNT },
+      { kind: "account", id: OTHER_ACCOUNT },
+    ]);
+  });
+
+  it("gives the account merged away and the account it went into", () => {
+    expect(subjectsOf(ENTRIES.account_merged)).toEqual([
+      { kind: "account", id: ACCOUNT },
+      { kind: "account", id: OTHER_ACCOUNT },
+    ]);
+  });
+
+  it("gives the account of a transaction added or deleted by hand", () => {
+    expect(subjectsOf(ENTRIES.transaction_created)).toEqual([{ kind: "account", id: ACCOUNT }]);
+    expect(subjectsOf(ENTRIES.transaction_deleted)).toEqual([{ kind: "account", id: ACCOUNT }]);
+  });
+
+  it("gives the category of an entry about a category or its labels, never its parent", () => {
+    for (const kind of CATEGORY_KINDS) {
+      expect(subjectsOf(ENTRIES[kind]), kind).toEqual([{ kind: "category", id: CATEGORY }]);
+    }
+  });
+
+  it("gives the category merged away and the category it went into", () => {
+    expect(subjectsOf(ENTRIES.category_merged)).toEqual([
+      { kind: "category", id: CATEGORY },
+      { kind: "category", id: OTHER_CATEGORY },
+    ]);
+  });
+
+  it("gives an account named twice by a real kind once", () => {
+    const sameAccount = {
+      ...ENTRIES.transaction_account_changed,
+      details: { fromAccountId: ACCOUNT, toAccountId: ACCOUNT },
+    };
+    expect(subjectsOf(sameAccount)).toEqual([{ kind: "account", id: ACCOUNT }]);
   });
 
   it("gives each record once, in the order of its first mention", () => {
@@ -136,7 +493,8 @@ describe("subjectsOf", () => {
     const category = { kind: "category", id: CategoryIdSchema.parse(CATEGORY_ID) } as const;
     // An account and a category with the same ID are different records.
     const sameIdCategory = { kind: "category", id: CategoryIdSchema.parse(ACCOUNT_ID) } as const;
-    // No kind derives subjects yet, so the registry entry of one is replaced for this test.
+    // No kind derives records of two kinds with the same ID, so the registry
+    // entry of one is replaced for this test.
     vi.spyOn(historyKinds.legacy_data_migrated, "subjects").mockReturnValue([
       account,
       category,
@@ -160,13 +518,16 @@ describe("HistorySubjectSchema", () => {
   it("brands the ID by the kind of the subject", () => {
     const account = HistorySubjectSchema.parse({ kind: "account", id: ACCOUNT_ID });
     const category = HistorySubjectSchema.parse({ kind: "category", id: CATEGORY_ID });
+    const person = HistorySubjectSchema.parse({ kind: "person", id: PERSON_ID });
 
     expect(account).toEqual({ kind: "account", id: AccountIdSchema.parse(ACCOUNT_ID) });
     expect(category).toEqual({ kind: "category", id: CategoryIdSchema.parse(CATEGORY_ID) });
+    expect(person).toEqual({ kind: "person", id: PERSON });
     expectTypeOf<Extract<HistorySubject, { kind: "account" }>["id"]>().toEqualTypeOf<AccountId>();
     expectTypeOf<
       Extract<HistorySubject, { kind: "category" }>["id"]
     >().toEqualTypeOf<CategoryId>();
+    expectTypeOf<Extract<HistorySubject, { kind: "person" }>["id"]>().toEqualTypeOf<PersonId>();
   });
 
   it("rejects an unknown kind, an ID that is not a UUIDv7 and an extra field", () => {

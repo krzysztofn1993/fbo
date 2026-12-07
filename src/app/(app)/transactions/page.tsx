@@ -1,15 +1,20 @@
+import { Plus } from "lucide-react";
+import Link from "next/link";
 import { Suspense } from "react";
+
 import { PageHeader } from "@/components/app-shell/page-header";
 import { DatabaseNotConfigured } from "@/components/database-not-configured";
 import { TransactionFiltersView } from "@/components/transactions/transaction-filters";
 import {
+  MovedNotice,
   NoMatchingTransactions,
   NoTransactions,
   TransactionList,
   TransactionListSkeleton,
 } from "@/components/transactions/transaction-list";
+import { Button } from "@/components/ui/button";
 import { verifySession } from "@/lib/auth/dal";
-import { listAccounts, listCategoryTree } from "@/lib/catalog/queries";
+import { listAccounts, listCategoryTree, listPeople } from "@/lib/catalog/queries";
 import { getDb } from "@/lib/db/client";
 import { listReportingCurrencies } from "@/lib/reporting/month-totals";
 import {
@@ -18,6 +23,7 @@ import {
   parseTransactionsPage,
   type TransactionFilters,
 } from "@/lib/transactions/filters";
+import { parseMoveNotice } from "@/lib/transactions/move-selection";
 import { listTransactions } from "@/lib/transactions/queries";
 
 type SearchParams = PageProps<"/transactions">["searchParams"];
@@ -27,7 +33,18 @@ export default function TransactionsPage({ searchParams }: PageProps<"/transacti
   // depends on the filters (the form, the count, an empty result) is inside it.
   return (
     <>
-      <PageHeader title="Transakcje" description="Operacje od najnowszej; zawęź je filtrami." />
+      <PageHeader
+        title="Transakcje"
+        description="Operacje od najnowszej; zawęź je filtrami."
+        actions={
+          <Button asChild>
+            <Link href="/transactions/new">
+              <Plus aria-hidden="true" data-icon="inline-start" />
+              Dodaj transakcję
+            </Link>
+          </Button>
+        }
+      />
       {/* The session, the query string and the data are read at request time, inside this boundary. */}
       <Suspense fallback={<TransactionListSkeleton />}>
         <Transactions searchParams={searchParams} />
@@ -49,13 +66,14 @@ async function Transactions({ searchParams }: { searchParams: SearchParams }) {
   const requested = parseTransactionsPage(params);
   const parsed = parseTransactionFilters(params);
 
-  const [accounts, categories, currencies] = await Promise.all([
+  const [accounts, people, categories, currencies] = await Promise.all([
     listAccounts(db),
+    listPeople(db),
     listCategoryTree(db),
     listReportingCurrencies(db),
   ]);
 
-  // An account, category or currency the form does not offer is no filter, so
+  // An account, person, category or currency the form does not offer is no filter, so
   // the form always shows what the list is filtered by.
   const categoryIds = new Set(
     categories.flatMap((root) => [root.id, ...root.children.map((child) => child.id)]),
@@ -65,6 +83,7 @@ async function Transactions({ searchParams }: { searchParams: SearchParams }) {
     account: accounts.some((account) => account.id === parsed.account)
       ? parsed.account
       : undefined,
+    person: people.some((person) => person.id === parsed.person) ? parsed.person : undefined,
     category:
       parsed.category !== undefined && categoryIds.has(parsed.category)
         ? parsed.category
@@ -75,15 +94,28 @@ async function Transactions({ searchParams }: { searchParams: SearchParams }) {
         : undefined,
   };
 
+  // What a move to another account did, when the list is where it went back to.
+  const moved = parseMoveNotice(params);
+  const movedTo =
+    moved === null ? undefined : accounts.find((account) => account.id === moved.accountId);
+
   const list = await listTransactions(db, filters, requested);
   if (list.total === 0 && !hasFilters(filters)) {
     return <NoTransactions />;
   }
   return (
     <div className="flex flex-col gap-4">
+      {moved !== null && (
+        <MovedNotice
+          moved={moved.moved}
+          alreadyThere={moved.alreadyThere}
+          accountName={movedTo?.name ?? null}
+        />
+      )}
       <TransactionFiltersView
         filters={filters}
         accounts={accounts}
+        people={people}
         categories={categories}
         currencies={currencies}
       />

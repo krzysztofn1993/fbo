@@ -21,6 +21,10 @@ export type TransactionId = z.infer<typeof TransactionIdSchema>;
 export const TransactionPartIdSchema = z.uuid({ version: "v7" }).brand<"TransactionPartId">();
 export type TransactionPartId = z.infer<typeof TransactionPartIdSchema>;
 
+/** A person accounts and transactions belong to. */
+export const PersonIdSchema = z.uuid({ version: "v7" }).brand<"PersonId">();
+export type PersonId = z.infer<typeof PersonIdSchema>;
+
 export const HistoryEntryIdSchema = z.uuid({ version: "v7" }).brand<"HistoryEntryId">();
 export type HistoryEntryId = z.infer<typeof HistoryEntryIdSchema>;
 

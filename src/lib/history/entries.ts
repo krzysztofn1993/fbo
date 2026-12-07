@@ -14,8 +14,22 @@
 
 import { z } from "zod";
 
-import { historyEntryKind, historySource, reportingClass } from "../db/schema.ts";
-import { CategoryIdSchema, type HistoryBatchId, type TransactionId } from "../ids.ts";
+import {
+  accountType,
+  categoryKind,
+  categoryType,
+  historyEntryKind,
+  historySource,
+  reportingClass,
+  reportingScope,
+} from "../db/schema.ts";
+import {
+  AccountIdSchema,
+  CategoryIdSchema,
+  type HistoryBatchId,
+  PersonIdSchema,
+  type TransactionId,
+} from "../ids.ts";
 
 export type HistoryEntryKind = (typeof historyEntryKind.enumValues)[number];
 export type HistorySource = (typeof historySource.enumValues)[number];
@@ -48,13 +62,319 @@ export const ClassificationChangeDetailsSchema = z.strictObject({
 });
 export type ClassificationChangeDetails = z.output<typeof ClassificationChangeDetailsSchema>;
 
-/** What the one-time migration from the old version moved, as counts. */
+/**
+ * What the one-time migration from the old version moved, as counts, and how
+ * many labels it gave one spelling in their category (a category and a label
+ * key each); entries written before that count have no such field.
+ */
 export const LegacyDataMigratedDetailsSchema = z.strictObject({
   accounts: z.int().nonnegative(),
   categories: z.int().nonnegative(),
   transactions: z.int().nonnegative(),
+  labelSpellingsUnified: z.int().nonnegative().optional(),
+  /** The people the layout file made the migration create (optional: older entries have none). */
+  people: z.int().nonnegative().optional(),
+  /** Whether the layout file gave a built-in category another name (optional, as `people`). */
+  builtinRenamed: z.boolean().optional(),
 });
 export type LegacyDataMigratedDetails = z.output<typeof LegacyDataMigratedDetailsSchema>;
+
+/**
+ * A person added or renamed: only its ID, since the history shows the name a
+ * record has now and keeps no history of names.
+ */
+export const PersonDetailsSchema = z.strictObject({ personId: PersonIdSchema });
+
+/** A person deleted, with a snapshot of its name: the record is gone. */
+export const PersonDeletedDetailsSchema = z.strictObject({
+  personId: PersonIdSchema,
+  removedName: z.string(),
+});
+
+/** A currency code as accounts keep it: three capital letters. */
+const CurrencySchema = z.string().regex(/^[A-Z]{3}$/);
+
+/**
+ * An account added: its fields except the name, which the history shows as
+ * the account has it now, with no history of names.
+ */
+export const AccountCreatedDetailsSchema = z.strictObject({
+  accountId: AccountIdSchema,
+  type: z.enum(accountType.enumValues),
+  currency: CurrencySchema,
+  reportingScope: z.enum(reportingScope.enumValues),
+  personId: PersonIdSchema,
+});
+
+/** The fields of an account an edit changed, each with its value on one side of the edit. */
+const AccountFieldChangesSchema = z.strictObject({
+  type: z.enum(accountType.enumValues).optional(),
+  currency: CurrencySchema.optional(),
+  reportingScope: z.enum(reportingScope.enumValues).optional(),
+  personId: PersonIdSchema.optional(),
+});
+
+/**
+ * An account edited: whether its name changed (the name itself is no field:
+ * no history of names), and the other fields that changed, before and after,
+ * with the same fields on both sides.
+ */
+export const AccountUpdatedDetailsSchema = z.strictObject({
+  accountId: AccountIdSchema,
+  nameChanged: z.boolean(),
+  before: AccountFieldChangesSchema,
+  after: AccountFieldChangesSchema,
+});
+export type AccountUpdatedDetails = z.output<typeof AccountUpdatedDetailsSchema>;
+
+/** An account deleted, with a snapshot of its name: the record is gone. */
+export const AccountDeletedDetailsSchema = z.strictObject({
+  accountId: AccountIdSchema,
+  removedName: z.string(),
+});
+
+/**
+ * The person of a transaction set by hand before and after a change; null is
+ * none, the transaction taking the person of its account.
+ */
+export const TransactionPersonChangedDetailsSchema = z.strictObject({
+  before: PersonIdSchema.nullable(),
+  after: PersonIdSchema.nullable(),
+});
+
+/**
+ * The reporting scope of a transaction set by hand before and after a change;
+ * null is none, the transaction taking the scope of its account.
+ */
+export const TransactionScopeChangedDetailsSchema = z.strictObject({
+  before: z.enum(reportingScope.enumValues).nullable(),
+  after: z.enum(reportingScope.enumValues).nullable(),
+});
+
+/** What happened to the comment of a transaction. */
+export const COMMENT_CHANGES = ["added", "changed", "removed"] as const;
+export type CommentChange = (typeof COMMENT_CHANGES)[number];
+
+/** A comment of a transaction added, changed or removed: never its text. */
+export const TransactionCommentChangedDetailsSchema = z.strictObject({
+  change: z.enum(COMMENT_CHANGES),
+});
+
+/**
+ * A transaction moved to another account of the same currency: the account
+ * before and after. A move of several transactions at once gives each its
+ * entry, all with the batch of the move.
+ */
+export const TransactionAccountChangedDetailsSchema = z.strictObject({
+  fromAccountId: AccountIdSchema,
+  toAccountId: AccountIdSchema,
+});
+
+/**
+ * An account merged into another of the same currency: the account that went
+ * away and the one that took its rows, a snapshot of the name of the one that
+ * went away (the record is gone), and the number of rows moved over: its
+ * transactions and the old accounts of the previous version it was made from.
+ * One entry for the whole merge, none for each transaction moved.
+ */
+export const AccountMergedDetailsSchema = z.strictObject({
+  sourceId: AccountIdSchema,
+  targetId: AccountIdSchema,
+  removedName: z.string(),
+  transactions: z.int().nonnegative(),
+  legacyMapRows: z.int().nonnegative(),
+});
+
+/** A date as `YYYY-MM-DD`. */
+const IsoDateSchema = z.iso.date();
+
+/**
+ * A transaction as it was added or deleted by hand: its account, booking date,
+ * amount with its currency and its parts, never its description or comment.
+ */
+const TransactionSnapshotSchema = z.strictObject({
+  accountId: AccountIdSchema,
+  bookingDate: IsoDateSchema,
+  amountMinor: AmountMinorSchema,
+  currency: CurrencySchema,
+  parts: z.array(PartSnapshotSchema),
+});
+
+/**
+ * A transaction added by hand, with the part it was added with when a category
+ * was chosen: one entry, not a separate approval.
+ */
+export const TransactionCreatedDetailsSchema = TransactionSnapshotSchema;
+
+/**
+ * A transaction added by hand deleted: a snapshot of it as it was, since the
+ * record is gone; the description and the comment stay out of it.
+ */
+export const TransactionDeletedDetailsSchema = TransactionSnapshotSchema;
+
+/** The fields of a transaction added by hand that a correction changed, on one side of it. */
+const TransactionFieldChangesSchema = z.strictObject({
+  bookingDate: IsoDateSchema.optional(),
+  amountMinor: AmountMinorSchema.optional(),
+});
+
+/**
+ * A transaction added by hand corrected: its booking date and amount before
+ * and after, with the same fields on both sides and only those that changed,
+ * and whether its description changed (never its text). A new account is an
+ * entry of its own (`transaction_account_changed`). A new amount of a
+ * transaction with one part moves that part with it: `parts` then holds the
+ * part before and after, as every change of the parts records them (an
+ * optional field: entries written before it have none).
+ */
+export const TransactionUpdatedDetailsSchema = z.strictObject({
+  before: TransactionFieldChangesSchema,
+  after: TransactionFieldChangesSchema,
+  descriptionChanged: z.boolean(),
+  parts: ClassificationChangeDetailsSchema.optional(),
+});
+export type TransactionUpdatedDetails = z.output<typeof TransactionUpdatedDetailsSchema>;
+
+/**
+ * The labels of a category given one spelling: for each label, the spellings
+ * its parts had (`from`, the old ones), the spelling they have now (`to`) and
+ * how many parts changed. Labels are values of the category, not descriptions.
+ */
+export const LabelSpellingsUnifiedDetailsSchema = z.strictObject({
+  categoryId: CategoryIdSchema,
+  labels: z.array(
+    z.strictObject({
+      from: z.array(z.string()),
+      to: z.string(),
+      parts: z.int().positive(),
+    }),
+  ),
+});
+export type LabelSpellingsUnifiedDetails = z.output<typeof LabelSpellingsUnifiedDetailsSchema>;
+
+/**
+ * A category added: where (the root above it, null for a root) and with which
+ * kind and type; its name is no field, since the history shows the name a
+ * record has now and keeps no history of names.
+ */
+export const CategoryCreatedDetailsSchema = z.strictObject({
+  categoryId: CategoryIdSchema,
+  parentId: CategoryIdSchema.nullable(),
+  kind: z.enum(categoryKind.enumValues),
+  type: z.enum(categoryType.enumValues),
+});
+
+/** The fields of a category an edit changed, on one side of it, besides the name and the labels. */
+const CategoryFieldChangesSchema = z.strictObject({
+  kind: z.enum(categoryKind.enumValues).optional(),
+});
+
+/**
+ * A category edited: whether its name changed (never the name itself) and its
+ * kind before and after when it changed, with the same fields on both sides.
+ * Turning its labels on or off is an entry of its own.
+ */
+export const CategoryUpdatedDetailsSchema = z.strictObject({
+  categoryId: CategoryIdSchema,
+  nameChanged: z.boolean(),
+  before: CategoryFieldChangesSchema,
+  after: CategoryFieldChangesSchema,
+});
+export type CategoryUpdatedDetails = z.output<typeof CategoryUpdatedDetailsSchema>;
+
+/**
+ * A category moved up or down among its siblings: its position before and
+ * after, from 0. The sibling it swapped places with gets no entry.
+ */
+export const CategoryReorderedDetailsSchema = z.strictObject({
+  categoryId: CategoryIdSchema,
+  fromPosition: z.int().nonnegative(),
+  toPosition: z.int().nonnegative(),
+});
+
+/**
+ * The labels of a category turned on or off: how many parts got the label of
+ * parts without one, or lost it. One entry for the category, none for each
+ * transaction.
+ */
+export const CategoryLabelsDetailsSchema = z.strictObject({
+  categoryId: CategoryIdSchema,
+  parts: z.int().nonnegative(),
+});
+
+/** A category deleted, with a snapshot of its name: the record is gone. */
+export const CategoryDeletedDetailsSchema = z.strictObject({
+  categoryId: CategoryIdSchema,
+  removedName: z.string(),
+});
+
+/**
+ * A label of a category renamed: its spelling before (`from`) and after
+ * (`to`) and the number of its parts; when the new name was the name of
+ * another label of the category, that label (`joined`, its spelling and its
+ * parts), which the rename joined into it; and for each column of another
+ * area that holds labels of the category, how many of its rows took the new
+ * name and how many were joined. Labels are values of the category, not
+ * descriptions.
+ */
+export const LabelRenamedDetailsSchema = z.strictObject({
+  categoryId: CategoryIdSchema,
+  from: z.string(),
+  to: z.string(),
+  parts: z.int().nonnegative(),
+  joined: z
+    .strictObject({
+      label: z.string(),
+      parts: z.int().nonnegative(),
+    })
+    .nullable(),
+  references: z.array(
+    z.strictObject({
+      table: z.string(),
+      updated: z.int().nonnegative(),
+      merged: z.int().nonnegative(),
+    }),
+  ),
+});
+export type LabelRenamedDetails = z.output<typeof LabelRenamedDetailsSchema>;
+
+/**
+ * A category moved to another place in the tree: the root it was under and
+ * the root it went under, null for the level of the roots. It goes at the end
+ * of its new siblings; its kind and labels stay.
+ */
+export const CategoryMovedDetailsSchema = z.strictObject({
+  categoryId: CategoryIdSchema,
+  fromParentId: CategoryIdSchema.nullable(),
+  toParentId: CategoryIdSchema.nullable(),
+});
+
+/**
+ * A category merged into another: the category that went away and the one
+ * that took its rows, a snapshot of the name of the one that went away (the
+ * record is gone), the number of parts and old classification results moved
+ * over, how many of those parts got a label from the name of the category
+ * gone (a category without labels merged into one with labels) and how many
+ * took the spelling a label already has in the target, and the kind before
+ * and after when the parts took another kind from the target (null when both
+ * had the same). One entry for the whole merge, none for each transaction.
+ */
+export const CategoryMergedDetailsSchema = z.strictObject({
+  sourceId: CategoryIdSchema,
+  targetId: CategoryIdSchema,
+  removedName: z.string(),
+  parts: z.int().nonnegative(),
+  legacyResults: z.int().nonnegative(),
+  labelsAssigned: z.int().nonnegative(),
+  labelsUnified: z.int().nonnegative(),
+  kindChanged: z
+    .strictObject({
+      before: z.enum(categoryKind.enumValues),
+      after: z.enum(categoryKind.enumValues),
+    })
+    .nullable(),
+});
+export type CategoryMergedDetails = z.output<typeof CategoryMergedDetailsSchema>;
 
 /** The details schema of every kind; a kind without one does not compile. */
 export const historyDetailsSchemas = {
@@ -66,6 +386,30 @@ export const historyDetailsSchemas = {
   approval_withdrawn: ClassificationChangeDetailsSchema,
   // A split saved and approved: two or more parts on either side.
   split_saved: ClassificationChangeDetailsSchema,
+  person_created: PersonDetailsSchema,
+  person_renamed: PersonDetailsSchema,
+  person_deleted: PersonDeletedDetailsSchema,
+  account_created: AccountCreatedDetailsSchema,
+  account_updated: AccountUpdatedDetailsSchema,
+  account_deleted: AccountDeletedDetailsSchema,
+  transaction_person_changed: TransactionPersonChangedDetailsSchema,
+  transaction_scope_changed: TransactionScopeChangedDetailsSchema,
+  transaction_comment_changed: TransactionCommentChangedDetailsSchema,
+  transaction_account_changed: TransactionAccountChangedDetailsSchema,
+  account_merged: AccountMergedDetailsSchema,
+  transaction_created: TransactionCreatedDetailsSchema,
+  transaction_updated: TransactionUpdatedDetailsSchema,
+  transaction_deleted: TransactionDeletedDetailsSchema,
+  label_spellings_unified: LabelSpellingsUnifiedDetailsSchema,
+  category_created: CategoryCreatedDetailsSchema,
+  category_updated: CategoryUpdatedDetailsSchema,
+  category_reordered: CategoryReorderedDetailsSchema,
+  category_labels_enabled: CategoryLabelsDetailsSchema,
+  category_labels_disabled: CategoryLabelsDetailsSchema,
+  category_deleted: CategoryDeletedDetailsSchema,
+  label_renamed: LabelRenamedDetailsSchema,
+  category_moved: CategoryMovedDetailsSchema,
+  category_merged: CategoryMergedDetailsSchema,
 } satisfies Record<HistoryEntryKind, z.ZodType>;
 
 /** The details of an entry of kind `K`, as code works with them. */

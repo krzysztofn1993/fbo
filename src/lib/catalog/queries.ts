@@ -18,6 +18,7 @@ import {
   accounts,
   categories,
   categoryKind,
+  openingBalances,
   persons,
   transactionParts,
   transactions,
@@ -96,14 +97,17 @@ export async function getAccount(
 export type AccountEditImpact = {
   /** The transactions on the account; with any, its currency is locked. */
   transactions: number;
+  /** The stored opening balances of the account, amounts in its currency; with any, it is locked too. */
+  openingBalances: number;
   /** Those that take the reporting scope of the account: no scope set by hand. */
   followingScope: number;
   /** Those that take the person of the account: no person set by hand. */
   followingPerson: number;
   /**
    * Every row that points at the account (`ACCOUNT_REFERENCES`): the
-   * transactions and the old accounts it was made from. With any, the
-   * account is not deleted.
+   * transactions, the old accounts it was made from, the stored opening
+   * balances and their trace from the old version. With any, the account is
+   * not deleted.
    */
   references: number;
 };
@@ -122,8 +126,13 @@ export async function accountEditImpact(
     .from(transactions)
     .where(eq(transactions.accountId, id));
   const counted = row ?? { transactions: 0, followingScope: 0, followingPerson: 0 };
+  const [balances] = await db
+    .select({ rows: count() })
+    .from(openingBalances)
+    .where(eq(openingBalances.accountId, id));
   return {
     transactions: counted.transactions,
+    openingBalances: balances?.rows ?? 0,
     followingScope: counted.followingScope,
     followingPerson: counted.followingPerson,
     references: await countReferences(db, ACCOUNT_REFERENCES, id),

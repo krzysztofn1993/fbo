@@ -4,7 +4,8 @@
 // changing its fields, the way to merge it into another account and deleting
 // it when nothing points at it. The edit form
 // says how many transactions a change of the scope or the person reaches, and
-// locks the currency of an account with transactions. Each form has a view
+// locks the currency of an account with transactions or stored opening
+// balances. Each form has a view
 // that takes its state as props, so the kitchen sink shows the states with
 // made-up data and a form that never submits.
 
@@ -26,6 +27,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import {
+  accountCurrencyLockedText,
   accountInUseText,
   accountPersonImpactText,
   accountScopeImpactText,
@@ -130,7 +132,8 @@ function AccountFieldsForm({
   // A message from before a new submit would be stale while it runs.
   const shown = pending ? initialAccountActionState : state;
   const typed = shown.status === "error" ? shown.values : undefined;
-  const currencyLocked = edit !== undefined && edit.impact.transactions > 0;
+  const currencyLocked =
+    edit !== undefined && (edit.impact.transactions > 0 || edit.impact.openingBalances > 0);
   return (
     <form
       action={submit.action}
@@ -220,8 +223,8 @@ function AccountFieldsForm({
           label="Waluta"
           error={fieldError(shown, "currency")}
           note={
-            currencyLocked
-              ? "Konto ma transakcje, więc waluty nie można zmienić."
+            edit !== undefined && currencyLocked
+              ? accountCurrencyLockedText(edit.impact.transactions)
               : "Kod z trzech liter, np. PLN albo EUR."
           }
         >
@@ -531,7 +534,7 @@ function DeleteAccountCard({
         {inUse ? (
           <>
             <p id={inUseId} className="text-sm text-muted-foreground">
-              {accountInUseText(impact.transactions)}
+              {accountInUseText(impact.transactions, impact.openingBalances)}
             </p>
             <Button
               type="button"

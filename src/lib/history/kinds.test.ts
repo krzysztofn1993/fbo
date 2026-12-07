@@ -288,6 +288,54 @@ const ENTRIES: { [K in NewHistoryEntry["kind"]]: Extract<NewHistoryEntry, { kind
       kindChanged: { before: "expense", after: "income" },
     },
   },
+  opening_balance_set: {
+    kind: "opening_balance_set",
+    source: "manual",
+    transactionId: null,
+    details: {
+      accountId: ACCOUNT,
+      month: "2026-03",
+      currency: "PLN",
+      before: null,
+      after: { amountMinor: 123456n, source: "manual", keptComputedMinor: null },
+    },
+  },
+  opening_balance_computed_accepted: {
+    kind: "opening_balance_computed_accepted",
+    source: "manual",
+    transactionId: null,
+    details: {
+      accountId: ACCOUNT,
+      month: "2026-03",
+      currency: "PLN",
+      before: { amountMinor: 123456n, source: "migrated", keptComputedMinor: 100000n },
+      after: { amountMinor: 120000n, source: "manual", keptComputedMinor: null },
+    },
+  },
+  opening_balance_difference_kept: {
+    kind: "opening_balance_difference_kept",
+    source: "manual",
+    transactionId: null,
+    details: {
+      accountId: ACCOUNT,
+      month: "2026-03",
+      currency: "PLN",
+      before: { amountMinor: 123456n, source: "manual", keptComputedMinor: 100000n },
+      after: { amountMinor: 123456n, source: "manual", keptComputedMinor: 120000n },
+    },
+  },
+  opening_balance_deleted: {
+    kind: "opening_balance_deleted",
+    source: "manual",
+    transactionId: null,
+    details: {
+      accountId: ACCOUNT,
+      month: "2026-03",
+      currency: "PLN",
+      before: { amountMinor: -5000n, source: "manual", keptComputedMinor: null },
+      after: null,
+    },
+  },
 };
 
 /** The kinds whose entries are about one person, named in their details. */
@@ -309,11 +357,20 @@ const CATEGORY_KINDS = [
   "category_moved",
 ] as const;
 
+/** The kinds whose entries are about the opening balance of one account. */
+const OPENING_BALANCE_KINDS = [
+  "opening_balance_set",
+  "opening_balance_computed_accepted",
+  "opening_balance_difference_kept",
+  "opening_balance_deleted",
+] as const;
+
 /** The kinds that give subjects. */
 const KINDS_WITH_SUBJECTS: readonly string[] = [
   ...CATEGORY_KINDS,
   ...PERSON_KINDS,
   ...ACCOUNT_KINDS,
+  ...OPENING_BALANCE_KINDS,
   "transaction_person_changed",
   "transaction_account_changed",
   "account_merged",
@@ -370,6 +427,10 @@ describe("historyKinds", () => {
       label_renamed: "catalog",
       category_moved: "catalog",
       category_merged: "catalog",
+      opening_balance_set: "balances",
+      opening_balance_computed_accepted: "balances",
+      opening_balance_difference_kept: "balances",
+      opening_balance_deleted: "balances",
     });
   });
 });
@@ -465,6 +526,12 @@ describe("subjectsOf", () => {
   it("gives the account of a transaction added or deleted by hand", () => {
     expect(subjectsOf(ENTRIES.transaction_created)).toEqual([{ kind: "account", id: ACCOUNT }]);
     expect(subjectsOf(ENTRIES.transaction_deleted)).toEqual([{ kind: "account", id: ACCOUNT }]);
+  });
+
+  it("gives the account of a decision about its opening balance", () => {
+    for (const kind of OPENING_BALANCE_KINDS) {
+      expect(subjectsOf(ENTRIES[kind]), kind).toEqual([{ kind: "account", id: ACCOUNT }]);
+    }
   });
 
   it("gives the category of an entry about a category or its labels, never its parent", () => {

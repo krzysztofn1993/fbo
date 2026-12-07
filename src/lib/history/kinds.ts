@@ -161,6 +161,11 @@ export const historyKinds: { [K in HistoryEntryKind]: HistoryKindDefinition<K> }
   label_renamed: { area: "catalog", subjects: categorySubject },
   category_moved: { area: "catalog", subjects: categorySubject },
   category_merged: { area: "catalog", subjects: categoryMergedSubjects },
+  // A decision about an opening balance is about its account.
+  opening_balance_set: { area: "balances", subjects: accountSubject },
+  opening_balance_computed_accepted: { area: "balances", subjects: accountSubject },
+  opening_balance_difference_kept: { area: "balances", subjects: accountSubject },
+  opening_balance_deleted: { area: "balances", subjects: accountSubject },
 };
 
 /**

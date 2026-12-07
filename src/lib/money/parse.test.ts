@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 
-import { AMOUNT_INPUT_MAX_LENGTH, formatAmountInput, parseAmountInput } from "@/lib/money/parse";
+import {
+  AMOUNT_INPUT_MAX_LENGTH,
+  formatAmountInput,
+  formatSignedAmountInput,
+  parseAmountInput,
+  parseSignedAmountInput,
+} from "@/lib/money/parse";
 
 const NBSP = " ";
 const NNBSP = " ";
@@ -135,5 +141,94 @@ describe("formatAmountInput", () => {
       ok: true,
       minor: size,
     });
+  });
+});
+
+describe("parseSignedAmountInput", () => {
+  it.each([
+    ["-1 234,56", -123456n],
+    ["\u22125", -500n],
+    ["  -70,5 ", -7050n],
+    ["1 234,56", 123456n],
+    ["0", 0n],
+  ])("reads %j in PLN as %s", (text, minor) => {
+    expect(parseSignedAmountInput(text, "PLN")).toEqual({ ok: true, minor });
+  });
+
+  it("reads -0 as zero", () => {
+    expect(parseSignedAmountInput("-0", "PLN")).toEqual({ ok: true, minor: 0n });
+    expect(parseSignedAmountInput("\u22120,00", "PLN")).toEqual({ ok: true, minor: 0n });
+  });
+
+  it.each(["--5", "5-", "- 5", "-", "+5", "-\u22125", "1-2", "-1e3"])(
+    "refuses %j as amount-invalid",
+    (text) => {
+      expect(parseSignedAmountInput(text, "PLN")).toEqual({ ok: false, reason: "amount-invalid" });
+    },
+  );
+
+  it("passes on the problems of the amount after the sign", () => {
+    expect(parseSignedAmountInput("  ", "PLN")).toEqual({ ok: false, reason: "amount-missing" });
+    expect(parseSignedAmountInput("-1,005", "PLN")).toEqual({
+      ok: false,
+      reason: "amount-too-precise",
+    });
+  });
+
+  it("takes no decimal places in a currency without them", () => {
+    expect(parseSignedAmountInput("-1 234", "JPY")).toEqual({ ok: true, minor: -1234n });
+    expect(parseSignedAmountInput("-12,5", "JPY")).toEqual({
+      ok: false,
+      reason: "amount-too-precise",
+    });
+  });
+
+  it("reads the ends of the range of a PostgreSQL bigint and refuses anything past them", () => {
+    // 2^63 − 1 and −2^63 in minor units of a currency without decimal places.
+    expect(parseSignedAmountInput("9223372036854775807", "JPY")).toEqual({
+      ok: true,
+      minor: 9223372036854775807n,
+    });
+    expect(parseSignedAmountInput("-9223372036854775808", "JPY")).toEqual({
+      ok: true,
+      minor: -9223372036854775808n,
+    });
+    expect(parseSignedAmountInput("9223372036854775808", "JPY")).toEqual({
+      ok: false,
+      reason: "amount-out-of-range",
+    });
+    expect(parseSignedAmountInput("-9223372036854775809", "JPY")).toEqual({
+      ok: false,
+      reason: "amount-out-of-range",
+    });
+    expect(parseSignedAmountInput("92 233 720 368 547 758,08", "PLN")).toEqual({
+      ok: false,
+      reason: "amount-out-of-range",
+    });
+  });
+
+  it("refuses a text longer than the longest amount before parsing it", () => {
+    const longest = `-${"1".repeat(AMOUNT_INPUT_MAX_LENGTH - 4)},00`;
+    expect(longest).toHaveLength(AMOUNT_INPUT_MAX_LENGTH);
+    expect(parseSignedAmountInput(longest, "PLN")).toEqual({
+      ok: false,
+      reason: "amount-out-of-range",
+    });
+    expect(parseSignedAmountInput(` ${longest}`, "PLN")).toEqual({
+      ok: false,
+      reason: "amount-invalid",
+    });
+  });
+});
+
+describe("formatSignedAmountInput", () => {
+  it.each([
+    [-123456n, "PLN", "-1234,56"],
+    [7050n, "PLN", "70,50"],
+    [0n, "PLN", "0,00"],
+    [-1234n, "JPY", "-1234"],
+  ])("writes %s %s as %j, which parseSignedAmountInput reads back", (minor, currency, text) => {
+    expect(formatSignedAmountInput(minor, currency)).toBe(text);
+    expect(parseSignedAmountInput(text, currency)).toEqual({ ok: true, minor });
   });
 });

@@ -3,6 +3,7 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import pg from "pg";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 
+import { setOpeningBalance } from "@/lib/balances/opening-balance-write";
 import { mergeAccounts } from "@/lib/catalog/account-merge-write";
 import { type AccountMergeCounts, previewAccountMerge } from "@/lib/catalog/merge-queries";
 import {
@@ -10,6 +11,7 @@ import {
   historyEntries,
   historyEntrySubjects,
   legacyAccountMap,
+  openingBalances,
   transactionParts,
   transactions,
 } from "@/lib/db/schema";
@@ -123,9 +125,18 @@ const NO_COUNTS: AccountMergeCounts = {
   scopeChanges: 0,
   approvedScopeChanges: 0,
   personChanges: 0,
+  openingBalancesSummed: 0,
+  openingBalancesDropped: 0,
 };
 
 const UNKNOWN_ACCOUNT = AccountIdSchema.parse("01900000-0000-7000-8000-0000000000a9");
+
+/** Stores a made-up opening balance of the account on the first day of `month` (`YYYY-MM`). */
+async function storeBalance(accountId: AccountId, month: string, amountMinor: bigint) {
+  await db
+    .insert(openingBalances)
+    .values({ accountId, monthStart: `${month}-01`, amountMinor, source: "manual" });
+}
 
 describe("previewAccountMerge", () => {
   it("counts the transactions of the source, the approved ones and those that take the target's scope and person", async () => {
@@ -172,6 +183,8 @@ describe("previewAccountMerge", () => {
         scopeChanges: 3,
         approvedScopeChanges: 1,
         personChanges: 3,
+        openingBalancesSummed: 0,
+        openingBalancesDropped: 0,
       },
     });
   });
@@ -185,6 +198,32 @@ describe("previewAccountMerge", () => {
       ...NO_COUNTS,
       transactions: 1,
       approved: 1,
+    });
+  });
+
+  it("counts the months whose opening balances are summed and those whose balance of the source is deleted", async () => {
+    const source = await insertAccount(db, { name: "bank 1" });
+    const target = await insertAccount(db, { name: "bank 2" });
+    const other = await insertAccount(db, { name: "bank 3" });
+    // Both: January and February; the source only: March; the target only: April.
+    for (const month of ["2026-01", "2026-02", "2026-03"]) {
+      await storeBalance(source, month, 1000n);
+    }
+    for (const month of ["2026-01", "2026-02", "2026-04"]) {
+      await storeBalance(target, month, 2000n);
+    }
+    // A balance of another account in the month of the source only changes nothing.
+    await storeBalance(other, "2026-03", 3000n);
+
+    expect(await previewCounts(source, target)).toEqual({
+      ...NO_COUNTS,
+      openingBalancesSummed: 2,
+      openingBalancesDropped: 1,
+    });
+    expect(await previewCounts(target, source)).toEqual({
+      ...NO_COUNTS,
+      openingBalancesSummed: 2,
+      openingBalancesDropped: 1,
     });
   });
 
@@ -316,6 +355,8 @@ describe("mergeAccounts", () => {
           removedName: "bank 1",
           transactions: 3,
           legacyMapRows: 1,
+          openingBalancesSummed: 0,
+          openingBalancesDropped: 0,
         },
         subjects: [
           { subjectKind: "account", subjectId: source },
@@ -346,9 +387,73 @@ describe("mergeAccounts", () => {
           removedName: "bank 1",
           transactions: 0,
           legacyMapRows: 1,
+          openingBalancesSummed: 0,
+          openingBalancesDropped: 0,
         },
       }),
     ]);
+  });
+
+  it("records the numbers of opening balances the preview showed in its entry", async () => {
+    const source = await insertAccount(db, { name: "bank 1" });
+    const target = await insertAccount(db, { name: "bank 2" });
+    await storeBalance(source, "2026-01", 1000n);
+    await storeBalance(source, "2026-02", 1000n);
+    await storeBalance(source, "2026-03", 1000n);
+    await storeBalance(target, "2026-02", 2000n);
+
+    const expected = await previewCounts(source, target);
+    expect(expected).toEqual({ ...NO_COUNTS, openingBalancesSummed: 1, openingBalancesDropped: 2 });
+    expect(await mergeAccounts(db, { sourceId: source, targetId: target, expected })).toEqual({
+      ok: true,
+      transactions: 0,
+      legacyMapRows: 0,
+    });
+    expect(await entries()).toEqual([
+      expect.objectContaining({
+        kind: "account_merged",
+        details: {
+          sourceId: source,
+          targetId: target,
+          removedName: "bank 1",
+          transactions: 0,
+          legacyMapRows: 0,
+          openingBalancesSummed: expected.openingBalancesSummed,
+          openingBalancesDropped: expected.openingBalancesDropped,
+        },
+      }),
+    ]);
+    expect(await accountIds()).toEqual([target]);
+  });
+
+  it("refuses when an opening balance of the source was stored after the preview, writing nothing", async () => {
+    const source = await insertAccount(db, { name: "bank 1" });
+    const target = await insertAccount(db, { name: "bank 2" });
+    await storeBalance(target, "2026-02", 2000n);
+    const expected = await previewCounts(source, target);
+    expect(expected).toEqual(NO_COUNTS);
+
+    // Entered by hand on the source in the month the target has one.
+    expect(
+      await setOpeningBalance(db, { accountId: source, month: "2026-02", amountMinor: 500n }),
+    ).toEqual({ ok: true, outcome: "saved" });
+    const before = {
+      accounts: await accountIds(),
+      transactions: await storedTransactions(),
+      balances: await db.select().from(openingBalances).orderBy(asc(openingBalances.id)),
+      entries: await entries(),
+    };
+
+    expect(await mergeAccounts(db, { sourceId: source, targetId: target, expected })).toEqual({
+      ok: false,
+      reason: "count-changed",
+    });
+    expect(await accountIds()).toEqual(before.accounts);
+    expect(await storedTransactions()).toEqual(before.transactions);
+    expect(await db.select().from(openingBalances).orderBy(asc(openingBalances.id))).toEqual(
+      before.balances,
+    );
+    expect(await entries()).toEqual(before.entries);
   });
 
   /** Asserts that nothing changed: the accounts, the transactions and no entry. */

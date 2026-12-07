@@ -9,10 +9,11 @@ import {
   serializePartSnapshot,
 } from "@/lib/history/entries";
 import { historyEntryValues } from "@/lib/history/write";
-import { CategoryIdSchema, TransactionIdSchema } from "@/lib/ids";
+import { AccountIdSchema, CategoryIdSchema, TransactionIdSchema } from "@/lib/ids";
 
 const CATEGORY_ID = CategoryIdSchema.parse("019a1b2c-3d4e-7f00-8a00-0000000000c1");
 const TRANSACTION_ID = TransactionIdSchema.parse("019a1b2c-3d4e-7f00-8a00-0000000000d1");
+const ACCOUNT_ID = AccountIdSchema.parse("019a1b2c-3d4e-7f00-8a00-0000000000a1");
 
 // Beyond Number.MAX_SAFE_INTEGER, so a JSON number would lose the last digit.
 const LARGE_AMOUNT = 2n ** 53n + 1n;
@@ -432,6 +433,26 @@ describe("parseHistoryDetails", () => {
     );
   });
 
+  it("reads a merge of accounts with the opening balances it summed and deleted, and one written before them", () => {
+    // Written before the opening balances: no such fields.
+    const before = {
+      sourceId: "019a1b2c-3d4e-7f00-8a00-0000000000a1",
+      targetId: "019a1b2c-3d4e-7f00-8a00-0000000000a2",
+      removedName: "bank 1",
+      transactions: 3,
+      legacyMapRows: 0,
+    };
+    expect(parseHistoryDetails("account_merged", before)).toEqual(before);
+    const merged = { ...before, openingBalancesSummed: 2, openingBalancesDropped: 1 };
+    expect(parseHistoryDetails("account_merged", merged)).toEqual(merged);
+    expect(() =>
+      parseHistoryDetails("account_merged", { ...merged, openingBalancesSummed: -1 }),
+    ).toThrow("openingBalancesSummed: too_small");
+    expect(() =>
+      parseHistoryDetails("account_merged", { ...merged, openingBalancesDropped: 1.5 }),
+    ).toThrow("openingBalancesDropped: invalid_type");
+  });
+
   it("reads a move of a category with the roots it left and went under, null for the roots", () => {
     const moved = {
       categoryId: "019a1b2c-3d4e-7f00-8a00-0000000000c1",
@@ -601,5 +622,101 @@ describe("historyEntryValues", () => {
         details: { accounts: 1, categories: 2, transactions: 0.5 },
       }),
     ).toThrow(/transactions/);
+  });
+});
+
+describe("opening balance entries", () => {
+  const KINDS = [
+    "opening_balance_set",
+    "opening_balance_computed_accepted",
+    "opening_balance_difference_kept",
+    "opening_balance_deleted",
+  ] as const;
+
+  /** A change of a balance in its stored form. */
+  const stored = {
+    accountId: ACCOUNT_ID,
+    month: "2026-03",
+    currency: "PLN",
+    before: { amountMinor: "-123456", source: "migrated", keptComputedMinor: "100000" },
+    after: { amountMinor: LARGE_AMOUNT.toString(), source: "manual", keptComputedMinor: null },
+  };
+
+  it.each(KINDS)("reads %s with the amounts as bigint, exactly", (kind) => {
+    expect(parseHistoryDetails(kind, stored)).toEqual({
+      ...stored,
+      before: { amountMinor: -123456n, source: "migrated", keptComputedMinor: 100000n },
+      after: { amountMinor: LARGE_AMOUNT, source: "manual", keptComputedMinor: null },
+    });
+  });
+
+  it("writes the amounts as text of digits and reads them back the same", () => {
+    const entry: NewHistoryEntry = {
+      kind: "opening_balance_difference_kept",
+      source: "manual",
+      transactionId: null,
+      details: {
+        accountId: ACCOUNT_ID,
+        month: "2026-03",
+        currency: "PLN",
+        before: { amountMinor: -LARGE_AMOUNT, source: "manual", keptComputedMinor: null },
+        after: { amountMinor: -LARGE_AMOUNT, source: "manual", keptComputedMinor: LARGE_AMOUNT },
+      },
+    };
+    const values = historyEntryValues(entry);
+    expect(values.details).toEqual({
+      accountId: ACCOUNT_ID,
+      month: "2026-03",
+      currency: "PLN",
+      before: { amountMinor: (-LARGE_AMOUNT).toString(), source: "manual", keptComputedMinor: null },
+      after: {
+        amountMinor: (-LARGE_AMOUNT).toString(),
+        source: "manual",
+        keptComputedMinor: LARGE_AMOUNT.toString(),
+      },
+    });
+    expect(
+      parseHistoryDetails("opening_balance_difference_kept", throughJson(values.details)),
+    ).toEqual(entry.details);
+  });
+
+  it("reads no balance before a first one and none after a delete", () => {
+    const first = { ...stored, before: null };
+    expect(parseHistoryDetails("opening_balance_set", first).before).toBeNull();
+    const deleted = { ...stored, after: null };
+    expect(parseHistoryDetails("opening_balance_deleted", deleted).after).toBeNull();
+  });
+
+  it("rejects the name of the account and any other field the schema does not name", () => {
+    expect(() =>
+      parseHistoryDetails("opening_balance_set", { ...stored, accountName: "bank 1" }),
+    ).toThrow("(root): unrecognized_keys");
+    expect(() =>
+      parseHistoryDetails("opening_balance_set", {
+        ...stored,
+        after: { ...stored.after, comment: "notatka 1" },
+      }),
+    ).toThrow("after: unrecognized_keys");
+  });
+
+  it("rejects an amount as a JSON number, a month that is not YYYY-MM and an unknown source", () => {
+    expect(() =>
+      parseHistoryDetails("opening_balance_set", {
+        ...stored,
+        after: { ...stored.after, amountMinor: 1250 },
+      }),
+    ).toThrow("after.amountMinor: invalid_type");
+    expect(() =>
+      parseHistoryDetails("opening_balance_set", { ...stored, month: "2026-03-01" }),
+    ).toThrow("month: invalid_format");
+    expect(() =>
+      parseHistoryDetails("opening_balance_set", {
+        ...stored,
+        before: { ...stored.before, source: "computed" },
+      }),
+    ).toThrow("before.source: invalid_value");
+    expect(() =>
+      parseHistoryDetails("opening_balance_set", { ...stored, currency: "pln" }),
+    ).toThrow("currency: invalid_format");
   });
 });

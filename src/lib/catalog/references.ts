@@ -10,17 +10,21 @@
 // `references.db.test.ts` compares the lists with the foreign keys of the
 // database, so a new foreign key without its entry fails the tests.
 //
-// Data only, no reads or writes. Loaded by the database tests and by plain
+// Data only, no reads or writes of its own (a `custom` rule names the write
+// function of its area). Loaded by the database tests and by plain
 // `node` scripts, so it imports only packages and relative `.ts` paths.
 
 import type { AnyPgColumn, PgTable } from "drizzle-orm/pg-core";
 
+import { mergeOpeningBalances } from "../balances/account-merge-write.ts";
 import {
   accounts,
   categories,
   legacyAccountMap,
   legacyCategoryMap,
   legacyClassificationResults,
+  legacyOpeningBalanceSources,
+  openingBalances,
   transactionParts,
   transactions,
 } from "../db/schema.ts";
@@ -91,6 +95,13 @@ export const ACCOUNT_REFERENCES: readonly RecordReference[] = [
   { column: transactions.accountId, rule: "repoint" },
   // The old accounts the account was made from, so their later data lands on it.
   { column: legacyAccountMap.accountId, rule: "repoint" },
+  // The stored opening balances of the account: a month with a balance on
+  // both accounts sums them on the target, a balance of the source alone is
+  // deleted (`mergeOpeningBalances`).
+  { column: openingBalances.accountId, rule: "custom", merge: mergeOpeningBalances },
+  // The trace of the balances moved over from the old version, by account and
+  // month, so it stays with the balances of the account they landed on.
+  { column: legacyOpeningBalanceSources.accountId, rule: "repoint" },
 ];
 
 /** Every column that points at a category. */

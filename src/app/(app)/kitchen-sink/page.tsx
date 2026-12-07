@@ -167,6 +167,7 @@ import {
   sampleCategoryHistoryItems,
   sampleCategoryPlaceHistoryItems,
   sampleManualTransactionHistoryItems,
+  sampleOpeningBalanceHistoryItems,
   sampleTransactionSettingsHistoryItems,
 } from "./history-samples";
 import { sampleMatrices } from "./annual-matrix-samples";
@@ -541,6 +542,8 @@ const sampleMergeIntoExcluded: AccountMergePreview = {
     scopeChanges: 38,
     approvedScopeChanges: 27,
     personChanges: 40,
+    openingBalancesSummed: 0,
+    openingBalancesDropped: 0,
   },
 };
 const sampleMergeIntoSameScope: AccountMergePreview = {
@@ -553,6 +556,8 @@ const sampleMergeIntoSameScope: AccountMergePreview = {
     scopeChanges: 0,
     approvedScopeChanges: 0,
     personChanges: 11,
+    openingBalancesSummed: 0,
+    openingBalancesDropped: 0,
   },
 };
 
@@ -560,12 +565,14 @@ const sampleMergeIntoSameScope: AccountMergePreview = {
 // with their scope set by hand, and an account nothing points at.
 const sampleUsedAccountImpact: AccountEditImpact = {
   transactions: 12,
+  openingBalances: 0,
   followingScope: 10,
   followingPerson: 12,
   references: 13,
 };
 const sampleEmptyAccountImpact: AccountEditImpact = {
   transactions: 0,
+  openingBalances: 0,
   followingScope: 0,
   followingPerson: 0,
   references: 0,
@@ -1768,6 +1775,19 @@ export default function KitchenSinkPage() {
           <HistoryList
             items={sampleCategoryPlaceHistoryItems}
             total={sampleCategoryPlaceHistoryItems.length}
+            page={1}
+            pageCount={1}
+            filters={{}}
+            categoryPaths={sampleHistoryCategoryPaths}
+          />
+        </FilteredHistory>
+      </Section>
+
+      <Section title="Historia zmian — salda otwarcia">
+        <FilteredHistory filters={{}}>
+          <HistoryList
+            items={sampleOpeningBalanceHistoryItems}
+            total={sampleOpeningBalanceHistoryItems.length}
             page={1}
             pageCount={1}
             filters={{}}

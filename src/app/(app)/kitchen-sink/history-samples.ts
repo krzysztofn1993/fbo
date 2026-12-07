@@ -14,6 +14,9 @@
 // its scope, and its comment added, changed and removed. Then transactions
 // added by hand, corrected and deleted. Last, the labels of categories given
 // one spelling, two categories in a batch, and a migration that counted them.
+// Then the tree of categories. Last of all, the decisions about opening
+// balances: one entered, a migrated one corrected, a computed one accepted, a
+// stored one kept and one deleted, a negative balance among them.
 
 import type { CategoryPaths } from "@/components/history/entry-change";
 import type { PartSnapshot } from "@/lib/history/entries";
@@ -1010,6 +1013,100 @@ export const sampleCategoryHistoryItems: HistoryListItem[] = [
     kind: "category_created",
     source: "manual",
     details: { categoryId: CATEGORY_A, parentId: null, kind: "expense", type: "standard" },
+    transactionId: null,
+    transaction: null,
+  },
+];
+
+/**
+ * The decisions about opening balances, newest first: a balance entered for
+ * the first time, a migrated one corrected by hand, a computed balance
+ * accepted, a stored one kept at the computed balance of now, and a balance
+ * entered by hand deleted (a negative one, on an account deleted since).
+ */
+export const sampleOpeningBalanceHistoryItems: HistoryListItem[] = [
+  {
+    id: entryId(92),
+    batch: null,
+    subjects: [{ kind: "account", id: accountId(9), name: null }],
+    recordedAt: new Date("2026-03-12T10:04:00Z"),
+    kind: "opening_balance_deleted",
+    source: "manual",
+    details: {
+      accountId: accountId(9),
+      month: "2026-02",
+      currency: "PLN",
+      before: { amountMinor: -250000n, source: "manual", keptComputedMinor: null },
+      after: null,
+    },
+    transactionId: null,
+    transaction: null,
+  },
+  {
+    id: entryId(91),
+    batch: null,
+    subjects: [{ kind: "account", id: accountId(2), name: "Dom" }],
+    recordedAt: new Date("2026-03-12T10:03:00Z"),
+    kind: "opening_balance_difference_kept",
+    source: "manual",
+    details: {
+      accountId: accountId(2),
+      month: "2026-03",
+      currency: "PLN",
+      before: { amountMinor: 512000n, source: "migrated", keptComputedMinor: 498000n },
+      after: { amountMinor: 512000n, source: "migrated", keptComputedMinor: 503050n },
+    },
+    transactionId: null,
+    transaction: null,
+  },
+  {
+    id: entryId(90),
+    batch: null,
+    subjects: [{ kind: "account", id: SAMPLE_ACCOUNT, name: "bank 1" }],
+    recordedAt: new Date("2026-03-12T10:02:00Z"),
+    kind: "opening_balance_computed_accepted",
+    source: "manual",
+    details: {
+      accountId: SAMPLE_ACCOUNT,
+      month: "2026-03",
+      currency: "PLN",
+      before: { amountMinor: 1200000n, source: "manual", keptComputedMinor: 1180000n },
+      after: { amountMinor: 1184550n, source: "manual", keptComputedMinor: null },
+    },
+    transactionId: null,
+    transaction: null,
+  },
+  {
+    id: entryId(89),
+    batch: null,
+    subjects: [{ kind: "account", id: SAMPLE_ACCOUNT, name: "bank 1" }],
+    recordedAt: new Date("2026-03-12T10:01:00Z"),
+    kind: "opening_balance_set",
+    source: "manual",
+    details: {
+      accountId: SAMPLE_ACCOUNT,
+      month: "2026-01",
+      currency: "PLN",
+      before: { amountMinor: 1000000n, source: "migrated", keptComputedMinor: null },
+      after: { amountMinor: 1012345n, source: "manual", keptComputedMinor: null },
+    },
+    transactionId: null,
+    transaction: null,
+  },
+  {
+    id: entryId(88),
+    batch: null,
+    subjects: [{ kind: "account", id: accountId(2), name: "Dom" }],
+    recordedAt: new Date("2026-03-12T10:00:00Z"),
+    kind: "opening_balance_set",
+    source: "manual",
+    details: {
+      accountId: accountId(2),
+      month: "2026-02",
+      currency: "PLN",
+      before: null,
+      after: { amountMinor: 450000n, source: "manual", keptComputedMinor: 448000n },
+    },
     transactionId: null,
     transaction: null,
   },

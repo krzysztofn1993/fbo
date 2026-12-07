@@ -37,6 +37,7 @@ import type {
   HistoryBatchId,
   HistoryEntryId,
   LegacyAccountId,
+  LegacyBalanceSnapshotId,
   LegacyBankConnectionId,
   LegacyBankSyncRunId,
   LegacyCategoryId,
@@ -47,6 +48,7 @@ import type {
   LegacyMerchantId,
   LegacySourceFileId,
   LegacyTransactionId,
+  OpeningBalanceId,
   PersonId,
   TransactionId,
   TransactionPartId,
@@ -117,6 +119,10 @@ export const historyEntryKind = pgEnum("history_entry_kind", [
   "label_renamed",
   "category_moved",
   "category_merged",
+  "opening_balance_set",
+  "opening_balance_computed_accepted",
+  "opening_balance_difference_kept",
+  "opening_balance_deleted",
 ]);
 
 /** Who or what made the decision a history entry records. */
@@ -138,6 +144,12 @@ export const historySubjectKind = pgEnum("history_subject_kind", [
  * description corrected, or be deleted.
  */
 export const transactionOrigin = pgEnum("transaction_origin", ["legacy_migration", "manual"]);
+
+/**
+ * Where a stored opening balance came from: moved over from the old version,
+ * or entered by hand (also a moved one someone corrected).
+ */
+export const openingBalanceSource = pgEnum("opening_balance_source", ["migrated", "manual"]);
 
 /** Where a transaction of the old version came from. */
 export const legacySourceKind = pgEnum("legacy_source_kind", [
@@ -482,6 +494,71 @@ export const possibleDuplicates = pgTable(
     ),
     check("possible_duplicates_day_difference_check", sql`${t.dayDifference} >= 0`),
     index("possible_duplicates_second_transaction_id_idx").on(t.secondTransactionId),
+  ],
+);
+
+/**
+ * The balance of an account on the first day of a month, stored: moved over
+ * from the old version or entered by hand. A month without one has its
+ * balance computed on every read from the nearest earlier stored balance of
+ * the account and the transactions in between (`src/lib/balances/`), never
+ * stored. In the smallest unit of the account currency; negative for a debt.
+ * `kept_computed_minor` is the computed balance at the moment the stored one
+ * was confirmed (entered, kept or moved over): while the computed balance
+ * stays the same, a difference between the two needs no attention.
+ */
+export const openingBalances = pgTable(
+  "opening_balances",
+  {
+    id: uuid("id").$type<OpeningBalanceId>().primaryKey().default(sql`uuidv7()`),
+    accountId: uuid("account_id")
+      .$type<AccountId>()
+      .notNull()
+      .references(() => accounts.id, { onDelete: "restrict" }),
+    /** `YYYY-MM-01`. */
+    monthStart: date("month_start", { mode: "string" }).notNull(),
+    amountMinor: bigint("amount_minor", { mode: "bigint" }).notNull(),
+    source: openingBalanceSource("source").notNull(),
+    keptComputedMinor: bigint("kept_computed_minor", { mode: "bigint" }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    unique("opening_balances_account_id_month_start_key").on(t.accountId, t.monthStart),
+    check("opening_balances_month_start_check", sql`extract(day from ${t.monthStart}) = 1`),
+  ],
+);
+
+/**
+ * Where a migrated opening balance came from: the balance snapshot of the old
+ * version, with its old account, amount and source cell. Tied to the account
+ * and month, not to the row of the balance, so a delete of a balance corrected
+ * by hand keeps the trace. Several rows meet on one balance when the layout
+ * file merged old accounts. The old source file ID has no foreign key, since
+ * the file is not migrated.
+ */
+export const legacyOpeningBalanceSources = pgTable(
+  "legacy_opening_balance_sources",
+  {
+    legacyId: uuid("legacy_id").$type<LegacyBalanceSnapshotId>().primaryKey(),
+    accountId: uuid("account_id")
+      .$type<AccountId>()
+      .notNull()
+      .references(() => accounts.id, { onDelete: "restrict" }),
+    /** `YYYY-MM-01`. */
+    monthStart: date("month_start", { mode: "string" }).notNull(),
+    legacyAccountId: uuid("legacy_account_id").$type<LegacyAccountId>().notNull(),
+    /** The amount of the old snapshot, in the smallest unit of its currency. */
+    amountMinor: bigint("amount_minor", { mode: "bigint" }).notNull(),
+    legacySourceFileId: uuid("legacy_source_file_id").$type<LegacySourceFileId>(),
+    sourceSheet: text("source_sheet"),
+    sourceCell: text("source_cell"),
+  },
+  (t) => [
+    index("legacy_opening_balance_sources_account_id_month_start_idx").on(
+      t.accountId,
+      t.monthStart,
+    ),
   ],
 );
 

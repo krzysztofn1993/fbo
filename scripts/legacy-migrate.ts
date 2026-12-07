@@ -5,8 +5,10 @@
 // database and the person of each account, of the renamed, merged, labeled
 // and appended categories and any layout file warnings (with the accounts
 // the layout file gives no person and the people it gives no account), the
-// built-in categories of the database with their positions after the roots,
-// the transactions as counts only (no descriptions or amounts), the number of
+// built-in categories of the database with their positions among the roots
+// and any new name the layout file gives them, the old subcategories the file
+// gathers into the built-in refunds as labels, as counts only, the
+// transactions as counts only (no descriptions or amounts), the number of
 // labels given one spelling in their category, and a last line saying that
 // the migration's entry was recorded in the history of decisions.
 //
@@ -109,9 +111,17 @@ function formatReport(report: MigrationReport): string {
     ),
     ...list("Labeled categories", report.labeledCategories),
     ...list(
-      "Built-in categories, after the migrated roots",
-      report.builtinCategories.map((builtin) => `${builtin.name} (position ${builtin.position})`),
+      "Built-in categories",
+      report.builtinCategories.map(
+        (builtin) =>
+          `${builtin.name} (position ${builtin.position}` +
+          `${builtin.renamedFrom === null ? "" : `, renamed from ${builtin.renamedFrom}`})`,
+      ),
     ),
+    "Old subcategories gathered into a built-in category as labels: " +
+      `${report.gatheredSubcategories} (${report.gatheredLabels} labels, ` +
+      `${report.transactions.gatheredParts} parts, ` +
+      `${report.transactions.gatheredLabelsReplaced} labels of their own replaced)`,
     ...list(
       "Renamed",
       report.renamedCategories.map((rename) => `${rename.from} -> ${rename.to}`),

@@ -105,12 +105,17 @@ async function insertLegacyResult(
   });
 }
 
-/** An old category of the previous version mapped to `categoryId`. */
-async function insertLegacyMap(categoryId: CategoryId): Promise<void> {
-  await db.insert(legacyCategoryMap).values({
-    legacyId: LegacyCategoryIdSchema.parse(nextLegacyId()),
-    categoryId,
-  });
+/** An old category of the previous version mapped to `categoryId`, with `label` if any. */
+async function insertLegacyMap(categoryId: CategoryId, label: string | null = null): Promise<string> {
+  const legacyId = LegacyCategoryIdSchema.parse(nextLegacyId());
+  await db.insert(legacyCategoryMap).values({ legacyId, categoryId, label });
+  return legacyId;
+}
+
+/** The category and label of each row of the old-version map, by its old ID. */
+async function mapRows(): Promise<Record<string, [CategoryId, string | null]>> {
+  const rows = await db.select().from(legacyCategoryMap);
+  return Object.fromEntries(rows.map((row) => [row.legacyId, [row.categoryId, row.label]]));
 }
 
 async function versionOf(id: TransactionId): Promise<string> {
@@ -391,6 +396,73 @@ describe("mergeCategories", () => {
       labelsUnified: 2,
       labelsAssigned: 0,
     });
+  });
+
+  it("names the old categories of a source without labels after it in a labeled target", async () => {
+    const source = await insertRootCategory(db, { name: "refund 1", kind: "income" });
+    const target = await refundsCategoryId(db);
+    const fromSource = [await insertLegacyMap(source), await insertLegacyMap(source)];
+    // Gathered by the migration with a label of its own, which stays.
+    const inTarget = await insertLegacyMap(target, "Podatek");
+    await insertPart(target, "Podatek");
+    await insertPart(source);
+
+    const preview = await previewCounts(source, target);
+    expect(
+      await mergeCategories(db, { sourceId: source, targetId: target, expected: preview.counts }),
+    ).toMatchObject({ ok: true });
+    expect(await mapRows()).toEqual({
+      [fromSource[0]]: [target, "Refund 1"],
+      [fromSource[1]]: [target, "Refund 1"],
+      [inTarget]: [target, "Podatek"],
+    });
+
+    // The name of a source that the parts of the target spell otherwise takes their spelling.
+    const again = await insertRootCategory(db, { name: "PODATEK", kind: "income" });
+    const fromAgain = await insertLegacyMap(again);
+    const next = await previewCounts(again, target);
+    expect(
+      await mergeCategories(db, { sourceId: again, targetId: target, expected: next.counts }),
+    ).toMatchObject({ ok: true });
+    expect((await mapRows())[fromAgain]).toEqual([target, "Podatek"]);
+  });
+
+  it("keeps the old categories of a labeled source without a label, and gives theirs the target's spelling", async () => {
+    const source = await insertRootCategory(db, {
+      name: "Kategoria A",
+      kind: "expense",
+      type: "labeled",
+    });
+    const target = await insertRootCategory(db, {
+      name: "Kategoria B",
+      kind: "expense",
+      type: "labeled",
+    });
+    const whole = await insertLegacyMap(source);
+    const labeled = await insertLegacyMap(source, "PALIWO");
+    await insertPart(source, "PALIWO");
+    await insertPart(target, "Paliwo");
+
+    const preview = await previewCounts(source, target);
+    expect(
+      await mergeCategories(db, { sourceId: source, targetId: target, expected: preview.counts }),
+    ).toMatchObject({ ok: true });
+    expect(await mapRows()).toEqual({
+      [whole]: [target, null],
+      [labeled]: [target, "Paliwo"],
+    });
+  });
+
+  it("keeps the old categories without a label in a merge of two categories without labels", async () => {
+    const source = await insertRootCategory(db, { name: "Kategoria A", kind: "expense" });
+    const target = await insertRootCategory(db, { name: "Kategoria B", kind: "expense" });
+    const row = await insertLegacyMap(source);
+
+    const preview = await previewCounts(source, target);
+    expect(
+      await mergeCategories(db, { sourceId: source, targetId: target, expected: preview.counts }),
+    ).toMatchObject({ ok: true });
+    expect(await mapRows()).toEqual({ [row]: [target, null] });
   });
 
   it("previews a change of kind with the approved transactions, and records it", async () => {

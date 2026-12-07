@@ -1,18 +1,29 @@
 // Reads the category layout file: the order of the root categories and of the
 // subcategories under each, which root categories take labels instead of
-// subcategories, the accounts to rename or merge, and the people the accounts
-// belong to. The file is prepared
+// subcategories, where the built-in refunds go and which old subcategories
+// they gather as labels, the accounts to rename or merge, and the people the
+// accounts belong to. The file is prepared
 // once, outside the repository, from the budget spreadsheet, and is a second
 // input of the one-time migration.
 //
 // Format:
 //   { "roots": [ { "name": string, "legacyName"?: string, "type"?: "labeled",
-//                  "children"?: string[] } ],
+//                  "children"?: string[] }
+//              | { "builtin": "refunds", "name"?: string,
+//                  "fromSubcategories": { "legacyRoot": string,
+//                    "entries": (string | { "legacyName": string, "label": string })[] } } ],
 //     "accounts"?: [ { "name": string, "legacyNames": string[], "person"?: string } ],
 //     "people"?: string[] }
 //
 // A root entry with "legacyName" matches the old root category of that name
-// and gives it "name" instead, which renames it during the migration. An
+// and gives it "name" instead, which renames it during the migration. The one
+// "builtin" entry stands for the built-in refunds category of the new
+// database: its place among the roots is the place of the refunds, "name"
+// renames them, and each of its entries names an old subcategory of the old
+// root category "legacyRoot" whose parts and old classification results move
+// into the refunds with a label, the old name as the file spells it or the
+// "label" the entry gives, with a capital first letter. Two entries may give
+// one label, but in one spelling only. An
 // account entry matches the old active accounts named in "legacyNames" and
 // makes them one account named "name": one old name renames an account,
 // several merge accounts, and an entry whose "name" is its one old name only
@@ -26,11 +37,14 @@
 // the problems of the others and every problem is reported at once.
 //
 // Loaded by the `legacy:migrate` script under plain `node`, so it imports only
-// packages and uses only erasable syntax.
+// packages and relative `.ts` paths and uses only erasable syntax.
 
 import { readFile } from "node:fs/promises";
 
 import { z } from "zod";
+
+import { labelKey } from "../catalog/labels.ts";
+import { LABEL_MAX_LENGTH } from "../transactions/classification-approval.ts";
 
 /** A name after `normalizeCategoryName`; only such names are compared. */
 const NormalizedNameSchema = z
@@ -49,6 +63,30 @@ export type LayoutRoot = {
   children: string[];
 };
 
+/** An old subcategory the built-in refunds gather, and the label its parts get. */
+export type LayoutGathered = {
+  /** Name of the old subcategory, matched like the names of categories. */
+  legacyName: string;
+  /** The label as the file spells it, trimmed; the old name when the entry gives none. */
+  label: string;
+};
+
+/** The built-in refunds as the "builtin" entry of the file places them. */
+export type LayoutBuiltin = {
+  role: "refunds";
+  /** The name the built-in category gets, when the entry renames it. */
+  name?: string;
+  /**
+   * The place among the roots: the number of other entries of `roots` before
+   * it in the file, so it goes before `roots[before]`.
+   */
+  before: number;
+  /** The old root category whose subcategories it gathers, by its old name. */
+  legacyRoot: string;
+  /** In file order; at least one. */
+  gathered: LayoutGathered[];
+};
+
 export type LayoutAccount = {
   /** Name of the new account. */
   name: string;
@@ -59,7 +97,10 @@ export type LayoutAccount = {
 };
 
 export type CategoryLayout = {
+  /** The root entries but the "builtin" one, in file order. */
   roots: LayoutRoot[];
+  /** Present only when the file has a "builtin" entry. */
+  builtin?: LayoutBuiltin;
   /** Present only when the file has an "accounts" array. */
   accounts?: LayoutAccount[];
   /** The people to create; present only when the file has a "people" array. */
@@ -87,6 +128,25 @@ const ROOT_FIELDS = {
   legacyName: NameSchema.optional(),
   type: z.literal("labeled").optional(),
   children: z.array(z.unknown()).optional(),
+};
+
+const BUILTIN_FIELDS = {
+  builtin: z.literal("refunds"),
+  name: NameSchema.optional(),
+  fromSubcategories: z.record(z.string(), z.unknown()),
+};
+
+/** Fields of a root entry that a "builtin" entry cannot have. */
+const NOT_BUILTIN_FIELDS = ["legacyName", "type", "children"] as const;
+
+const GATHER_FIELDS = {
+  legacyRoot: NameSchema,
+  entries: z.array(z.unknown()).min(1),
+};
+
+const GATHERED_FIELDS = {
+  legacyName: NameSchema,
+  label: NameSchema,
 };
 
 const ACCOUNT_FIELDS = {
@@ -134,12 +194,34 @@ export function parseCategoryLayout(text: string): CategoryLayoutResult {
   const rootNames = new Map<NormalizedName, number>();
   // Normalized old name each entry matches → index of the first such entry.
   const matchedNames = new Map<NormalizedName, number>();
+  let builtin: LayoutBuiltin | undefined;
+  let builtinIndex: number | undefined;
 
   rootEntries.data.forEach((value, index) => {
     const where = `roots[${index}]`;
     const entry = EntrySchema.safeParse(value);
     if (!entry.success) {
       problems.push(`${where} must be an object.`);
+      return;
+    }
+    if (entry.data.builtin !== undefined) {
+      if (builtinIndex !== undefined) {
+        problems.push(`${where} is a second "builtin" entry; roots[${builtinIndex}] is the first.`);
+        return;
+      }
+      builtinIndex = index;
+      builtin = parseBuiltin(entry.data, where, roots.length, problems);
+      const given = BUILTIN_FIELDS.name.safeParse(entry.data.name);
+      const name = given.success ? given.data : undefined;
+      if (name !== undefined) {
+        const normalized = normalizeCategoryName(name);
+        const previous = rootNames.get(normalized);
+        if (previous === undefined) {
+          rootNames.set(normalized, index);
+        } else {
+          problems.push(`${where} "${name}" repeats the name of roots[${previous}].`);
+        }
+      }
       return;
     }
     for (const key of unknownFields(entry.data, ROOT_FIELDS)) {
@@ -226,9 +308,135 @@ export function parseCategoryLayout(text: string): CategoryLayoutResult {
     ok: true,
     layout: {
       roots,
+      ...(builtin === undefined ? {} : { builtin }),
       ...(accounts === undefined ? {} : { accounts }),
       ...(people === undefined ? {} : { people }),
     },
+  };
+}
+
+/**
+ * Checks the "builtin" entry `entry` at `where`, which goes before
+ * `roots[before]`; problems go to `problems`, and an entry with any gives
+ * undefined.
+ */
+function parseBuiltin(
+  entry: Record<string, unknown>,
+  where: string,
+  before: number,
+  problems: string[],
+): LayoutBuiltin | undefined {
+  const count = problems.length;
+  const role = BUILTIN_FIELDS.builtin.safeParse(entry.builtin);
+  if (!role.success) {
+    problems.push(`${where}: "builtin" must be "refunds".`);
+    return undefined;
+  }
+  const label = `${where} (built-in "refunds")`;
+  for (const key of unknownFields(entry, BUILTIN_FIELDS)) {
+    problems.push(
+      (NOT_BUILTIN_FIELDS as readonly string[]).includes(key)
+        ? `${label} cannot have "${key}": the built-in category is no old root category.`
+        : `${label} has an unknown field "${key}".`,
+    );
+  }
+  const name = BUILTIN_FIELDS.name.safeParse(entry.name);
+  if (!name.success) {
+    problems.push(`${label}: "name" must be a non-empty string when present.`);
+  }
+
+  const from = BUILTIN_FIELDS.fromSubcategories.safeParse(entry.fromSubcategories);
+  if (!from.success) {
+    problems.push(`${label}: "fromSubcategories" must be an object.`);
+    return undefined;
+  }
+  const at = `${label}: fromSubcategories`;
+  for (const key of unknownFields(from.data, GATHER_FIELDS)) {
+    problems.push(`${at} has an unknown field "${key}".`);
+  }
+  const legacyRoot = GATHER_FIELDS.legacyRoot.safeParse(from.data.legacyRoot);
+  if (!legacyRoot.success) {
+    problems.push(`${at}.legacyRoot must be a non-empty string.`);
+  }
+  const entries = GATHER_FIELDS.entries.safeParse(from.data.entries);
+  if (!entries.success) {
+    problems.push(`${at}.entries must be a non-empty array.`);
+    return undefined;
+  }
+
+  const gathered: LayoutGathered[] = [];
+  // Normalized old name → index of its entry; label key → its spelling and entry.
+  const oldNames = new Map<NormalizedName, number>();
+  const labels = new Map<string, { label: string; index: number }>();
+  entries.data.forEach((value, index) => {
+    const item = `${at}.entries[${index}]`;
+    let legacyName: string;
+    let given: string;
+    if (typeof value === "string") {
+      const parsed = GATHERED_FIELDS.legacyName.safeParse(value);
+      if (!parsed.success) {
+        problems.push(`${item} must be a non-empty string or an object.`);
+        return;
+      }
+      legacyName = parsed.data;
+      given = parsed.data;
+    } else {
+      const object = EntrySchema.safeParse(value);
+      if (!object.success) {
+        problems.push(`${item} must be a non-empty string or an object.`);
+        return;
+      }
+      for (const key of unknownFields(object.data, GATHERED_FIELDS)) {
+        problems.push(`${item} has an unknown field "${key}".`);
+      }
+      const parsedName = GATHERED_FIELDS.legacyName.safeParse(object.data.legacyName);
+      const parsedLabel = GATHERED_FIELDS.label.safeParse(object.data.label);
+      if (!parsedName.success) {
+        problems.push(`${item}.legacyName must be a non-empty string.`);
+      }
+      if (!parsedLabel.success) {
+        problems.push(`${item}.label must be a non-empty string.`);
+      }
+      if (!parsedName.success || !parsedLabel.success) {
+        return;
+      }
+      legacyName = parsedName.data;
+      given = parsedLabel.data;
+    }
+    if (given.trim().length > LABEL_MAX_LENGTH) {
+      problems.push(`${item} gives a label longer than ${LABEL_MAX_LENGTH} characters.`);
+      return;
+    }
+
+    const oldName = normalizeCategoryName(legacyName);
+    const first = oldNames.get(oldName);
+    if (first !== undefined) {
+      problems.push(`${item} "${legacyName}" repeats the old subcategory of entries[${first}].`);
+      return;
+    }
+    oldNames.set(oldName, index);
+    const spelling = given.trim();
+    const other = labels.get(labelKey(spelling));
+    if (other !== undefined && other.label !== spelling) {
+      problems.push(
+        `${item} spells the label "${spelling}", but entries[${other.index}] spells it ` +
+          `"${other.label}"; give one label one spelling.`,
+      );
+      return;
+    }
+    labels.set(labelKey(spelling), other ?? { label: spelling, index });
+    gathered.push({ legacyName, label: spelling });
+  });
+
+  if (problems.length > count || !legacyRoot.success || !name.success) {
+    return undefined;
+  }
+  return {
+    role: role.data,
+    ...(name.data === undefined ? {} : { name: name.data }),
+    before,
+    legacyRoot: legacyRoot.data,
+    gathered,
   };
 }
 

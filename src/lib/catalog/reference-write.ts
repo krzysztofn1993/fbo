@@ -1,5 +1,5 @@
 // Moves the rows that point at a record to another record, by the rules of the
-// registry in `references.ts`: the part of a merge (of accounts today) that
+// registry in `references.ts`: the part of a merge (of accounts or categories) that
 // takes every reference of the record that goes away over to the record that
 // stays, so the record can be deleted next. It records no decision itself:
 // the merge that calls it appends one entry for the whole merge, with the
@@ -8,7 +8,7 @@
 // Takes an open database transaction and is loaded by the database tests, so
 // it imports only packages and relative `.ts` paths.
 
-import { count, eq, getTableColumns, getTableName } from "drizzle-orm";
+import { and, count, eq, getTableColumns, getTableName, isNull } from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
 
 import type { DbTransaction } from "../db/transaction.ts";
@@ -37,8 +37,9 @@ function columnKey(column: AnyPgColumn): string {
  * Moves every row of the columns of `references` (a list of `references.ts`)
  * that points at `sourceId` to `targetId`, inside the open database
  * transaction `tx`, and gives how many rows of each column it moved, in the
- * order of the list. A `repoint` column is updated in place; a `custom` one is
- * merged by its own function. A `block-delete` column is never moved, so a row
+ * order of the list. A `repoint` column is updated in place; a `repoint-label`
+ * one too, after its rows of the source take the labels of
+ * `records.relabels`; a `custom` one is merged by its own function. A `block-delete` column is never moved, so a row
  * of one that points at the source stops the merge with an `Error` that names
  * the column, and the transaction, rolled back by the throw, keeps nothing.
  */
@@ -65,6 +66,23 @@ export async function repointReferences(
         break;
       }
       case "repoint": {
+        const result = await tx
+          .update(column.table)
+          .set({ [columnKey(column)]: records.targetId })
+          .where(eq(column, records.sourceId));
+        repointed.push({ column, rows: result.rowCount ?? 0 });
+        break;
+      }
+      case "repoint-label": {
+        const label = reference.labelColumn;
+        for (const { from, to } of records.relabels ?? []) {
+          await tx
+            .update(column.table)
+            .set({ [columnKey(label)]: to })
+            .where(
+              and(eq(column, records.sourceId), from === null ? isNull(label) : eq(label, from)),
+            );
+        }
         const result = await tx
           .update(column.table)
           .set({ [columnKey(column)]: records.targetId })

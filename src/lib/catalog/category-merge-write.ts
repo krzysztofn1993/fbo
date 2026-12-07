@@ -6,8 +6,11 @@
 // gap. The parts take the kind of the target. Into a labeled target, a part
 // or old result without a label gets the name of the source as its label, and
 // a label the target already uses takes the target's spelling
-// (`categoryMergePlan` in `merge-queries.ts`, which the preview shows). The
-// version of every transaction with a part moved moves on.
+// (`categoryMergePlan` in `merge-queries.ts`, which the preview shows); the
+// rows of the old-version map take the label the same way (`repoint-label`),
+// so later data of an old category without labels lands on the target with
+// the source's name as its label. The version of every transaction with a
+// part moved moves on.
 //
 // The merge is one decision about the categories, not about each transaction:
 // it appends one history entry (`category_merged`) with the numbers of the
@@ -180,7 +183,11 @@ export async function mergeCategories(
         .set({ updatedAt: NEXT_VERSION })
         .where(inArray(transactions.id, [...lockedIds]));
     }
-    await repointReferences(tx, CATEGORY_REFERENCES, { sourceId, targetId });
+    await repointReferences(tx, CATEGORY_REFERENCES, {
+      sourceId,
+      targetId,
+      relabels: plan.legacyMapRelabels,
+    });
     await tx.delete(categories).where(eq(categories.id, sourceId));
     await renumberSiblings(
       tx,

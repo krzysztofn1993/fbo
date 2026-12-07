@@ -16,12 +16,17 @@
 // second run.
 //
 // The built-in categories (refunds) that a fresh database has are the one
-// exception to empty tables: they stay, and under the lock they move after the
-// roots of the plan, which take the positions from 0 (two updates, the first
+// exception to empty tables: they stay, and under the lock they move to the
+// place the layout file gives them among the roots of the plan, or after
+// those roots, which take the other positions from 0 (two updates, the first
 // out of the way of the second, as the positions of siblings are unique at
-// every row). A root of the plan named as a built-in category, in any case,
+// every row); the layout file may rename them too. The old subcategories the
+// file gathers into one map to it with their label, and the parts and old
+// results the plan gives it point at it. A root of the plan named as a
+// built-in category (by its new name when the file renames it), in any case,
 // is a problem that ends the transaction before any write: the name is to be
-// changed in the layout file.
+// changed in the layout file. So is a built-in category the plan places that
+// the database lacks.
 //
 // The labels of the parts come with a capital first letter from the
 // translation; after the parts and the old classification results are in, the
@@ -68,7 +73,7 @@ import type {
   PersonId,
   TransactionId,
 } from "../ids.ts";
-import type { MigrationPlan, NewCategory } from "./accounts-categories.ts";
+import type { MigrationPlan, NewCategory, PlanCategoryKey } from "./accounts-categories.ts";
 import { type PeopleReport, resolveLayoutPeople } from "./category-layout.ts";
 import type { NewDuplicatePair } from "./duplicates.ts";
 import type { NewTransaction } from "./transactions.ts";
@@ -82,13 +87,16 @@ export type MigrationWritePlan = MigrationPlan & {
   duplicates: readonly NewDuplicatePair[];
 };
 
-/** A built-in category of the database and the position it took among the roots. */
-export type BuiltinCategoryReport = { name: string; position: number };
+/**
+ * A built-in category of the database, the position it took among the roots
+ * and, when the layout file renamed it, its name before.
+ */
+export type BuiltinCategoryReport = { name: string; position: number; renamedFrom: string | null };
 
 /** What the write did besides the plan, for the summary. */
 export type MigrationWriteReport = {
   people: PeopleReport;
-  /** The built-in categories, after the roots of the plan. */
+  /** The built-in categories, in the order of their positions. */
   builtinCategories: BuiltinCategoryReport[];
   /** The labels (a category and a label each) given one spelling. */
   labelSpellingsUnified: number;
@@ -123,15 +131,16 @@ export class LayoutPeopleError extends Error {
 }
 
 /**
- * Thrown when a root category of the plan has the name of a built-in category
- * of the database; every such root is listed.
+ * Thrown when the built-in categories of the database do not fit the plan: a
+ * root category of the plan has the name of one, or the plan places one the
+ * database lacks; every problem is listed.
  */
-export class BuiltinNameError extends Error {
+export class BuiltinCategoryError extends Error {
   readonly problems: string[];
 
   constructor(problems: string[]) {
-    super(`Root categories of the plan have the names of built-in categories:\n${problems.join("\n")}`);
-    this.name = "BuiltinNameError";
+    super(`The built-in categories of the database do not fit the plan:\n${problems.join("\n")}`);
+    this.name = "BuiltinCategoryError";
     this.problems = problems;
   }
 }
@@ -211,23 +220,43 @@ export async function writeMigrationPlan(
     if (!people.ok) {
       throw new LayoutPeopleError(people.problems);
     }
-    // The built-in categories, all roots: none may share a name with a root
-    // of the plan.
+    // The built-in categories, all roots: none may share a name, the one the
+    // layout file gives it if any, with a root of the plan.
     const builtins = await tx
-      .select({ id: categories.id, name: categories.name, position: categories.position })
+      .select({
+        id: categories.id,
+        name: categories.name,
+        role: categories.builtinRole,
+        position: categories.position,
+      })
       .from(categories)
       .where(isNotNull(categories.builtinRole))
       .orderBy(asc(categories.position));
-    const builtinNames = new Set(builtins.map((builtin) => builtin.name.toLowerCase()));
-    const collisions = plan.rootCategories
-      .filter((root) => builtinNames.has(root.name.toLowerCase()))
-      .map(
-        (root) =>
-          `Root category "${root.name}" has the name of a built-in category of the database; ` +
-          "give it another name in the layout file.",
+    const placed = plan.builtin;
+    const placedBuiltin =
+      placed === null ? undefined : builtins.find((builtin) => builtin.role === placed.role);
+    const builtinProblems: string[] = [];
+    if (placed !== null && placedBuiltin === undefined) {
+      builtinProblems.push(
+        `The layout file places the built-in "${placed.role}" category, which the database does ` +
+          "not have; start from a fresh database.",
       );
-    if (collisions.length > 0) {
-      throw new BuiltinNameError(collisions);
+    }
+    const nameOf = (builtin: (typeof builtins)[number]) =>
+      builtin === placedBuiltin && placed !== null && placed.name !== null
+        ? placed.name
+        : builtin.name;
+    const builtinNames = new Set(builtins.map((builtin) => nameOf(builtin).toLowerCase()));
+    for (const root of plan.rootCategories) {
+      if (builtinNames.has(root.name.toLowerCase())) {
+        builtinProblems.push(
+          `Root category "${root.name}" has the name of a built-in category of the database; ` +
+            "give it another name in the layout file.",
+        );
+      }
+    }
+    if (builtinProblems.length > 0) {
+      throw new BuiltinCategoryError(builtinProblems);
     }
 
     const createdIds = new Map<string, PersonId>();
@@ -263,9 +292,13 @@ export async function writeMigrationPlan(
       await tx.insert(legacyAccountMap).values(accountMap);
     }
 
-    // Key of a category in the plan → its new ID.
-    const categoryIds = new Map<LegacyCategoryId, CategoryId>();
-    const categoryMap: { legacyId: LegacyCategoryId; categoryId: CategoryId }[] = [];
+    // Key of a category in the plan → its new ID; a built-in category by its role.
+    const categoryIds = new Map<PlanCategoryKey, CategoryId>();
+    const categoryMap: {
+      legacyId: LegacyCategoryId;
+      categoryId: CategoryId;
+      label: string | null;
+    }[] = [];
     const insertCategory = async (
       category: NewCategory,
       parentId: CategoryId | null,
@@ -284,20 +317,28 @@ export async function writeMigrationPlan(
         .returning({ id: categories.id });
       categoryIds.set(category.key, row.id);
       for (const legacyId of category.legacyIds) {
-        categoryMap.push({ legacyId, categoryId: row.id });
+        categoryMap.push({ legacyId, categoryId: row.id, label: null });
       }
       return row.id;
     };
 
-    // The built-in categories go after the roots of the plan, first out of
-    // the way of every position either side takes.
+    // The built-in category the layout file places goes to its place, which
+    // the roots of the plan leave free; the others go after the roots. First
+    // out of the way of every position either side takes.
     const firstAfterRoots =
-      plan.rootCategories.reduce((last, root) => Math.max(last, root.position), -1) + 1;
-    const builtinCategories = builtins.map((builtin, index) => ({
+      Math.max(
+        plan.rootCategories.reduce((last, root) => Math.max(last, root.position), -1),
+        placedBuiltin === undefined || placed === null ? -1 : placed.position,
+      ) + 1;
+    let nextAfterRoots = firstAfterRoots;
+    const builtinCategories = builtins.map((builtin) => ({
       id: builtin.id,
-      name: builtin.name,
-      position: firstAfterRoots + index,
+      name: nameOf(builtin),
+      position:
+        builtin === placedBuiltin && placed !== null ? placed.position : nextAfterRoots++,
+      renamedFrom: nameOf(builtin) === builtin.name ? null : builtin.name,
     }));
+    builtinCategories.sort((a, b) => a.position - b.position);
     const outOfTheWay =
       firstAfterRoots +
       builtins.length +
@@ -312,8 +353,19 @@ export async function writeMigrationPlan(
     for (const builtin of builtinCategories) {
       await tx
         .update(categories)
-        .set({ position: builtin.position })
+        .set({
+          position: builtin.position,
+          ...(builtin.renamedFrom === null ? {} : { name: builtin.name, updatedAt: sql`now()` }),
+        })
         .where(eq(categories.id, builtin.id));
+    }
+    if (placed !== null && placedBuiltin !== undefined) {
+      categoryIds.set(placed.role, placedBuiltin.id);
+      for (const subcategory of placed.gathered) {
+        for (const legacyId of subcategory.legacyIds) {
+          categoryMap.push({ legacyId, categoryId: placedBuiltin.id, label: subcategory.label });
+        }
+      }
     }
 
     for (const root of plan.rootCategories) {
@@ -435,7 +487,11 @@ export async function writeMigrationPlan(
     });
     return {
       people: people.report,
-      builtinCategories: builtinCategories.map(({ name, position }) => ({ name, position })),
+      builtinCategories: builtinCategories.map(({ name, position, renamedFrom }) => ({
+        name,
+        position,
+        renamedFrom,
+      })),
       labelSpellingsUnified: unified.labels,
     };
   });

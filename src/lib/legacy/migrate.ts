@@ -20,7 +20,7 @@ import { type LegacySnapshotResult, readLegacySnapshot } from "./read.ts";
 import { type TransactionReport, translateTransactions } from "./transactions.ts";
 import {
   AlreadyMigratedError,
-  BuiltinNameError,
+  BuiltinCategoryError,
   LayoutPeopleError,
   type MigrationWriteReport,
   writeMigrationPlan,
@@ -173,7 +173,7 @@ export async function runLegacyMigration(options: MigrationOptions): Promise<Mig
       return { status: "invalid", problems: error.problems };
     }
     // Found under the lock of the write, against the built-in categories of the database.
-    if (error instanceof BuiltinNameError) {
+    if (error instanceof BuiltinCategoryError) {
       return { status: "invalid", problems: error.problems };
     }
     return {

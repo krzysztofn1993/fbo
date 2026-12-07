@@ -265,7 +265,12 @@ export const legacyAccountMap = pgTable("legacy_account_map", {
 
 /**
  * Old category ID → category created from it. Several old rows may point at
- * one category: old names that differ only in case were merged.
+ * one category: old names that differ only in case were merged. An old
+ * subcategory that became a label of a labeled category (the layout file
+ * gathers old subcategories into the built-in refunds, and a merge of a
+ * category without labels into a labeled one names its rows) keeps that
+ * label here, so later data of the old category lands on the category with
+ * the label; null for every other row.
  */
 export const legacyCategoryMap = pgTable("legacy_category_map", {
   legacyId: uuid("legacy_id").$type<LegacyCategoryId>().primaryKey(),
@@ -273,6 +278,7 @@ export const legacyCategoryMap = pgTable("legacy_category_map", {
     .$type<CategoryId>()
     .notNull()
     .references(() => categories.id, { onDelete: "restrict" }),
+  label: text("label"),
   migratedAt: timestamp("migrated_at", { withTimezone: true }).notNull().defaultNow(),
 });
 

@@ -9,6 +9,11 @@
 // values are checked here against the new schema. The pairs of possible
 // duplicates among the translated transactions come from `duplicates.ts`.
 //
+// The parts and old classification results in an old subcategory that the
+// layout file gathers into a built-in category (the refunds) go to that
+// category with the label the file gives, in place of any label of their own;
+// the refunds are income, so a negative part there is a problem.
+//
 // Loaded by the `legacy:migrate` script under plain `node`, so it imports only
 // packages and relative `.ts` paths and uses only erasable syntax.
 
@@ -42,7 +47,13 @@ import {
   classificationState,
 } from "../transactions/classification-state.ts";
 import { COMMENT_MAX_LENGTH, normalizeComment } from "../transactions/comment.ts";
-import type { CategoryType, MigrationPlan, ReportingScope } from "./accounts-categories.ts";
+import { normalizeCategoryName } from "./category-layout.ts";
+import type {
+  CategoryType,
+  MigrationPlan,
+  PlanCategoryKey,
+  ReportingScope,
+} from "./accounts-categories.ts";
 import {
   type DuplicateReport,
   findPossibleDuplicates,
@@ -178,7 +189,7 @@ export type NewTransactionSource = {
 
 export type NewTransactionPart = {
   /** Key of the category in the plan. */
-  categoryKey: LegacyCategoryId;
+  categoryKey: PlanCategoryKey;
   amountMinor: bigint;
   /** Only on parts in a `labeled` category. */
   label: string | null;
@@ -191,7 +202,7 @@ export type NewTransactionPart = {
 export type NewClassificationResult = {
   legacyId: LegacyClassificationResultId;
   /** Key of the category in the plan; null when the old result named none. */
-  categoryKey: LegacyCategoryId | null;
+  categoryKey: PlanCategoryKey | null;
   label: string | null;
   legacyRuleId: LegacyClassificationRuleId | null;
   legacyRuleIds: LegacyClassificationRuleId[];
@@ -236,6 +247,13 @@ export type TransactionReport = {
   labelsKept: number;
   /** Labels on parts outside a `labeled` category, which the new model does not allow. */
   labelsDropped: number;
+  /** Parts of old subcategories gathered into a built-in category, which take the label of the layout file. */
+  gatheredParts: number;
+  /**
+   * Labels of those parts that the label of the layout file replaced: those
+   * other than the name of their old subcategory (any case and spacing).
+   */
+  gatheredLabelsReplaced: number;
   /** Notes of the old version moved into the comment of their transaction. */
   commentsMoved: number;
   /** Notes with nothing but spaces, which give no comment. */
@@ -409,11 +427,30 @@ export function translateTransactions(
       accountOf.set(legacyId, { key: account.key, currency: account.currency });
     }
   }
-  // Old category ID → category of the plan; only root categories can be labeled.
-  const categoryOf = new Map<LegacyCategoryId, { key: LegacyCategoryId; type: CategoryType }>();
+  // Old category ID → category of the plan; only root categories can be
+  // labeled. An old subcategory gathered into a built-in category gives its
+  // label and, to tell a label of its own from its name, its name.
+  type PlanCategory = {
+    key: PlanCategoryKey;
+    type: CategoryType;
+    gathered?: { label: string; name: string };
+  };
+  const categoryOf = new Map<LegacyCategoryId, PlanCategory>();
   for (const category of [...input.plan.rootCategories, ...input.plan.subcategories]) {
     for (const legacyId of category.legacyIds) {
       categoryOf.set(legacyId, { key: category.key, type: category.type });
+    }
+  }
+  const builtin = input.plan.builtin;
+  if (builtin !== null) {
+    for (const subcategory of builtin.gathered) {
+      for (const legacyId of subcategory.legacyIds) {
+        categoryOf.set(legacyId, {
+          key: builtin.role,
+          type: "labeled",
+          gathered: { label: subcategory.label, name: subcategory.name },
+        });
+      }
     }
   }
 
@@ -438,6 +475,8 @@ export function translateTransactions(
 
   let labelsKept = 0;
   let labelsDropped = 0;
+  let gatheredParts = 0;
+  let gatheredLabelsReplaced = 0;
   let blankNotesSkipped = 0;
   const migrated: NewTransaction[] = [];
 
@@ -488,6 +527,8 @@ export function translateTransactions(
     const parts: NewTransactionPart[] = [];
     let kept = 0;
     let dropped = 0;
+    let gatheredHere = 0;
+    let replaced = 0;
     partRows.forEach((part, index) => {
       const where = `Part ${index + 1} ${ofTransaction}`;
       const category = categoryOf.get(part.categoryId);
@@ -499,7 +540,22 @@ export function translateTransactions(
         problems.push(`${where} has an unknown reporting class "${part.reportingClass}".`);
       }
       let label: string | null = null;
-      if (category?.type === "labeled") {
+      if (category?.gathered !== undefined) {
+        if (part.amountMinor < 0n) {
+          problems.push(
+            `${where} is negative, but its subcategory "${category.gathered.name}" is gathered ` +
+              `into the built-in "${category.key}" category of income.`,
+          );
+        }
+        label = category.gathered.label;
+        gatheredHere += 1;
+        if (
+          !isBlank(part.label) &&
+          normalizeCategoryName(part.label ?? "") !== normalizeCategoryName(category.gathered.name)
+        ) {
+          replaced += 1;
+        }
+      } else if (category?.type === "labeled") {
         if (isBlank(part.label)) {
           problems.push(`${where} is in a labeled category but has no label.`);
         } else {
@@ -562,7 +618,7 @@ export function translateTransactions(
         results.push({
           legacyId: result.id,
           categoryKey: category === null ? null : category.key,
-          label: result.label,
+          label: category?.gathered === undefined ? result.label : category.gathered.label,
           legacyRuleId: result.ruleId,
           legacyRuleIds: result.ruleIds,
           classifierType: classifierType.data,
@@ -591,6 +647,8 @@ export function translateTransactions(
     }
     labelsKept += kept;
     labelsDropped += dropped;
+    gatheredParts += gatheredHere;
+    gatheredLabelsReplaced += replaced;
     if (row.note !== null && comment.ok && comment.comment === null) {
       blankNotesSkipped += 1;
     }
@@ -625,6 +683,8 @@ export function translateTransactions(
     byState: zeroCounts(CLASSIFICATION_STATES),
     labelsKept,
     labelsDropped,
+    gatheredParts,
+    gatheredLabelsReplaced,
     commentsMoved: migrated.filter((transaction) => transaction.comment !== null).length,
     blankNotesSkipped,
     classificationResults: 0,

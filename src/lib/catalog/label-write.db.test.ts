@@ -6,6 +6,7 @@ import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { unifyAllLabelSpellings, unifyLabelSpellings } from "@/lib/catalog/label-write";
 import {
   historyEntries,
+  legacyCategoryMap,
   legacyClassificationResults,
   transactionParts,
   transactions,
@@ -16,6 +17,7 @@ import { parseHistoryDetails } from "@/lib/history/entries";
 import {
   type AccountId,
   type CategoryId,
+  LegacyCategoryIdSchema,
   LegacyClassificationResultIdSchema,
   type TransactionId,
 } from "@/lib/ids";
@@ -111,12 +113,23 @@ async function mixedSpellings() {
     createdAt: new Date("2025-01-16T10:00:00Z"),
     updatedAt: new Date("2025-01-16T10:00:00Z"),
   });
-  return { first, second, ids, resultId };
+  // Old categories mapped to the category with a label each, and one without.
+  const mapIds = {
+    labeled: LegacyCategoryIdSchema.parse("0190a000-0000-7000-8000-0000000000e1"),
+    other: LegacyCategoryIdSchema.parse("0190a000-0000-7000-8000-0000000000e2"),
+    whole: LegacyCategoryIdSchema.parse("0190a000-0000-7000-8000-0000000000e3"),
+  };
+  await db.insert(legacyCategoryMap).values([
+    { legacyId: mapIds.labeled, categoryId: first, label: "ETYKIETA 1" },
+    { legacyId: mapIds.other, categoryId: first, label: "Etykieta 5" },
+    { legacyId: mapIds.whole, categoryId: first, label: null },
+  ]);
+  return { first, second, ids, resultId, mapIds };
 }
 
 describe("unifyLabelSpellings", () => {
   it("gives every label of a category one spelling and records an entry for each category", async () => {
-    const { first, second, ids, resultId } = await mixedSpellings();
+    const { first, second, ids, resultId, mapIds } = await mixedSpellings();
     const versions = Object.fromEntries(
       await Promise.all(Object.entries(ids).map(async ([name, id]) => [name, await versionOf(id)])),
     );
@@ -150,6 +163,13 @@ describe("unifyLabelSpellings", () => {
       .from(legacyClassificationResults)
       .where(eq(legacyClassificationResults.legacyId, resultId));
     expect(result.label).toBe("Etykieta 1");
+    // So do the old categories mapped to it with that label.
+    const map = await db.select().from(legacyCategoryMap);
+    expect(Object.fromEntries(map.map((row) => [row.legacyId, row.label]))).toEqual({
+      [mapIds.labeled]: "Etykieta 1",
+      [mapIds.other]: "Etykieta 5",
+      [mapIds.whole]: null,
+    });
 
     // Only the transactions whose parts changed move their version on.
     for (const [name, id] of Object.entries(ids)) {

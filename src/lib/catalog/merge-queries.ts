@@ -49,7 +49,13 @@ import {
 } from "../transactions/classification-state-sql.ts";
 import { chooseLabelSpelling, type LabelSpelling } from "./label-spelling.ts";
 import { capitalizeLabel, labelKey } from "./labels.ts";
-import { type AccountListItem, type CategoryDetails, getAccount, getCategory } from "./queries.ts";
+import {
+  type AccountListItem,
+  type CategoryDetails,
+  getAccount,
+  getCategory,
+  splitsMixingKinds,
+} from "./queries.ts";
 import { LABEL_REFERENCES, type MergeRelabel } from "./references.ts";
 
 /** An account of a merge, as far as the merge changes its transactions. */
@@ -175,11 +181,45 @@ export type CategoryMergeCounts = {
   labelsUnified: number;
   /** The old classification results that chose the source. */
   legacyResults: number;
+  /** The kind the parts of the source have, and the kind of the target they take. */
+  sourceKind: MergedCategory["kind"];
+  targetKind: MergedCategory["kind"];
 };
 
 /** Why two categories cannot be merged. */
 export type CategoryMergeRefusal =
-  "same-category" | "not-found" | "builtin-source" | "has-children" | "labeled-into-standard";
+  | "same-category"
+  | "not-found"
+  | "builtin-source"
+  | "has-children"
+  | "labeled-into-standard"
+  | "kind-mixes-splits";
+
+/**
+ * A merge refused, with the number of approved transactions whose split would
+ * mix kinds for `kind-mixes-splits`.
+ */
+export type CategoryMergeRefused =
+  | { ok: false; reason: Exclude<CategoryMergeRefusal, "kind-mixes-splits"> }
+  | { ok: false; reason: "kind-mixes-splits"; transactions: number };
+
+/**
+ * Refuses a merge whose new kind for the parts of `source` would leave an
+ * approved transaction with a split that mixes kinds (`splitsMixingKinds`),
+ * or gives null. Takes an open transaction too, so the merge counts under its
+ * own locks.
+ */
+export async function mergeKindProblem(
+  db: NodePgDatabase | DbTransaction,
+  source: Pick<MergedCategory, "id" | "kind">,
+  target: Pick<MergedCategory, "kind">,
+): Promise<Extract<CategoryMergeRefused, { reason: "kind-mixes-splits" }> | null> {
+  if (source.kind === target.kind) {
+    return null;
+  }
+  const transactions = await splitsMixingKinds(db, source.id, target.kind);
+  return transactions === 0 ? null : { ok: false, reason: "kind-mixes-splits", transactions };
+}
 
 /** A category of a merge, as far as the merge reads it. */
 export type MergedCategory = Pick<CategoryDetails, "id" | "name" | "kind" | "type">;
@@ -295,6 +335,8 @@ export async function categoryMergePlan(
     labelsAssigned: 0,
     labelsUnified: 0,
     legacyResults: 0,
+    sourceKind: source.kind,
+    targetKind: target.kind,
   };
   for (const { label, rows } of partLabels) {
     counts.parts += rows;
@@ -355,7 +397,7 @@ export type CategoryMergeCandidate = Pick<CategoryDetails, "id" | "type" | "buil
 export function categoryMergeRefusal(
   source: CategoryMergeCandidate,
   target: CategoryMergeCandidate,
-): CategoryMergeRefusal | null {
+): Exclude<CategoryMergeRefusal, "kind-mixes-splits"> | null {
   if (source.id === target.id) {
     return "same-category";
   }
@@ -400,7 +442,7 @@ export type CategoryMergePreview =
       /** The labels the parts get, with their numbers: only those that change. */
       labels: CategoryMergeRelabel[];
     }
-  | { ok: false; reason: CategoryMergeRefusal };
+  | CategoryMergeRefused;
 
 /** The category as a side of the preview. */
 function mergeSide(category: CategoryDetails): CategoryMergeSide {
@@ -440,6 +482,10 @@ export async function previewCategoryMerge(
   );
   if (refusal !== null) {
     return { ok: false, reason: refusal };
+  }
+  const kindProblem = await mergeKindProblem(db, source, target);
+  if (kindProblem !== null) {
+    return kindProblem;
   }
   const plan = await categoryMergePlan(db, source, target);
   return {

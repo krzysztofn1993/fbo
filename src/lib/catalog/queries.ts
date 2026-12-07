@@ -1,5 +1,6 @@
 // Reads people, accounts and the category tree in the shape the pages show
-// them, how many rows point at a record, what an edit of a category touches,
+// them, how many rows point at a record, what an edit of a category touches
+// (with the approved splits a new kind would mix, `splitsMixingKinds`),
 // the labels used in labeled categories, which the label fields suggest and
 // the page of the labels of a category lists, and what a rename of a label
 // would change.
@@ -13,7 +14,14 @@ import { and, asc, count, eq, getTableName, inArray, isNotNull, type SQL, sql } 
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { alias } from "drizzle-orm/pg-core";
 
-import { accounts, categories, persons, transactionParts, transactions } from "../db/schema.ts";
+import {
+  accounts,
+  categories,
+  categoryKind,
+  persons,
+  transactionParts,
+  transactions,
+} from "../db/schema.ts";
 import type { DbTransaction } from "../db/transaction.ts";
 import type { AccountId, CategoryId, PersonId } from "../ids.ts";
 import { type LabelProblem, normalizeLabel } from "../transactions/classification-approval.ts";
@@ -29,6 +37,7 @@ import {
 
 type Account = typeof accounts.$inferSelect;
 type Category = typeof categories.$inferSelect;
+type CategoryKind = (typeof categoryKind.enumValues)[number];
 
 export type AccountListItem = Pick<
   Account,
@@ -255,12 +264,59 @@ export async function getCategory(
   };
 }
 
+/**
+ * How many approved transactions with two or more parts would mix kinds if the
+ * parts in the category `categoryId` were of the kind `kind` (a change of its
+ * kind, or a merge into a category of that kind), while they do not mix them
+ * now: the split rule of S-06 (`kindsMixed` in `classification-approval.ts`)
+ * refuses a split with a transfer among two or more parts, or with income and
+ * expense together, so such a change is refused, and a split that already
+ * mixes them does not stop it. Takes an open transaction too, so a write
+ * counts under its own locks.
+ */
+export async function splitsMixingKinds(
+  db: NodePgDatabase | DbTransaction,
+  categoryId: CategoryId,
+  kind: CategoryKind,
+): Promise<number> {
+  const after = sql`(case when ${transactionParts.categoryId} = ${categoryId}
+    then ${kind}::category_kind else ${categories.kind} end)`;
+  const mixes = (kinds: SQL) =>
+    sql`(bool_or(${kinds} = 'transfer') or count(distinct ${kinds}) > 1)`;
+  const mixed = db
+    .select({ id: transactionParts.transactionId })
+    .from(transactionParts)
+    .innerJoin(categories, eq(categories.id, transactionParts.categoryId))
+    .where(
+      inArray(
+        transactionParts.transactionId,
+        db
+          .select({ id: transactionParts.transactionId })
+          .from(transactionParts)
+          .where(eq(transactionParts.categoryId, categoryId)),
+      ),
+    )
+    .groupBy(transactionParts.transactionId)
+    .having(
+      sql`count(*) >= 2 and bool_and(${transactionParts.approved})
+        and ${mixes(after)} and not ${mixes(sql`${categories.kind}`)}`,
+    )
+    .as("mixed");
+  const [row] = await db.select({ transactions: count() }).from(mixed);
+  return row?.transactions ?? 0;
+}
+
 /** What an edit of a category touches, for the texts of its form. */
 export type CategoryEditImpact = {
   /** Every part in the category, in any state; with any, no subcategory goes under it. */
   parts: number;
   /** The transactions with an approved part in it, whose totals a new kind changes. */
   approvedTransactions: number;
+  /**
+   * For each other kind, the approved transactions whose split would mix kinds
+   * with it (`splitsMixingKinds`); a change to a kind with any is refused.
+   */
+  mixedSplits: Partial<Record<CategoryKind, number>>;
   /** Its parts without a label, which turning its labels on labels. */
   unlabeledParts: number;
   /** Its parts labeled `UNLABELED_PART_LABEL` (any case), which turning its labels off clears. */
@@ -298,9 +354,22 @@ export async function categoryEditImpact(
     .select({ rows: count() })
     .from(categories)
     .where(eq(categories.parentId, id));
+  const [category] = await db
+    .select({ kind: categories.kind })
+    .from(categories)
+    .where(eq(categories.id, id));
+  const mixedSplits: Partial<Record<CategoryKind, number>> = {};
+  if (category !== undefined && (row?.approvedTransactions ?? 0) > 0) {
+    for (const kind of categoryKind.enumValues) {
+      if (kind !== category.kind) {
+        mixedSplits[kind] = await splitsMixingKinds(db, id, kind);
+      }
+    }
+  }
   return {
     parts: row?.parts ?? 0,
     approvedTransactions: row?.approvedTransactions ?? 0,
+    mixedSplits,
     unlabeledParts: row?.unlabeledParts ?? 0,
     unlabeledLabelParts: row?.unlabeledLabelParts ?? 0,
     otherLabelParts: row?.otherLabelParts ?? 0,

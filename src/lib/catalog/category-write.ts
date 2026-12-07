@@ -20,7 +20,9 @@
 // the labels of a category on gives every part without a label the label
 // `UNLABELED_PART_LABEL`; turning them off is allowed while no part has any
 // other label (any case), and takes that label away again; either way the
-// version of every transaction whose parts changed moves on.
+// version of every transaction whose parts changed moves on. A new kind is
+// refused while an approved transaction would then have a split that mixes
+// kinds (`splitsMixingKinds`), which the rule of a split never lets through.
 //
 // Positions of siblings are contiguous from 0: a new category, and a category
 // moved under another root or to the level of the roots, goes at the end, and
@@ -78,7 +80,7 @@ import { labelKeySql } from "./label-sql.ts";
 import { labelKey, UNLABELED_PART_LABEL } from "./labels.ts";
 import { type CategoryMoveProblem, categoryMoveProblem } from "./category-move-queries.ts";
 import { contiguousPositions, type MoveDirection, moveInOrder, withoutItem } from "./positions.ts";
-import { countReferences } from "./queries.ts";
+import { countReferences, splitsMixingKinds } from "./queries.ts";
 import { CATEGORY_REFERENCES } from "./references.ts";
 
 export type CategoryKind = (typeof categoryKind.enumValues)[number];
@@ -124,12 +126,18 @@ export type UpdateCategoryProblem =
   | "labeled-needs-root"
   | "labeled-has-children"
   | "labels-in-use"
+  | "kind-mixes-splits"
   | "stale";
 
-/** `changed: false` for an edit that changes no field: nothing written, no entry. */
+/**
+ * `changed: false` for an edit that changes no field: nothing written, no
+ * entry. A new kind that would mix the kinds of approved splits is refused
+ * with the number of those transactions.
+ */
 export type UpdateCategoryResult =
   | { ok: true; changed: boolean }
-  | { ok: false; reason: UpdateCategoryProblem };
+  | { ok: false; reason: Exclude<UpdateCategoryProblem, "kind-mixes-splits"> }
+  | { ok: false; reason: "kind-mixes-splits"; transactions: number };
 
 /** `changed: false` for a category already first (up) or last (down): nothing written. */
 export type MoveCategoryResult = { ok: true; changed: boolean } | { ok: false; reason: "not-found" };
@@ -393,6 +401,14 @@ export async function updateCategory(
     const kindChanged = input.kind !== category.kind;
     if (category.builtinRole !== null && (kindChanged || labelsChange)) {
       return { ok: false, reason: "builtin-locked" };
+    }
+    // Counted under the lock of the category, which keeps parts out of it
+    // until the commit (a part write locks it too).
+    if (kindChanged) {
+      const mixed = await splitsMixingKinds(tx, input.id, input.kind);
+      if (mixed > 0) {
+        return { ok: false, reason: "kind-mixes-splits", transactions: mixed };
+      }
     }
 
     const inCategory = eq(transactionParts.categoryId, input.id);

@@ -289,6 +289,7 @@ describe("categoryEditImpact and listCategoryLabelGroups", () => {
     expect(await categoryEditImpact(db, category)).toEqual({
       parts: 6,
       approvedTransactions: 4,
+      mixedSplits: { income: 0, transfer: 0 },
       unlabeledParts: 1,
       unlabeledLabelParts: 2,
       otherLabelParts: 3,
@@ -298,6 +299,7 @@ describe("categoryEditImpact and listCategoryLabelGroups", () => {
     expect(await categoryEditImpact(db, empty)).toEqual({
       parts: 0,
       approvedTransactions: 0,
+      mixedSplits: {},
       unlabeledParts: 0,
       unlabeledLabelParts: 0,
       otherLabelParts: 0,

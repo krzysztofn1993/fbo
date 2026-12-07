@@ -379,6 +379,33 @@ export function categoryKindImpactText(approvedTransactions: number): string {
   return `Zmiana rodzaju przelicza sumy wszystkich miesięcy z częściami tej kategorii, także minionych: dotyczy ${transactions}.`;
 }
 
+/**
+ * The kinds a category cannot take because approved transactions would then
+ * have a split that mixes kinds, or null when there are none: "Na rodzaj
+ * „Przychód” nie można jej zmienić: podział 2 zatwierdzonych transakcji
+ * mieszałby wtedy rodzaje."
+ */
+export function categoryKindMixedSplitsText(
+  mixedSplits: Partial<Record<keyof typeof categoryKindNames, number>>,
+): string | null {
+  const refused = (Object.keys(categoryKindNames) as (keyof typeof categoryKindNames)[]).flatMap(
+    (kind) => {
+      const transactions = mixedSplits[kind] ?? 0;
+      if (transactions === 0) {
+        return [];
+      }
+      const genitive =
+        transactions === 1
+          ? "1 zatwierdzonej transakcji"
+          : `${transactions} zatwierdzonych transakcji`;
+      return [
+        `Na rodzaj „${categoryKindNames[kind]}” nie można jej zmienić: podział ${genitive} mieszałby wtedy rodzaje.`,
+      ];
+    },
+  );
+  return refused.length === 0 ? null : refused.join(" ");
+}
+
 /** What turning the labels of a category on does to its parts without a label. */
 export function labelsOnImpactText(unlabeledParts: number): string {
   if (unlabeledParts === 0) {

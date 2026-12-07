@@ -154,6 +154,7 @@ describe("categoryMoveErrorState and categoryMergeErrorState", () => {
       "builtin-source",
       "has-children",
       "labeled-into-standard",
+      "kind-mixes-splits",
       "count-changed",
       "target-missing",
       "database-not-configured",
@@ -168,6 +169,26 @@ describe("categoryMoveErrorState and categoryMergeErrorState", () => {
     expect(categoryMergeErrorState("count-changed")).toEqual({
       status: "error",
       message: CATEGORY_MERGE_COUNT_CHANGED_MESSAGE,
+    });
+  });
+});
+
+describe("kind-mixes-splits", () => {
+  it("names the number of transactions whose split a new kind would mix", () => {
+    expect(categoryErrorState("kind-mixes-splits", undefined, 1)).toEqual({
+      status: "error",
+      field: "kind",
+      message:
+        "Rodzaju nie można zmienić: podział 1 zatwierdzonej transakcji mieszałby wtedy przychody z wydatkami albo z przelewami. Najpierw popraw jej podział.",
+    });
+    expect(categoryErrorState("kind-mixes-splits", undefined, 3)).toMatchObject({
+      message:
+        "Rodzaju nie można zmienić: podział 3 zatwierdzonych transakcji mieszałby wtedy przychody z wydatkami albo z przelewami. Najpierw popraw ich podział.",
+    });
+    expect(categoryMergeErrorState("kind-mixes-splits", 2)).toEqual({
+      status: "error",
+      message:
+        "Tych kategorii nie można scalić: części przyjęłyby rodzaj kategorii docelowej, a podział 2 zatwierdzonych transakcji mieszałby wtedy przychody z wydatkami albo z przelewami. Najpierw popraw ich podział.",
     });
   });
 });

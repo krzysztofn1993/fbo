@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   formatDate,
   formatDateTime,
+  formatMonthGenitiveName,
   formatMonthName,
   formatMonthOnlyName,
 } from "@/lib/dates/format";
@@ -93,5 +94,17 @@ describe("formatMonthOnlyName", () => {
 
   it.each(["", "2026-13", "2026-03-01"])("refuses %j, which is not a YYYY-MM month", (value) => {
     expect(() => formatMonthOnlyName(value)).toThrow(/expected a month/);
+  });
+});
+
+describe("formatMonthGenitiveName", () => {
+  it("names a month in Polish in the genitive with its year", () => {
+    expect(formatMonthGenitiveName("2026-03")).toBe("marca 2026");
+    expect(formatMonthGenitiveName("2026-01")).toBe("stycznia 2026");
+    expect(formatMonthGenitiveName("2025-12")).toBe("grudnia 2025");
+  });
+
+  it.each(["", "2026-13", "2026-03-01"])("refuses %j, which is not a YYYY-MM month", (value) => {
+    expect(() => formatMonthGenitiveName(value)).toThrow(/expected a month/);
   });
 });

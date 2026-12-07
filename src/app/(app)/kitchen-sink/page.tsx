@@ -64,6 +64,7 @@ import {
 import { AnnualReportSkeleton, AnnualReportView } from "@/components/annual-report/annual-report";
 import { CategoryMatrixView } from "@/components/annual-report/category-matrix";
 import { MonthOverviewSkeleton, MonthOverviewView } from "@/components/month-overview/month-overview";
+import type { OpeningBalancePreviews } from "@/components/month-overview/opening-balances";
 import { NoAccounts } from "@/components/no-accounts";
 import { PageError } from "@/components/page-error";
 import { PossibleDuplicateBadge, StateBadge } from "@/components/transactions/badges";
@@ -97,6 +98,8 @@ import {
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { categoryMatrixTexts } from "@/i18n/pl";
+import { balanceErrorState, balanceSavedState } from "@/lib/balances/balance-action-state";
+import type { OpeningBalancesSummary } from "@/lib/balances/opening-balances";
 import { accountErrorState } from "@/lib/catalog/account-action-state";
 import {
   CATEGORY_NOT_FOUND_MESSAGE,
@@ -456,6 +459,92 @@ const sampleAccounts: AccountListItem[] = [
     personName: "Wspólne",
   },
 ];
+
+// Made-up opening balances on 1 March 2026 in PLN, one account in each state:
+// moved over with a kept difference, entered by hand with a difference that
+// waits for a decision, computed with possible duplicates in its period,
+// entered by hand without an earlier balance (negative, a debt), and none.
+const sampleOpeningBalances: OpeningBalancesSummary = {
+  accounts: [
+    {
+      accountId: accountId(1),
+      accountName: "bank 1",
+      status: "migrated",
+      amountMinor: 975000n,
+      computed: { amountMinor: 971710n, fromMonth: "2026-01" },
+      difference: 3290n,
+      differenceKept: true,
+      possibleDuplicateCount: 0,
+    },
+    {
+      accountId: accountId(4),
+      accountName: "Dom",
+      status: "computed",
+      amountMinor: 122940n,
+      computed: { amountMinor: 122940n, fromMonth: "2025-01" },
+      difference: null,
+      differenceKept: false,
+      possibleDuplicateCount: 2,
+    },
+    {
+      accountId: accountId(5),
+      accountName: "Gotówka w portfelu",
+      status: "missing",
+      amountMinor: null,
+      computed: null,
+      difference: null,
+      differenceKept: false,
+      possibleDuplicateCount: 0,
+    },
+    {
+      accountId: accountId(6),
+      accountName: "Karta kredytowa",
+      status: "manual",
+      amountMinor: -125000n,
+      computed: null,
+      difference: null,
+      differenceKept: false,
+      possibleDuplicateCount: 0,
+    },
+    {
+      accountId: accountId(7),
+      accountName: "Oszczędności osoby A z długą nazwą, która na telefonie się zawija",
+      status: "manual",
+      amountMinor: 1200000n,
+      computed: { amountMinor: 1150000n, fromMonth: "2026-02" },
+      difference: 50000n,
+      differenceKept: false,
+      possibleDuplicateCount: 0,
+    },
+  ],
+  total: 2172940n,
+  missingCount: 1,
+  computedCount: 1,
+  unresolvedDifferenceCount: 1,
+};
+
+// The forms of the sample open: a refused amount, the question before a
+// deletion, a saved balance, and a decision refused as the computed balance
+// changed.
+const sampleBalancePreviews: OpeningBalancePreviews = {
+  editors: {
+    [accountId(4)]: {
+      open: true,
+      saveState: balanceErrorState("amount-invalid", { amount: "12,34,56" }),
+    },
+    [accountId(6)]: { open: true, confirmingDelete: true },
+    [accountId(1)]: { saveState: balanceSavedState("set", "saved") },
+  },
+  decisions: { [accountId(7)]: balanceErrorState("stale") },
+};
+
+const emptyOpeningBalances: OpeningBalancesSummary = {
+  accounts: [],
+  total: 0n,
+  missingCount: 0,
+  computedCount: 0,
+  unresolvedDifferenceCount: 0,
+};
 
 // Made-up groups of a move: transactions of "Dom" (approved, to review, one
 // with its own scope and person) and of "bank 1", all in PLN; then the same
@@ -950,6 +1039,8 @@ export default function KitchenSinkPage() {
           currencies={sampleCurrencies}
           totals={sampleMonthTotals}
           duplicateTransactions={2}
+          openingBalances={sampleOpeningBalances}
+          balancePreviews={sampleBalancePreviews}
         />
       </Section>
 
@@ -961,6 +1052,8 @@ export default function KitchenSinkPage() {
           currencies={sampleCurrencies}
           totals={emptyMonthTotals("business", "2026-04", "EUR")}
           duplicateTransactions={0}
+          openingBalances={emptyOpeningBalances}
+          balancePreviews={{}}
         />
       </Section>
 

@@ -32,18 +32,40 @@ import type { CategoryId } from "../ids.ts";
  * record while any row points at it. `block-delete` only does that, so a
  * record such a row points at cannot be merged away either; `repoint` also
  * says that merging the record into another moves the row to the other one;
- * `custom` merges the rows with a function of the area that owns them (one
- * that sums rows meeting on the same key, say), from that area's own
- * `*-write.ts`.
+ * `repoint-label` moves it too and gives its column of labels the label the
+ * merge gives the rows of that label (`MergedRecords.relabels`): a category
+ * without labels merged into a labeled one names the rows without a label
+ * after itself, and a label the target spells otherwise takes the target's
+ * spelling; `custom` merges the rows with a function of the area that owns
+ * them (one that sums rows meeting on the same key, say), from that area's
+ * own `*-write.ts`.
  */
-export type ReferenceRule = "block-delete" | "repoint" | "custom";
+export type ReferenceRule = "block-delete" | "repoint" | "repoint-label" | "custom";
+
+/** A label a merge gives: the rows with the label `from` (null for none) take the label `to`. */
+export type MergeRelabel = { from: string | null; to: string };
 
 /** The records of a merge: the one that goes away and the one that takes its rows. */
-export type MergedRecords = { sourceId: string; targetId: string };
+export type MergedRecords = {
+  sourceId: string;
+  targetId: string;
+  /**
+   * The labels the rows of a `repoint-label` column take, by their label
+   * before; a row with a label not listed keeps it. None for a merge that
+   * gives no label.
+   */
+  relabels?: readonly MergeRelabel[];
+};
 
 /** A column that holds the ID of a record, and its rule. */
 export type RecordReference =
   | { column: AnyPgColumn; rule: "block-delete" | "repoint" }
+  | {
+      column: AnyPgColumn;
+      rule: "repoint-label";
+      /** The column of the label, in the same table. */
+      labelColumn: AnyPgColumn;
+    }
   | {
       column: AnyPgColumn;
       rule: "custom";
@@ -75,8 +97,13 @@ export const ACCOUNT_REFERENCES: readonly RecordReference[] = [
 export const CATEGORY_REFERENCES: readonly RecordReference[] = [
   // The parts of transactions in the category.
   { column: transactionParts.categoryId, rule: "repoint" },
-  // The old categories the category was made from, so their later data lands on it.
-  { column: legacyCategoryMap.categoryId, rule: "repoint" },
+  // The old categories the category was made from, so their later data lands
+  // on it, with the label an old category became, if any.
+  {
+    column: legacyCategoryMap.categoryId,
+    rule: "repoint-label",
+    labelColumn: legacyCategoryMap.label,
+  },
   // The classification results of the old version that chose the category.
   { column: legacyClassificationResults.categoryId, rule: "repoint" },
   // The subcategories of a root: a category with any is neither deleted nor

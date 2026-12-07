@@ -932,3 +932,106 @@ export async function seedLegacyDuplicates(client: Queryable): Promise<void> {
   await insertLegacyAccounts(client, [LEGACY_ACCOUNT_BANK_2]);
   await insertLegacyTransactions(client, LEGACY_DUPLICATE_TRANSACTIONS);
 }
+
+// Refunds: a separate set, added on top of the rows above, of subcategories of
+// the income root "Kategoria B" that the layout file gathers into the built-in
+// refunds as labels. Two of them, one with a typo in its name, become one label
+// each, two others become the one label "Podatek". Their transactions are
+// income in March 2024, in PLN.
+
+export const SUB_B_REFUND_1 = LegacyCategoryIdSchema.parse("c0000000-0000-4000-8000-000000000031");
+export const SUB_B_REFUND_2 = LegacyCategoryIdSchema.parse("c0000000-0000-4000-8000-000000000032");
+export const SUB_B_TAX_REFUND_1 = LegacyCategoryIdSchema.parse(
+  "c0000000-0000-4000-8000-000000000033",
+);
+export const SUB_B_TAX_REFUND_2 = LegacyCategoryIdSchema.parse(
+  "c0000000-0000-4000-8000-000000000034",
+);
+
+export const LEGACY_REFUND_CATEGORIES: LegacyCategoryRow[] = [
+  category(SUB_B_REFUND_1, ROOT_B, "refund 1", "income", 6),
+  category(SUB_B_REFUND_2, ROOT_B, "refnud 2", "income", 6),
+  category(SUB_B_TAX_REFUND_1, ROOT_B, "tax refund 1", "income", 7),
+  category(SUB_B_TAX_REFUND_2, ROOT_B, "tax refund 2", "income", 7),
+];
+
+/** The layout with the built-in refunds between "Kategoria C" and "Kategoria A". */
+export const REFUNDS_LAYOUT = {
+  roots: [
+    LEGACY_LAYOUT.roots[0],
+    {
+      builtin: "refunds",
+      fromSubcategories: {
+        legacyRoot: "Kategoria B",
+        entries: [
+          "refund 1",
+          { legacyName: "refnud 2", label: "refund 2" },
+          { legacyName: "tax refund 1", label: "Podatek" },
+          { legacyName: "tax refund 2", label: "Podatek" },
+        ],
+      },
+    },
+    ...LEGACY_LAYOUT.roots.slice(1),
+  ],
+};
+
+/** A refund with a label of its own, which the label of the file replaces. */
+export const TX_REFUND_1 = transactionId(301);
+export const TX_REFUND_2 = transactionId(302);
+/** Split between the two tax refunds, which become one label. */
+export const TX_TAX_REFUNDS = transactionId(303);
+
+export const LEGACY_REFUND_TRANSACTIONS: LegacyTransactionSeed[] = [
+  sheetRow(TX_REFUND_1, {
+    bookingDate: "2024-03-20",
+    amountMinor: 2500n,
+    description: "opis 4",
+    sourceSheet: "Arkusz 3",
+    sourceRecordIndex: 1,
+  }),
+  sheetRow(TX_REFUND_2, {
+    bookingDate: "2024-03-21",
+    amountMinor: 1100n,
+    description: "opis 5",
+    sourceSheet: "Arkusz 3",
+    sourceRecordIndex: 2,
+  }),
+  sheetRow(TX_TAX_REFUNDS, {
+    bookingDate: "2024-03-22",
+    amountMinor: 9000n,
+    description: "opis 6",
+    sourceSheet: "Arkusz 3",
+    sourceRecordIndex: 3,
+  }),
+];
+
+export const LEGACY_REFUND_PARTS: LegacyPartSeed[] = [
+  part(TX_REFUND_1, SUB_B_REFUND_1, 2500n, { label: "etykieta 2" }),
+  part(TX_REFUND_2, SUB_B_REFUND_2, 1100n, { label: "refnud 2" }),
+  part(TX_TAX_REFUNDS, SUB_B_TAX_REFUND_1, 4000n),
+  part(TX_TAX_REFUNDS, SUB_B_TAX_REFUND_2, 5000n, { manuallyApproved: false }),
+];
+
+export const RESULT_REFUND = resultId(4);
+
+export const LEGACY_REFUND_CLASSIFICATION_RESULTS: LegacyClassificationResultSeed[] = [
+  {
+    ...LEGACY_CLASSIFICATION_RESULTS[0],
+    id: RESULT_REFUND,
+    transactionId: TX_TAX_REFUNDS,
+    categoryId: SUB_B_TAX_REFUND_2,
+    label: "zwrot 1",
+    status: "suggested",
+  },
+];
+
+/**
+ * Adds the refund subcategories with their transactions to a database filled
+ * by `seedLegacyDatabase`; run the migration with `REFUNDS_LAYOUT`.
+ */
+export async function seedLegacyRefunds(client: Queryable): Promise<void> {
+  await insertLegacyCategories(client, LEGACY_REFUND_CATEGORIES);
+  await insertLegacyTransactions(client, LEGACY_REFUND_TRANSACTIONS);
+  await insertLegacyParts(client, LEGACY_REFUND_PARTS);
+  await insertLegacyClassificationResults(client, LEGACY_REFUND_CLASSIFICATION_RESULTS);
+}

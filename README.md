@@ -146,9 +146,11 @@ among themselves, whose names differ only in case or spacing (the old IDs of
 all merged rows map to the one new category), and takes the order of the categories, the categories that take
 labels instead of subcategories, and any account renames and merges from a
 layout file. A new database starts with the built-in income category of
-refunds, "Zwroty", which takes labels; the command keeps it and moves it after
-the migrated root categories, and a root category of the layout file with that
-name, in any case, stops the run until the file gives it another name.
+refunds, "Zwroty", which takes labels; the command keeps it, puts it where the
+layout file places it or else after the migrated root categories, and can
+gather chosen old subcategories into it as labels. A root category of the
+layout file with its name (the one the layout file gives it, if any), in any
+case, stops the run until the file gives the root another name.
 Transactions are described [below](#transactions).
 
 1. Restore the dump of the old database into a database of its own, for
@@ -163,6 +165,29 @@ Transactions are described [below](#transactions).
    name, the new category gets `"name"`, and the summary lists the rename. Two
    entries cannot match the same old category, and the new names must stay
    unique. Subcategories are always matched by their own name.
+
+   One entry of `"roots"` may stand for the built-in refunds instead of an old
+   root category: `{ "builtin": "refunds", "name"?: …, "fromSubcategories": {
+   "legacyRoot": …, "entries": […] } }`. Its place in the list is the place of
+   the refunds among the root categories, and `"name"` renames them. Each of
+   its `"entries"` names an old subcategory of the old root category
+   `"legacyRoot"` (its old name, matched regardless of case and spacing): the
+   subcategory becomes no category of its own, and its parts and old
+   classification results move into the refunds with a label, the old name
+   as the file spells it, or the `"label"` of an entry written as `{
+   "legacyName": …, "label": … }`, which fixes a typo or gives two old
+   subcategories one label. A label gets a capital first letter. The old
+   subcategory keeps its label in the map of old categories, so later data of
+   it lands on the refunds with that label. A second `"builtin"` entry, one
+   with `"legacyName"`, `"type"` or `"children"`, an empty `"entries"` list,
+   the same old subcategory twice and one label in two spellings (such as
+   "Podatek" and "podatek") are errors, as are an old root category or
+   subcategory the entry names but the old database lacks, a subcategory that
+   also has a place of its own in `"children"`, and a negative part in such a
+   subcategory (refunds are income). The label replaces any label the old
+   parts had; the summary counts those other than the name of their
+   subcategory, and warns about a gathered subcategory of another kind than
+   income, whose parts then count as income.
 
    The same file can rename and merge accounts in an optional `"accounts"`
    list. Each entry makes one new account named `"name"` from the old active
@@ -196,7 +221,19 @@ Transactions are described [below](#transactions).
      "roots": [
        { "name": "Category A", "children": ["Subcategory 2", "Subcategory 1"] },
        { "name": "Category B", "type": "labeled" },
-       { "name": "Earnings", "legacyName": "Income", "children": ["Salary", "Bonus"] }
+       { "name": "Earnings", "legacyName": "Income", "children": ["Salary", "Bonus"] },
+       {
+         "builtin": "refunds",
+         "fromSubcategories": {
+           "legacyRoot": "Income",
+           "entries": [
+             "refund 1",
+             { "legacyName": "refnud 2", "label": "refund 2" },
+             { "legacyName": "tax refund 1", "label": "Podatek" },
+             { "legacyName": "tax refund 2", "label": "Podatek" }
+           ]
+         }
+       }
      ],
      "people": ["person A", "person B"],
      "accounts": [
@@ -251,7 +288,9 @@ old version: no parts is unclassified, a part that is not approved needs
 review, and otherwise the transaction is approved.
 
 - A label stays only on a part in a category that takes labels; a label
-  anywhere else is dropped, and the part keeps its category and amount. A kept
+  anywhere else is dropped, and the part keeps its category and amount. A
+  part in an old subcategory that the layout file gathers into the refunds
+  takes the refunds and the label of the file instead. A kept
   label gets a capital first letter, and a category spells each label one way:
   where its parts spell one label (any case) in several ways, they all get the
   spelling of the most parts, upper case first on a tie.
@@ -291,14 +330,17 @@ a value is unknown (source kind, reporting class, classifier type, result
 status, reporting scope), a part or result is in a category that is not
 migrated, the parts do not sum exactly to the amount, a part goes the other
 way than the amount (a part of an outflow is positive or a part of an inflow is
-negative), a part in a category that takes labels has no label, a transaction has a note longer
+negative), a part in a category that takes labels has no label, a part in a
+subcategory gathered into the refunds is negative, a transaction has a note longer
 than 1000 characters or is marked as a refund (the new version does not keep refunds
 yet), or a transaction without
 parts has a conflicting classification result (the old version showed it as
 needing review, the new rule would show it as unclassified).
 
-Besides the accounts and categories, with the built-in categories and their
-positions after the migrated roots, the summary counts the transactions by
+Besides the accounts and categories, with the built-in categories, their
+positions among the migrated roots and any new name, the summary counts the
+old subcategories gathered into the refunds, the labels they became, their
+parts and the labels of their own those parts lost, the transactions by
 source, the parts, the transactions in each classification state, the labels
 kept and dropped, the labels given one spelling, the notes moved into comments and the blank ones left out,
 the old classification results by status, and the pairs of

@@ -12,6 +12,7 @@ import { previewLabelRename } from "@/lib/catalog/queries";
 import type { LabelReference } from "@/lib/catalog/references";
 import {
   historyEntries,
+  legacyCategoryMap,
   legacyClassificationResults,
   transactionParts,
   transactions,
@@ -23,6 +24,7 @@ import {
   type AccountId,
   type CategoryId,
   CategoryIdSchema,
+  LegacyCategoryIdSchema,
   LegacyClassificationResultIdSchema,
   type TransactionId,
 } from "@/lib/ids";
@@ -187,7 +189,34 @@ async function labels() {
     createdAt: new Date("2025-01-16T10:00:00Z"),
     updatedAt: new Date("2025-01-16T10:00:00Z"),
   });
+  // Old categories mapped to the category with the labels, and one of the other category.
+  await db.insert(legacyCategoryMap).values([
+    {
+      legacyId: LegacyCategoryIdSchema.parse("0190a000-0000-7000-8000-0000000000e1"),
+      categoryId: category,
+      label: "etykieta 1",
+    },
+    {
+      legacyId: LegacyCategoryIdSchema.parse("0190a000-0000-7000-8000-0000000000e2"),
+      categoryId: category,
+      label: "Etykieta 2",
+    },
+    {
+      legacyId: LegacyCategoryIdSchema.parse("0190a000-0000-7000-8000-0000000000e3"),
+      categoryId: other,
+      label: "Etykieta 1",
+    },
+  ]);
   return { account, category, other, ids };
+}
+
+/** The labels of the old categories mapped to `categoryId`, sorted. */
+async function mapLabels(categoryId: CategoryId): Promise<(string | null)[]> {
+  const rows = await db
+    .select({ label: legacyCategoryMap.label })
+    .from(legacyCategoryMap)
+    .where(eq(legacyCategoryMap.categoryId, categoryId));
+  return rows.map((row) => row.label).sort();
 }
 
 function rename(
@@ -213,7 +242,7 @@ async function legacyLabels(): Promise<(string | null)[]> {
 
 describe("renameLabel", () => {
   it("gives every part of the label in the category the new name, moves their versions and records it", async () => {
-    const { category, ids } = await labels();
+    const { category, other, ids } = await labels();
     const versions = {
       first: await versionOf(ids.first),
       second: await versionOf(ids.second),
@@ -234,6 +263,8 @@ describe("renameLabel", () => {
     expect(await versionOf(ids.second)).toBe(versions.second);
     expect(await versionOf(ids.otherCategory)).toBe(versions.otherCategory);
     expect(await legacyLabels()).toEqual(["Etykieta 3"]);
+    expect(await mapLabels(category)).toEqual(["Etykieta 2", "Etykieta 3"]);
+    expect(await mapLabels(other)).toEqual(["Etykieta 1"]);
     expect(await historyOf()).toEqual([
       {
         kind: "label_renamed",
@@ -278,6 +309,7 @@ describe("renameLabel", () => {
       await labelOf(ids.firstUpper),
       await labelOf(ids.second),
     ]).toEqual(["Etykieta 2", "Etykieta 2", "Etykieta 2"]);
+    expect(await mapLabels(category)).toEqual(["Etykieta 2", "Etykieta 2"]);
     expect(await versionOf(ids.second)).toBe(versionSecond);
     expect((await historyOf())[0].details).toEqual({
       categoryId: category,
@@ -319,6 +351,7 @@ describe("renameLabel", () => {
     ]);
     expect(await versionOf(ids.first)).toBe(version);
     expect(await legacyLabels()).toEqual(["etykieta 1"]);
+    expect(await mapLabels(category)).toEqual(["Etykieta 2", "etykieta 1"]);
     expect(await historyOf()).toEqual([]);
   });
 

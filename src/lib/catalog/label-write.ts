@@ -4,9 +4,10 @@
 // old version or before that rule, may spell one label in several ways or with
 // a small first letter. For each category and each key whose parts do not
 // spell it one way with a capital first letter, the spelling `chooseLabelSpelling`
-// picks goes to the parts, to the old classification results of that category
-// and to the other columns that hold labels of the category
-// (`LABEL_REFERENCES`); the version of every transaction whose parts changed
+// picks goes to the parts, to the old classification results of that category,
+// to the labels of the old categories mapped to it and to the other columns
+// that hold labels of the category (`LABEL_REFERENCES`); the version of every
+// transaction whose parts changed
 // moves on. Nothing to unify changes nothing, so a second run does nothing.
 //
 // The history is the caller's choice: one `label_spellings_unified` entry for
@@ -24,7 +25,8 @@
 //
 // Renames a label of a labeled category, too (`renameLabel`): its spelling or
 // its text, in every part of the category with its key, in the old
-// classification results of the category and in the columns of other areas
+// classification results of the category, in the labels of the old categories
+// mapped to it and in the columns of other areas
 // that hold labels of the category (`LABEL_REFERENCES`), all in one database
 // transaction with one `label_renamed` entry. A new name that is the name of
 // another label of the category (by key, any case) joins the two: the parts of
@@ -44,6 +46,7 @@ import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 
 import {
   categories,
+  legacyCategoryMap,
   legacyClassificationResults,
   transactionParts,
   transactions,
@@ -221,6 +224,16 @@ export async function unifyLabelSpellings(
           eq(legacyClassificationResults.categoryId, unification.categoryId),
           eq(labelKeySql(legacyClassificationResults.label), unification.key),
           sql`${legacyClassificationResults.label} <> ${unification.to}`,
+        ),
+      );
+    await tx
+      .update(legacyCategoryMap)
+      .set({ label: unification.to })
+      .where(
+        and(
+          eq(legacyCategoryMap.categoryId, unification.categoryId),
+          eq(labelKeySql(legacyCategoryMap.label), unification.key),
+          sql`${legacyCategoryMap.label} <> ${unification.to}`,
         ),
       );
     for (const reference of LABEL_REFERENCES) {
@@ -422,6 +435,16 @@ export async function renameLabel(
           eq(legacyClassificationResults.categoryId, categoryId),
           inArray(labelKeySql(legacyClassificationResults.label), keys),
           sql`${legacyClassificationResults.label} <> ${to}`,
+        ),
+      );
+    await tx
+      .update(legacyCategoryMap)
+      .set({ label: to })
+      .where(
+        and(
+          eq(legacyCategoryMap.categoryId, categoryId),
+          inArray(labelKeySql(legacyCategoryMap.label), keys),
+          sql`${legacyCategoryMap.label} <> ${to}`,
         ),
       );
 

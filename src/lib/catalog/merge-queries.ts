@@ -21,6 +21,11 @@
 // the name of the source as its label, with a capital first letter, and a
 // label the target already uses (by `labelKey`, any case) gets the one
 // spelling the target gives it, so the target keeps one spelling per label.
+// The old categories of the previous version that the source was made from
+// follow the same rule for the label they keep in the map: a source without
+// labels names them after itself in a labeled target, and a label of theirs
+// takes the target's spelling; those of a labeled source without a label keep
+// none, as their parts bring labels of their own.
 //
 // Reads only. Takes the database handle, or an open transaction, as a
 // parameter and is loaded by the database tests, so it imports only packages
@@ -31,6 +36,7 @@ import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 
 import {
   categories,
+  legacyCategoryMap,
   legacyClassificationResults,
   transactionParts,
   transactions,
@@ -44,7 +50,7 @@ import {
 import { chooseLabelSpelling, type LabelSpelling } from "./label-spelling.ts";
 import { capitalizeLabel, labelKey } from "./labels.ts";
 import { type AccountListItem, type CategoryDetails, getAccount, getCategory } from "./queries.ts";
-import { LABEL_REFERENCES } from "./references.ts";
+import { LABEL_REFERENCES, type MergeRelabel } from "./references.ts";
 
 /** An account of a merge, as far as the merge changes its transactions. */
 export type MergedAccount = Pick<AccountListItem, "id" | "reportingScope" | "personId">;
@@ -193,6 +199,8 @@ export type CategoryMergePlan = {
   counts: CategoryMergeCounts;
   /** In the order of their spelling, no label first; only labels that change. */
   relabels: CategoryMergeRelabel[];
+  /** The labels the rows of the old-version map of the source take; only those that change. */
+  legacyMapRelabels: MergeRelabel[];
 };
 
 /**
@@ -257,6 +265,10 @@ export async function categoryMergePlan(
     .from(legacyClassificationResults)
     .where(eq(legacyClassificationResults.categoryId, source.id))
     .groupBy(legacyClassificationResults.label);
+  const mapLabels = await db
+    .selectDistinct({ label: legacyCategoryMap.label })
+    .from(legacyCategoryMap)
+    .where(eq(legacyCategoryMap.categoryId, source.id));
   const approved = await db
     .select({
       transactions: sql<number>`count(distinct ${transactionParts.transactionId})::int`,
@@ -304,10 +316,23 @@ export async function categoryMergePlan(
       relabels.set(label, { from: label, to, parts: 0 });
     }
   }
-  const ordered = [...relabels.values()].sort((a, b) =>
-    a.from === null ? -1 : b.from === null ? 1 : a.from < b.from ? -1 : a.from > b.from ? 1 : 0,
-  );
-  return { counts, relabels: ordered };
+  // A map row without a label stands for a whole old category: of a source
+  // without labels it takes the name of the source, of a labeled one it
+  // keeps none.
+  const legacyMapRelabels: MergeRelabel[] = [];
+  for (const { label } of mapLabels) {
+    const to = label === null && source.type === "labeled" ? null : relabel(label);
+    if (to !== label && to !== null) {
+      legacyMapRelabels.push({ from: label, to });
+    }
+  }
+  const byFrom = (a: { from: string | null }, b: { from: string | null }) =>
+    a.from === null ? -1 : b.from === null ? 1 : a.from < b.from ? -1 : a.from > b.from ? 1 : 0;
+  return {
+    counts,
+    relabels: [...relabels.values()].sort(byFrom),
+    legacyMapRelabels: legacyMapRelabels.sort(byFrom),
+  };
 }
 
 /** Whether two sets of counts of a category merge are the same. */

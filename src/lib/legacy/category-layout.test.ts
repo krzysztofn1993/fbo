@@ -336,6 +336,189 @@ describe("parseCategoryLayout with people", () => {
   });
 });
 
+describe("parseCategoryLayout with the built-in refunds", () => {
+  /** A "builtin" entry with the made-up entries of the README, and `fields` on top. */
+  function builtin(fields: Record<string, unknown> = {}) {
+    return {
+      builtin: "refunds",
+      fromSubcategories: {
+        legacyRoot: "Kategoria B",
+        entries: [
+          "refund 1",
+          { legacyName: "refnud 2", label: "refund 2" },
+          { legacyName: "tax refund 1", label: "Podatek" },
+          { legacyName: "tax refund 2", label: "Podatek" },
+        ],
+      },
+      ...fields,
+    };
+  }
+
+  it("places the entry among the roots and reads the subcategories it gathers as labels", () => {
+    const result = parseCategoryLayout(
+      JSON.stringify({
+        roots: [
+          { name: "Kategoria A" },
+          builtin({ name: "Zwroty i rabaty" }),
+          { name: "Kategoria B", children: ["Wynagrodzenie"] },
+        ],
+      }),
+    );
+    expect(result).toEqual({
+      ok: true,
+      layout: {
+        roots: [
+          { name: "Kategoria A", labeled: false, children: [] },
+          { name: "Kategoria B", labeled: false, children: ["Wynagrodzenie"] },
+        ],
+        builtin: {
+          role: "refunds",
+          name: "Zwroty i rabaty",
+          before: 1,
+          legacyRoot: "Kategoria B",
+          gathered: [
+            { legacyName: "refund 1", label: "refund 1" },
+            { legacyName: "refnud 2", label: "refund 2" },
+            { legacyName: "tax refund 1", label: "Podatek" },
+            { legacyName: "tax refund 2", label: "Podatek" },
+          ],
+        },
+      },
+    });
+  });
+
+  it("keeps the name of the built-in category when the entry gives none", () => {
+    const result = parseCategoryLayout(JSON.stringify({ roots: [builtin()] }));
+    expect(result.ok && result.layout.builtin).toMatchObject({ role: "refunds", before: 0 });
+    expect(result.ok && result.layout.builtin !== undefined && "name" in result.layout.builtin).toBe(
+      false,
+    );
+  });
+
+  it("rejects a second builtin entry", () => {
+    expect(problemsOf({ roots: [builtin(), { name: "Kategoria A" }, builtin()] })).toEqual([
+      'roots[2] is a second "builtin" entry; roots[0] is the first.',
+    ]);
+  });
+
+  it("rejects legacyName, type and children on the builtin entry, and unknown fields", () => {
+    expect(
+      problemsOf({
+        roots: [
+          builtin({
+            legacyName: "Kategoria B",
+            type: "labeled",
+            children: ["refund 1"],
+            label: "Zwroty",
+          }),
+        ],
+      }),
+    ).toEqual([
+      'roots[0] (built-in "refunds") cannot have "legacyName": the built-in category is no old root category.',
+      'roots[0] (built-in "refunds") cannot have "type": the built-in category is no old root category.',
+      'roots[0] (built-in "refunds") cannot have "children": the built-in category is no old root category.',
+      'roots[0] (built-in "refunds") has an unknown field "label".',
+    ]);
+  });
+
+  it("rejects an empty list of subcategories and a missing or malformed one", () => {
+    expect(
+      problemsOf({
+        roots: [{ builtin: "refunds", fromSubcategories: { legacyRoot: "Kategoria B", entries: [] } }],
+      }),
+    ).toEqual([
+      'roots[0] (built-in "refunds"): fromSubcategories.entries must be a non-empty array.',
+    ]);
+    expect(problemsOf({ roots: [{ builtin: "refunds" }] })).toEqual([
+      'roots[0] (built-in "refunds"): "fromSubcategories" must be an object.',
+    ]);
+    expect(
+      problemsOf({
+        roots: [
+          {
+            builtin: "refunds",
+            fromSubcategories: { legacyRoot: " ", entries: ["refund 1"], root: "Kategoria B" },
+          },
+        ],
+      }),
+    ).toEqual([
+      'roots[0] (built-in "refunds"): fromSubcategories has an unknown field "root".',
+      'roots[0] (built-in "refunds"): fromSubcategories.legacyRoot must be a non-empty string.',
+    ]);
+  });
+
+  it("rejects the same old subcategory twice, regardless of case and spacing", () => {
+    const problems = problemsOf({
+      roots: [
+        builtin({
+          fromSubcategories: {
+            legacyRoot: "Kategoria B",
+            entries: ["refund 1", { legacyName: " REFUND  1", label: "refund 2" }],
+          },
+        }),
+      ],
+    });
+    expect(problems).toEqual([
+      'roots[0] (built-in "refunds"): fromSubcategories.entries[1] " REFUND  1" repeats the old ' +
+        "subcategory of entries[0].",
+    ]);
+  });
+
+  it("rejects two labels with the same key in different spellings", () => {
+    const problems = problemsOf({
+      roots: [
+        builtin({
+          fromSubcategories: {
+            legacyRoot: "Kategoria B",
+            entries: [
+              { legacyName: "tax refund 1", label: "Podatek" },
+              { legacyName: "tax refund 2", label: "podatek" },
+              { legacyName: "refund 1", label: " Podatek " },
+            ],
+          },
+        }),
+      ],
+    });
+    expect(problems).toEqual([
+      'roots[0] (built-in "refunds"): fromSubcategories.entries[1] spells the label "podatek", ' +
+        'but entries[0] spells it "Podatek"; give one label one spelling.',
+    ]);
+  });
+
+  it("rejects another builtin role, malformed entries, a long label and a name of another root", () => {
+    expect(problemsOf({ roots: [builtin({ builtin: "savings" })] })).toEqual([
+      'roots[0]: "builtin" must be "refunds".',
+    ]);
+    expect(
+      problemsOf({
+        roots: [
+          { name: "Kategoria A" },
+          builtin({
+            name: "kategoria  a",
+            fromSubcategories: {
+              legacyRoot: "Kategoria B",
+              entries: [
+                "",
+                7,
+                { legacyName: "refund 1" },
+                { legacyName: "refund 2", label: "refund 2", note: "x" },
+                { legacyName: "refund 3", label: "x".repeat(201) },
+              ],
+            },
+          }),
+        ],
+      }),
+    ).toEqual([
+      'roots[1] (built-in "refunds"): fromSubcategories.entries[0] must be a non-empty string or an object.',
+      'roots[1] (built-in "refunds"): fromSubcategories.entries[1] must be a non-empty string or an object.',
+      'roots[1] (built-in "refunds"): fromSubcategories.entries[2].label must be a non-empty string.',
+      'roots[1] (built-in "refunds"): fromSubcategories.entries[3] has an unknown field "note".',
+      'roots[1] (built-in "refunds"): fromSubcategories.entries[4] gives a label longer than 200 characters.',
+      'roots[1] "kategoria  a" repeats the name of roots[0].',
+    ]);
+  });
+});
+
 describe("resolveLayoutPeople", () => {
   const STARTER = { id: "id-1", name: "Wspólne" };
 

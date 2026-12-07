@@ -2,7 +2,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { asc, eq } from "drizzle-orm";
+import { asc, eq, isNull, ne } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import pg from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -56,7 +56,9 @@ import {
   LEGACY_TRANSACTIONS,
   MERCHANT_1,
   PROPOSAL_1,
+  REFUNDS_LAYOUT,
   RESULT_APPROVED,
+  RESULT_REFUND,
   RESULT_REJECTED,
   RESULT_SUGGESTED,
   ROOT_A,
@@ -70,6 +72,7 @@ import {
   SECOND_KEY_SHEET_LATE,
   seedLegacyDatabase,
   seedLegacyDuplicates,
+  seedLegacyRefunds,
   SOURCE_FILE_1,
   SOURCE_ORDER,
   SUB_A1,
@@ -77,19 +80,27 @@ import {
   SUB_A3,
   SUB_B_BONUS_NEW,
   SUB_B_BONUS_OLD,
+  SUB_B_REFUND_1,
+  SUB_B_REFUND_2,
   SUB_B_SALARY,
+  SUB_B_TAX_REFUND_1,
+  SUB_B_TAX_REFUND_2,
   TX_BANK_APPROVED,
   TX_BANK_APRIL,
   TX_BANK_REVIEW,
   TX_BANK_UNCLASSIFIED,
+  TX_REFUND_1,
+  TX_REFUND_2,
   TX_SHEET_CASH,
   TX_SHEET_INCOME,
   TX_SHEET_LABELED,
   TX_SHEET_SPLIT,
   TX_SHEET_UNCLASSIFIED,
+  TX_TAX_REFUNDS,
 } from "@/lib/legacy/legacy-fixture";
 import { type MigrationOptions, runLegacyMigration } from "@/lib/legacy/migrate";
 import { AlreadyMigratedError } from "@/lib/legacy/write";
+import { monthTotals } from "@/lib/reporting/month-totals";
 
 const newPool = new pg.Pool({ connectionString: testDatabaseUrl(), max: 2 });
 const legacyPool = new pg.Pool({ connectionString: testLegacyDatabaseUrl(), max: 2 });
@@ -524,6 +535,8 @@ describe("runLegacyMigration", () => {
         byState: { unclassified: 2, needs_review: 1, approved: 6 },
         labelsKept: 1,
         labelsDropped: 1,
+        gatheredParts: 0,
+        gatheredLabelsReplaced: 0,
         commentsMoved: 0,
         blankNotesSkipped: 0,
         classificationResults: 3,
@@ -1067,6 +1080,273 @@ describe("runLegacyMigration", () => {
         ]);
       }
       expect(await rowCounts()).toEqual(NO_ROWS);
+    });
+  });
+
+  describe("with old subcategories gathered into the built-in refunds", () => {
+    beforeEach(async () => {
+      await seedLegacyRefunds(legacyPool);
+      await writeFile(layoutFile, JSON.stringify(REFUNDS_LAYOUT));
+    });
+
+    /** The labeled refunds category, its parts and the labels of the map rows that point at it. */
+    async function refunds() {
+      const [category] = await db
+        .select()
+        .from(categories)
+        .where(eq(categories.builtinRole, "refunds"));
+      const map = await db
+        .select({ legacyId: legacyCategoryMap.legacyId, label: legacyCategoryMap.label })
+        .from(legacyCategoryMap)
+        .where(eq(legacyCategoryMap.categoryId, category.id));
+      return { category, map };
+    }
+
+    /** The category and label of the parts of the transaction with the old ID `legacyId`. */
+    async function partsOf(legacyId: string) {
+      const rows = await newPool.query<{ category_id: string; label: string | null; approved: boolean }>(
+        `SELECT p.category_id, p.label, p.approved
+         FROM transaction_parts p
+         JOIN legacy_transaction_map m ON m.transaction_id = p.transaction_id
+         WHERE m.legacy_id = $1
+         ORDER BY p.amount_minor`,
+        [legacyId],
+      );
+      return rows.rows;
+    }
+
+    it("gathers them into the refunds at the place of the entry, with the labels of the file", async () => {
+      const outcome = await migrate();
+      expect(outcome.status).toBe("migrated");
+      if (outcome.status !== "migrated") {
+        return;
+      }
+
+      const { category, map } = await refunds();
+      // Second among the roots, as in the file, under its own name.
+      const roots = await db
+        .select({ name: categories.name, position: categories.position })
+        .from(categories)
+        .where(isNull(categories.parentId))
+        .orderBy(asc(categories.position));
+      expect(roots).toEqual([
+        { name: "Kategoria C", position: 0 },
+        { name: "Zwroty", position: 1 },
+        { name: "Kategoria A", position: 2 },
+        { name: "Kategoria B", position: 3 },
+      ]);
+      // "Kategoria B" keeps only the subcategories the file does not gather.
+      const [rootB] = await db
+        .select({ id: legacyCategoryMap.categoryId })
+        .from(legacyCategoryMap)
+        .where(eq(legacyCategoryMap.legacyId, ROOT_B));
+      const children = await db
+        .select({ name: categories.name })
+        .from(categories)
+        .where(eq(categories.parentId, rootB.id))
+        .orderBy(asc(categories.position));
+      expect(children.map((row) => row.name)).toEqual(["Wynagrodzenie", "Premia"]);
+
+      // The map keeps each old subcategory with its label, in the file's
+      // spelling with a capital first letter; two old ones share one label.
+      expect(Object.fromEntries(map.map((row) => [row.legacyId, row.label]))).toEqual({
+        [SUB_B_REFUND_1]: "Refund 1",
+        [SUB_B_REFUND_2]: "Refund 2",
+        [SUB_B_TAX_REFUND_1]: "Podatek",
+        [SUB_B_TAX_REFUND_2]: "Podatek",
+      });
+      // Every other map row has no label.
+      const others = await db
+        .select({ label: legacyCategoryMap.label })
+        .from(legacyCategoryMap)
+        .where(ne(legacyCategoryMap.categoryId, category.id));
+      expect(others.every((row) => row.label === null)).toBe(true);
+
+      // The parts take the refunds and the label of the file, their own label
+      // replaced, and keep their approval.
+      expect(await partsOf(TX_REFUND_1)).toEqual([
+        { category_id: category.id, label: "Refund 1", approved: true },
+      ]);
+      expect(await partsOf(TX_REFUND_2)).toEqual([
+        { category_id: category.id, label: "Refund 2", approved: true },
+      ]);
+      expect(await partsOf(TX_TAX_REFUNDS)).toEqual([
+        { category_id: category.id, label: "Podatek", approved: true },
+        { category_id: category.id, label: "Podatek", approved: false },
+      ]);
+
+      // The old classification result follows its subcategory.
+      const [result] = await db
+        .select({
+          categoryId: legacyClassificationResults.categoryId,
+          label: legacyClassificationResults.label,
+        })
+        .from(legacyClassificationResults)
+        .where(eq(legacyClassificationResults.legacyId, RESULT_REFUND));
+      expect(result).toEqual({ categoryId: category.id, label: "Podatek" });
+
+      expect(outcome.report).toMatchObject({
+        subcategories: 5,
+        categoryMapRows: 13,
+        gatheredSubcategories: 4,
+        gatheredLabels: 3,
+        builtinCategories: [{ name: "Zwroty", position: 1, renamedFrom: null }],
+        transactions: { gatheredParts: 4, gatheredLabelsReplaced: 1 },
+        labelSpellingsUnified: 0,
+      });
+      // The subcategories gathered are no categories of their own.
+      expect((await db.select().from(categories)).length).toBe(9);
+    });
+
+    it("renames the refunds when the entry gives a name", async () => {
+      await writeFile(
+        layoutFile,
+        JSON.stringify({
+          roots: REFUNDS_LAYOUT.roots.map((root) =>
+            "builtin" in root ? { ...root, name: "Zwroty i rabaty" } : root,
+          ),
+        }),
+      );
+      const outcome = await migrate();
+      expect(outcome.status).toBe("migrated");
+      const { category } = await refunds();
+      expect(category).toMatchObject({ name: "Zwroty i rabaty", position: 1, type: "labeled" });
+      if (outcome.status === "migrated") {
+        expect(outcome.report.builtinCategories).toEqual([
+          { name: "Zwroty i rabaty", position: 1, renamedFrom: "Zwroty" },
+        ]);
+      }
+    });
+
+    it("leaves the month totals as they are when the subcategories stay subcategories", async () => {
+      // The same old database with the refunds as subcategories of their income root.
+      await writeFile(layoutFile, JSON.stringify(LEGACY_LAYOUT));
+      expect((await migrate()).status).toBe("migrated");
+      const asSubcategories = await monthTotals(db);
+
+      await truncateTables(newPool);
+      await writeFile(layoutFile, JSON.stringify(REFUNDS_LAYOUT));
+      expect((await migrate()).status).toBe("migrated");
+      const gathered = await monthTotals(db);
+
+      expect(gathered).toEqual(asSubcategories);
+      // The refunds count as income of their month and currency.
+      const march = gathered.find(
+        (row) => row.view === "all" && row.month === "2024-03" && row.currency === "PLN",
+      );
+      expect(march?.income).toBe(50000n + 2500n + 1100n);
+    });
+
+    it.each<[string, () => Promise<void>, string]>([
+      [
+        "an old root that does not exist",
+        () =>
+          writeFile(
+            layoutFile,
+            JSON.stringify({
+              roots: REFUNDS_LAYOUT.roots.map((root) =>
+                "builtin" in root
+                  ? {
+                      ...root,
+                      fromSubcategories: { ...root.fromSubcategories, legacyRoot: "Kategoria Z" },
+                    }
+                  : root,
+              ),
+            }),
+          ),
+        'gathers subcategories of "Kategoria Z", which matches no root category',
+      ],
+      [
+        "a name that matches no subcategory",
+        () =>
+          writeFile(
+            layoutFile,
+            JSON.stringify({
+              roots: REFUNDS_LAYOUT.roots.map((root) =>
+                "builtin" in root
+                  ? {
+                      ...root,
+                      fromSubcategories: {
+                        ...root.fromSubcategories,
+                        entries: [...root.fromSubcategories.entries, "refund 9"],
+                      },
+                    }
+                  : root,
+              ),
+            }),
+          ),
+        'gathers "refund 9", which matches no subcategory of "Kategoria B"',
+      ],
+      [
+        "a subcategory that has a place of its own",
+        () =>
+          writeFile(
+            layoutFile,
+            JSON.stringify({
+              roots: REFUNDS_LAYOUT.roots.map((root) =>
+                "children" in root && root.name === "Kategoria B"
+                  ? { ...root, children: [...(root.children ?? []), "refund 1"] }
+                  : root,
+              ),
+            }),
+          ),
+        'gathers "refund 1", which also has a place of its own under "Kategoria B"',
+      ],
+      [
+        "a negative part",
+        async () => {
+          await legacyPool.query(
+            "UPDATE transactions SET amount_minor = -amount_minor WHERE id = $1",
+            [TX_REFUND_2],
+          );
+          await legacyPool.query(
+            "UPDATE transaction_splits SET amount_minor = -amount_minor WHERE transaction_id = $1",
+            [TX_REFUND_2],
+          );
+        },
+        'is negative, but its subcategory "refnud 2" is gathered',
+      ],
+      [
+        "a label in two spellings",
+        () =>
+          writeFile(
+            layoutFile,
+            JSON.stringify({
+              roots: REFUNDS_LAYOUT.roots.map((root) =>
+                "builtin" in root
+                  ? {
+                      ...root,
+                      fromSubcategories: {
+                        ...root.fromSubcategories,
+                        entries: [
+                          { legacyName: "tax refund 1", label: "Podatek" },
+                          { legacyName: "tax refund 2", label: "podatek" },
+                        ],
+                      },
+                    }
+                  : root,
+              ),
+            }),
+          ),
+        'spells the label "podatek", but entries[0] spells it "Podatek"',
+      ],
+      [
+        "a database without the built-in refunds",
+        async () => {
+          await newPool.query("DELETE FROM categories WHERE builtin_role = 'refunds'");
+        },
+        'places the built-in "refunds" category, which the database does not have',
+      ],
+    ])("writes nothing for %s", async (_, change, problem) => {
+      await change();
+      const before = await rowCounts();
+
+      const outcome = await migrate();
+      expect(outcome.status).toBe("invalid");
+      if (outcome.status === "invalid") {
+        expect(outcome.problems).toEqual([expect.stringContaining(problem)]);
+      }
+      expect(await rowCounts()).toEqual(before);
     });
   });
 

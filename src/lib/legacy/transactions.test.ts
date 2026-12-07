@@ -82,6 +82,7 @@ const PLAN: MigrationPlan = {
   ],
   rootCategories: [category(LABELED, [LABELED], "labeled", 0), category(ROOT, [ROOT], "standard", 1)],
   subcategories: [{ ...category(SUB, [SUB, SUB_MERGED], "standard", 0), parentKey: ROOT }],
+  builtin: null,
 };
 
 let nextId = 1;
@@ -300,6 +301,83 @@ describe("translateTransactions", () => {
     expect(report).toMatchObject({ labelsKept: 1, labelsDropped: 1 });
   });
 
+  describe("with old subcategories gathered into the built-in refunds", () => {
+    const REFUND = LegacyCategoryIdSchema.parse("c0000000-0000-4000-8000-000000000021");
+    const REFUND_MERGED = LegacyCategoryIdSchema.parse("c0000000-0000-4000-8000-000000000022");
+    const TAX_REFUND = LegacyCategoryIdSchema.parse("c0000000-0000-4000-8000-000000000023");
+    const GATHERING: MigrationPlan = {
+      ...PLAN,
+      builtin: {
+        role: "refunds",
+        position: 2,
+        name: null,
+        gathered: [
+          { legacyIds: [REFUND, REFUND_MERGED], name: "refund 1", kind: "income", label: "Refund 1" },
+          { legacyIds: [TAX_REFUND], name: "tax refund 1", kind: "income", label: "Podatek" },
+        ],
+      },
+    };
+    const gathering = (snapshot: Partial<TransactionTranslationInput["snapshot"]>) => ({
+      ...input(snapshot),
+      plan: GATHERING,
+    });
+
+    it("moves their parts and old results to the refunds with the label of the layout file", () => {
+      const refund = transaction({ amountMinor: 2000n });
+      const merged = transaction({ amountMinor: 3000n });
+      const tax = transaction({ amountMinor: 4000n });
+      const { transactions, report } = translated(
+        gathering({
+          transactions: [refund, merged, tax],
+          parts: [
+            part(refund, { categoryId: REFUND, label: " Refund  1" }),
+            part(merged, { categoryId: REFUND_MERGED, amountMinor: 1000n }),
+            part(merged, { categoryId: TAX_REFUND, amountMinor: 2000n, label: "zwrot za rok" }),
+            part(tax, { categoryId: TAX_REFUND, label: "inna etykieta" }),
+          ],
+          classificationResults: [
+            result(refund, { categoryId: REFUND, label: "refund 1" }),
+            result(tax, { categoryId: TAX_REFUND, label: null }),
+          ],
+        }),
+      );
+
+      const byId = new Map(transactions.map((item) => [item.legacyId, item]));
+      expect(byId.get(refund.id)?.parts).toEqual([
+        expect.objectContaining({ categoryKey: "refunds", label: "Refund 1", amountMinor: 2000n }),
+      ]);
+      expect(byId.get(refund.id)?.classificationResults).toEqual([
+        expect.objectContaining({ categoryKey: "refunds", label: "Refund 1" }),
+      ]);
+      expect(byId.get(merged.id)?.parts.map((item) => [item.categoryKey, item.label])).toEqual([
+        ["refunds", "Refund 1"],
+        ["refunds", "Podatek"],
+      ]);
+      expect(byId.get(tax.id)?.classificationResults).toEqual([
+        expect.objectContaining({ categoryKey: "refunds", label: "Podatek" }),
+      ]);
+      // A label of its own other than the name of its subcategory is replaced and counted.
+      expect(report).toMatchObject({
+        gatheredParts: 4,
+        gatheredLabelsReplaced: 2,
+        labelsKept: 0,
+        labelsDropped: 0,
+      });
+    });
+
+    it("rejects a negative part in a gathered subcategory", () => {
+      const outflow = transaction({ amountMinor: -500n });
+      expect(
+        problemsOf(
+          gathering({ transactions: [outflow], parts: [part(outflow, { categoryId: TAX_REFUND })] }),
+        ),
+      ).toEqual([
+        `Part 1 of transaction (old ID ${outflow.id}) is negative, but its subcategory ` +
+          '"tax refund 1" is gathered into the built-in "refunds" category of income.',
+      ]);
+    });
+  });
+
   it("moves a note into the comment, trimmed, and leaves a blank one out, counting both", () => {
     const noted = transaction({ note: "  notatka 1\ndruga linia " });
     const blank = transaction({ note: " \n " });
@@ -349,6 +427,8 @@ describe("translateTransactions", () => {
       byState: { unclassified: 2, needs_review: 1, approved: 2 },
       labelsKept: 0,
       labelsDropped: 0,
+      gatheredParts: 0,
+      gatheredLabelsReplaced: 0,
       commentsMoved: 0,
       blankNotesSkipped: 0,
       classificationResults: 3,

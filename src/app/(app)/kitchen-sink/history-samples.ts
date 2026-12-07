@@ -826,6 +826,7 @@ export const sampleLabelSpellingsHistoryItems: HistoryListItem[] = [
       labelSpellingsUnified: 3,
       people: 2,
       builtinRenamed: true,
+      openingBalances: 48,
     },
     transactionId: null,
     transaction: null,

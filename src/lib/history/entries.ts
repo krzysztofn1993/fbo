@@ -78,6 +78,8 @@ export const LegacyDataMigratedDetailsSchema = z.strictObject({
   people: z.int().nonnegative().optional(),
   /** Whether the layout file gave a built-in category another name (optional, as `people`). */
   builtinRenamed: z.boolean().optional(),
+  /** The opening balances of the accounts moved over (optional, as `people`). */
+  openingBalances: z.int().nonnegative().optional(),
 });
 export type LegacyDataMigratedDetails = z.output<typeof LegacyDataMigratedDetailsSchema>;
 

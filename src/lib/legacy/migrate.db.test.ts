@@ -15,8 +15,10 @@ import {
   legacyAccountMap,
   legacyCategoryMap,
   legacyClassificationResults,
+  legacyOpeningBalanceSources,
   legacyTransactionMap,
   legacyTransactionSources,
+  openingBalances as storedBalances,
   persons,
   transactionParts,
   transactions,
@@ -28,6 +30,7 @@ import {
   insertRootCategory,
   starterPersonId,
 } from "@/lib/db/test-rows";
+import { openingBalances } from "@/lib/balances/opening-balances";
 import { createAccount } from "@/lib/catalog/account-write";
 import { renamePerson } from "@/lib/catalog/person-write";
 import { parseHistoryDetails } from "@/lib/history/entries";
@@ -50,8 +53,11 @@ import {
   DUP_SHEET_THREE_DAYS,
   DUPLICATES_LAYOUT,
   insertLegacyAccounts,
+  insertLegacyBalanceSnapshots,
   insertLegacyCategories,
   LEGACY_ACCOUNT_BANK_2,
+  LEGACY_BALANCE_SNAPSHOTS,
+  LEGACY_BANK_2_BALANCE_SNAPSHOTS,
   LEGACY_LAYOUT,
   LEGACY_TRANSACTIONS,
   MERCHANT_1,
@@ -72,7 +78,9 @@ import {
   SECOND_KEY_SHEET_LATE,
   seedLegacyDatabase,
   seedLegacyDuplicates,
+  seedLegacyMergedBalances,
   seedLegacyRefunds,
+  snapshotId,
   SOURCE_FILE_1,
   SOURCE_ORDER,
   SUB_A1,
@@ -151,6 +159,8 @@ async function rowCounts() {
            (SELECT count(*)::int FROM legacy_transaction_sources) AS transaction_sources,
            (SELECT count(*)::int FROM legacy_classification_results) AS classification_results,
            (SELECT count(*)::int FROM possible_duplicates) AS possible_duplicates,
+           (SELECT count(*)::int FROM opening_balances) AS opening_balances,
+           (SELECT count(*)::int FROM legacy_opening_balance_sources) AS opening_balance_sources,
            (SELECT count(*)::int FROM history_entries) AS history_entries,
            (SELECT count(*)::int FROM history_entry_subjects) AS history_entry_subjects,
            (SELECT count(*)::int FROM persons) AS persons`);
@@ -169,6 +179,8 @@ const NO_ROWS = {
   transaction_sources: 0,
   classification_results: 0,
   possible_duplicates: 0,
+  opening_balances: 0,
+  opening_balance_sources: 0,
   history_entries: 0,
   history_entry_subjects: 0,
   // The starter person of a fresh database.
@@ -324,9 +336,11 @@ describe("runLegacyMigration", () => {
       labelSpellingsUnified: outcome.report.labelSpellingsUnified,
       people: outcome.report.people.created.length,
       builtinRenamed: false,
+      openingBalances: outcome.report.balances.migrated,
     });
-    // The made-up old database: two active accounts, 3 + 5 categories, and a
-    // label of one spelling each; the layout file names no people.
+    // The made-up old database: two active accounts, 3 + 5 categories, a
+    // label of one spelling each, and a balance per snapshot; the layout file
+    // names no people.
     expect(entry.details).toEqual({
       accounts: 2,
       categories: 8,
@@ -334,6 +348,7 @@ describe("runLegacyMigration", () => {
       labelSpellingsUnified: 0,
       people: 0,
       builtinRenamed: false,
+      openingBalances: LEGACY_BALANCE_SNAPSHOTS.length,
     });
 
     // The entry is about the data as a whole: no subjects and no batch.
@@ -362,6 +377,8 @@ describe("runLegacyMigration", () => {
       transaction_sources: LEGACY_TRANSACTIONS.length,
       classification_results: 3,
       possible_duplicates: 1,
+      opening_balances: LEGACY_BALANCE_SNAPSHOTS.length,
+      opening_balance_sources: LEGACY_BALANCE_SNAPSHOTS.length,
       history_entries: 1,
       history_entry_subjects: 0,
       persons: 1,
@@ -754,6 +771,8 @@ describe("runLegacyMigration", () => {
       transaction_sources: LEGACY_TRANSACTIONS.length + copies,
       classification_results: 3,
       possible_duplicates: 1,
+      opening_balances: LEGACY_BALANCE_SNAPSHOTS.length,
+      opening_balance_sources: LEGACY_BALANCE_SNAPSHOTS.length,
       history_entries: 1,
       history_entry_subjects: 0,
       persons: 1,
@@ -886,6 +905,7 @@ describe("runLegacyMigration", () => {
   it("refuses a second run and leaves the rows as they are", async () => {
     expect((await migrate()).status).toBe("migrated");
     const before = await rowCounts();
+    expect(before.opening_balances).toBeGreaterThan(0);
 
     const second = await migrate();
     expect(second.status).toBe("refused");
@@ -951,8 +971,12 @@ describe("runLegacyMigration", () => {
   });
 
   it("writes nothing when another row refers to the skipped inactive account", async () => {
-    await legacyPool.query("INSERT INTO account_balance_snapshots (account_id) VALUES ($1)", [
-      ACCOUNT_INACTIVE,
+    await insertLegacyBalanceSnapshots(legacyPool, [
+      {
+        ...LEGACY_BALANCE_SNAPSHOTS[0],
+        id: snapshotId(99),
+        accountId: ACCOUNT_INACTIVE,
+      },
     ]);
 
     const outcome = await migrate();
@@ -1536,6 +1560,242 @@ describe("runLegacyMigration", () => {
             report.withCompetitor,
         ).toBe(report.pairs);
       }
+    });
+  });
+
+  describe("with the balance snapshots of the old accounts", () => {
+    /** The stored balances, the oldest account first, by month, with source and kept computed balance. */
+    async function storedBalanceRows() {
+      const rows = await db
+        .select({
+          account: accounts.name,
+          monthStart: storedBalances.monthStart,
+          amountMinor: storedBalances.amountMinor,
+          source: storedBalances.source,
+          keptComputedMinor: storedBalances.keptComputedMinor,
+        })
+        .from(storedBalances)
+        .innerJoin(accounts, eq(accounts.id, storedBalances.accountId))
+        .orderBy(asc(accounts.createdAt), asc(storedBalances.monthStart));
+      return rows;
+    }
+
+    /** The opening balances of a selection, by default of the personal PLN accounts. */
+    function balancesOf(month: string, currency = "PLN", view: "personal" | "business" = "personal") {
+      return openingBalances(db, { month, currency, view });
+    }
+
+    /** A row of `storedBalanceRows` of a balance moved over. */
+    function migratedBalance(
+      account: string,
+      monthStart: string,
+      amountMinor: bigint,
+      keptComputedMinor: bigint | null,
+    ) {
+      return { account, monthStart, amountMinor, source: "migrated", keptComputedMinor };
+    }
+
+    it("moves each snapshot as an opening balance kept with the balance computed then, with its trace", async () => {
+      const outcome = await migrate();
+      expect(outcome.status).toBe("migrated");
+      if (outcome.status !== "migrated") {
+        return;
+      }
+      expect(outcome.report.balances).toEqual({
+        migrated: 5,
+        accounts: 2,
+        months: { from: "2024-03", to: "2024-05" },
+        skippedPartialMerges: [],
+      });
+
+      // "bank 1": 100 000 + 55 600 in March is 155 600 computed for April,
+      // and 150 000 - 4 200 in April is 145 800 for May; the first balance of
+      // an account has no computed one.
+      expect(await storedBalanceRows()).toEqual([
+        migratedBalance("bank 1", "2024-03-01", 100_000n, null),
+        migratedBalance("bank 1", "2024-04-01", 150_000n, 155_600n),
+        migratedBalance("bank 1", "2024-05-01", 151_400n, 145_800n),
+        migratedBalance("cash 1", "2024-03-01", 20_000n, null),
+        migratedBalance("cash 1", "2024-04-01", 19_300n, 19_300n),
+      ]);
+
+      const accountIdOf = new Map(
+        (await db.select().from(legacyAccountMap)).map((row) => [row.legacyId, row.accountId]),
+      );
+      const sources = await db
+        .select()
+        .from(legacyOpeningBalanceSources)
+        .orderBy(asc(legacyOpeningBalanceSources.legacyId));
+      expect(sources).toEqual(
+        LEGACY_BALANCE_SNAPSHOTS.map((snapshot) => ({
+          legacyId: snapshot.id,
+          accountId: accountIdOf.get(snapshot.accountId),
+          monthStart: snapshot.balanceDate,
+          legacyAccountId: snapshot.accountId,
+          amountMinor: snapshot.balanceMinor,
+          legacySourceFileId: snapshot.sourceFileId,
+          sourceSheet: snapshot.sourceSheet,
+          sourceCell: snapshot.sourceCell,
+        })),
+      );
+
+      // Written before the entry of the migration, which stays the last insert.
+      const order = await newPool.query<{ entry_is_latest: boolean }>(`
+        SELECT (SELECT id FROM history_entries) >
+               (SELECT id FROM opening_balances ORDER BY id DESC LIMIT 1) AS entry_is_latest`);
+      expect(order.rows[0].entry_is_latest).toBe(true);
+      expect((await db.select().from(historyEntries)).map((entry) => entry.kind)).toEqual([
+        "legacy_data_migrated",
+      ]);
+    });
+
+    it("leaves no difference unresolved right after the migration, until a transaction before a balance changes", async () => {
+      expect((await migrate()).status).toBe("migrated");
+
+      const april = await balancesOf("2024-04");
+      expect(april.accounts).toEqual([
+        expect.objectContaining({
+          accountName: "bank 1",
+          status: "migrated",
+          amountMinor: 150_000n,
+          difference: -5_600n,
+          differenceKept: true,
+        }),
+      ]);
+      expect(april.unresolvedDifferenceCount).toBe(0);
+      const may = await balancesOf("2024-05");
+      expect(may.accounts[0]).toMatchObject({ difference: 5_600n, differenceKept: true });
+      expect(may.unresolvedDifferenceCount).toBe(0);
+      const cash = await balancesOf("2024-04", "EUR", "business");
+      expect(cash.accounts[0]).toMatchObject({ status: "migrated", difference: 0n });
+      expect(cash.unresolvedDifferenceCount).toBe(0);
+
+      // A migrated transaction of March changes: the computed balance of
+      // April moves, so its difference needs attention again; May starts from
+      // the stored balance of April and stays as it was.
+      const [changed] = await db
+        .select({ id: legacyTransactionMap.transactionId })
+        .from(legacyTransactionMap)
+        .where(eq(legacyTransactionMap.legacyId, TX_SHEET_UNCLASSIFIED));
+      await db
+        .update(transactions)
+        .set({ amountMinor: -2_600n })
+        .where(eq(transactions.id, changed.id));
+
+      const aprilAfter = await balancesOf("2024-04");
+      expect(aprilAfter.accounts[0]).toMatchObject({
+        difference: -5_500n,
+        differenceKept: false,
+      });
+      expect(aprilAfter.unresolvedDifferenceCount).toBe(1);
+      const mayAfter = await balancesOf("2024-05");
+      expect(mayAfter.unresolvedDifferenceCount).toBe(0);
+    });
+
+    it("adds up the balances of merged accounts and skips a month only some of them have", async () => {
+      await seedLegacyMergedBalances(legacyPool);
+      await writeFile(layoutFile, JSON.stringify(DUPLICATES_LAYOUT));
+
+      const outcome = await migrate();
+      expect(outcome.status).toBe("migrated");
+      if (outcome.status !== "migrated") {
+        return;
+      }
+      expect(outcome.report.balances).toEqual({
+        migrated: 4,
+        accounts: 2,
+        months: { from: "2024-03", to: "2024-05" },
+        skippedPartialMerges: [{ account: "Konto wspólne", months: ["2024-04"] }],
+      });
+      // Months and names only, never an amount.
+      expect(JSON.stringify(outcome.report.balances)).not.toMatch(/150000|5000|7000/);
+
+      // March: 100 000 + 5 000; May: 151 400 + 7 000, kept with 105 000 and
+      // the transactions of March and April, 55 600 - 4 200.
+      expect(await storedBalanceRows()).toEqual([
+        // Created with the older "bank 2".
+        migratedBalance("Konto wspólne", "2024-03-01", 105_000n, null),
+        migratedBalance("Konto wspólne", "2024-05-01", 158_400n, 156_400n),
+        migratedBalance("cash 1", "2024-03-01", 20_000n, null),
+        migratedBalance("cash 1", "2024-04-01", 19_300n, 19_300n),
+      ]);
+
+      // Each balance of the merged account keeps both snapshots; the skipped
+      // April snapshot leaves no trace.
+      const sources = await db
+        .select({
+          legacyId: legacyOpeningBalanceSources.legacyId,
+          monthStart: legacyOpeningBalanceSources.monthStart,
+        })
+        .from(legacyOpeningBalanceSources)
+        .orderBy(asc(legacyOpeningBalanceSources.legacyId));
+      expect(sources).toEqual(
+        [
+          LEGACY_BALANCE_SNAPSHOTS[0],
+          LEGACY_BALANCE_SNAPSHOTS[2],
+          LEGACY_BALANCE_SNAPSHOTS[3],
+          LEGACY_BALANCE_SNAPSHOTS[4],
+          ...LEGACY_BANK_2_BALANCE_SNAPSHOTS,
+        ].map((snapshot) => ({ legacyId: snapshot.id, monthStart: snapshot.balanceDate })),
+      );
+
+      const [entry] = await db.select().from(historyEntries);
+      expect(entry.details).toMatchObject({ openingBalances: 4 });
+    });
+
+    it.each<[string, string, unknown[], string]>([
+      [
+        "a snapshot on another day than the first of a month",
+        "UPDATE account_balance_snapshots SET balance_date = '2024-04-02' WHERE id = $1",
+        [snapshotId(2)],
+        'field "balance_date": 2024-04-02 is not the first day of a month',
+      ],
+      [
+        "a snapshot in another currency than its account",
+        "UPDATE account_balance_snapshots SET currency = 'EUR' WHERE id = $1",
+        [snapshotId(3)],
+        'field "currency": it is in EUR, but its account is in PLN',
+      ],
+      [
+        "two snapshots of one old account on one day",
+        "UPDATE account_balance_snapshots SET balance_date = '2024-03-01' WHERE id = $1",
+        [snapshotId(2)],
+        "is of the same old account on the same day 2024-03-01",
+      ],
+    ])("writes nothing with %s", async (_, statement, values, message) => {
+      await legacyPool.query(statement, values);
+
+      const outcome = await migrate();
+      expect(outcome.status).toBe("invalid");
+      if (outcome.status === "invalid") {
+        expect(outcome.problems).toEqual([expect.stringContaining(message)]);
+        // The snapshot by its old ID, never by its amount.
+        expect(outcome.problems.join("\n")).not.toMatch(/150000|151400/);
+      }
+      expect(await rowCounts()).toEqual(NO_ROWS);
+    });
+
+    it("rolls back every row and the entry when writing a balance fails", async () => {
+      await newPool.query(`
+        CREATE FUNCTION fail_on_insert() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN
+          RAISE EXCEPTION 'injected write failure';
+        END
+        $$`);
+      await newPool.query(`
+        CREATE TRIGGER fail_on_insert BEFORE INSERT ON legacy_opening_balance_sources
+        FOR EACH STATEMENT EXECUTE FUNCTION fail_on_insert()`);
+      try {
+        const outcome = await migrate();
+        expect(outcome.status).toBe("failed");
+        if (outcome.status === "failed") {
+          expect(outcome.message).toContain("injected write failure");
+        }
+      } finally {
+        await newPool.query("DROP TRIGGER fail_on_insert ON legacy_opening_balance_sources");
+        await newPool.query("DROP FUNCTION fail_on_insert()");
+      }
+      expect(await rowCounts()).toEqual(NO_ROWS);
     });
   });
 });

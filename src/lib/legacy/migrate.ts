@@ -1,9 +1,9 @@
 // One run of the migration from the old version: read the layout file and the
 // old database, translate the accounts and categories, then the transactions
-// that refer to them and the pairs of possible duplicates among those, in
-// memory, and write everything to the new database in one transaction. Any
-// problem stops the run before the write, and a failed write is rolled back,
-// so nothing is left half-written.
+// that refer to them and the pairs of possible duplicates among those, and the
+// balance snapshots of the accounts, in memory, and write everything to the new
+// database in one transaction. Any problem stops the run before the write, and
+// a failed write is rolled back, so nothing is left half-written.
 //
 // Loaded by the `legacy:migrate` script under plain `node`, so it imports only
 // packages and relative `.ts` paths and uses only erasable syntax.
@@ -15,6 +15,7 @@ import {
   type MigrationReport as AccountsCategoriesReport,
   translateAccountsAndCategories,
 } from "./accounts-categories.ts";
+import { type BalanceReport, translateBalances } from "./balances.ts";
 import { type PeopleReport, readCategoryLayoutFile } from "./category-layout.ts";
 import { type LegacySnapshotResult, readLegacySnapshot } from "./read.ts";
 import { type TransactionReport, translateTransactions } from "./transactions.ts";
@@ -28,12 +29,14 @@ import {
 
 /**
  * What a run moved: the accounts and categories, the transactions on them,
- * and the people of the accounts; the built-in categories of the database
- * after the roots, and the number of labels given one spelling.
+ * the opening balances of the accounts, and the people of the accounts; the
+ * built-in categories of the database after the roots, and the number of
+ * labels given one spelling.
  */
 export type MigrationReport = AccountsCategoriesReport &
   Omit<MigrationWriteReport, "people"> & {
     transactions: TransactionReport;
+    balances: BalanceReport;
     people: PeopleReport;
   };
 
@@ -150,6 +153,10 @@ export async function runLegacyMigration(options: MigrationOptions): Promise<Mig
   if (!transactions.ok) {
     return { status: "invalid", problems: transactions.problems };
   }
+  const balances = translateBalances({ snapshot: read.snapshot, plan: translation.plan });
+  if (!balances.ok) {
+    return { status: "invalid", problems: balances.problems };
+  }
 
   const pool = new pg.Pool({ connectionString: options.newDatabaseUrl, max: 1 });
   const writeErrors = connectionErrorTrap();
@@ -163,6 +170,7 @@ export async function runLegacyMigration(options: MigrationOptions): Promise<Mig
       ...translation.plan,
       transactions: transactions.transactions,
       duplicates: transactions.duplicates,
+      openingBalances: balances.balances,
     });
   } catch (error) {
     if (error instanceof AlreadyMigratedError) {
@@ -186,6 +194,11 @@ export async function runLegacyMigration(options: MigrationOptions): Promise<Mig
 
   return {
     status: "migrated",
-    report: { ...translation.report, transactions: transactions.report, ...written },
+    report: {
+      ...translation.report,
+      transactions: transactions.report,
+      balances: balances.report,
+      ...written,
+    },
   };
 }

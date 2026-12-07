@@ -393,7 +393,7 @@ export function NoHistoryEntries() {
         <EmptyTitle>Historia jest pusta</EmptyTitle>
         <EmptyDescription>
           Pierwszy wpis pojawi się po przeniesieniu danych ze starej wersji albo po pierwszej
-          decyzji o danych: klasyfikacji transakcji albo zmianie osób.
+          decyzji o danych: klasyfikacji transakcji albo zmianie kont, kategorii lub osób.
         </EmptyDescription>
       </EmptyHeader>
     </Empty>
@@ -432,8 +432,9 @@ export function NoTransactionHistory() {
         </EmptyMedia>
         <EmptyTitle>Ta transakcja nie ma jeszcze wpisów w historii</EmptyTitle>
         <EmptyDescription>
-          Wpis pojawi się, gdy przypiszesz, zmienisz albo zatwierdzisz jej klasyfikację albo
-          zmienisz jej osobę, zakres lub komentarz.
+          Wpis pojawi się, gdy przypiszesz, zmienisz albo zatwierdzisz jej klasyfikację,
+          przeniesiesz ją na inne konto, zmienisz jej osobę, zakres lub komentarz albo poprawisz
+          transakcję dodaną ręcznie.
         </EmptyDescription>
       </EmptyHeader>
     </Empty>
@@ -494,7 +495,8 @@ const noSubjectHistoryTexts: Record<HistorySubjectKind, { title: string; descrip
   },
   person: {
     title: "Ta osoba nie ma jeszcze wpisów w historii",
-    description: "Wpis pojawi się, gdy zmienisz nazwę tej osoby.",
+    description:
+      "Wpis pojawi się, gdy zmienisz nazwę tej osoby albo przypiszesz ją kontu lub transakcji.",
   },
 };
 

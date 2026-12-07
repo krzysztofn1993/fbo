@@ -12,7 +12,7 @@ import { e2eDatabaseUrl } from "./global-setup";
 // The visual gate of the UI contract: the kitchen sink (every component and
 // state of the views on the theme, made-up data), the transaction list (also
 // filtered), the history (also of one transaction and of one batch), the month overview, the
-// accounts (also the forms of a new and of an edited account, and the preview of a merge), the people and the category tree (also the forms of a new and of an edited category, the labels of one with the preview of a rename, and the previews of a move and of a merge of a category) with the E2E data, on a desktop and on a phone, plus hover and keyboard focus (on the
+// accounts (also the forms of a new and of an edited account, and the preview of a merge), the 404 of a transaction, an account, a category and a person, the people and the category tree (also the forms of a new and of an edited category, the labels of one with the preview of a rename, and the previews of a move and of a merge of a category) with the E2E data, on a desktop and on a phone, plus hover and keyboard focus (on the
 // category tree with a folded group), and at the narrowest tablet width (next
 // to the sidebar) the month overview and the parts table of the details; also
 // the form of a new transaction and the details of one added by hand, which
@@ -219,6 +219,40 @@ for (const [name, viewport] of [
       await settled(page, "Nie znaleziono transakcji", "Transakcje");
       await expect(page).toHaveScreenshot(`transaction-not-found-${name}.png`, { fullPage: true });
     });
+
+    // The 404 of each other record, named for it and leading back to its list.
+    for (const record of [
+      {
+        title: "an account",
+        file: "account",
+        path: "/accounts/abc/edit",
+        heading: "Nie znaleziono konta",
+        section: "Konta",
+      },
+      {
+        title: "a category",
+        file: "category",
+        path: "/categories/abc/edit",
+        heading: "Nie znaleziono kategorii",
+        section: "Kategorie",
+      },
+      {
+        title: "a person",
+        file: "person",
+        path: "/people/abc/edit",
+        heading: "Nie znaleziono osoby",
+        section: "Osoby",
+      },
+    ]) {
+      test(`the 404 of ${record.title} that does not exist`, async ({ page }) => {
+        await signIn(page);
+        await page.goto(record.path);
+        await settled(page, record.heading, record.section);
+        await expect(page).toHaveScreenshot(`${record.file}-not-found-${name}.png`, {
+          fullPage: true,
+        });
+      });
+    }
 
     // A fixed period: the entries recorded by other tests have the time of the run.
     test("the history", async ({ page }) => {

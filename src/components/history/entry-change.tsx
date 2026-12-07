@@ -9,6 +9,7 @@ import type { ReactNode } from "react";
 import { Amount } from "@/components/amount";
 import { DateText } from "@/components/date-text";
 import {
+  accountFieldNames,
   accountTypeNames,
   asAccountName,
   categoryKindNames,
@@ -234,14 +235,6 @@ function WithdrawnApproval({
 /** The fields of an account an edit may record, besides the name. */
 type AccountFieldValues = HistoryDetails<"account_updated">["before"];
 type AccountField = keyof AccountFieldValues;
-
-/** The Polish name of each field, in the order the fields are shown. */
-const accountFieldNames: Record<AccountField, string> = {
-  type: "Typ",
-  currency: "Waluta",
-  reportingScope: "Zakres",
-  personId: "Osoba",
-};
 
 /** The value of each field given, in words; a person by the name it has now. */
 function accountFieldTexts(

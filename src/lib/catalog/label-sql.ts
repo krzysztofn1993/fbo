@@ -1,7 +1,7 @@
 // The key of a label in SQL, the twin of `labelKey` in `labels.ts`: trimmed of
 // the same white space at its ends as `String.prototype.trim` removes, and in
 // lower case, so a query groups and compares labels as the code does
-// (`label-sql.db.test.ts` checks that both give the same key). The database
+// (`label-canonical.db.test.ts` checks that both give the same key). The database
 // lowers case by its own locale, which handles Polish letters.
 //
 // Imports only packages and relative `.ts` paths.

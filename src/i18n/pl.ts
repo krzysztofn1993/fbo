@@ -307,17 +307,21 @@ export const monthMetricNames: Record<MonthMetric, string> = {
   net: "Wynik",
 };
 
-/** The columns of the annual report, in the order it shows them. */
+/**
+ * The amount columns of the annual report, in the order it shows them: the
+ * result right after income and expense, so it stays in view at a laptop
+ * width, and the completeness column after it (`annual-report.tsx`).
+ */
 export const annualMetricNames: Record<keyof AnnualAmounts, string> = {
   income: "Przychody",
   incomeRefunds: "W tym zwroty",
   expense: "Wydatki",
+  net: "Wynik",
   businessTax: "Podatki firmowe",
   savingsInvestment: "Oszczędności i inwestycje",
   expenseWithoutBusinessTax: "Wydatki bez podatków firmowych",
   expenseWithoutBusinessTaxAndSavings: "Wydatki bez podatków firmowych i oszczędności",
   incomeAfterBusinessTax: "Przychody po podatkach firmowych",
-  net: "Wynik",
 };
 
 /** The category matrices of the annual report: the title, and what an empty one says. */

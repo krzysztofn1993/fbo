@@ -19,17 +19,16 @@ import {
 } from "lucide-react";
 import Form from "next/form";
 import Link from "next/link";
-import type { ReactNode } from "react";
 
 import { cn } from "@/lib/utils";
 
 import { Amount } from "@/components/amount";
+import { SelectionField } from "@/components/selection-field";
 import { formatBps } from "@/components/month-overview/month-overview";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
@@ -65,6 +64,14 @@ import { CategoryMatrixView } from "./category-matrix";
 type Metric = keyof typeof annualMetricNames;
 
 const METRICS = Object.keys(annualMetricNames) as Metric[];
+
+/**
+ * The amount columns before the completeness column and after it: the result
+ * and the completeness come right after income and expense, so a laptop
+ * width shows them without scrolling; the columns derived from them follow.
+ */
+const LEAD_METRICS = METRICS.slice(0, METRICS.indexOf("net") + 1);
+const TAIL_METRICS = METRICS.slice(METRICS.indexOf("net") + 1);
 
 /** The matrices in the order the report shows them. */
 const MATRIX_SIDES: readonly MatrixSide[] = ["expense", "income"];
@@ -106,15 +113,6 @@ function monthsInAverageName(count: number): string {
   return count === 1 ? "1 miesiąca" : `${count} miesięcy`;
 }
 
-function Field({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <Label className="flex-col items-stretch gap-2 leading-snug">
-      <span className="text-muted-foreground">{label}</span>
-      {children}
-    </Label>
-  );
-}
-
 function SelectionForm({
   report,
   currencies,
@@ -132,7 +130,7 @@ function SelectionForm({
         className="grid grid-cols-2 gap-3 sm:flex sm:flex-wrap sm:items-end"
       >
         <div className="col-span-2 sm:w-32">
-          <Field label="Rok">
+          <SelectionField label="Rok">
             <Input
               type="number"
               name="year"
@@ -143,9 +141,9 @@ function SelectionForm({
               defaultValue={year}
               required
             />
-          </Field>
+          </SelectionField>
         </div>
-        <Field label="Waluta">
+        <SelectionField label="Waluta">
           <NativeSelect name="currency" defaultValue={currency} className="w-full sm:w-28">
             {currencies.map((code) => (
               <NativeSelectOption key={code} value={code}>
@@ -153,8 +151,8 @@ function SelectionForm({
               </NativeSelectOption>
             ))}
           </NativeSelect>
-        </Field>
-        <Field label="Ujęcie">
+        </SelectionField>
+        <SelectionField label="Ujęcie">
           <NativeSelect name="scope" defaultValue={view} className="w-full sm:w-36">
             {REPORTING_VIEWS.map((option) => (
               <NativeSelectOption key={option} value={option}>
@@ -162,7 +160,7 @@ function SelectionForm({
               </NativeSelectOption>
             ))}
           </NativeSelect>
-        </Field>
+        </SelectionField>
         <Button type="submit" className="col-span-2">
           Pokaż
         </Button>
@@ -191,8 +189,16 @@ function SelectionForm({
  * says what they count; only the result keeps the colour of its sign, as on
  * the month overview.
  */
-function AmountCells({ amounts, currency }: { amounts: AnnualAmounts | null; currency: string }) {
-  return METRICS.map((metric) => (
+function AmountCells({
+  metrics,
+  amounts,
+  currency,
+}: {
+  metrics: readonly Metric[];
+  amounts: AnnualAmounts | null;
+  currency: string;
+}) {
+  return metrics.map((metric) => (
     <TableCell key={metric} className="px-2 text-right">
       {amounts === null ? (
         <span className="text-muted-foreground">{NO_VALUE}</span>
@@ -238,10 +244,23 @@ function MonthRow({ month, report }: { month: AnnualMonth; report: AnnualReport 
           {formatMonthName(month.month)}
         </Link>
       </TableHead>
-      <AmountCells amounts={month.amounts} currency={report.currency} />
+      <AmountCells metrics={LEAD_METRICS} amounts={month.amounts} currency={report.currency} />
       <CompletenessCell completeness={month.future ? null : month.completeness} />
+      <AmountCells metrics={TAIL_METRICS} amounts={month.amounts} currency={report.currency} />
     </TableRow>
   );
+}
+
+function MetricHeads({ metrics }: { metrics: readonly Metric[] }) {
+  return metrics.map((metric) => (
+    <TableHead
+      key={metric}
+      scope="col"
+      className="h-auto min-w-24 px-2 py-2 text-right align-bottom whitespace-normal"
+    >
+      {annualMetricNames[metric]}
+    </TableHead>
+  ));
 }
 
 function MonthTable({ report }: { report: AnnualReport }) {
@@ -253,18 +272,11 @@ function MonthTable({ report }: { report: AnnualReport }) {
             <TableHead scope="col" className={cn(STICKY, "h-auto py-2 align-bottom")}>
               Miesiąc
             </TableHead>
-            {METRICS.map((metric) => (
-              <TableHead
-                key={metric}
-                scope="col"
-                className="h-auto min-w-24 px-2 py-2 text-right align-bottom whitespace-normal"
-              >
-                {annualMetricNames[metric]}
-              </TableHead>
-            ))}
+            <MetricHeads metrics={LEAD_METRICS} />
             <TableHead scope="col" className="h-auto px-2 py-2 text-right align-bottom">
               Kompletność
             </TableHead>
+            <MetricHeads metrics={TAIL_METRICS} />
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -277,16 +289,26 @@ function MonthTable({ report }: { report: AnnualReport }) {
             <TableHead scope="row" className={cn(STICKY, "text-foreground")}>
               Suma
             </TableHead>
-            <AmountCells amounts={report.totals} currency={report.currency} />
+            <AmountCells metrics={LEAD_METRICS} amounts={report.totals} currency={report.currency} />
             <CompletenessCell completeness={report.completeness} />
+            <AmountCells metrics={TAIL_METRICS} amounts={report.totals} currency={report.currency} />
           </TableRow>
           {report.averages !== null && (
             <TableRow className="hover:bg-transparent">
               <TableHead scope="row" className={cn(STICKY, "text-foreground")}>
                 Średnia
               </TableHead>
-              <AmountCells amounts={report.averages} currency={report.currency} />
+              <AmountCells
+                metrics={LEAD_METRICS}
+                amounts={report.averages}
+                currency={report.currency}
+              />
               <CompletenessCell completeness={null} />
+              <AmountCells
+                metrics={TAIL_METRICS}
+                amounts={report.averages}
+                currency={report.currency}
+              />
             </TableRow>
           )}
         </TableFooter>

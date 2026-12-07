@@ -78,7 +78,7 @@ import {
   withdrawApprovalProblem,
 } from "./classification-approval.ts";
 import type { ReportingClass } from "./filters.ts";
-import { partCategoryLabel } from "./part-category.ts";
+import { lockPartCategories, partCategoryLabel } from "./part-category.ts";
 import { lockTransaction, touchTransaction } from "./transaction-version-write.ts";
 
 export type ApprovalFailure =
@@ -311,6 +311,16 @@ export async function approveParts(
       return failure(locked.reason);
     }
 
+    // The categories of the parts are locked before they are read, so their
+    // kind, type and subcategories hold until the approval commits.
+    const placed = await tx
+      .selectDistinct({ categoryId: transactionParts.categoryId })
+      .from(transactionParts)
+      .where(eq(transactionParts.transactionId, input.transactionId));
+    await lockPartCategories(
+      tx,
+      placed.map((row) => row.categoryId),
+    );
     const rows = await readParts(tx, input.transactionId);
 
     // Checks the labels of the parts too, as they are.
@@ -418,6 +428,9 @@ export async function saveSplit(db: NodePgDatabase, input: SaveSplitInput): Prom
     const categoryIds = [
       ...new Set(input.parts.flatMap((part) => (part.categoryId === null ? [] : [part.categoryId]))),
     ];
+    // Locked before they are read, so their kind, type and subcategories hold
+    // until the split commits.
+    await lockPartCategories(tx, categoryIds);
     const rows =
       categoryIds.length === 0
         ? []

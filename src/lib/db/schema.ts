@@ -510,6 +510,10 @@ export const historyEntries = pgTable(
     index("history_entries_recorded_at_id_idx").on(t.recordedAt.desc(), t.id.desc()),
     index("history_entries_transaction_id_idx").on(t.transactionId),
     index("history_entries_batch_id_idx").on(t.batchId),
+    // The merges, which every history page reads (`listMergeRedirects`). Not
+    // partial: a predicate naming `category_merged` would use a value added in
+    // the same release, which an upgrade applies in the same transaction.
+    index("history_entries_kind_idx").on(t.kind),
   ],
 );
 

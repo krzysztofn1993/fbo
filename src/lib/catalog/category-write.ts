@@ -71,6 +71,7 @@ import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 
 import { type categoryKind, categories, transactionParts, transactions } from "../db/schema.ts";
 import type { DbTransaction } from "../db/transaction.ts";
+import { uuidIn } from "../db/uuid-any.ts";
 import type { NewHistoryEntry } from "../history/entries.ts";
 import { appendHistoryEntry } from "../history/write.ts";
 import type { CategoryId, TransactionId } from "../ids.ts";
@@ -490,7 +491,7 @@ export async function updateCategory(
         await tx
           .update(transactions)
           .set({ updatedAt: NEXT_VERSION })
-          .where(inArray(transactions.id, touched));
+          .where(uuidIn(transactions.id, touched));
       }
       entries.push({
         kind: input.labeled ? "category_labels_enabled" : "category_labels_disabled",

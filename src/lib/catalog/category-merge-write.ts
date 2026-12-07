@@ -44,6 +44,7 @@ import {
   transactionParts,
   transactions,
 } from "../db/schema.ts";
+import { uuidIn } from "../db/uuid-any.ts";
 import { appendHistoryEntry } from "../history/write.ts";
 import type { CategoryId } from "../ids.ts";
 import { NEXT_VERSION } from "../transactions/transaction-version-write.ts";
@@ -198,7 +199,7 @@ export async function mergeCategories(
       await tx
         .update(transactions)
         .set({ updatedAt: NEXT_VERSION })
-        .where(inArray(transactions.id, [...lockedIds]));
+        .where(uuidIn(transactions.id, lockedIds));
     }
     await repointReferences(tx, CATEGORY_REFERENCES, {
       sourceId,

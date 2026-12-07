@@ -38,6 +38,8 @@ const MANUAL_WRITE = "src/lib/transactions/manual-write.ts";
 const LABEL_WRITE = "src/lib/catalog/label-write.ts";
 const CATEGORY_WRITE = "src/lib/catalog/category-write.ts";
 const CATEGORY_MERGE_WRITE = "src/lib/catalog/category-merge-write.ts";
+const OPENING_BALANCE_WRITE = "src/lib/balances/opening-balance-write.ts";
+const BALANCE_ACCOUNT_MERGE_WRITE = "src/lib/balances/account-merge-write.ts";
 
 export const historyCoverage: readonly HistoryCoverage[] = [
   {
@@ -141,6 +143,20 @@ export const historyCoverage: readonly HistoryCoverage[] = [
     fn: "mergeCategories",
     kinds: ["category_merged"],
   },
+  // One entry for each decision about the opening balance of an account and
+  // month; a write that leaves the balance as it is writes nothing.
+  { module: OPENING_BALANCE_WRITE, fn: "setOpeningBalance", kinds: ["opening_balance_set"] },
+  {
+    module: OPENING_BALANCE_WRITE,
+    fn: "acceptComputedBalance",
+    kinds: ["opening_balance_computed_accepted"],
+  },
+  {
+    module: OPENING_BALANCE_WRITE,
+    fn: "keepStoredBalance",
+    kinds: ["opening_balance_difference_kept"],
+  },
+  { module: OPENING_BALANCE_WRITE, fn: "deleteOpeningBalance", kinds: ["opening_balance_deleted"] },
   {
     module: "src/lib/legacy/write.ts",
     fn: "writeMigrationPlan",
@@ -159,6 +175,10 @@ export const historyExempt: readonly HistoryExemption[] = [
   // The rows of a merged record moved to the record that stays, by the rules
   // of the registry of references; the merge appends one entry for it all.
   { module: REFERENCE_WRITE, fn: "repointReferences", reason: PART_OF_A_WRITE },
+  // The stored opening balances of a merged account, summed into those of the
+  // account that stays or deleted, by the `custom` rule of the registry; the
+  // merge of the accounts appends its entry with their numbers.
+  { module: BALANCE_ACCOUNT_MERGE_WRITE, fn: "mergeOpeningBalances", reason: PART_OF_A_WRITE },
   // The positions of the siblings of a category, contiguous from 0 again
   // after a change of their order, a delete or a move.
   { module: CATEGORY_WRITE, fn: "renumberSiblings", reason: PART_OF_A_WRITE },

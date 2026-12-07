@@ -116,6 +116,8 @@ describe("the texts of the account form", () => {
     expect(accountInUseText(1)).toBe("Konto ma 1 transakcję, więc nie można go usunąć.");
     expect(accountInUseText(3)).toMatch(/^Konto ma 3 transakcje,/);
     expect(accountInUseText(0)).toMatch(/^Konto pochodzi ze starej wersji,/);
+    expect(accountInUseText(0, 2)).toMatch(/^Konto ma zapisane saldo otwarcia,/);
+    expect(accountInUseText(1, 2)).toMatch(/^Konto ma 1 transakcję,/);
   });
 });
 

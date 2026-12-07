@@ -12,6 +12,7 @@ import type {
   historySource,
   historySubjectKind,
   legacySourceKind,
+  openingBalanceSource,
   reportingClass,
   reportingScope,
   transactionOrigin,
@@ -185,6 +186,16 @@ export const historyEntryKindNames: Record<EnumValue<typeof historyEntryKind>, s
   label_renamed: "Zmieniono nazwę etykiety",
   category_moved: "Przeniesiono kategorię",
   category_merged: "Scalono kategorie",
+  opening_balance_set: "Wpisano saldo otwarcia",
+  opening_balance_computed_accepted: "Przyjęto wyliczone saldo",
+  opening_balance_difference_kept: "Zostawiono wpisane saldo",
+  opening_balance_deleted: "Usunięto saldo otwarcia",
+};
+
+/** Where a stored opening balance came from. */
+export const openingBalanceSourceNames: Record<EnumValue<typeof openingBalanceSource>, string> = {
+  migrated: "przeniesione",
+  manual: "wpisane",
 };
 
 /** What happened to the comment of a transaction, as the history says it. */
@@ -389,15 +400,59 @@ export function accountPersonImpactText(count: number): string {
 }
 
 /**
- * Why an account cannot be deleted: its transactions, or, with none, the rows
- * that tie it to the old version.
+ * Why an account cannot be deleted: its transactions, or, with none, its
+ * stored opening balances, or, with neither, the rows that tie it to the old
+ * version.
  */
-export function accountInUseText(transactionCount: number): string {
+export function accountInUseText(transactionCount: number, openingBalanceCount = 0): string {
   const reason =
     transactionCount > 0
       ? `Konto ma ${transactionCountName(transactionCount)}`
-      : "Konto pochodzi ze starej wersji";
+      : openingBalanceCount > 0
+        ? "Konto ma zapisane saldo otwarcia"
+        : "Konto pochodzi ze starej wersji";
   return `${reason}, więc nie można go usunąć.`;
+}
+
+/**
+ * Why the currency of an account cannot change: its transactions, or, with
+ * none, its stored opening balances, which are amounts in that currency.
+ */
+export function accountCurrencyLockedText(transactionCount: number): string {
+  return transactionCount > 0
+    ? "Konto ma transakcje, więc waluty nie można zmienić."
+    : "Konto ma zapisane saldo otwarcia, więc waluty nie można zmienić.";
+}
+
+/**
+ * The stored opening balances in the preview of a merge of accounts: the
+ * names of the two numbers, and what happens to those balances. No amounts.
+ */
+export const accountMergeBalanceNames = {
+  summed: "Salda otwarcia do zsumowania",
+  dropped: "Salda otwarcia do usunięcia",
+};
+
+/**
+ * What a merge into the account `targetName` does to the stored opening
+ * balances of the account merged away: summed in the months both accounts
+ * have one (`summed`), deleted in the others (`dropped`); one sentence for
+ * each number that is not zero.
+ */
+export function accountMergeBalancesText(
+  counts: { summed: number; dropped: number },
+  targetName: string,
+): string {
+  return [
+    counts.summed > 0
+      ? `W miesiącach z saldem otwarcia na obu kontach saldo konta „${targetName}” będzie sumą obu sald.`
+      : null,
+    counts.dropped > 0
+      ? `Salda otwarcia z miesięcy, w których konto „${targetName}” nie ma salda, zostaną usunięte i nie przejdą na nie.`
+      : null,
+  ]
+    .filter((sentence) => sentence !== null)
+    .join(" ");
 }
 
 /** The mark of a built-in category, which keeps its kind and labels and is not deleted. */

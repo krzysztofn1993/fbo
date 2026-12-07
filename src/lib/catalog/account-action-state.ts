@@ -50,7 +50,8 @@ export type AccountActionProblem =
 export const ACCOUNT_NAME_REQUIRED_MESSAGE = "Podaj nazwę konta.";
 export const ACCOUNT_NAME_TOO_LONG_MESSAGE = `Nazwa może mieć najwyżej ${ACCOUNT_NAME_MAX_LENGTH} znaków.`;
 export const CURRENCY_INVALID_MESSAGE = "Podaj kod waluty z trzech liter, np. PLN albo EUR.";
-export const CURRENCY_LOCKED_MESSAGE = "Konto ma transakcje, więc waluty nie można zmienić.";
+export const CURRENCY_LOCKED_MESSAGE =
+  "Konto ma transakcje albo zapisane saldo otwarcia, więc waluty nie można zmienić.";
 export const ACCOUNT_TYPE_INVALID_MESSAGE = "Wybierz typ konta z listy.";
 export const ACCOUNT_SCOPE_INVALID_MESSAGE = "Wybierz zakres z listy.";
 export const ACCOUNT_PERSON_REQUIRED_MESSAGE = "Wybierz osobę konta.";

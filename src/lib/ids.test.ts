@@ -9,6 +9,7 @@ import {
   HistoryEntryIdSchema,
   type LegacyAccountId,
   LegacyAccountIdSchema,
+  LegacyBalanceSnapshotIdSchema,
   LegacyBankConnectionIdSchema,
   LegacyBankSyncRunIdSchema,
   LegacyCategoryIdSchema,
@@ -20,6 +21,7 @@ import {
   LegacySourceFileIdSchema,
   type LegacyTransactionId,
   LegacyTransactionIdSchema,
+  OpeningBalanceIdSchema,
   type TransactionId,
   TransactionIdSchema,
   TransactionPartIdSchema,
@@ -35,6 +37,7 @@ const NEW_ID_SCHEMAS = {
   TransactionPartIdSchema,
   HistoryEntryIdSchema,
   HistoryBatchIdSchema,
+  OpeningBalanceIdSchema,
 };
 
 const LEGACY_ID_SCHEMAS = {
@@ -42,6 +45,7 @@ const LEGACY_ID_SCHEMAS = {
   LegacyCategoryIdSchema,
   LegacyTransactionIdSchema,
   LegacyClassificationResultIdSchema,
+  LegacyBalanceSnapshotIdSchema,
   LegacyMerchantIdSchema,
   LegacyClassificationRuleIdSchema,
   LegacyHistoricalProposalIdSchema,

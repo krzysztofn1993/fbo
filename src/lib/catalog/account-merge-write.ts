@@ -1,15 +1,19 @@
 // Merges one account into another of the same currency: every row that points
-// at the account that goes away (the source), its transactions and the old
-// accounts of the previous version it was made from, moves to the account that
-// stays (the target) by the rules of `ACCOUNT_REFERENCES`, and the source is
-// deleted. The type, scope and person of the two accounts may differ: a
+// at the account that goes away (the source), its transactions, the old
+// accounts of the previous version it was made from and the trace of its
+// migrated opening balances, moves to the account that stays (the target) by
+// the rules of `ACCOUNT_REFERENCES`, and the source is deleted. Its stored
+// opening balances are summed into those of the target in the months both
+// have one and deleted in the others (`mergeOpeningBalances` in
+// `src/lib/balances/account-merge-write.ts`). The type, scope and person of the two accounts may differ: a
 // transaction with a reporting scope or person set by hand keeps it, every
 // other one takes those of the target from then on, as in a move to another
 // account. The version of every transaction moved moves on.
 //
 // The merge is one decision about the accounts, not about each transaction:
 // it appends one history entry (`account_merged`) with the numbers of rows it
-// moved and a snapshot of the name of the source, which is gone, and no entry
+// moved, of opening balances it summed and deleted, and a snapshot of the
+// name of the source, which is gone, and no entry
 // for each transaction. The history shows the target in place of the source
 // from then on (`listMergeRedirects` in `src/lib/history/queries.ts`).
 //
@@ -19,8 +23,8 @@
 // ascending ID, so two merges of the same pair never wait for each other in
 // opposite order), and last the numbers of the preview are counted again
 // under the locks. The merge page sends the numbers it showed: a merge whose
-// numbers differ now (a transaction moved to the source or approved in
-// between) is refused with `count-changed`, as are a missing account and
+// numbers differ now (a transaction moved to the source or approved, or an
+// opening balance of either account stored or deleted, in between) is refused with `count-changed`, as are a missing account and
 // accounts of two currencies; a refusal writes nothing.
 //
 // Takes the database handle as a parameter and is loaded by the database
@@ -122,7 +126,14 @@ export async function mergeAccounts(
       kind: "account_merged",
       source: "manual",
       transactionId: null,
-      details: { sourceId, targetId, removedName: source.name, ...moved },
+      details: {
+        sourceId,
+        targetId,
+        removedName: source.name,
+        ...moved,
+        openingBalancesSummed: counts.openingBalancesSummed,
+        openingBalancesDropped: counts.openingBalancesDropped,
+      },
     });
     return { ok: true, ...moved };
   });

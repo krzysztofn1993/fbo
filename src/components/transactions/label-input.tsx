@@ -3,6 +3,7 @@
 import { type ComponentProps, type KeyboardEvent, useId, useRef, useState } from "react";
 
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { labelSuggestionsFor } from "@/lib/catalog/label-suggestions";
 import { cn } from "@/lib/utils";
 
@@ -18,6 +19,13 @@ type LabelInputProps = Omit<
   defaultValue?: string;
   /** Called on typing and on choosing a suggestion. */
   onValueChange: (text: string) => void;
+  /**
+   * Shows the suggestions open from the start, with the option `defaultActive`
+   * marked as by the arrow keys, until the field loses the focus: for the open
+   * states on the kitchen sink.
+   */
+  defaultOpen?: boolean;
+  defaultActive?: number;
 };
 
 /**
@@ -33,6 +41,8 @@ export function LabelInput({
   value,
   defaultValue,
   onValueChange,
+  defaultOpen = false,
+  defaultActive,
   onFocus,
   onBlur,
   onKeyDown,
@@ -42,8 +52,8 @@ export function LabelInput({
   const listId = useId();
   const field = useRef<HTMLInputElement>(null);
   const [ownText, setOwnText] = useState(defaultValue ?? "");
-  const [open, setOpen] = useState(false);
-  const [active, setActive] = useState<number | null>(null);
+  const [open, setOpen] = useState(defaultOpen);
+  const [active, setActive] = useState<number | null>(defaultActive ?? null);
   const text = value ?? ownText;
   const suggestions = open && labels !== undefined ? labelSuggestionsFor(labels, text) : [];
   const shown = suggestions.length > 0;
@@ -140,9 +150,11 @@ export function LabelInput({
               id={`${listId}-${index}`}
               role="option"
               aria-selected={index === active}
+              // The option of the arrow keys as in the lists of `SearchCombobox`,
+              // apart from the one under the pointer.
               className={cn(
-                "fbo-label flex min-h-11 cursor-pointer items-center rounded-md px-3 text-sm md:min-h-10 hover:bg-muted",
-                index === active && "bg-muted",
+                "fbo-label flex min-h-11 cursor-pointer items-center rounded-md px-3 text-sm md:min-h-10",
+                index === active ? "bg-accent text-accent-foreground" : "hover:bg-muted",
               )}
               // Keeps the focus in the field, so it does not close the list
               // before the choice lands.
@@ -155,6 +167,36 @@ export function LabelInput({
           ))}
         </ul>
       )}
+    </div>
+  );
+}
+
+/**
+ * The label field with its suggestions open and `text` typed, the option
+ * `active` marked as by the arrow keys, for the kitchen sink: a server page
+ * cannot hand the field its callback. It belongs to no form.
+ */
+export function LabelInputPreview({
+  labels,
+  text = "",
+  active,
+}: {
+  labels: readonly string[];
+  text?: string;
+  active?: number;
+}) {
+  const id = useId();
+  return (
+    <div className="flex w-72 flex-col gap-2">
+      <Label htmlFor={id}>Etykieta</Label>
+      <LabelInput
+        id={id}
+        labels={labels}
+        defaultValue={text}
+        onValueChange={() => undefined}
+        defaultOpen
+        defaultActive={active}
+      />
     </div>
   );
 }

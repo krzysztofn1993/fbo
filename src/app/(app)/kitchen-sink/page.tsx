@@ -77,6 +77,7 @@ import {
   TransactionDetailsSkeleton,
   TransactionDetailsView,
 } from "@/components/transactions/transaction-details";
+import { LabelInputPreview } from "@/components/transactions/label-input";
 import { TransactionFiltersView } from "@/components/transactions/transaction-filters";
 import {
   MixedCurrencies,
@@ -550,6 +551,9 @@ const sampleEmptyCategoryImpact: CategoryEditImpact = {
   references: 0,
 };
 const sampleLabelCategory = { id: categoryId(4), name: "Kategoria B" };
+/** The labels a labeled category uses, the most used first, as its label field suggests them. */
+const sampleLabelSuggestions = ["Etykieta 1", "Paliwo", "Etykieta 2", "Subskrypcja 1", "Etykieta 3"];
+
 const sampleLabelGroups: CategoryLabelGroup[] = [
   { key: "etykieta 1", label: "Etykieta 1", parts: 3 },
   { key: "etykieta 2", label: "Etykieta 2", parts: 1 },
@@ -1148,6 +1152,17 @@ export default function KitchenSinkPage() {
             label: "etykieta 1",
           }}
         />
+      </Section>
+
+      <Section title="Pole etykiety — podpowiedzi">
+        {/* The suggestions open in the page under the field: all of them, as
+            the field opens empty, narrowed by a fragment with the option of
+            the arrow keys marked, and none for a new label. */}
+        <div className="flex flex-wrap items-start gap-4">
+          <LabelInputPreview labels={sampleLabelSuggestions} />
+          <LabelInputPreview labels={sampleLabelSuggestions} text="ety" active={1} />
+          <LabelInputPreview labels={sampleLabelSuggestions} text="nowa etykieta" />
+        </div>
       </Section>
 
       <Section title="Nowa transakcja — bez kont">

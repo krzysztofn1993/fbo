@@ -18,6 +18,7 @@ import type {
 } from "@/lib/db/schema";
 import type { HistoryArea } from "@/lib/history/areas";
 import type { AccountUpdatedDetails, CommentChange } from "@/lib/history/entries";
+import type { AnnualAmounts } from "@/lib/reporting/annual";
 import type { MonthTotals, ReportingView } from "@/lib/reporting/month-totals";
 import type { ClassificationState } from "@/lib/transactions/classification-state";
 import type { AttentionFilter, Direction } from "@/lib/transactions/filters";
@@ -259,6 +260,18 @@ export const monthMetricNames: Record<MonthMetric, string> = {
   savingsInvestment: "Oszczędności i inwestycje",
   expenseWithoutBusinessTax: "Wydatki bez podatków firmowych",
   expenseWithoutBusinessTaxAndSavings: "Wydatki bez podatków firmowych i oszczędności",
+  net: "Wynik",
+};
+
+/** The columns of the annual report, in the order it shows them. */
+export const annualMetricNames: Record<keyof AnnualAmounts, string> = {
+  income: "Przychody",
+  expense: "Wydatki",
+  businessTax: "Podatki firmowe",
+  savingsInvestment: "Oszczędności i inwestycje",
+  expenseWithoutBusinessTax: "Wydatki bez podatków firmowych",
+  expenseWithoutBusinessTaxAndSavings: "Wydatki bez podatków firmowych i oszczędności",
+  incomeAfterBusinessTax: "Przychody po podatkach firmowych",
   net: "Wynik",
 };
 

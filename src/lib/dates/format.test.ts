@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { formatDate, formatDateTime } from "@/lib/dates/format";
+import { formatDate, formatDateTime, formatMonthName } from "@/lib/dates/format";
 
 describe("formatDate", () => {
   it("writes an ISO date in the Polish order with dots", () => {
@@ -58,4 +58,23 @@ describe("formatDateTime", () => {
   it("refuses an invalid date", () => {
     expect(() => formatDateTime(new Date("not a date"))).toThrow(/valid date/);
   });
+});
+
+describe("formatMonthName", () => {
+  it("names a month in Polish with its year", () => {
+    expect(formatMonthName("2026-03")).toBe("marzec 2026");
+    expect(formatMonthName("2026-04")).toBe("kwiecień 2026");
+  });
+
+  it("keeps the month at both ends of a year, whatever the time zone of the server", () => {
+    expect(formatMonthName("2026-01")).toBe("styczeń 2026");
+    expect(formatMonthName("2025-12")).toBe("grudzień 2025");
+  });
+
+  it.each(["", "2026-3", "2026-13", "2026-00", "2026-03-01", "03.2026", " 2026-03"])(
+    "refuses %j, which is not a YYYY-MM month",
+    (value) => {
+      expect(() => formatMonthName(value)).toThrow(/expected a month/);
+    },
+  );
 });

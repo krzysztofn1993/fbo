@@ -30,6 +30,7 @@ import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { Progress } from "@/components/ui/progress";
 import { Skeleton } from "@/components/ui/skeleton";
 import { monthMetricNames, reportingViewNames } from "@/i18n/pl";
+import { formatMonthName } from "@/lib/dates/format";
 import { addMonths, type Month, monthBounds, monthLastDay } from "@/lib/reporting/month";
 import {
   type MonthTotals,
@@ -51,25 +52,13 @@ const DETAIL_METRICS = (Object.keys(monthMetricNames) as Metric[]).filter(
   (metric) => !(LEAD_METRICS as readonly Metric[]).includes(metric),
 );
 
-// The day is fixed and the time zone is UTC, so the name is the one of `month`.
-const monthNameFormat = new Intl.DateTimeFormat("pl-PL", {
-  month: "long",
-  year: "numeric",
-  timeZone: "UTC",
-});
-
-/** "marzec 2026" for `2026-03`. */
-function monthName(month: Month): string {
-  return monthNameFormat.format(new Date(`${month}-01T00:00:00Z`));
-}
-
 /** The query of a selection, in the order of the form fields. */
 function selectionQuery(month: Month, currency: string, view: ReportingView): string {
   return new URLSearchParams({ month, currency, scope: view }).toString();
 }
 
 /** Basis points as a Polish percentage with two decimals, e.g. 8571 → "85,71%". */
-function formatBps(bps: number): string {
+export function formatBps(bps: number): string {
   return `${Math.floor(bps / 100)},${String(bps % 100).padStart(2, "0")}%`;
 }
 
@@ -332,7 +321,7 @@ export function MonthOverviewView(data: MonthOverviewData) {
 
       <div className="flex flex-col gap-4">
         <h2 className="font-heading text-lg font-medium first-letter:uppercase">
-          {monthName(month)}, {currency}, {reportingViewNames[view]}
+          {formatMonthName(month)}, {currency}, {reportingViewNames[view]}
         </h2>
 
         {totals.transactionCount === 0 && (

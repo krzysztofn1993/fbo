@@ -1,7 +1,8 @@
 // Month totals from approved transactions: income, expense and its subsets,
 // net, and how complete the classification is, per reporting view, month and
-// currency. The overview page asks for one selection, the CSV report for all
-// of them, so both count with this one query.
+// currency. The overview page asks for one selection, the annual report for
+// the months of a year, the CSV report for all of them, so all count with this
+// one query.
 //
 // The rules:
 // - A transaction belongs to the month of its booking date and to the
@@ -13,7 +14,10 @@
 //   (`classification-state-sql.ts`); only `approved` ones add to the amounts.
 // - A part adds by the kind of its own category, never by the kind of the
 //   root: `income` adds its amount to income, `expense` adds minus its amount
-//   to expense (so a refund lowers expense), `transfer` adds nothing.
+//   to expense, `transfer` adds nothing. So a positive part in an expense
+//   category lowers expense: that is how the old version recorded refunds,
+//   and its migrated refunds keep counting so. A new refund is income in the
+//   built-in refunds category.
 // - Business tax and savings/investment are the parts counted as expense with
 //   that reporting class; a class on any other part has no effect.
 //
@@ -69,7 +73,15 @@ export type MonthTotals = {
   approvedBps: number;
 };
 
-export type MonthTotalsFilter = { month?: Month; currency?: string; view?: ReportingView };
+/**
+ * Either one month, or a range from `fromMonth` to `toMonth`, both inclusive
+ * and each optional; never both.
+ */
+type MonthRange =
+  | { month?: Month; fromMonth?: never; toMonth?: never }
+  | { month?: never; fromMonth?: Month; toMonth?: Month };
+
+export type MonthTotalsFilter = MonthRange & { currency?: string; view?: ReportingView };
 
 export type Selection = { month: Month; currency: string; view: ReportingView };
 
@@ -125,11 +137,19 @@ const partTotals = new QueryBuilder()
   .as("part_totals");
 
 /** Conditions on the transaction month and the account currency, when given. */
-function monthAndCurrency(filter: { month?: Month; currency?: string }): SQL[] {
+function monthAndCurrency(filter: MonthRange & { currency?: string }): SQL[] {
+  const range = filter.fromMonth !== undefined || filter.toMonth !== undefined;
+  if (filter.month !== undefined && range) {
+    throw new RangeError("A month filter takes either a month or a range, not both.");
+  }
   const conditions: SQL[] = [];
-  if (filter.month !== undefined) {
-    const { from, to } = monthBounds(filter.month);
-    conditions.push(gte(transactions.bookingDate, from), lt(transactions.bookingDate, to));
+  const fromMonth = filter.month ?? filter.fromMonth;
+  const toMonth = filter.month ?? filter.toMonth;
+  if (fromMonth !== undefined) {
+    conditions.push(gte(transactions.bookingDate, monthBounds(fromMonth).from));
+  }
+  if (toMonth !== undefined) {
+    conditions.push(lt(transactions.bookingDate, monthBounds(toMonth).to));
   }
   if (filter.currency !== undefined) {
     conditions.push(eq(accounts.currency, filter.currency));

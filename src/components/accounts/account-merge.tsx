@@ -17,8 +17,9 @@
 import { CircleAlert, Eye, Loader2, Merge, TriangleAlert, WalletCards } from "lucide-react";
 import Form from "next/form";
 import Link from "next/link";
-import { type ChangeEvent, type FormEvent, useActionState, useId } from "react";
+import { type FormEvent, useActionState, useId } from "react";
 
+import { keepChoice } from "@/components/form-field";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -82,16 +83,6 @@ const refusalMessages: Record<AccountMergeRefusal, string> = {
   "currency-mismatch": MERGE_CURRENCY_MESSAGE,
   "not-found": "Nie ma takiego konta. Wybierz konto z listy.",
 };
-
-/**
- * React resets a form after it is sent to the defaults of its fields: the
- * default of the list follows the choice, so the account chosen stays shown.
- */
-function keepChoice(event: ChangeEvent<HTMLSelectElement>): void {
-  for (const option of event.currentTarget.options) {
-    option.defaultSelected = option.selected;
-  }
-}
 
 /** The choice of the account to merge into, sent in the address of the page. */
 function TargetForm({

@@ -9,10 +9,9 @@
 // its state as props, so the kitchen sink shows the states with made-up data
 // and a form that never submits.
 
-import { CircleAlert, Loader2, Plus, Save, Trash2 } from "lucide-react";
+import { CircleAlert, Plus, Save, Trash2 } from "lucide-react";
 import Link from "next/link";
 import {
-  type ChangeEvent,
   type FormEvent,
   type ReactNode,
   useActionState,
@@ -20,6 +19,7 @@ import {
   useState,
 } from "react";
 
+import { Field, keepChoice, Spinner, useFieldIds } from "@/components/form-field";
 import { FieldError } from "@/components/transactions/split-editor";
 import { Alert, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -75,27 +75,6 @@ const CATEGORY_KINDS = Object.keys(categoryKindNames) as CategoryKind[];
 /** The kind of a new root until another one is chosen. */
 const DEFAULT_KIND: CategoryKind = "expense";
 
-function Spinner() {
-  return (
-    <Loader2
-      aria-hidden="true"
-      data-icon="inline-start"
-      className="animate-spin motion-reduce:animate-none"
-    />
-  );
-}
-
-/**
- * React resets a form after its action to the defaults of its fields, and a
- * list keeps the option it was first shown with as its default: the default
- * follows the choice, so a refused save keeps what was chosen.
- */
-function keepChoice(event: ChangeEvent<HTMLSelectElement>): void {
-  for (const option of event.currentTarget.options) {
-    option.defaultSelected = option.selected;
-  }
-}
-
 /** The refusal of `field`, when the state names it. */
 function fieldError(state: CategoryActionState, field: CategoryFormField): string | null {
   return state.status === "error" && state.field === field ? state.message : null;
@@ -111,44 +90,6 @@ function GeneralError({ state }: { state: CategoryActionState }) {
       <CircleAlert aria-hidden="true" />
       <AlertTitle>{state.message}</AlertTitle>
     </Alert>
-  );
-}
-
-/** The IDs of a field: its control, its refusal and its note. */
-function useFieldIds(error: string | null, note: boolean) {
-  const id = useId();
-  const errorId = `${id}-error`;
-  const noteId = `${id}-note`;
-  const describedBy =
-    [error !== null ? errorId : null, note ? noteId : null].filter((part) => part !== null).join(" ") ||
-    undefined;
-  return { id, errorId, noteId, describedBy };
-}
-
-/** A field with its label, its refusal and a note under it. */
-function Field({
-  label,
-  error,
-  note,
-  children,
-}: {
-  label: string;
-  error: string | null;
-  note?: ReactNode;
-  children: (control: { id: string; describedBy: string | undefined; invalid: boolean }) => ReactNode;
-}) {
-  const { id, errorId, noteId, describedBy } = useFieldIds(error, note !== undefined);
-  return (
-    <div className="flex min-w-0 flex-col gap-2">
-      <Label htmlFor={id}>{label}</Label>
-      {children({ id, describedBy, invalid: error !== null })}
-      {error !== null && <FieldError id={errorId}>{error}</FieldError>}
-      {note !== undefined && (
-        <p id={noteId} className="text-sm text-muted-foreground">
-          {note}
-        </p>
-      )}
-    </div>
   );
 }
 

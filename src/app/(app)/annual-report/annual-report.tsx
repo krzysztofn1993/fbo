@@ -1,6 +1,7 @@
 // The annual report: the month totals of one year, currency and reporting
-// view, month by month, with the sums and averages of the year. This part
-// reads the data; the view itself is in src/components/annual-report/.
+// view, month by month, with the sums and averages of the year, and the
+// category matrices of its expense and income. This part reads the data; the
+// view itself is in src/components/annual-report/.
 //
 // Render it inside a <Suspense> boundary: it reads the session, the query
 // string, the clock and the database at request time.
@@ -12,8 +13,11 @@ import { AnnualReportView } from "@/components/annual-report/annual-report";
 import { DatabaseNotConfigured } from "@/components/database-not-configured";
 import { NoAccounts } from "@/components/no-accounts";
 import { verifySession } from "@/lib/auth/dal";
+import { listCategoryTree } from "@/lib/catalog/queries";
 import { getDb } from "@/lib/db/client";
 import { buildAnnualReport } from "@/lib/reporting/annual";
+import { buildCategoryMatrix } from "@/lib/reporting/category-matrix";
+import { categoryMonthTotals } from "@/lib/reporting/category-totals";
 import { currentMonth, currentYear, monthsOfYear, YearSchema } from "@/lib/reporting/month";
 import {
   listReportingCurrencies,
@@ -73,13 +77,22 @@ async function AnnualReportContent({ searchParams }: { searchParams: SearchParam
         : currencies[0];
 
   const months = monthsOfYear(year);
-  const rows = await monthTotals(db, {
-    fromMonth: months[0],
-    toMonth: months[11],
-    currency,
-    view,
-  });
+  // The matrices count the months the sums of the table count: none in a
+  // future year, up to the current month in the current one.
+  const countedTo = months[11] < now ? months[11] : now;
+  const futureYear = months[0] > now;
+  const [rows, categoryTotals, tree] = await Promise.all([
+    monthTotals(db, { fromMonth: months[0], toMonth: months[11], currency, view }),
+    futureYear
+      ? []
+      : categoryMonthTotals(db, { fromMonth: months[0], toMonth: countedTo, currency, view }),
+    futureYear ? [] : listCategoryTree(db),
+  ]);
   const report = buildAnnualReport({ year, currency, view, rows, now });
+  const matrices = {
+    expense: buildCategoryMatrix({ side: "expense", months, totals: categoryTotals, tree }),
+    income: buildCategoryMatrix({ side: "income", months, totals: categoryTotals, tree }),
+  };
 
-  return <AnnualReportView report={report} currencies={currencies} />;
+  return <AnnualReportView report={report} currencies={currencies} matrices={matrices} />;
 }

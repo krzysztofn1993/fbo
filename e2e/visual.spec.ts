@@ -12,7 +12,7 @@ import { e2eDatabaseUrl } from "./global-setup";
 // The visual gate of the UI contract: the kitchen sink (every component and
 // state of the views on the theme, made-up data), the transaction list (also
 // filtered), the history (also of one transaction and of one batch), the month overview, the
-// annual report, the accounts (also the forms of a new and of an edited account, and the preview of a merge), the 404 of a transaction, an account, a category and a person, the people and the category tree (also the forms of a new and of an edited category, the labels of one with the preview of a rename, and the previews of a move and of a merge of a category) with the E2E data, on a desktop and on a phone, plus hover and keyboard focus (on the
+// annual report (with its category matrices unfolded), the accounts (also the forms of a new and of an edited account, and the preview of a merge), the 404 of a transaction, an account, a category and a person, the people and the category tree (also the forms of a new and of an edited category, the labels of one with the preview of a rename, and the previews of a move and of a merge of a category) with the E2E data, on a desktop and on a phone, plus hover and keyboard focus (on the
 // category tree with a folded group), and at the narrowest tablet width (next
 // to the sidebar) the month overview and the parts table of the details; also
 // the form of a new transaction and the details of one added by hand, which
@@ -328,6 +328,15 @@ for (const [name, viewport] of [
       await page.goto("/annual-report?year=2026&currency=PLN&scope=all");
       await settled(page, "Raport roczny", "Raport roczny");
       await expect(page.getByText("Nie wszystkie transakcje roku są zatwierdzone.")).toBeVisible();
+      // Both category matrices unfolded, with their subcategories and labels.
+      const unfold = page.getByRole("button", { name: "Rozwiń wszystkie" });
+      await expect(unfold).toHaveCount(2);
+      await unfold.first().click();
+      await expect(unfold).toHaveCount(1);
+      await unfold.click();
+      await expect(page.getByRole("button", { name: "Zwiń wszystkie" })).toHaveCount(2);
+      // Away from the buttons just clicked, so nothing under the pointer shows a hover state.
+      await page.mouse.move(0, 0);
       await expect(page).toHaveScreenshot(`annual-report-${name}.png`, { fullPage: true });
     });
 

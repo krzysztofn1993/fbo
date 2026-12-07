@@ -109,6 +109,20 @@ export async function mergeCategories(
     if (placed === undefined) {
       return { ok: false, reason: "not-found" };
     }
+    const group = or(
+      eq(categories.id, targetId),
+      placed.parentId === null
+        ? isNull(categories.parentId)
+        : eq(categories.parentId, placed.parentId),
+    );
+    await tx
+      .select({ id: categories.id })
+      .from(categories)
+      .where(group)
+      .orderBy(asc(categories.id))
+      .for("update");
+    // Read again after the lock, which does not see a sibling another write
+    // added while this one waited.
     const rows = await tx
       .select({
         id: categories.id,
@@ -120,16 +134,7 @@ export async function mergeCategories(
         position: categories.position,
       })
       .from(categories)
-      .where(
-        or(
-          eq(categories.id, targetId),
-          placed.parentId === null
-            ? isNull(categories.parentId)
-            : eq(categories.parentId, placed.parentId),
-        ),
-      )
-      .orderBy(asc(categories.id))
-      .for("update");
+      .where(group);
     const source = rows.find((row) => row.id === sourceId);
     const target = rows.find((row) => row.id === targetId);
     // The source is not among its siblings when it was moved before the lock.

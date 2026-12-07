@@ -26,19 +26,28 @@
 // moved under another root or to the level of the roots, goes at the end, and
 // a change of the order, a move away or a delete renumbers the siblings
 // (`renumberSiblings`) through temporary positions, since the unique
-// `(parent_id, position)` is not deferred. The rows of the siblings are
-// locked first, by ascending ID, so two writes to one group of siblings wait
-// for each other. A move to another place checks the rules of the tree with
+// `(parent_id, position)` is not deferred. The rows of the siblings, with the
+// root they are under when the write checks it, are locked first, in one
+// statement by ascending ID, so two writes to one group of siblings wait for
+// each other and always lock in the same order; the siblings are read again
+// after the lock (`lockSiblings`), since a lock that waited does not see a
+// sibling the other write added. A move to another place checks the rules of the tree with
 // `categoryMoveProblem` (`category-move-queries.ts`), the same check the move
 // page previews.
 //
 // Locks follow the order of every write that touches transactions and a
 // catalog record: an edit that turns labels on or off locks the transactions
 // with parts in the category first (`FOR UPDATE`, by ascending ID), then the
-// category (`FOR UPDATE`, which also keeps new parts out of it until the
-// commit), and refuses with `stale` when a transaction outside the locked set
-// got a part in the category in between. Every other write locks catalog rows
-// only and never waits for a transaction.
+// category (`FOR UPDATE`), and refuses with `stale` when a transaction outside
+// the locked set got a part in the category in between. Every other write
+// locks catalog rows only and never waits for a transaction. A write of parts
+// locks the category it checks too (`FOR KEY SHARE`, `lockPartCategories` in
+// `src/lib/transactions/part-category.ts`), which conflicts with `FOR UPDATE`:
+// a part checked before an edit of the category commits waits for it and is
+// checked again, and an edit waits for a part write and then counts its part.
+// So no part goes into a root that gets its first subcategory, a labeled
+// category without a label, or a category whose kind would mix the kinds of an
+// approved split.
 //
 // Takes the database handle as a parameter and is loaded by the database
 // tests, so it imports only packages and relative `.ts` paths.
@@ -141,20 +150,32 @@ function siblingsOf(parentId: CategoryId | null): SQL {
 }
 
 /**
- * Locks the siblings under `parentId` (the roots for null) by ascending ID and
- * gives them in the order of their positions.
+ * Locks the siblings under `parentId` (the roots for null), together with the
+ * categories `also` (such as the root they are under), in one statement by
+ * ascending ID, and gives the siblings in the order of their positions, read
+ * again after the lock: a lock that waited for another write sees only the
+ * rows that were there when it started, not a sibling that write added.
  */
 async function lockSiblings(
   tx: DbTransaction,
   parentId: CategoryId | null,
+  also: readonly CategoryId[] = [],
 ): Promise<{ id: CategoryId; position: number }[]> {
-  const rows = await tx
+  await tx
+    .select({ id: categories.id })
+    .from(categories)
+    .where(
+      also.length === 0
+        ? siblingsOf(parentId)
+        : or(siblingsOf(parentId), inArray(categories.id, [...also])),
+    )
+    .orderBy(asc(categories.id))
+    .for("update");
+  return tx
     .select({ id: categories.id, position: categories.position })
     .from(categories)
     .where(siblingsOf(parentId))
-    .orderBy(asc(categories.id))
-    .for("update");
-  return rows.sort((a, b) => a.position - b.position);
+    .orderBy(asc(categories.position));
 }
 
 /**
@@ -240,13 +261,16 @@ export async function createCategory(
   }
   const { parentId } = input;
   return db.transaction(async (tx): Promise<CreateCategoryResult> => {
+    // The root a subcategory goes under is locked with its children: a part
+    // write locks it too (`FOR KEY SHARE`), so a part checked against it
+    // before this write commits waits and is refused then, and a part already
+    // in it is counted below.
+    const siblings = await lockSiblings(tx, parentId, parentId === null ? [] : [parentId]);
     if (parentId !== null) {
-      // Locked, so no part goes into the root before its first subcategory does.
       const [parent] = await tx
         .select({ parentId: categories.parentId, type: categories.type })
         .from(categories)
-        .where(eq(categories.id, parentId))
-        .for("update");
+        .where(eq(categories.id, parentId));
       if (parent === undefined) {
         return { ok: false, reason: "parent-not-found" };
       }
@@ -260,7 +284,6 @@ export async function createCategory(
         return { ok: false, reason: "parent-has-parts" };
       }
     }
-    const siblings = await lockSiblings(tx, parentId);
     if (await nameTaken(tx, parentId, name.name)) {
       return { ok: false, reason: "name-taken" };
     }
@@ -542,6 +565,23 @@ export async function moveCategory(
     if (placed === undefined) {
       return { ok: false, reason: "not-found" };
     }
+    // The new root is locked with both groups of siblings: a part write locks
+    // it too (`FOR KEY SHARE`), so no part goes into it before the move
+    // commits, and a part already in it is counted by the check below.
+    const group = or(
+      eq(categories.id, id),
+      newParentId === null ? undefined : eq(categories.id, newParentId),
+      siblingsOf(placed.parentId),
+      siblingsOf(newParentId),
+    );
+    await tx
+      .select({ id: categories.id })
+      .from(categories)
+      .where(group)
+      .orderBy(asc(categories.id))
+      .for("update");
+    // Read again after the lock, which does not see a sibling another write
+    // added while this one waited.
     const locked = await tx
       .select({
         id: categories.id,
@@ -549,16 +589,7 @@ export async function moveCategory(
         position: categories.position,
       })
       .from(categories)
-      .where(
-        or(
-          eq(categories.id, id),
-          newParentId === null ? undefined : eq(categories.id, newParentId),
-          siblingsOf(placed.parentId),
-          siblingsOf(newParentId),
-        ),
-      )
-      .orderBy(asc(categories.id))
-      .for("update");
+      .where(group);
     const oldSiblings = locked
       .filter((row) => row.parentId === placed.parentId)
       .sort((a, b) => a.position - b.position);

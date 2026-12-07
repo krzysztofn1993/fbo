@@ -43,7 +43,7 @@ import type { CategoryOption } from "@/lib/catalog/category-options";
 import type {
   CategoryMergeCounts,
   CategoryMergePreview,
-  CategoryMergeRefusal,
+  CategoryMergeRefused,
   CategoryMergeRelabel,
 } from "@/lib/catalog/merge-queries";
 import type { CategoryDetails } from "@/lib/catalog/queries";
@@ -78,7 +78,7 @@ function TargetForm({
   source: CategoryMergeSource;
   targets: readonly CategoryOption[];
   chosenId: string | null;
-  refusal: CategoryMergeRefusal | null;
+  refusal: CategoryMergeRefused | null;
 }) {
   const id = useId();
   const noteId = `${id}-note`;
@@ -130,7 +130,10 @@ function TargetForm({
         {refusal !== null && (
           <Alert variant="destructive" className="mt-4">
             <CircleAlert aria-hidden="true" />
-            <AlertTitle id={errorId}>{categoryMergeMessage(refusal)}</AlertTitle>
+            <AlertTitle id={errorId}>{categoryMergeMessage(
+                refusal.reason,
+                refusal.reason === "kind-mixes-splits" ? refusal.transactions : 0,
+              )}</AlertTitle>
           </Alert>
         )}
       </CardContent>
@@ -322,7 +325,7 @@ function CategoryMergeView({
         source={source}
         targets={targets}
         chosenId={chosenId}
-        refusal={preview !== null && !preview.ok ? preview.reason : null}
+        refusal={preview !== null && !preview.ok ? preview : null}
       />
       {preview !== null && preview.ok && (
         <PreviewCard preview={preview} state={state} pending={pending} submit={submit} />

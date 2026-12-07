@@ -218,6 +218,8 @@ describe("mergeCategories", () => {
         labelsAssigned: 0,
         labelsUnified: 0,
         legacyResults: 1,
+        sourceKind: "expense",
+        targetKind: "expense",
       },
       kindChange: null,
       labels: [],
@@ -309,6 +311,8 @@ describe("mergeCategories", () => {
       labelsAssigned: 2,
       labelsUnified: 0,
       legacyResults: 1,
+      sourceKind: "expense",
+      targetKind: "expense",
     });
     // A label new to the target, with a capital first letter.
     expect(preview.labels).toEqual([{ from: null, to: "Subskrypcja 1", parts: 2 }]);
@@ -374,6 +378,8 @@ describe("mergeCategories", () => {
       labelsAssigned: 0,
       labelsUnified: 2,
       legacyResults: 2,
+      sourceKind: "expense",
+      targetKind: "expense",
     });
     expect(preview.labels).toEqual([{ from: "PALIWO", to: "Paliwo", parts: 2 }]);
 
@@ -550,6 +556,8 @@ describe("mergeCategories", () => {
       labelsAssigned: 0,
       labelsUnified: 0,
       legacyResults: 0,
+      sourceKind: "expense",
+      targetKind: "expense",
     };
 
     const refusals: [CategoryId, CategoryId, string][] = [

@@ -26,7 +26,10 @@
 // sends the numbers it showed: a merge whose numbers differ now (a part added
 // to the source in between, a label of the target spelled anew) is refused
 // with `count-changed`, as are the refusals of `categoryMergeRefusal` and a
-// missing category; a refusal writes nothing.
+// missing category; the numbers include the kinds of both categories, so an
+// edit of a kind in between is refused the same way. A merge whose new kind
+// would leave an approved split mixing kinds is refused with the number of
+// those transactions (`kind-mixes-splits`); a refusal writes nothing.
 //
 // Takes the database handle as a parameter and is loaded by the database
 // tests, so it imports only packages and relative `.ts` paths.
@@ -48,9 +51,11 @@ import { renumberSiblings } from "./category-write.ts";
 import {
   type CategoryMergeCounts,
   type CategoryMergeRefusal,
+  type CategoryMergeRefused,
   categoryMergePlan,
   categoryMergeRefusal,
   countChildren,
+  mergeKindProblem,
   sameCategoryMergeCounts,
 } from "./merge-queries.ts";
 import { withoutItem } from "./positions.ts";
@@ -66,7 +71,8 @@ export type MergeCategoriesInput = {
 
 export type MergeCategoriesResult =
   | ({ ok: true } & CategoryMergeCounts)
-  | { ok: false; reason: CategoryMergeRefusal | "count-changed" };
+  | Extract<CategoryMergeRefused, { reason: "kind-mixes-splits" }>
+  | { ok: false; reason: Exclude<CategoryMergeRefusal, "kind-mixes-splits"> | "count-changed" };
 
 /** The rows with the label `label` (none for null). */
 function withLabel(column: AnyPgColumn, label: string | null): SQL {
@@ -147,6 +153,12 @@ export async function mergeCategories(
     );
     if (refusal !== null) {
       return { ok: false, reason: refusal };
+    }
+    // The transactions of the source are locked, and the other categories of
+    // their parts are locked by any write that changes those parts.
+    const kindProblem = await mergeKindProblem(tx, source, target);
+    if (kindProblem !== null) {
+      return kindProblem;
     }
 
     // A part put in the source before its lock, on a transaction not locked,

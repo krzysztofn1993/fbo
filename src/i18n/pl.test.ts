@@ -5,6 +5,7 @@ import {
   accountInUseText,
   accountPersonImpactText,
   accountScopeImpactText,
+  categoryKindMixedSplitsText,
   historyEntryCountName,
   personInUseText,
   personOverrideCountName,
@@ -115,5 +116,15 @@ describe("the texts of the account form", () => {
     expect(accountInUseText(1)).toBe("Konto ma 1 transakcję, więc nie można go usunąć.");
     expect(accountInUseText(3)).toMatch(/^Konto ma 3 transakcje,/);
     expect(accountInUseText(0)).toMatch(/^Konto pochodzi ze starej wersji,/);
+  });
+});
+
+describe("categoryKindMixedSplitsText", () => {
+  it("names each kind a category cannot take, with the splits it would mix", () => {
+    expect(categoryKindMixedSplitsText({})).toBeNull();
+    expect(categoryKindMixedSplitsText({ income: 0, transfer: 0 })).toBeNull();
+    expect(categoryKindMixedSplitsText({ income: 1, transfer: 4 })).toBe(
+      "Na rodzaj „Przychód” nie można jej zmienić: podział 1 zatwierdzonej transakcji mieszałby wtedy rodzaje. Na rodzaj „Transfer” nie można jej zmienić: podział 4 zatwierdzonych transakcji mieszałby wtedy rodzaje.",
+    );
   });
 });

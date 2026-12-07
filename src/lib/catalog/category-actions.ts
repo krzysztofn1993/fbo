@@ -175,6 +175,9 @@ export async function updateCategoryAction(
       // The page counts again, so the texts of the effects show the new numbers.
       refreshPages();
     }
+    if (result.reason === "kind-mixes-splits") {
+      return categoryErrorState(result.reason, form.typed, result.transactions);
+    }
     return categoryErrorState(result.reason, form.typed);
   }
   if (result.changed) {
@@ -394,6 +397,8 @@ function categoryLabelsHref(id: string): string {
 // null, and the action answers with its message.
 const MergeFormSchema = z.object({
   targetId: CategoryIdSchema.nullable().catch(null),
+  sourceKind: CategoryKindSchema.nullable().catch(null),
+  targetKind: CategoryKindSchema.nullable().catch(null),
   parts: CountSchema,
   approvedTransactions: CountSchema,
   labelsAssigned: CountSchema,
@@ -405,8 +410,8 @@ const MergeFormSchema = z.object({
  * Merges the category `categoryId` into the category the form names and goes
  * to the tree, where it is gone. Fields: `targetId` and the numbers of the
  * preview the page showed (`parts`, `approvedTransactions`, `labelsAssigned`,
- * `labelsUnified`, `legacyResults`); the write refuses when they no longer
- * hold.
+ * `labelsUnified`, `legacyResults`) with the kinds it showed (`sourceKind`,
+ * `targetKind`); the write refuses when they no longer hold.
  */
 export async function mergeCategoriesAction(
   categoryId: string,
@@ -417,6 +422,8 @@ export async function mergeCategoriesAction(
 
   const form = MergeFormSchema.parse({
     targetId: formData.get("targetId"),
+    sourceKind: formData.get("sourceKind"),
+    targetKind: formData.get("targetKind"),
     parts: formData.get("parts"),
     approvedTransactions: formData.get("approvedTransactions"),
     labelsAssigned: formData.get("labelsAssigned"),
@@ -427,8 +434,16 @@ export async function mergeCategoriesAction(
   if (!sourceId.success) {
     return categoryMergeErrorState("not-found");
   }
-  const { targetId, parts, approvedTransactions, labelsAssigned, labelsUnified, legacyResults } =
-    form;
+  const {
+    targetId,
+    sourceKind,
+    targetKind,
+    parts,
+    approvedTransactions,
+    labelsAssigned,
+    labelsUnified,
+    legacyResults,
+  } = form;
   if (targetId === null) {
     return categoryMergeErrorState("target-missing");
   }
@@ -437,7 +452,9 @@ export async function mergeCategoriesAction(
     approvedTransactions === null ||
     labelsAssigned === null ||
     labelsUnified === null ||
-    legacyResults === null
+    legacyResults === null ||
+    sourceKind === null ||
+    targetKind === null
   ) {
     return categoryMergeErrorState("count-changed");
   }
@@ -451,6 +468,8 @@ export async function mergeCategoriesAction(
     labelsAssigned,
     labelsUnified,
     legacyResults,
+    sourceKind,
+    targetKind,
   };
   const result = await tryWrite(
     () => mergeCategories(db.db, { sourceId: sourceId.data, targetId, expected }),
@@ -463,6 +482,9 @@ export async function mergeCategoriesAction(
     if (result.reason === "count-changed") {
       // The page counts again, so the preview shows the new numbers.
       refreshPages();
+    }
+    if (result.reason === "kind-mixes-splits") {
+      return categoryMergeErrorState(result.reason, result.transactions);
     }
     return categoryMergeErrorState(result.reason);
   }

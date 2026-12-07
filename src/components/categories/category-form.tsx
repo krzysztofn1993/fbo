@@ -31,6 +31,7 @@ import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   categoryKindImpactText,
+  categoryKindMixedSplitsText,
   categoryKindNames,
   categoryUndeletableText,
   labelsOffImpactText,
@@ -274,7 +275,12 @@ function CategoryFieldsForm({
             builtin
               ? "To kategoria wbudowana: jej rodzaju nie można zmienić."
               : edit !== undefined
-                ? categoryKindImpactText(edit.impact.approvedTransactions)
+                ? [
+                    categoryKindImpactText(edit.impact.approvedTransactions),
+                    categoryKindMixedSplitsText(edit.impact.mixedSplits),
+                  ]
+                    .filter((text) => text !== null)
+                    .join(" ")
                 : "Rodzaj decyduje, czy transakcje kategorii liczą się jako przychody, wydatki czy przelewy."
           }
         >

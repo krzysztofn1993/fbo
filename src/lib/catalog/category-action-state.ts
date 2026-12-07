@@ -84,6 +84,26 @@ export const CATEGORY_HAS_CHILDREN_MESSAGE =
 export const CATEGORY_IN_USE_MESSAGE =
   "Kategoria ma transakcje albo pochodzi ze starej wersji, więc nie można jej usunąć.";
 
+/** "1 zatwierdzonej transakcji", "N zatwierdzonych transakcji": the genitive. */
+function approvedTransactionsGenitive(transactions: number): string {
+  return transactions === 1
+    ? "1 zatwierdzonej transakcji"
+    : `${transactions} zatwierdzonych transakcji`;
+}
+
+/**
+ * A new kind refused because `transactions` approved transactions would then
+ * have a split that mixes kinds, which the split rule never lets through.
+ */
+export function categoryKindMixesSplitsMessage(transactions: number): string {
+  return `Rodzaju nie można zmienić: podział ${approvedTransactionsGenitive(transactions)} mieszałby wtedy przychody z wydatkami albo z przelewami. Najpierw popraw ${transactions === 1 ? "jej" : "ich"} podział.`;
+}
+
+/** A merge refused for the same reason: the parts of the source take the kind of the target. */
+export function categoryMergeKindMixesSplitsMessage(transactions: number): string {
+  return `Tych kategorii nie można scalić: części przyjęłyby rodzaj kategorii docelowej, a podział ${approvedTransactionsGenitive(transactions)} mieszałby wtedy przychody z wydatkami albo z przelewami. Najpierw popraw ${transactions === 1 ? "jej" : "ich"} podział.`;
+}
+
 /**
  * The longest text sent back: one character past the limit is enough to show
  * a name that is too long, and a request with a far longer one does not get it
@@ -91,7 +111,10 @@ export const CATEGORY_IN_USE_MESSAGE =
  */
 const ECHOED_TEXT_MAX_LENGTH = CATEGORY_NAME_MAX_LENGTH + 1;
 
-function describeProblem(problem: CategoryActionProblem): {
+function describeProblem(
+  problem: CategoryActionProblem,
+  transactions: number,
+): {
   message: string;
   field?: CategoryFormField;
 } {
@@ -124,6 +147,8 @@ function describeProblem(problem: CategoryActionProblem): {
       return { message: CATEGORY_BUILTIN_LOCKED_MESSAGE };
     case "stale":
       return { message: CATEGORY_STALE_MESSAGE };
+    case "kind-mixes-splits":
+      return { message: categoryKindMixesSplitsMessage(transactions), field: "kind" };
     case "builtin":
       return { message: CATEGORY_BUILTIN_MESSAGE };
     case "has-children":
@@ -139,13 +164,15 @@ function describeProblem(problem: CategoryActionProblem): {
 
 /**
  * The error state of an action for this problem. `values` are the fields of
- * the form as they were sent (the name cut after `ECHOED_TEXT_MAX_LENGTH`).
+ * the form as they were sent (the name cut after `ECHOED_TEXT_MAX_LENGTH`);
+ * `transactions` is the number a `kind-mixes-splits` refusal gives.
  */
 export function categoryErrorState(
   problem: CategoryActionProblem,
   values?: CategoryTypedValues,
+  transactions = 0,
 ): CategoryActionState {
-  const { message, field } = describeProblem(problem);
+  const { message, field } = describeProblem(problem, transactions);
   return {
     status: "error",
     message,
@@ -181,7 +208,7 @@ export function moveErrorState(
   const message =
     problem === "direction-invalid"
       ? CATEGORY_DIRECTION_INVALID_MESSAGE
-      : describeProblem(problem).message;
+      : describeProblem(problem, 0).message;
   return { status: "error", message };
 }
 
@@ -328,9 +355,14 @@ export const CATEGORY_MERGE_COUNT_CHANGED_MESSAGE =
   "Transakcje kategorii zmieniły się od otwarcia tej strony. Sprawdź nowy podgląd i potwierdź jeszcze raz.";
 export const CATEGORY_MERGE_TARGET_MISSING_MESSAGE = "Wybierz kategorię docelową z listy.";
 
-/** The message of a merge for this problem; also the refusal its preview shows. */
-export function categoryMergeMessage(problem: CategoryMergeActionProblem): string {
+/**
+ * The message of a merge for this problem; also the refusal its preview shows.
+ * `transactions` is the number a `kind-mixes-splits` refusal gives.
+ */
+export function categoryMergeMessage(problem: CategoryMergeActionProblem, transactions = 0): string {
   switch (problem) {
+    case "kind-mixes-splits":
+      return categoryMergeKindMixesSplitsMessage(transactions);
     case "same-category":
       return CATEGORY_MERGE_SAME_MESSAGE;
     case "not-found":
@@ -355,6 +387,7 @@ export function categoryMergeMessage(problem: CategoryMergeActionProblem): strin
 /** The error state of a merge for this problem. */
 export function categoryMergeErrorState(
   problem: CategoryMergeActionProblem,
+  transactions = 0,
 ): CategoryPlaceActionState {
-  return { status: "error", message: categoryMergeMessage(problem) };
+  return { status: "error", message: categoryMergeMessage(problem, transactions) };
 }

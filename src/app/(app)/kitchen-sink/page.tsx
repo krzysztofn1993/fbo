@@ -532,6 +532,7 @@ const sampleCategoryParent = { id: categoryId(1), name: "Kategoria A", kind: "ex
 const sampleCategoryImpact: CategoryEditImpact = {
   parts: 14,
   approvedTransactions: 9,
+  mixedSplits: { income: 2, transfer: 2 },
   unlabeledParts: 14,
   unlabeledLabelParts: 0,
   otherLabelParts: 0,
@@ -541,6 +542,7 @@ const sampleCategoryImpact: CategoryEditImpact = {
 const sampleEmptyCategoryImpact: CategoryEditImpact = {
   parts: 0,
   approvedTransactions: 0,
+  mixedSplits: {},
   unlabeledParts: 0,
   unlabeledLabelParts: 0,
   otherLabelParts: 0,
@@ -612,6 +614,8 @@ const sampleCategoryMergeIntoLabeled: CategoryMergePreview = {
     labelsAssigned: 12,
     labelsUnified: 0,
     legacyResults: 3,
+    sourceKind: "expense",
+    targetKind: "expense",
   },
   kindChange: null,
   labels: [{ from: null, to: "Podkategoria 1", parts: 12 }],
@@ -632,6 +636,8 @@ const sampleCategoryMergeKindChange: CategoryMergePreview = {
     labelsAssigned: 0,
     labelsUnified: 0,
     legacyResults: 0,
+    sourceKind: "expense",
+    targetKind: "income",
   },
   kindChange: { before: "expense", after: "income" },
   labels: [],

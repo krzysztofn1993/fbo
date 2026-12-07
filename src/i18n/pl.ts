@@ -17,7 +17,7 @@ import type {
   transactionOrigin,
 } from "@/lib/db/schema";
 import type { HistoryArea } from "@/lib/history/areas";
-import type { CommentChange } from "@/lib/history/entries";
+import type { AccountUpdatedDetails, CommentChange } from "@/lib/history/entries";
 import type { MonthTotals, ReportingView } from "@/lib/reporting/month-totals";
 import type { ClassificationState } from "@/lib/transactions/classification-state";
 import type { AttentionFilter, Direction } from "@/lib/transactions/filters";
@@ -110,6 +110,17 @@ export const legacySourceKindNames: Record<EnumValue<typeof legacySourceKind>, s
   bank_file: "Plik z banku",
   bank_api: "Połączenie z bankiem",
   manual: "Ręcznie",
+};
+
+/**
+ * The fields of an account that an edit records in the history besides the
+ * name (`account_updated`), in the order the history shows them.
+ */
+export const accountFieldNames: Record<keyof AccountUpdatedDetails["before"], string> = {
+  type: "Typ",
+  currency: "Waluta",
+  reportingScope: "Zakres",
+  personId: "Osoba",
 };
 
 /**

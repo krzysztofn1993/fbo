@@ -19,6 +19,7 @@ import { createContext, type ReactNode, useContext, useId, useState } from "reac
 
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import { Label } from "@/components/ui/label";
 import type { TransactionId } from "@/lib/ids";
 import type { TransactionFilters } from "@/lib/transactions/filters";
 import { transactionMoveHref } from "@/lib/transactions/move-selection";
@@ -153,19 +154,17 @@ export function BulkMoveBar() {
       className="flex flex-col gap-3 border-b px-4 py-3 sm:flex-row sm:items-center sm:justify-between"
     >
       <div className="flex items-center gap-1">
-        <label
-          htmlFor={pageCheckbox}
-          className="-ml-3 flex size-11 shrink-0 items-center justify-center md:size-10"
-        >
-          <Checkbox
-            id={pageCheckbox}
-            checked={pageState}
-            onCheckedChange={(checked) => selection.togglePage(checked === true)}
-          />
-        </label>
-        <label htmlFor={pageCheckbox} className="text-sm font-medium">
+        {/* One label: the box in a touch-target square, then its text. */}
+        <Label htmlFor={pageCheckbox} className="-ml-3 gap-1">
+          <span className="flex size-11 shrink-0 items-center justify-center md:size-10">
+            <Checkbox
+              id={pageCheckbox}
+              checked={pageState}
+              onCheckedChange={(checked) => selection.togglePage(checked === true)}
+            />
+          </span>
           Zaznacz stronę
-        </label>
+        </Label>
         <p aria-live="polite" className="ml-3 text-sm text-muted-foreground tabular-nums">
           {selection.all
             ? `Zaznaczono wszystkie z filtra: ${selection.total}`

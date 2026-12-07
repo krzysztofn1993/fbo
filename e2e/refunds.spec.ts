@@ -105,6 +105,16 @@ function partsCard(page: Page): Locator {
   return page.getByRole("region", { name: "Części" });
 }
 
+/**
+ * Waits until the category list has closed and given the focus back to its
+ * field, which it does a moment after the choice; a label field focused
+ * before that would lose the focus again, and with it its suggestions.
+ */
+async function categoryChosen(page: Page): Promise<void> {
+  await expect(page.getByRole("listbox", { name: "Kategorie" })).toBeHidden();
+  await expect(partsCard(page).getByRole("combobox", { name: "Kategoria" })).toBeFocused();
+}
+
 function overview(page: Page): Locator {
   return page.getByRole("region", { name: "Przegląd miesiąca" });
 }
@@ -196,6 +206,7 @@ test("the label field takes a suggestion from the keyboard", async ({ page }) =>
     .getByRole("listbox", { name: "Kategorie" })
     .getByRole("option", { name: "Kategoria A", exact: true })
     .click();
+  await categoryChosen(page);
 
   const field = partsCard(page).getByRole("combobox", { name: "Etykieta", exact: true });
   const suggestions = partsCard(page).getByRole("listbox", { name: "Użyte etykiety" });
@@ -250,6 +261,7 @@ test.describe("on a phone", () => {
       .getByRole("listbox", { name: "Kategorie" })
       .getByRole("option", { name: "Kategoria A", exact: true })
       .click();
+    await categoryChosen(page);
 
     // "Kategoria A" takes labels and has approved parts with one; other specs
     // may rename it, so the test takes whichever the list offers first.

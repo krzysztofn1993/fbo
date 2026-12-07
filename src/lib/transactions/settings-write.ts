@@ -49,7 +49,11 @@ import {
   transactions,
 } from "../db/schema.ts";
 import type { DbTransaction } from "../db/transaction.ts";
-import type { CommentChange, TransactionUpdatedDetails } from "../history/entries.ts";
+import type {
+  CommentChange,
+  PartSnapshot,
+  TransactionUpdatedDetails,
+} from "../history/entries.ts";
 import { appendHistoryEntry } from "../history/write.ts";
 import type { AccountId, PersonId, TransactionId } from "../ids.ts";
 import { type MoveRefusal, moveLockedTransactions } from "./account-move-write.ts";
@@ -117,8 +121,10 @@ type ManualFieldsChange = {
 function updatedDetails(
   before: Pick<ManualFields, "bookingDate" | "amountMinor">,
   change: ManualFieldsChange,
+  parts: TransactionUpdatedDetails["parts"],
 ): TransactionUpdatedDetails {
   return {
+    ...(parts !== undefined && { parts }),
     before: {
       ...(change.dateChanged && { bookingDate: before.bookingDate }),
       ...(change.amountChanged && { amountMinor: before.amountMinor }),
@@ -261,11 +267,26 @@ export async function updateTransactionSettings(
         })
         .where(eq(transactions.id, input.transactionId));
     }
+    // The part before and after the new amount, which its entry records.
+    let movedPart: TransactionUpdatedDetails["parts"];
     if (fields?.amountChanged === true && parts === 1) {
-      await tx
+      const snapshot = {
+        categoryId: transactionParts.categoryId,
+        amountMinor: transactionParts.amountMinor,
+        label: transactionParts.label,
+        reportingClass: transactionParts.reportingClass,
+        approved: transactionParts.approved,
+      };
+      const [partBefore]: PartSnapshot[] = await tx
+        .select(snapshot)
+        .from(transactionParts)
+        .where(eq(transactionParts.transactionId, input.transactionId));
+      const [partAfter]: PartSnapshot[] = await tx
         .update(transactionParts)
         .set({ amountMinor: fields.after.amountMinor, updatedAt: sql`now()` })
-        .where(eq(transactionParts.transactionId, input.transactionId));
+        .where(eq(transactionParts.transactionId, input.transactionId))
+        .returning(snapshot);
+      movedPart = { before: [partBefore], after: [partAfter] };
     }
     if (!accountChanged) {
       await touchTransaction(tx, input.transactionId);
@@ -276,7 +297,7 @@ export async function updateTransactionSettings(
       await appendHistoryEntry(tx, {
         ...entry,
         kind: "transaction_updated",
-        details: updatedDetails(before, fields),
+        details: updatedDetails(before, fields, movedPart),
       });
     }
     if (personChanged) {

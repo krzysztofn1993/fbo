@@ -382,7 +382,8 @@ function TransactionSnapshot({
 /**
  * A transaction added by hand corrected: the booking date and the amount
  * before → after when they changed (the amounts only while the transaction is
- * there to give their currency), and a changed description without its text.
+ * there to give their currency), the part the new amount moved with it, and a
+ * changed description without its text.
  */
 function TransactionUpdated({
   details,
@@ -411,6 +412,11 @@ function TransactionUpdated({
               <Amount amountMinor={after.amountMinor} currency={currency} />
             </>
           )}
+        </li>
+      )}
+      {details.parts !== undefined && (
+        <li>
+          Część: <ClassificationChange details={details.parts} context={context} />
         </li>
       )}
       {descriptionChanged && <li>Zmieniono opis</li>}
@@ -495,12 +501,15 @@ const entryChangeRenderers: {
   classification_approved: (details, context) => (
     <ClassificationChange details={details} context={context} />
   ),
-  // An entry written before the migration counted the labels it unified has no such number.
+  // An entry written before the migration counted the labels it unified, the
+  // people it created or a new name of a built-in category has no such field.
   legacy_data_migrated: (details) =>
     `Konta: ${details.accounts}, kategorie: ${details.categories}, transakcje: ${details.transactions}` +
     (details.labelSpellingsUnified === undefined
       ? ""
-      : `, ujednolicone etykiety: ${details.labelSpellingsUnified}`),
+      : `, ujednolicone etykiety: ${details.labelSpellingsUnified}`) +
+    (details.people === undefined ? "" : `, nowe osoby: ${details.people}`) +
+    (details.builtinRenamed === true ? ", zmieniona nazwa kategorii wbudowanej" : ""),
   approval_withdrawn: (details, context) => (
     <WithdrawnApproval details={details} context={context} />
   ),

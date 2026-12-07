@@ -14,6 +14,7 @@ import { insertAccount, insertPerson, insertRootCategory } from "@/lib/db/test-r
 import { parseHistoryDetails } from "@/lib/history/entries";
 import {
   AccountIdSchema,
+  type CategoryId,
   PersonIdSchema,
   type TransactionId,
   TransactionIdSchema,
@@ -491,7 +492,12 @@ async function manualTransaction(parts: 1 | 2 = 1) {
       approved: true,
     })),
   );
-  return { id: row.id, account };
+  return { id: row.id, account, category: category.id };
+}
+
+/** The one part of `manualTransaction` with the amount `amountMinor`, as its entry records it. */
+function manualPart(categoryId: CategoryId, amountMinor: bigint) {
+  return { categoryId, amountMinor, label: null, reportingClass: "standard", approved: true };
 }
 
 /** The fields of a transaction added by hand as stored, with the amounts of its parts. */
@@ -522,7 +528,7 @@ async function asIs(id: TransactionId): Promise<TransactionSettingsInput> {
 
 describe("updateTransactionSettings of a transaction added by hand", () => {
   it("corrects the date, amount and description with the version, and the one part takes the amount", async () => {
-    const { id } = await manualTransaction();
+    const { id, category } = await manualTransaction();
     const version = await versionOf(id);
 
     expect(
@@ -555,6 +561,11 @@ describe("updateTransactionSettings of a transaction added by hand", () => {
           before: { bookingDate: "2026-03-15", amountMinor: -1250n },
           after: { bookingDate: "2026-03-16", amountMinor: -2000n },
           descriptionChanged: true,
+          // The part the new amount moved, as every change of the parts records it.
+          parts: {
+            before: [manualPart(category, -1250n)],
+            after: [manualPart(category, -2000n)],
+          },
         },
       },
     ]);
@@ -566,7 +577,7 @@ describe("updateTransactionSettings of a transaction added by hand", () => {
   });
 
   it("names only what changed: a new direction turns the amount into an inflow", async () => {
-    const { id } = await manualTransaction();
+    const { id, category } = await manualTransaction();
 
     await updateTransactionSettings(db, {
       ...(await asIs(id)),
@@ -575,7 +586,12 @@ describe("updateTransactionSettings of a transaction added by hand", () => {
 
     expect(await manualFieldsOf(id)).toMatchObject({ amountMinor: 1250n, parts: [1250n] });
     expect((await historyOf()).map((entry) => entry.details)).toEqual([
-      { before: { amountMinor: -1250n }, after: { amountMinor: 1250n }, descriptionChanged: false },
+      {
+        before: { amountMinor: -1250n },
+        after: { amountMinor: 1250n },
+        descriptionChanged: false,
+        parts: { before: [manualPart(category, -1250n)], after: [manualPart(category, 1250n)] },
+      },
     ]);
   });
 

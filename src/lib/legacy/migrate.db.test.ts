@@ -322,14 +322,18 @@ describe("runLegacyMigration", () => {
       categories: outcome.report.rootCategories + outcome.report.subcategories,
       transactions: outcome.report.transactions.transactions,
       labelSpellingsUnified: outcome.report.labelSpellingsUnified,
+      people: outcome.report.people.created.length,
+      builtinRenamed: false,
     });
     // The made-up old database: two active accounts, 3 + 5 categories, and a
-    // label of one spelling each.
+    // label of one spelling each; the layout file names no people.
     expect(entry.details).toEqual({
       accounts: 2,
       categories: 8,
       transactions: LEGACY_TRANSACTIONS.length,
       labelSpellingsUnified: 0,
+      people: 0,
+      builtinRenamed: false,
     });
 
     // The entry is about the data as a whole: no subjects and no batch.
@@ -1216,6 +1220,9 @@ describe("runLegacyMigration", () => {
           { name: "Zwroty i rabaty", position: 1, renamedFrom: "Zwroty" },
         ]);
       }
+      // The history keeps that a built-in category got another name, not the name.
+      const [entry] = await db.select().from(historyEntries);
+      expect(entry.details).toMatchObject({ builtinRenamed: true });
     });
 
     it("leaves the month totals as they are when the subcategories stay subcategories", async () => {
@@ -1402,10 +1409,11 @@ describe("runLegacyMigration", () => {
       });
       // The starter person stays the same record.
       expect(await starterPersonId(db)).toBe(starter);
-      // People made by the migration are part of it: no entry of their own.
-      expect((await db.select().from(historyEntries)).map((entry) => entry.kind)).toEqual([
-        "legacy_data_migrated",
-      ]);
+      // People made by the migration are part of it: no entry of their own,
+      // their number in the entry of the migration.
+      const entries = await db.select().from(historyEntries);
+      expect(entries.map((entry) => entry.kind)).toEqual(["legacy_data_migrated"]);
+      expect(entries[0].details).toMatchObject({ people: 3 });
     });
 
     it("gives every account the starter person when the file names no people", async () => {

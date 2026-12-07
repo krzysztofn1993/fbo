@@ -483,6 +483,8 @@ export async function writeMigrationPlan(
         categories: plan.rootCategories.length + plan.subcategories.length,
         transactions: plan.transactions.length,
         labelSpellingsUnified: unified.labels,
+        people: people.create.length,
+        builtinRenamed: builtinCategories.some((builtin) => builtin.renamedFrom !== null),
       },
     });
     return {

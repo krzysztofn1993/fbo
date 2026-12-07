@@ -132,17 +132,17 @@ function CategoryLabelsView({
                   key={group.key}
                   aria-current={group.key === selectedKey || undefined}
                   className={cn(
-                    "flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b py-2 last:border-b-0",
+                    "flex items-center justify-between gap-4 border-b py-2 last:border-b-0",
                     group.key === selectedKey && "bg-muted",
                   )}
                 >
-                  <div className="flex min-w-0 flex-col gap-0.5 px-2">
+                  <div className="flex min-w-0 flex-1 flex-col gap-0.5 px-2">
                     <span className="fbo-label text-sm font-medium">{group.label}</span>
                     <span className="text-xs text-muted-foreground tabular-nums">
                       {partCountName(group.parts)}
                     </span>
                   </div>
-                  <Button asChild variant="outline" className="ml-auto">
+                  <Button asChild variant="outline" className="shrink-0">
                     <Link
                       href={categoryLabelsHref(category.id, { label: group.key })}
                       aria-label={`Zmień nazwę: ${group.label}`}

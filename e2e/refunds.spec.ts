@@ -183,3 +183,49 @@ test("an inflow moved from an expense category to the refunds counts as income",
   await page.goto(ATTENTION_LIST_URL);
   await expect(page.getByText("Brak transakcji dla tych filtrów")).toBeVisible();
 });
+
+test.describe("on a phone", () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+  test("the label field offers the labels its category uses, and a tap takes one", async ({
+    page,
+  }) => {
+    const id = await insertRefundInExpense();
+    await signIn(page);
+    await page.goto(`/transactions/${id}`);
+
+    await partsCard(page).getByRole("button", { name: "Zmień kategorię", exact: true }).click();
+    await partsCard(page).getByRole("combobox", { name: "Kategoria" }).click();
+    await page.getByRole("combobox", { name: "Szukaj kategorii" }).fill("Kategoria A");
+    await page
+      .getByRole("listbox", { name: "Kategorie" })
+      .getByRole("option", { name: "Kategoria A", exact: true })
+      .click();
+
+    // "Kategoria A" takes labels and has approved parts with one; other specs
+    // may rename it, so the test takes whichever the list offers first.
+    const field = partsCard(page).getByRole("combobox", { name: "Etykieta", exact: true });
+    const suggestions = partsCard(page).getByRole("listbox", { name: "Użyte etykiety" });
+    await expect(suggestions).toBeHidden();
+    await field.tap();
+    await expect(suggestions).toBeVisible();
+    const first = suggestions.getByRole("option").first();
+    const label = (await first.textContent()) ?? "";
+    expect(label).not.toBe("");
+
+    await first.tap();
+    await expect(field).toHaveValue(label);
+    await expect(field).toBeFocused();
+    await expect(suggestions).toBeHidden();
+
+    // Typing narrows the list; a text no label contains closes it.
+    await field.fill(label.slice(0, 3));
+    await expect(suggestions.getByRole("option", { name: label, exact: true })).toBeVisible();
+    await field.fill("żaden taki tekst");
+    await expect(suggestions).toBeHidden();
+    // The list sits in the page, so the save button stays on screen to tap.
+    await expect(
+      partsCard(page).getByRole("button", { name: "Zatwierdź kategorię", exact: true }),
+    ).toBeVisible();
+  });
+});

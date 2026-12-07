@@ -18,7 +18,7 @@ import { type FormEvent, type ReactNode, useActionState, useId, useState } from 
 import { Alert, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
-import { Input } from "@/components/ui/input";
+import { LabelInput } from "@/components/transactions/label-input";
 import { Label } from "@/components/ui/label";
 import type { CategoryApprovalOption } from "@/lib/catalog/category-options";
 import { cn } from "@/lib/utils";
@@ -53,8 +53,6 @@ import { CategoryCombobox } from "./category-combobox";
 import {
   FieldError,
   FieldWarning,
-  LabelSuggestions,
-  labelSuggestionsList,
   REFUND_WARNING,
   ReportingClassSelect,
   SplitEditor,
@@ -619,7 +617,6 @@ function CategoryForm({
   const categoryErrorId = `${id}-category-error`;
   const labelId = `${id}-label`;
   const labelErrorId = `${id}-label-error`;
-  const labelsId = `${id}-labels`;
   const classId = `${id}-class`;
   const classErrorId = `${id}-class-error`;
   const categoryError = error?.field === "categoryId" ? error.message : null;
@@ -659,23 +656,19 @@ function CategoryForm({
             <Label htmlFor={labelId} className="leading-snug text-muted-foreground">
               Etykieta
             </Label>
-            <Input
+            <LabelInput
               id={labelId}
               name="label"
-              type="text"
-              autoComplete="off"
               maxLength={LABEL_MAX_LENGTH}
-              list={labelSuggestionsList(labelsId, chosen.labels)}
+              labels={chosen.labels}
               defaultValue={error?.label ?? only?.label ?? ""}
-              onChange={(event) => {
-                const text = event.target.value;
+              onValueChange={(text) => {
                 setLabel(text);
                 setReportingClass((current) => suggestClass(current, suggests(chosen, text)));
               }}
               aria-invalid={labelError !== null || undefined}
               aria-describedby={labelError !== null ? labelErrorId : undefined}
             />
-            <LabelSuggestions id={labelsId} labels={chosen.labels} />
             {labelError !== null && <FieldError id={labelErrorId}>{labelError}</FieldError>}
           </div>
         )}

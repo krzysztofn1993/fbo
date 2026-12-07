@@ -23,6 +23,7 @@ import { flushSync } from "react-dom";
 import { Alert, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { LabelInput } from "@/components/transactions/label-input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { reportingClassNames } from "@/i18n/pl";
@@ -121,38 +122,6 @@ export function FieldError({ id, children }: { id: string; children: ReactNode }
       {children}
     </p>
   );
-}
-
-/**
- * The labels a labeled category already uses, offered by the browser under a
- * label field whose `list` is `id`; typing anything else is still allowed.
- * Nothing without labels, so the field then has no list.
- */
-export function LabelSuggestions({
-  id,
-  labels,
-}: {
-  id: string;
-  labels: readonly string[] | undefined;
-}) {
-  if (labels === undefined || labels.length === 0) {
-    return null;
-  }
-  return (
-    <datalist id={id}>
-      {labels.map((label) => (
-        <option key={label} value={label} />
-      ))}
-    </datalist>
-  );
-}
-
-/** The `list` of a label field: the ID of its suggestions when there are any. */
-export function labelSuggestionsList(
-  id: string,
-  labels: readonly string[] | undefined,
-): string | undefined {
-  return labels === undefined || labels.length === 0 ? undefined : id;
 }
 
 /** A warning that does not stop a save. */
@@ -542,22 +511,18 @@ export function SplitEditor({
                       >
                         Etykieta
                       </Label>
-                      <Input
+                      <LabelInput
                         id={fieldId("label")}
                         name={`parts.${index}.label`}
-                        type="text"
-                        autoComplete="off"
                         maxLength={LABEL_MAX_LENGTH}
-                        list={labelSuggestionsList(fieldId("labels"), option.labels)}
+                        labels={option.labels}
                         value={row.label}
-                        onChange={(event) => {
-                          const label = event.target.value;
+                        onValueChange={(label) => {
                           update(row.key, "label", (current) => suggested({ ...current, label }));
                         }}
                         aria-invalid={labelError !== null || undefined}
                         aria-describedby={labelError !== null ? fieldId("label-error") : undefined}
                       />
-                      <LabelSuggestions id={fieldId("labels")} labels={option.labels} />
                       {labelError !== null && (
                         <FieldError id={fieldId("label-error")}>{labelError}</FieldError>
                       )}

@@ -25,6 +25,7 @@ import { Alert, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { LabelInput } from "@/components/transactions/label-input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -64,8 +65,6 @@ import { CategoryCombobox } from "./category-combobox";
 import {
   FieldError,
   FieldWarning,
-  LabelSuggestions,
-  labelSuggestionsList,
   REFUND_WARNING,
   ReportingClassSelect,
 } from "./split-editor";
@@ -357,7 +356,6 @@ function CategoryFields({
   const categoryErrorId = `${id}-category-error`;
   const labelId = `${id}-label`;
   const labelErrorId = `${id}-label-error`;
-  const labelsId = `${id}-labels`;
   const classId = `${id}-class`;
   const classErrorId = `${id}-class-error`;
   // The sign only matters for the warning: an inflow, as the rule reads it.
@@ -391,23 +389,19 @@ function CategoryFields({
             <Label htmlFor={labelId} className="leading-snug text-muted-foreground">
               Etykieta
             </Label>
-            <Input
+            <LabelInput
               id={labelId}
               name="label"
-              type="text"
-              autoComplete="off"
               maxLength={LABEL_MAX_LENGTH}
-              list={labelSuggestionsList(labelsId, chosen.labels)}
+              labels={chosen.labels}
               defaultValue={typedLabel}
-              onChange={(event) => {
-                const text = event.target.value;
+              onValueChange={(text) => {
                 setLabel(text);
                 setReportingClass((current) => suggestClass(current, suggests(chosen, text)));
               }}
               aria-invalid={labelError !== null || undefined}
               aria-describedby={labelError !== null ? labelErrorId : undefined}
             />
-            <LabelSuggestions id={labelsId} labels={chosen.labels} />
             {labelError !== null && <FieldError id={labelErrorId}>{labelError}</FieldError>}
           </div>
         )}

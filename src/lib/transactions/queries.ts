@@ -33,6 +33,7 @@ import {
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { alias, QueryBuilder } from "drizzle-orm/pg-core";
 
+import { labelKeySql } from "../catalog/label-sql.ts";
 import { effectivePerson } from "../catalog/person-sql.ts";
 import {
   accounts,
@@ -44,6 +45,7 @@ import {
   transactions,
 } from "../db/schema.ts";
 import type { CategoryId, PersonId, TransactionId } from "../ids.ts";
+import { countedPartLabel } from "../reporting/part-rules-sql.ts";
 import { inView } from "../reporting/view-sql.ts";
 import { isSelectableCategory, taxLabelKey } from "./classification-approval.ts";
 import type { ClassificationState } from "./classification-state.ts";
@@ -237,6 +239,11 @@ function clamp(value: number, min: number, max: number): number {
 /** The parts of the transaction of the enclosing query. */
 const ownPart = eq(transactionParts.transactionId, transactions.id);
 
+/** The category of the part is the category or one of its subcategories. */
+function inCategoryTree(category: CategoryId): SQL {
+  return sql`(${categories.id} = ${category} OR ${categories.parentId} = ${category})`;
+}
+
 /** A part in the category or in one of its subcategories; one part is enough. */
 function hasPartInCategory(category: CategoryId): SQL {
   return exists(
@@ -244,8 +251,28 @@ function hasPartInCategory(category: CategoryId): SQL {
       .select({ one: sql`1` })
       .from(transactionParts)
       .innerJoin(categories, eq(categories.id, transactionParts.categoryId))
+      .where(and(ownPart, inCategoryTree(category))),
+  );
+}
+
+/**
+ * A part with the label, whatever its case, as the category matrix counts it
+ * (`countedPartLabel`: only in a labeled category, a part without a label under
+ * the unlabeled one), so a row of the matrix leads to its transactions; with a
+ * category, the same part is in it or in one of its subcategories.
+ */
+function hasPartWithLabel(label: string, category: CategoryId | undefined): SQL {
+  return exists(
+    new QueryBuilder()
+      .select({ one: sql`1` })
+      .from(transactionParts)
+      .innerJoin(categories, eq(categories.id, transactionParts.categoryId))
       .where(
-        and(ownPart, sql`(${categories.id} = ${category} OR ${categories.parentId} = ${category})`),
+        and(
+          ownPart,
+          sql`${labelKeySql(countedPartLabel)} = ${labelKeySql(sql`${label}::text`)}`,
+          category === undefined ? undefined : inCategoryTree(category),
+        ),
       ),
   );
 }
@@ -307,6 +334,9 @@ function filterConditions(filters: TransactionFilters): SQL | undefined {
   }
   if (filters.category !== undefined) {
     conditions.push(hasPartInCategory(filters.category));
+  }
+  if (filters.label !== undefined) {
+    conditions.push(hasPartWithLabel(filters.label, filters.category));
   }
   if (filters.direction === "income") {
     conditions.push(sql`${transactions.amountMinor} > 0`);

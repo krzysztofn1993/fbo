@@ -759,6 +759,16 @@ const sampleFilters: TransactionFilters = {
   state: "needs_review",
 };
 
+// Made-up filters of a link from the category matrix: a labeled category and
+// one of its labels, which has no field and shows above the form.
+const sampleLabelFilters: TransactionFilters = {
+  from: "2026-03-01",
+  to: "2026-03-31",
+  category: categoryId(4),
+  label: "Etykieta 1",
+  state: "approved",
+};
+
 // Made-up filters that no transaction matches, two behind "more filters".
 const sampleNoMatchFilters: TransactionFilters = {
   account: accountId(4),
@@ -1048,6 +1058,18 @@ export default function KitchenSinkPage() {
             page={1}
             pageCount={1}
             filters={sampleFilters}
+          />
+        </FilteredList>
+      </Section>
+
+      <Section title="Lista transakcji — filtr etykiety">
+        <FilteredList filters={sampleLabelFilters}>
+          <TransactionList
+            items={sampleItems.slice(0, 1)}
+            total={1}
+            page={1}
+            pageCount={1}
+            filters={sampleLabelFilters}
           />
         </FilteredList>
       </Section>

@@ -14,20 +14,16 @@
 
 import { CircleAlert, CircleCheck, Loader2, Save } from "lucide-react";
 import {
-  type ChangeEvent,
   type FormEvent,
-  type ReactNode,
   useActionState,
-  useId,
   useState,
 } from "react";
 
+import { Field, keepChoice } from "@/components/form-field";
 import { ManualFieldInputs } from "@/components/transactions/manual-transaction-form";
-import { FieldError } from "@/components/transactions/split-editor";
 import { Alert, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Label } from "@/components/ui/label";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
 import { asAccountName, reportingScopeNames } from "@/i18n/pl";
@@ -112,17 +108,6 @@ const preventSubmit: Submit = {
   },
 };
 
-/**
- * React resets a form after its action to the defaults of its fields, and a
- * list keeps the option it was first shown with as its default: the default
- * follows the choice, so a refused save keeps what was chosen.
- */
-function keepChoice(event: ChangeEvent<HTMLSelectElement>): void {
-  for (const option of event.currentTarget.options) {
-    option.defaultSelected = option.selected;
-  }
-}
-
 /** The refusal of `field`, when the state names it. */
 function fieldError(state: SettingsActionState, field: SettingsField): string | null {
   return state.status === "error" && state.field === field ? state.message : null;
@@ -149,48 +134,6 @@ function SavedMessage({ state }: { state: SettingsActionState }) {
         <p className="flex items-start gap-2 rounded-lg bg-success px-4 py-3 text-sm font-medium text-success-foreground">
           <CircleCheck aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
           {state.message}
-        </p>
-      )}
-    </div>
-  );
-}
-
-/**
- * A field with its label, its refusal and a note under it; the control gets
- * its ID and the IDs that describe it.
- */
-function Field({
-  label,
-  error,
-  note,
-  className,
-  children,
-}: {
-  label: string;
-  error: string | null;
-  note?: ReactNode;
-  className?: string;
-  children: (control: {
-    id: string;
-    describedBy: string | undefined;
-    invalid: boolean;
-  }) => ReactNode;
-}) {
-  const id = useId();
-  const errorId = `${id}-error`;
-  const noteId = `${id}-note`;
-  const describedBy =
-    [error !== null ? errorId : null, note !== undefined ? noteId : null]
-      .filter((part) => part !== null)
-      .join(" ") || undefined;
-  return (
-    <div className={className ?? "flex min-w-0 flex-col gap-2"}>
-      <Label htmlFor={id}>{label}</Label>
-      {children({ id, describedBy, invalid: error !== null })}
-      {error !== null && <FieldError id={errorId}>{error}</FieldError>}
-      {note !== undefined && (
-        <p id={noteId} className="text-sm text-muted-foreground">
-          {note}
         </p>
       )}
     </div>

@@ -5,10 +5,11 @@
 // that takes its state as props, so the kitchen sink shows the states with
 // made-up data and a form that never submits.
 
-import { CircleAlert, CircleCheck, Loader2, Plus, Save, Trash2 } from "lucide-react";
+import { CircleAlert, CircleCheck, Plus, Save, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { type FormEvent, type ReactNode, useActionState, useId } from "react";
 
+import { Spinner } from "@/components/form-field";
 import { FieldError } from "@/components/transactions/split-editor";
 import { Alert, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -39,16 +40,6 @@ const preventSubmit: Submit = {
     event.preventDefault();
   },
 };
-
-function Spinner() {
-  return (
-    <Loader2
-      aria-hidden="true"
-      data-icon="inline-start"
-      className="animate-spin motion-reduce:animate-none"
-    />
-  );
-}
 
 /**
  * The name of a person, with the refusal of the name below it and `beside`

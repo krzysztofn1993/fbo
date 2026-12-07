@@ -10,17 +10,17 @@
 // kitchen sink shows the states with made-up data and a form that never
 // submits.
 
-import { CircleAlert, Loader2, Plus, Trash2 } from "lucide-react";
+import { CircleAlert, Plus, Trash2 } from "lucide-react";
 import Link from "next/link";
 import {
   type ChangeEvent,
   type FormEvent,
-  type ReactNode,
   useActionState,
   useId,
   useState,
 } from "react";
 
+import { Field, keepChoice, Spinner } from "@/components/form-field";
 import { Alert, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -84,27 +84,6 @@ const preventSubmit: Submit = {
   },
 };
 
-function Spinner() {
-  return (
-    <Loader2
-      aria-hidden="true"
-      data-icon="inline-start"
-      className="animate-spin motion-reduce:animate-none"
-    />
-  );
-}
-
-/**
- * React resets a form after its action to the defaults of its fields, and a
- * list keeps the option it was first shown with as its default: the default
- * follows the choice, so a refused save keeps what was chosen.
- */
-function keepChoice(event: ChangeEvent<HTMLSelectElement>): void {
-  for (const option of event.currentTarget.options) {
-    option.defaultSelected = option.selected;
-  }
-}
-
 /** The same for a group of radio buttons: the default follows the choice. */
 function keepRadioChoice(event: ChangeEvent<HTMLInputElement>): void {
   const group = event.currentTarget.form?.elements.namedItem(event.currentTarget.name);
@@ -127,48 +106,6 @@ function GeneralError({ message }: { message: string | null }) {
       <CircleAlert aria-hidden="true" />
       <AlertTitle>{message}</AlertTitle>
     </Alert>
-  );
-}
-
-/**
- * A field with its label, its refusal and a note under it; the control gets
- * its ID and the IDs that describe it.
- */
-function Field({
-  label,
-  error,
-  note,
-  className,
-  children,
-}: {
-  label: string;
-  error: string | null;
-  note?: ReactNode;
-  className?: string;
-  children: (control: {
-    id: string;
-    describedBy: string | undefined;
-    invalid: boolean;
-  }) => ReactNode;
-}) {
-  const id = useId();
-  const errorId = `${id}-error`;
-  const noteId = `${id}-note`;
-  const describedBy =
-    [error !== null ? errorId : null, note !== undefined ? noteId : null]
-      .filter((part) => part !== null)
-      .join(" ") || undefined;
-  return (
-    <div className={className ?? "flex min-w-0 flex-col gap-2"}>
-      <Label htmlFor={id}>{label}</Label>
-      {children({ id, describedBy, invalid: error !== null })}
-      {error !== null && <FieldError id={errorId}>{error}</FieldError>}
-      {note !== undefined && (
-        <p id={noteId} className="text-sm text-muted-foreground">
-          {note}
-        </p>
-      )}
-    </div>
   );
 }
 

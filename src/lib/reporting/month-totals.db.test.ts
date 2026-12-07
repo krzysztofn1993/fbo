@@ -428,6 +428,61 @@ describe("monthTotals", () => {
     expect(rows.find((row) => row.view === "all" && row.month === "2026-03" && row.currency === "EUR"))
       .toMatchObject({ transactionCount: 2, unclassifiedCount: 2, approvedBps: 0 });
   });
+  it("gives for a range of months exactly the rows of its single months", async () => {
+    const personal = await insertAccount(db, { name: "bank 1" });
+    const business = await insertAccount(db, { name: "bank 2", reportingScope: "business" });
+    const euro = await insertAccount(db, { name: "bank 3", currency: "EUR" });
+    const income = await insertCategory("income");
+    const expense = await insertCategory("expense");
+    // Just outside the range on both sides.
+    await insertApproved(personal, income, 1n, { bookingDate: "2025-12-31" });
+    await insertApproved(personal, income, 2n, { bookingDate: "2027-01-01" });
+    // Inside it: its first and last day, several months, views and currencies.
+    await insertApproved(personal, income, 1000n, { bookingDate: "2026-01-01" });
+    await insertApproved(business, expense, -300n, { bookingDate: "2026-01-20" });
+    await insertTransaction(personal, -50n, [], { bookingDate: "2026-02-28" });
+    await insertApproved(euro, expense, -70n, { bookingDate: "2026-07-04" });
+    await insertApproved(personal, expense, -200n, { bookingDate: "2026-12-31" });
+
+    const range = await monthTotals(db, { fromMonth: "2026-01", toMonth: "2026-12" });
+    const singles: MonthTotals[] = [];
+    for (const month of ["2026-01", "2026-02", "2026-07", "2026-12"]) {
+      singles.push(...(await monthTotals(db, { month })));
+    }
+    // The same rows, in the order of the query: by view, then month, then currency.
+    expect(range).toHaveLength(singles.length);
+    expect(range).toEqual(expect.arrayContaining(singles));
+    expect(range.map((row) => row.month)).not.toContain("2025-12");
+    expect(range.map((row) => row.month)).not.toContain("2027-01");
+
+    // With a currency and a view, as the annual report asks.
+    expect(
+      await monthTotals(db, {
+        fromMonth: "2026-01",
+        toMonth: "2026-12",
+        currency: "PLN",
+        view: "personal",
+      }),
+    ).toEqual(range.filter((row) => row.view === "personal" && row.currency === "PLN"));
+
+    // An open end reaches every month on that side.
+    expect((await monthTotals(db, { fromMonth: "2026-12" })).map((row) => row.month)).toEqual([
+      "2026-12",
+      "2027-01",
+      "2026-12",
+      "2027-01",
+    ]);
+    expect(
+      (await monthTotals(db, { toMonth: "2026-01", view: "all" })).map((row) => row.month),
+    ).toEqual(["2025-12", "2026-01"]);
+  });
+
+  it("refuses a month together with a range", async () => {
+    const filter = { month: "2026-03", fromMonth: "2026-01" } as unknown as Parameters<
+      typeof monthTotals
+    >[1];
+    await expect(monthTotals(db, filter)).rejects.toThrow(RangeError);
+  });
 });
 
 describe("countTransactionsWithPossibleDuplicate", () => {

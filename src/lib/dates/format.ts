@@ -1,5 +1,6 @@
 // Formats a calendar date, and a moment as its day and time in Poland, for
-// display in the Polish order: DD.MM.YYYY and DD.MM.YYYY HH:mm.
+// display in the Polish order: DD.MM.YYYY and DD.MM.YYYY HH:mm; and a month
+// by its Polish name with the year.
 //
 // Dates stay ISO 8601 (`YYYY-MM-DD`, as PostgreSQL returns a `date` in string
 // mode) wherever they are values: URLs, query parameters, form values,
@@ -47,4 +48,21 @@ export function formatDateTime(instant: Date): string {
   const part = (type: Intl.DateTimeFormatPartTypes) =>
     parts.find((each) => each.type === type)?.value ?? "";
   return `${part("day")}.${part("month")}.${part("year").padStart(4, "0")} ${part("hour")}:${part("minute")}`;
+}
+
+const ISO_MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
+
+// The day is fixed and the time zone is UTC, so the name is the one of the month.
+const polishMonthName = new Intl.DateTimeFormat("pl-PL", {
+  month: "long",
+  year: "numeric",
+  timeZone: "UTC",
+});
+
+/** `2026-03` → "marzec 2026". Throws on anything that is not `YYYY-MM`. */
+export function formatMonthName(month: string): string {
+  if (!ISO_MONTH.test(month)) {
+    throw new Error(`formatMonthName: expected a month (YYYY-MM), got "${month}"`);
+  }
+  return polishMonthName.format(new Date(`${month}-01T00:00:00Z`));
 }

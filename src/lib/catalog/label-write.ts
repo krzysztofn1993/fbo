@@ -52,6 +52,7 @@ import {
   transactions,
 } from "../db/schema.ts";
 import type { DbTransaction } from "../db/transaction.ts";
+import { uuidIn } from "../db/uuid-any.ts";
 import type { LabelRenamedDetails, NewHistoryEntry } from "../history/entries.ts";
 import { appendHistoryEntries, appendHistoryEntry } from "../history/write.ts";
 import { type CategoryId, type HistoryBatchId, HistoryBatchIdSchema, type TransactionId } from "../ids.ts";
@@ -204,7 +205,7 @@ export async function unifyLabelSpellings(
         and(
           sameLabel(unification),
           sql`${transactionParts.label} <> ${unification.to}`,
-          inArray(transactionParts.transactionId, locked),
+          uuidIn(transactionParts.transactionId, locked),
         ),
       )
       .returning({ transactionId: transactionParts.transactionId });
@@ -259,7 +260,7 @@ export async function unifyLabelSpellings(
   await tx
     .update(transactions)
     .set({ updatedAt: NEXT_VERSION })
-    .where(inArray(transactions.id, [...touched]));
+    .where(uuidIn(transactions.id, touched));
 
   if (history.kind === "entries") {
     const batchId = changed.size > 1 ? await newBatchId(tx) : null;
@@ -425,7 +426,7 @@ export async function renameLabel(
       await tx
         .update(transactions)
         .set({ updatedAt: NEXT_VERSION })
-        .where(inArray(transactions.id, touched));
+        .where(uuidIn(transactions.id, touched));
     }
     await tx
       .update(legacyClassificationResults)

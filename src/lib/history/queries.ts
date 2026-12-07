@@ -239,13 +239,16 @@ function filterConditions(
  * One page of the entries that match the filters, the latest first; entries
  * recorded at the same moment (one database transaction) by ID, the later
  * first (IDs are UUIDv7). A page outside `1…pageCount` gives the nearest one.
+ * `redirects` are the merges as `listMergeRedirects` read them for the whole
+ * request; read here when not given.
  */
 export async function listHistoryEntries(
   db: NodePgDatabase,
   filters: HistoryFilters,
   page: number,
+  redirects?: MergeRedirects,
 ): Promise<HistoryList> {
-  const redirects = await listMergeRedirects(db);
+  redirects ??= await listMergeRedirects(db);
   const where = filterConditions(
     filters,
     filters.subject === undefined ? [] : subjectRecordIds(filters.subject, redirects),
@@ -640,7 +643,8 @@ export async function listMergeRedirects(db: NodePgDatabase): Promise<MergeRedir
       details: historyEntries.details,
     })
     .from(historyEntries)
-    // In no order: a record is merged once, as it is gone after it.
+    // In no order: a record is merged once, as it is gone after it. Read
+    // through the index `history_entries_kind_idx`.
     .where(inArray(historyEntries.kind, ["account_merged", "category_merged"]));
   const accountsMerged = new Map<AccountId, AccountId>();
   const categoriesMerged = new Map<CategoryId, CategoryId>();
@@ -738,13 +742,14 @@ async function findSubjectRecord(
 /**
  * The record a subject filter is about, also when it has no entries. A record
  * merged into another is that other record: its lookup is the lookup of the
- * record it went into.
+ * record it went into. `redirects` as for `listHistoryEntries`.
  */
 export async function getHistorySubject(
   db: NodePgDatabase,
   subject: HistorySubject,
+  redirects?: MergeRedirects,
 ): Promise<HistorySubjectLookup> {
-  const redirects = await listMergeRedirects(db);
+  redirects ??= await listMergeRedirects(db);
   const found = await findSubjectRecord(db, redirectedSubject(subject, redirects).subject);
   if (found !== null) {
     return found;

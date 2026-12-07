@@ -1,0 +1,1 @@
+CREATE INDEX "history_entries_kind_idx" ON "history_entries" USING btree ("kind");

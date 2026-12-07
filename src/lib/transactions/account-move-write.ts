@@ -32,6 +32,7 @@ import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 
 import { accounts, transactions } from "../db/schema.ts";
 import type { DbTransaction } from "../db/transaction.ts";
+import { uuidIn } from "../db/uuid-any.ts";
 import type { NewHistoryEntry } from "../history/entries.ts";
 import { appendHistoryEntries } from "../history/write.ts";
 import {
@@ -53,7 +54,7 @@ export type MoveLockedResult =
 
 /** One of the transactions `ids`, in a single parameter however many there are. */
 function idIn(ids: readonly TransactionId[]): SQL {
-  return sql`${transactions.id} = any(${sql.param([...ids])}::uuid[])`;
+  return uuidIn(transactions.id, ids);
 }
 
 /**

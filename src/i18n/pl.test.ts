@@ -5,7 +5,9 @@ import {
   accountInUseText,
   accountPersonImpactText,
   accountScopeImpactText,
+  accountsWithoutBalanceText,
   categoryKindMixedSplitsText,
+  computedFromMonthText,
   historyEntryCountName,
   personInUseText,
   personOverrideCountName,
@@ -57,6 +59,30 @@ describe("accountCountName", () => {
     [22, "22 konta"],
   ])("names %i accounts %j", (count, name) => {
     expect(accountCountName(count)).toBe(name);
+  });
+});
+
+describe("accountsWithoutBalanceText", () => {
+  it.each([
+    [1, "bez 1 konta bez salda"],
+    [2, "bez 2 kont bez salda"],
+    [5, "bez 5 kont bez salda"],
+    [22, "bez 22 kont bez salda"],
+  ])("names %i accounts without a balance %j", (count, text) => {
+    expect(accountsWithoutBalanceText(count)).toBe(text);
+  });
+});
+
+describe("computedFromMonthText", () => {
+  it.each([
+    ["2026-01", "ze stycznia 2026"],
+    ["2026-02", "z lutego 2026"],
+    ["2026-03", "z marca 2026"],
+    ["2026-08", "z sierpnia 2026"],
+    ["2026-09", "ze września 2026"],
+    ["2025-12", "z grudnia 2025"],
+  ])("names %s %j", (month, text) => {
+    expect(computedFromMonthText(month)).toBe(text);
   });
 });
 

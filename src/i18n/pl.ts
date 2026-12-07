@@ -3,7 +3,9 @@
 // the schema enum or the list of values it names, so a new value without a name
 // here fails the type check.
 
+import type { OpeningBalanceStatus } from "@/lib/balances/opening-balances";
 import { UNLABELED_PART_LABEL } from "@/lib/catalog/labels";
+import { formatMonthGenitiveName } from "@/lib/dates/format";
 import type {
   accountType,
   categoryKind,
@@ -198,6 +200,28 @@ export const openingBalanceSourceNames: Record<EnumValue<typeof openingBalanceSo
   manual: "wpisane",
 };
 
+/**
+ * The state of the opening balance of an account, as its badge on the month
+ * overview says it; a computed balance adds the month it is computed from
+ * ("wyliczone z marca 2026").
+ */
+export const openingBalanceStatusNames: Record<OpeningBalanceStatus, string> = {
+  migrated: openingBalanceSourceNames.migrated,
+  manual: openingBalanceSourceNames.manual,
+  computed: "wyliczone",
+  missing: "brak salda",
+};
+
+/**
+ * The month a balance is computed from, after "wyliczone" or "wyliczane":
+ * "z marca 2026", and "ze" where Polish needs it, before s, z, ś, ź, ż or w
+ * followed by a consonant: "ze stycznia 2026", "ze września 2026".
+ */
+export function computedFromMonthText(month: string): string {
+  const name = formatMonthGenitiveName(month);
+  return `${/^[szśźżw][^aąeęioóuy]/.test(name) ? "ze" : "z"} ${name}`;
+}
+
 /** What happened to the comment of a transaction, as the history says it. */
 export const commentChangeNames: Record<CommentChange, string> = {
   added: "Dodano komentarz",
@@ -340,6 +364,14 @@ export function accountCountName(count: number): string {
     few: "konta",
   };
   return `${count} ${forms[polishPlural.select(count)] ?? "kont"}`;
+}
+
+/**
+ * The accounts left out of the sum of the opening balances, after the sum:
+ * "bez 1 konta bez salda", "bez 2 kont bez salda". "Bez" takes the genitive.
+ */
+export function accountsWithoutBalanceText(count: number): string {
+  return `bez ${count === 1 ? "1 konta" : `${count} kont`} bez salda`;
 }
 
 /**

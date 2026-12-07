@@ -29,6 +29,15 @@ const badgeVariants = cva(
         warning: "border-border bg-warning text-warning-foreground",
         // The reporting scope of an account.
         info: "border-border bg-info text-info-foreground",
+        // Where the opening balance of an account comes from: moved over
+        // from the old version, entered by hand, computed (dashed: nothing
+        // is stored), or none, which needs attention.
+        balanceMigrated:
+          "border-border bg-balance-migrated text-balance-migrated-foreground",
+        balanceManual: "border-border bg-balance-manual text-balance-manual-foreground",
+        balanceComputed:
+          "border-dashed border-border bg-balance-computed text-balance-computed-foreground",
+        balanceMissing: "border-dashed border-border bg-warning text-warning-foreground",
       },
     },
     defaultVariants: {

@@ -1,15 +1,19 @@
 // The month overview of the home page: the selection form, the month totals as
-// cards, how complete the classification is, and what needs attention, each
-// item with a link to the transaction list filtered to the same selection. Takes
-// the data as props and reads nothing, so the kitchen sink can show it with
+// cards, the opening balances of the accounts, how complete the classification
+// is, and what needs attention, each item with a link to the transaction list
+// filtered to the same selection, to the opening balances, or with the forms
+// that decide a difference between a stored and a computed balance. Takes the
+// data as props and reads nothing, so the kitchen sink can show it with
 // made-up numbers.
 
 import {
   ChevronLeft,
   ChevronRight,
   CircleCheck,
+  CircleDashed,
   CircleHelp,
   Info,
+  Scale,
   type LucideIcon,
   SearchCheck,
   TriangleAlert,
@@ -29,7 +33,8 @@ import { Label } from "@/components/ui/label";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Progress } from "@/components/ui/progress";
 import { Skeleton } from "@/components/ui/skeleton";
-import { monthMetricNames, reportingViewNames } from "@/i18n/pl";
+import { accountCountName, monthMetricNames, reportingViewNames } from "@/i18n/pl";
+import { isUnresolved, type OpeningBalancesSummary } from "@/lib/balances/opening-balances";
 import { formatMonthName } from "@/lib/dates/format";
 import { addMonths, type Month, monthBounds, monthLastDay } from "@/lib/reporting/month";
 import {
@@ -38,6 +43,13 @@ import {
   type ReportingView,
 } from "@/lib/reporting/month-totals";
 import { type TransactionFilters, transactionsHref } from "@/lib/transactions/filters";
+
+import { BalanceDecision, BalanceDecisionPreview } from "./opening-balance-form";
+import {
+  OPENING_BALANCES_ID,
+  type OpeningBalancePreviews,
+  OpeningBalances,
+} from "./opening-balances";
 
 type Metric = keyof typeof monthMetricNames;
 
@@ -71,6 +83,9 @@ export type MonthOverviewData = {
   totals: MonthTotals;
   /** The transactions of the selection in a possible duplicate pair. */
   duplicateTransactions: number;
+  openingBalances: OpeningBalancesSummary;
+  /** Made-up states of the balance forms in the kitchen sink, which then never submit. */
+  balancePreviews?: OpeningBalancePreviews;
 };
 
 function Field({ label, children }: { label: string; children: ReactNode }) {
@@ -216,28 +231,33 @@ function Completeness({ totals }: { totals: MonthTotals }) {
   );
 }
 
+/**
+ * An item of "Wymaga uwagi": its text, and under it a link to what it counts
+ * or, for a decision taken in place, its forms.
+ */
 function AttentionItem({
   icon: Icon,
-  href,
-  linkName,
   children,
+  ...next
 }: {
   icon: LucideIcon;
-  href: string;
-  linkName: string;
   children: ReactNode;
-}) {
+} & ({ href: string; linkName: string } | { forms: ReactNode })) {
   return (
-    // The link always sits under the text, so every item has the same shape
-    // whatever the width of the card and the length of the link name.
+    // The link or the forms always sit under the text, so every item has the
+    // same shape whatever the width of the card and the length of the link name.
     <li className="grid grid-cols-[auto_1fr] items-center gap-3 py-3 first:pt-0 last:pb-0">
       <span className="flex size-9 shrink-0 items-center justify-center rounded-md bg-warning text-warning-foreground">
         <Icon aria-hidden="true" className="size-4" />
       </span>
       <span className="min-w-0">{children}</span>
-      <Button variant="outline" className="col-start-2 justify-self-start" asChild>
-        <Link href={href}>{linkName}</Link>
-      </Button>
+      {"forms" in next ? (
+        <div className="col-start-2 min-w-0">{next.forms}</div>
+      ) : (
+        <Button variant="outline" className="col-start-2 justify-self-start" asChild>
+          <Link href={next.href}>{next.linkName}</Link>
+        </Button>
+      )}
     </li>
   );
 }
@@ -261,11 +281,15 @@ function selectionListHref(
 }
 
 function Attention(data: MonthOverviewData) {
-  const { totals, duplicateTransactions } = data;
+  const { month, currency, totals, duplicateTransactions, openingBalances, balancePreviews } =
+    data;
+  const differences = openingBalances.accounts.filter(isUnresolved);
   const nothing =
     totals.needsReviewCount === 0 &&
     totals.unclassifiedCount === 0 &&
-    duplicateTransactions === 0;
+    duplicateTransactions === 0 &&
+    openingBalances.missingCount === 0 &&
+    differences.length === 0;
   return (
     <Card>
       <CardHeader>
@@ -306,6 +330,46 @@ function Attention(data: MonthOverviewData) {
                 Transakcje z możliwym duplikatem: {duplicateTransactions}
               </AttentionItem>
             )}
+            {openingBalances.missingCount > 0 && (
+              <AttentionItem
+                icon={CircleDashed}
+                href={`#${OPENING_BALANCES_ID}`}
+                linkName="Pokaż salda otwarcia"
+              >
+                Brak salda otwarcia: {accountCountName(openingBalances.missingCount)}
+              </AttentionItem>
+            )}
+            {differences.map((row) => {
+              if (row.computed === null || row.amountMinor === null) {
+                return null;
+              }
+              const decision = {
+                accountId: row.accountId,
+                accountName: row.accountName,
+                month,
+                expectedComputedMinor: row.computed.amountMinor.toString(),
+              };
+              return (
+                <AttentionItem
+                  key={row.accountId}
+                  icon={Scale}
+                  forms={
+                    balancePreviews === undefined ? (
+                      <BalanceDecision {...decision} />
+                    ) : (
+                      <BalanceDecisionPreview
+                        {...decision}
+                        state={balancePreviews.decisions?.[row.accountId]}
+                      />
+                    )
+                  }
+                >
+                  <span className="fbo-label">{row.accountName}</span>: zapisane{" "}
+                  <Amount amountMinor={row.amountMinor} currency={currency} />, wyliczone{" "}
+                  <Amount amountMinor={row.computed.amountMinor} currency={currency} />
+                </AttentionItem>
+              );
+            })}
           </ul>
         )}
       </CardContent>
@@ -314,7 +378,7 @@ function Attention(data: MonthOverviewData) {
 }
 
 export function MonthOverviewView(data: MonthOverviewData) {
-  const { month, currency, view, totals } = data;
+  const { month, currency, view, totals, openingBalances, balancePreviews } = data;
   return (
     <div className="flex flex-col gap-6">
       <SelectionForm {...data} />
@@ -342,6 +406,13 @@ export function MonthOverviewView(data: MonthOverviewData) {
           ))}
         </dl>
       </div>
+
+      <OpeningBalances
+        summary={openingBalances}
+        month={month}
+        currency={currency}
+        previews={balancePreviews}
+      />
 
       <div className="grid gap-4 lg:grid-cols-2">
         <Completeness totals={totals} />
@@ -380,6 +451,7 @@ export function MonthOverviewSkeleton() {
           ))}
         </div>
       </div>
+      <Skeleton className="h-72" />
       <div className="grid gap-4 lg:grid-cols-2">
         <Skeleton className="h-48" />
         <Skeleton className="h-48" />

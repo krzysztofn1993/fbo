@@ -1,7 +1,7 @@
 // Playwright global setup: recreates the `_e2e` database, applies the
 // migrations (which give it the starter person and the built-in refunds
-// category) and writes the made-up people,
-// accounts, categories, transactions and history entries the pages show.
+// category) and writes the made-up people, accounts, categories,
+// transactions, opening balances and history entries the pages show.
 //
 // Playwright loads this file as CommonJS, so it imports only packages and
 // relative `.ts` paths and never uses `import.meta`.
@@ -10,9 +10,11 @@ import { isNull, sql } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import pg from "pg";
 
+import { computedOpeningBalance } from "../src/lib/balances/opening-balances.ts";
 import {
   categories,
   legacyTransactionSources,
+  openingBalances,
   possibleDuplicates,
   transactionParts,
   transactions,
@@ -36,6 +38,8 @@ import {
   type PersonId,
   type TransactionId,
 } from "../src/lib/ids.ts";
+import { MonthSchema } from "../src/lib/reporting/month.ts";
+import { fixtureOpeningBalances } from "./fixtures/balances.ts";
 import { fixtureAccounts, fixtureCategories, fixturePeople } from "./fixtures/catalog.ts";
 import {
   type FixtureHistoryEntry,
@@ -155,6 +159,24 @@ export default async function globalSetup(): Promise<void> {
         firstTransactionId: lookUp(transactionIds, pair.first),
         secondTransactionId: lookUp(transactionIds, pair.second),
         dayDifference: pair.dayDifference,
+      });
+    }
+
+    // In the order of the fixtures, so a balance kept at its computed balance
+    // is computed from the balances before it, as the migration does.
+    for (const fixture of fixtureOpeningBalances) {
+      const accountId = lookUp(accountIds, fixture.account);
+      const month = MonthSchema.parse(fixture.month);
+      const keptComputedMinor =
+        fixture.keptComputed === "computed"
+          ? ((await computedOpeningBalance(db, accountId, month))?.amountMinor ?? null)
+          : fixture.keptComputed;
+      await db.insert(openingBalances).values({
+        accountId,
+        monthStart: `${month}-01`,
+        amountMinor: fixture.amountMinor,
+        source: fixture.source,
+        keptComputedMinor,
       });
     }
 

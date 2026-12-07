@@ -1,6 +1,6 @@
 // Formats a calendar date, and a moment as its day and time in Poland, for
 // display in the Polish order: DD.MM.YYYY and DD.MM.YYYY HH:mm; and a month
-// by its Polish name, with the year or without it.
+// by its Polish name, with the year or without it, or in the genitive.
 //
 // Dates stay ISO 8601 (`YYYY-MM-DD`, as PostgreSQL returns a `date` in string
 // mode) wherever they are values: URLs, query parameters, form values,
@@ -61,6 +61,15 @@ const polishMonthName = new Intl.DateTimeFormat("pl-PL", {
 
 const polishMonthOnlyName = new Intl.DateTimeFormat("pl-PL", { month: "long", timeZone: "UTC" });
 
+// With the day, Polish puts the month in the genitive ("1 marca 2026"); the
+// day is left out below.
+const polishDayMonthName = new Intl.DateTimeFormat("pl-PL", {
+  day: "numeric",
+  month: "long",
+  year: "numeric",
+  timeZone: "UTC",
+});
+
 function monthStart(month: string, caller: string): Date {
   if (!ISO_MONTH.test(month)) {
     throw new Error(`${caller}: expected a month (YYYY-MM), got "${month}"`);
@@ -79,4 +88,15 @@ export function formatMonthName(month: string): string {
  */
 export function formatMonthOnlyName(month: string): string {
   return polishMonthOnlyName.format(monthStart(month, "formatMonthOnlyName"));
+}
+
+/**
+ * `2026-03` → "marca 2026", the month in the genitive, as after "z" in
+ * "wyliczone z marca 2026". Throws on anything that is not `YYYY-MM`.
+ */
+export function formatMonthGenitiveName(month: string): string {
+  const parts = polishDayMonthName.formatToParts(monthStart(month, "formatMonthGenitiveName"));
+  const part = (type: Intl.DateTimeFormatPartTypes) =>
+    parts.find((each) => each.type === type)?.value ?? "";
+  return `${part("month")} ${part("year")}`;
 }

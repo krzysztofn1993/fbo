@@ -165,6 +165,34 @@ describe("parseHistoryDetails", () => {
     );
   });
 
+  it("reads the number of opening balances a migration moved, and an entry written without it", () => {
+    const details = {
+      accounts: 3,
+      categories: 12,
+      transactions: 40,
+      labelSpellingsUnified: 2,
+      people: 2,
+      builtinRenamed: false,
+      openingBalances: 7,
+    };
+    expect(parseHistoryDetails("legacy_data_migrated", details)).toEqual(details);
+    const older = parseHistoryDetails("legacy_data_migrated", {
+      accounts: 3,
+      categories: 12,
+      transactions: 40,
+      labelSpellingsUnified: 2,
+      people: 2,
+      builtinRenamed: false,
+    });
+    expect(older).not.toHaveProperty("openingBalances");
+    expect(() =>
+      parseHistoryDetails("legacy_data_migrated", { ...details, openingBalances: -1 }),
+    ).toThrow("openingBalances: too_small");
+    expect(() =>
+      parseHistoryDetails("legacy_data_migrated", { ...details, openingBalances: 1.5 }),
+    ).toThrow(/openingBalances/);
+  });
+
   it("rejects counts that are negative, fractional or missing, and extra fields", () => {
     for (const details of [
       { accounts: -1, categories: 12, transactions: 0 },

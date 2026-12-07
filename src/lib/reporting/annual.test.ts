@@ -19,6 +19,7 @@ function row(month: Month, fields: Partial<MonthTotals> = {}): MonthTotals {
 function amounts(fields: Partial<AnnualAmounts>): AnnualAmounts {
   return {
     income: 0n,
+    incomeRefunds: 0n,
     expense: 0n,
     businessTax: 0n,
     savingsInvestment: 0n,
@@ -69,6 +70,7 @@ describe("buildAnnualReport", () => {
       row("2025-02", { income: 1_000_000n, transactionCount: 2, approvedCount: 2 }),
       row("2025-11", {
         income: 200_000n,
+        incomeRefunds: 30_000n,
         expense: 50_000n,
         businessTax: 10_000n,
         savingsInvestment: 5_000n,
@@ -106,6 +108,7 @@ describe("buildAnnualReport", () => {
     expect(result.months[10].amounts).toEqual(
       amounts({
         income: 200_000n,
+        incomeRefunds: 30_000n,
         expense: 50_000n,
         businessTax: 10_000n,
         savingsInvestment: 5_000n,
@@ -119,6 +122,7 @@ describe("buildAnnualReport", () => {
     expect(result.totals).toEqual(
       amounts({
         income: 1_200_000n,
+        incomeRefunds: 30_000n,
         expense: 50_000n,
         businessTax: 10_000n,
         savingsInvestment: 5_000n,
@@ -129,10 +133,11 @@ describe("buildAnnualReport", () => {
       }),
     );
     expect(result.monthsInAverage).toBe(12);
-    // 1 200 000 / 12, 50 000 / 12 = 4166.67, 10 000 / 12 = 833.33, 5 000 / 12 = 416.67, …
+    // 1 200 000 / 12, 30 000 / 12, 50 000 / 12 = 4166.67, 10 000 / 12 = 833.33, …
     expect(result.averages).toEqual(
       amounts({
         income: 100_000n,
+        incomeRefunds: 2_500n,
         expense: 4_167n,
         businessTax: 833n,
         savingsInvestment: 417n,

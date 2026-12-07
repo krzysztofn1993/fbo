@@ -64,6 +64,7 @@ export type AnnualReport = {
 // Every field of `AnnualAmounts`, typed so a new field is a type error here.
 const AMOUNT_FIELD_SET: Record<keyof AnnualAmounts, true> = {
   income: true,
+  incomeRefunds: true,
   expense: true,
   businessTax: true,
   savingsInvestment: true,
@@ -77,6 +78,7 @@ const AMOUNT_FIELDS = Object.keys(AMOUNT_FIELD_SET) as (keyof AnnualAmounts)[];
 function amountsOf(totals: MonthTotals): AnnualAmounts {
   return {
     income: totals.income,
+    incomeRefunds: totals.incomeRefunds,
     expense: totals.expense,
     businessTax: totals.businessTax,
     savingsInvestment: totals.savingsInvestment,

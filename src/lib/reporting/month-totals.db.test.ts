@@ -9,7 +9,12 @@ import {
   transactions,
 } from "@/lib/db/schema";
 import { testDatabaseUrl, truncateTables } from "@/lib/db/test-database";
-import { insertAccount, insertRootCategory, insertSubcategory } from "@/lib/db/test-rows";
+import {
+  insertAccount,
+  insertRootCategory,
+  insertSubcategory,
+  refundsCategoryId,
+} from "@/lib/db/test-rows";
 import type { AccountId, CategoryId, TransactionId } from "@/lib/ids";
 import { type Month, monthLastDay } from "@/lib/reporting/month";
 import {
@@ -167,6 +172,68 @@ describe("monthTotals", () => {
         "personal",
         "2026-04",
       ),
+    );
+  });
+
+  it("counts a refund in the refunds category as income and as its refunds share", async () => {
+    const account = await insertAccount(db);
+    const refunds = await refundsCategoryId(db);
+    const income = await insertCategory("income");
+    const expense = await insertCategory("expense");
+    await insertApproved(account, income, 5000n);
+    await insertApproved(account, expense, -1000n);
+    await insertApproved(account, refunds, 300n, {}, { label: "Zwrot 1" });
+    // Split between the refunds and other income.
+    await insertTransaction(account, 700n, [
+      part(refunds, 200n, { label: "Zwrot 2" }),
+      part(income, 500n),
+    ]);
+    // Not approved: counts in neither.
+    await insertTransaction(account, 900n, [part(refunds, 900n, { approved: false })]);
+
+    expect(await totalsOf()).toEqual(
+      expected({
+        income: 6000n,
+        incomeRefunds: 500n,
+        expense: 1000n,
+        expenseWithoutBusinessTax: 1000n,
+        expenseWithoutBusinessTaxAndSavings: 1000n,
+        net: 5000n,
+        pendingAmountMinor: 900n,
+        transactionCount: 5,
+        approvedCount: 4,
+        needsReviewCount: 1,
+        approvedBps: 8000,
+      }),
+    );
+  });
+
+  it("counts a subcategory of the refunds category as refunds", async () => {
+    const account = await insertAccount(db);
+    const child = await insertCategory("income", await refundsCategoryId(db));
+    await insertApproved(account, child, 400n);
+
+    expect(await totalsOf()).toMatchObject({ income: 400n, incomeRefunds: 400n });
+  });
+
+  it("counts no positive part in an expense category as refunds", async () => {
+    const account = await insertAccount(db);
+    const expense = await insertCategory("expense");
+    const income = await insertCategory("income");
+    await insertApproved(account, expense, -1000n);
+    await insertApproved(account, expense, 300n);
+    await insertApproved(account, income, 2000n);
+
+    expect(await totalsOf()).toEqual(
+      expected({
+        income: 2000n,
+        expense: 700n,
+        expenseWithoutBusinessTax: 700n,
+        expenseWithoutBusinessTaxAndSavings: 700n,
+        net: 1300n,
+        transactionCount: 3,
+        approvedCount: 3,
+      }),
     );
   });
 
@@ -360,6 +427,7 @@ describe("monthTotals", () => {
       month: "2026-03",
       currency: "EUR",
       income: 0n,
+      incomeRefunds: 0n,
       expense: 0n,
       businessTax: 0n,
       savingsInvestment: 0n,

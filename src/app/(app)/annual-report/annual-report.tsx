@@ -24,6 +24,7 @@ import {
   monthTotals,
   REPORTING_VIEWS,
 } from "@/lib/reporting/month-totals";
+import { countRefundCandidates } from "@/lib/transactions/refund-candidates";
 
 const DEFAULT_CURRENCY = "PLN";
 
@@ -81,8 +82,11 @@ async function AnnualReportContent({ searchParams }: { searchParams: SearchParam
   // future year, up to the current month in the current one.
   const countedTo = months[11] < now ? months[11] : now;
   const futureYear = months[0] > now;
-  const [rows, categoryTotals, tree] = await Promise.all([
-    monthTotals(db, { fromMonth: months[0], toMonth: months[11], currency, view }),
+  const yearSelection = { fromMonth: months[0], toMonth: months[11], currency, view };
+  const [rows, refundCandidates, categoryTotals, tree] = await Promise.all([
+    monthTotals(db, yearSelection),
+    // The whole year, as the list its warning leads to.
+    countRefundCandidates(db, yearSelection),
     futureYear
       ? []
       : categoryMonthTotals(db, { fromMonth: months[0], toMonth: countedTo, currency, view }),
@@ -94,5 +98,12 @@ async function AnnualReportContent({ searchParams }: { searchParams: SearchParam
     income: buildCategoryMatrix({ side: "income", months, totals: categoryTotals, tree }),
   };
 
-  return <AnnualReportView report={report} currencies={currencies} matrices={matrices} />;
+  return (
+    <AnnualReportView
+      report={report}
+      currencies={currencies}
+      matrices={matrices}
+      refundCandidates={refundCandidates}
+    />
+  );
 }

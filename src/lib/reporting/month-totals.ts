@@ -19,6 +19,9 @@
 //   expense: that is how the old version recorded refunds, and its migrated
 //   refunds keep counting so. A new refund is income in the built-in refunds
 //   category.
+// - Of the income, `incomeRefunds` is the share of the parts in the built-in
+//   refunds category or a subcategory of it (`refunds-sql.ts`); a positive
+//   part in an expense category is none of it.
 // - Business tax and savings/investment are the parts counted as expense with
 //   that reporting class; a class on any other part has no effect.
 //
@@ -45,6 +48,7 @@ import {
 import { hasPossibleDuplicate } from "../transactions/possible-duplicate-sql.ts";
 import { type Month, monthBounds } from "./month.ts";
 import { approvedTransaction, countsAsExpense, countsAsIncome } from "./part-rules-sql.ts";
+import { inRefundsCategory } from "./refunds-sql.ts";
 import { inView } from "./view-sql.ts";
 
 export const REPORTING_VIEWS = ["all", "personal", "business"] as const;
@@ -56,6 +60,8 @@ export type MonthTotals = {
   month: Month;
   currency: string;
   income: bigint;
+  /** The share of `income` from the parts in the built-in refunds category. */
+  incomeRefunds: bigint;
   expense: bigint;
   businessTax: bigint;
   savingsInvestment: bigint;
@@ -94,6 +100,7 @@ export function emptyMonthTotals(view: ReportingView, month: Month, currency: st
     month,
     currency,
     income: 0n,
+    incomeRefunds: 0n,
     expense: 0n,
     businessTax: 0n,
     savingsInvestment: 0n,
@@ -119,6 +126,8 @@ const partTotals = new QueryBuilder()
     transactionId: transactionParts.transactionId,
     income: sql`coalesce(sum(${transactionParts.amountMinor})
       FILTER (WHERE ${countsAsIncome}), 0)`.as("income"),
+    incomeRefunds: sql`coalesce(sum(${transactionParts.amountMinor})
+      FILTER (WHERE ${countsAsIncome} AND ${inRefundsCategory}), 0)`.as("income_refunds"),
     expense: sql`-coalesce(sum(${transactionParts.amountMinor})
       FILTER (WHERE ${countsAsExpense}), 0)`.as("expense"),
     businessTax: sql`-coalesce(sum(${transactionParts.amountMinor})
@@ -197,6 +206,7 @@ export async function monthTotals(
       month,
       currency: accounts.currency,
       income: approvedSum(partTotals.income),
+      incomeRefunds: approvedSum(partTotals.incomeRefunds),
       expense: approvedSum(partTotals.expense),
       businessTax: approvedSum(partTotals.businessTax),
       savingsInvestment: approvedSum(partTotals.savingsInvestment),

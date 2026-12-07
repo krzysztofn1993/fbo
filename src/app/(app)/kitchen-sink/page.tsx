@@ -173,7 +173,7 @@ import {
   sampleOpeningBalanceHistoryItems,
   sampleTransactionSettingsHistoryItems,
 } from "./history-samples";
-import { sampleMatrices } from "./annual-matrix-samples";
+import { sampleMatrices, sampleRefund } from "./annual-matrix-samples";
 import {
   sampleAddedByHandTransactionDetails,
   sampleApprovalOptions,
@@ -281,6 +281,7 @@ const sampleMonthTotals: MonthTotals = {
   month: "2026-03",
   currency: "PLN",
   income: 480000n,
+  incomeRefunds: 15000n,
   expense: 512345n,
   businessTax: 50000n,
   savingsInvestment: 100000n,
@@ -313,6 +314,7 @@ function sampleAnnualRow(
   return {
     ...emptyMonthTotals("all", month, "PLN"),
     income,
+    incomeRefunds: sampleRefund(month),
     expense,
     businessTax,
     savingsInvestment,
@@ -1039,6 +1041,7 @@ export default function KitchenSinkPage() {
           currencies={sampleCurrencies}
           totals={sampleMonthTotals}
           duplicateTransactions={2}
+          refundCandidates={3}
           openingBalances={sampleOpeningBalances}
           balancePreviews={sampleBalancePreviews}
         />
@@ -1052,6 +1055,7 @@ export default function KitchenSinkPage() {
           currencies={sampleCurrencies}
           totals={emptyMonthTotals("business", "2026-04", "EUR")}
           duplicateTransactions={0}
+          refundCandidates={0}
           openingBalances={emptyOpeningBalances}
           balancePreviews={{}}
         />
@@ -1070,6 +1074,7 @@ export default function KitchenSinkPage() {
           report={sampleAnnualPast}
           currencies={sampleCurrencies}
           matrices={sampleMatricesPast}
+          refundCandidates={7}
         />
       </Section>
 
@@ -1095,6 +1100,7 @@ export default function KitchenSinkPage() {
           report={sampleAnnualCurrent}
           currencies={sampleCurrencies}
           matrices={sampleMatricesCurrent}
+          refundCandidates={0}
         />
       </Section>
 
@@ -1103,6 +1109,7 @@ export default function KitchenSinkPage() {
           report={sampleAnnualFuture}
           currencies={sampleCurrencies}
           matrices={sampleMatricesFuture}
+          refundCandidates={0}
         />
       </Section>
 
@@ -1111,6 +1118,7 @@ export default function KitchenSinkPage() {
           report={sampleAnnualEmpty}
           currencies={sampleCurrencies}
           matrices={sampleMatricesEmpty}
+          refundCandidates={0}
         />
       </Section>
 

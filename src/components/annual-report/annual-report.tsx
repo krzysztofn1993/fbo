@@ -1,7 +1,8 @@
 // The annual report: the selection form, and for one year, currency and
 // reporting view a table of the twelve months by the month totals, with the
 // sums and averages of the year and how complete each month's classification
-// is, plus a warning with links to the list when transactions are waiting.
+// is, plus warnings with links to the list when transactions are waiting or
+// inflows sit in expense categories.
 // Each month links to the month overview of the same selection. Below it the
 // category matrices of expense and of income (`category-matrix.tsx`). Takes the
 // data as props and reads nothing, so the kitchen sink can show it with
@@ -14,6 +15,7 @@ import {
   Info,
   SearchCheck,
   TriangleAlert,
+  Undo2,
 } from "lucide-react";
 import Form from "next/form";
 import Link from "next/link";
@@ -39,7 +41,12 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { annualMetricNames, categoryMatrixTexts, reportingViewNames } from "@/i18n/pl";
+import {
+  annualMetricNames,
+  attentionFilterNames,
+  categoryMatrixTexts,
+  reportingViewNames,
+} from "@/i18n/pl";
 import { formatMonthName } from "@/lib/dates/format";
 import type {
   AnnualAmounts,
@@ -51,8 +58,7 @@ import type { CategoryMatrix } from "@/lib/reporting/category-matrix";
 import type { MatrixSide } from "@/lib/reporting/category-totals";
 import type { Month, Year } from "@/lib/reporting/month";
 import { REPORTING_VIEWS, type ReportingView } from "@/lib/reporting/month-totals";
-import type { ClassificationState } from "@/lib/transactions/classification-state";
-import { transactionsHref } from "@/lib/transactions/filters";
+import { type TransactionFilters, transactionsHref } from "@/lib/transactions/filters";
 
 import { CategoryMatrixView } from "./category-matrix";
 
@@ -81,14 +87,17 @@ function monthOverviewHref(month: Month, currency: string, view: ReportingView):
   return `/?${new URLSearchParams({ month, currency, scope: view }).toString()}`;
 }
 
-/** The list of the transactions of the year, currency and view in `state`. */
-function yearListHref(report: AnnualReport, state: ClassificationState): string {
+/** The list of the transactions of the whole year, currency and view, plus `filter`. */
+function yearListHref(
+  report: AnnualReport,
+  filter: Pick<TransactionFilters, "state" | "attention">,
+): string {
   return transactionsHref({
     from: `${report.year}-01-01`,
     to: `${report.year}-12-31`,
     currency: report.currency,
     scope: report.view,
-    state,
+    ...filter,
   });
 }
 
@@ -303,7 +312,7 @@ function PendingWarning({ report }: { report: AnnualReport }) {
       <div className="col-start-2 mt-3 flex flex-col gap-3 sm:flex-row">
         {needsReviewCount > 0 && (
           <Button variant="outline" asChild>
-            <Link href={yearListHref(report, "needs_review")}>
+            <Link href={yearListHref(report, { state: "needs_review" })}>
               <SearchCheck aria-hidden="true" data-icon="inline-start" />
               Pokaż do przeglądu
             </Link>
@@ -311,12 +320,44 @@ function PendingWarning({ report }: { report: AnnualReport }) {
         )}
         {unclassifiedCount > 0 && (
           <Button variant="outline" asChild>
-            <Link href={yearListHref(report, "unclassified")}>
+            <Link href={yearListHref(report, { state: "unclassified" })}>
               <CircleHelp aria-hidden="true" data-icon="inline-start" />
               Pokaż niesklasyfikowane
             </Link>
           </Button>
         )}
+      </div>
+    </Alert>
+  );
+}
+
+/**
+ * The inflows of the year booked in expense categories, such as refunds from
+ * before the refunds had a category of their own, with a link to the list
+ * that finds them, to move them to the refunds by hand.
+ */
+function RefundCandidatesWarning({ report, count }: { report: AnnualReport; count: number }) {
+  if (count === 0) {
+    return null;
+  }
+  return (
+    <Alert role="status">
+      <Undo2 aria-hidden="true" />
+      <AlertTitle>
+        {attentionFilterNames["income-in-expense"]}: {count}
+      </AlertTitle>
+      <AlertDescription>
+        Zmniejszają wydatki zamiast liczyć się w przychodach. Zwrot przepięty do kategorii
+        „Zwroty” liczy się w przychodach jako zwrot.
+      </AlertDescription>
+      {/* Outside the description, which underlines its links: this is a button. */}
+      <div className="col-start-2 mt-3 flex flex-col gap-3 sm:flex-row">
+        <Button variant="outline" asChild>
+          <Link href={yearListHref(report, { attention: "income-in-expense" })}>
+            <Undo2 aria-hidden="true" data-icon="inline-start" />
+            Pokaż wpływy w kategoriach wydatku
+          </Link>
+        </Button>
       </div>
     </Alert>
   );
@@ -328,9 +369,19 @@ export type AnnualReportViewProps = {
   currencies: readonly string[];
   /** The category matrices of the same year, currency and view; empty in a future year. */
   matrices: Record<MatrixSide, CategoryMatrix>;
+  /**
+   * The transactions of the whole year, currency and view with a positive
+   * part in an expense category.
+   */
+  refundCandidates: number;
 };
 
-export function AnnualReportView({ report, currencies, matrices }: AnnualReportViewProps) {
+export function AnnualReportView({
+  report,
+  currencies,
+  matrices,
+  refundCandidates,
+}: AnnualReportViewProps) {
   const { year, currency, view, yearKind, monthsInAverage } = report;
   const futureMonths = report.months.filter((month) => month.future).map((month) => month.month);
   const hasFutureMonths = futureMonths.length > 0;
@@ -360,6 +411,7 @@ export function AnnualReportView({ report, currencies, matrices }: AnnualReportV
         )}
 
         <PendingWarning report={report} />
+        <RefundCandidatesWarning report={report} count={refundCandidates} />
 
         <MonthTable report={report} />
 

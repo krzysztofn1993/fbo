@@ -43,11 +43,21 @@ function overview(page: Page): Locator {
   return page.getByRole("region", { name: "Przegląd miesiąca" });
 }
 
-function metric(page: Page, name: Metric): Locator {
+/** The card of a metric. */
+function metricCard(page: Page, name: Metric): Locator {
   return overview(page)
     .locator("dl > div")
-    .filter({ has: page.locator("dt").getByText(name, { exact: true }) })
-    .locator("dd");
+    .filter({ has: page.locator("dt").getByText(name, { exact: true }) });
+}
+
+/** The amount of a metric: the first value of its card. */
+function metric(page: Page, name: Metric): Locator {
+  return metricCard(page, name).locator("dd").first();
+}
+
+/** The line of the income card with its share of refunds. */
+function incomeRefunds(page: Page): Locator {
+  return metricCard(page, "Przychody").locator("dd").nth(1);
 }
 
 async function expectMetrics(page: Page, expected: Record<Metric, string>): Promise<void> {
@@ -169,6 +179,10 @@ test("March 2026 in PLN for all views counts approved transactions only", async 
     "Wydatki bez podatków firmowych i oszczędności": zl("1 966,56"),
     Wynik: zl("6 333,44"),
   });
+  // The refund of the fixtures is booked in an expense category, so it is no
+  // part of the income.
+  await expect(incomeRefunds(page)).toHaveText(`w tym zwroty: ${zl("0,00")}`);
+  await expect(metricCard(page, "Wydatki").locator("dd")).toHaveCount(1);
   await expectCompleteness(page, "12 z 14", "85,71%");
   await expect(text(page, "Do przeglądu: 1")).toBeVisible();
   await expect(text(page, "Niesklasyfikowane: 1")).toBeVisible();
@@ -371,6 +385,12 @@ const ATTENTION_LINKS = [
     link: "Pokaż możliwe duplikaty",
     filter: "duplicates=only",
     rows: ["Duplikat z banku", "Duplikat z arkusza"],
+  },
+  {
+    item: "Wpływy w kategoriach wydatku",
+    link: "Pokaż wpływy w kategoriach wydatku",
+    filter: "attention=income-in-expense",
+    rows: ["Zwrot za zakupy"],
   },
 ] as const;
 

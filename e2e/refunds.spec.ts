@@ -184,6 +184,52 @@ test("an inflow moved from an expense category to the refunds counts as income",
   await expect(page.getByText("Brak transakcji dla tych filtrów")).toBeVisible();
 });
 
+test("the label field takes a suggestion from the keyboard", async ({ page }) => {
+  const id = await insertRefundInExpense();
+  await signIn(page);
+  await page.goto(`/transactions/${id}`);
+
+  await partsCard(page).getByRole("button", { name: "Zmień kategorię", exact: true }).click();
+  await partsCard(page).getByRole("combobox", { name: "Kategoria" }).click();
+  await page.getByRole("combobox", { name: "Szukaj kategorii" }).fill("Kategoria A");
+  await page
+    .getByRole("listbox", { name: "Kategorie" })
+    .getByRole("option", { name: "Kategoria A", exact: true })
+    .click();
+
+  const field = partsCard(page).getByRole("combobox", { name: "Etykieta", exact: true });
+  const suggestions = partsCard(page).getByRole("listbox", { name: "Użyte etykiety" });
+  await field.focus();
+  await expect(suggestions).toBeVisible();
+  await expect(field).toHaveAttribute("aria-expanded", "true");
+  await expect(field).not.toHaveAttribute("aria-activedescendant");
+
+  // The arrow marks the first option, and the field names it as active.
+  await field.press("ArrowDown");
+  const first = suggestions.getByRole("option").first();
+  await expect(first).toHaveAttribute("aria-selected", "true");
+  const optionId = await first.getAttribute("id");
+  expect(optionId).not.toBeNull();
+  await expect(field).toHaveAttribute("aria-activedescendant", optionId ?? "");
+  const label = (await first.textContent()) ?? "";
+
+  // Enter takes it and closes the list, without sending the form.
+  await field.press("Enter");
+  await expect(field).toHaveValue(label);
+  await expect(suggestions).toBeHidden();
+  await expect(field).toHaveAttribute("aria-expanded", "false");
+  await expect(partsCard(page).getByText(SAVED_MESSAGE)).toHaveCount(0);
+
+  // An arrow opens the list again; Escape closes it and keeps the text.
+  await field.press("ArrowDown");
+  await expect(suggestions).toBeVisible();
+  await field.press("Escape");
+  await expect(suggestions).toBeHidden();
+  await expect(field).toHaveValue(label);
+  await expect(field).not.toHaveAttribute("aria-activedescendant");
+  await expect(field).toBeFocused();
+});
+
 test.describe("on a phone", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 

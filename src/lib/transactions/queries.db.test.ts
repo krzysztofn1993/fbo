@@ -441,6 +441,49 @@ describe("listTransactions with filters", () => {
     expect(await listed({ reportingClass: "standard" })).toEqual([split]);
   });
 
+  it("matches a label whatever its case, only in a labeled category", async () => {
+    const account = await insertAccount(db);
+    const labeled = await insertCategory({ name: "Kategoria A", kind: "expense", type: "labeled" });
+    const otherLabeled = await insertCategory({
+      name: "Kategoria B",
+      kind: "expense",
+      type: "labeled",
+    });
+    const standard = await insertRoot("Kategoria C");
+    const upper = await insertOn(account, labeled, "2026-03-05", {}, [
+      { amountMinor: -1n, label: "Etykieta Ś" },
+    ]);
+    const lower = await insertOn(account, otherLabeled, "2026-03-04", {}, [
+      { amountMinor: -1n, label: "etykieta ś" },
+    ]);
+    await insertOn(account, labeled, "2026-03-03", {}, [{ amountMinor: -1n, label: "Serwis" }]);
+    // No label in a labeled category: the unlabeled label, as in the category matrix.
+    const unlabeled = await insertOn(account, labeled, "2026-03-02", {}, [{ amountMinor: -1n }]);
+    // A label in a standard category is no label of the list.
+    await insertOn(account, standard, "2026-03-01", {}, [
+      { amountMinor: -1n, label: "Etykieta Ś" },
+    ]);
+
+    expect(await listed({ label: "etykieta ś" })).toEqual([upper, lower]);
+    expect(await listed({ category: labeled, label: "ETYKIETA Ś" })).toEqual([upper]);
+    expect(await listed({ category: labeled, label: "Bez etykiety" })).toEqual([unlabeled]);
+    expect(await listed({ category: standard, label: "Etykieta Ś" })).toEqual([]);
+  });
+
+  it("matches the label and the category on the same part", async () => {
+    const account = await insertAccount(db);
+    const first = await insertCategory({ name: "Kategoria A", kind: "expense", type: "labeled" });
+    const second = await insertCategory({ name: "Kategoria B", kind: "expense", type: "labeled" });
+    const split = await insertOn(account, first, "2026-03-01", { amountMinor: -2n }, [
+      { amountMinor: -1n, label: "Paliwo" },
+      { categoryId: second, amountMinor: -1n, label: "Serwis" },
+    ]);
+
+    expect(await listed({ category: first, label: "Serwis" })).toEqual([]);
+    expect(await listed({ category: second, label: "Serwis" })).toEqual([split]);
+    expect(await listed({ category: first, label: "paliwo" })).toEqual([split]);
+  });
+
   it("keeps a transaction with a part of the class, never one without parts", async () => {
     const account = await insertAccount(db);
     const category = await insertRoot();

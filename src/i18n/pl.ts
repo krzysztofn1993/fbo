@@ -147,6 +147,11 @@ export const attentionFilterNames: Record<AttentionFilter, string> = {
   "income-in-expense": "Wpływy w kategoriach wydatku",
 };
 
+/** The filter of the transaction list by the label of a part, which a link sets. */
+export const labelFilterName = "Etykieta";
+/** The link that drops the label filter and keeps the others. */
+export const removeLabelFilterName = "Usuń filtr etykiety";
+
 /** What an entry of the history of decisions records. */
 export const historyEntryKindNames: Record<EnumValue<typeof historyEntryKind>, string> = {
   classification_assigned: "Przypisano kategorię",

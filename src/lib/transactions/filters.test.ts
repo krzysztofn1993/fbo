@@ -27,6 +27,7 @@ const allFilters: TransactionFilters = {
   account: accountId,
   person: personId,
   category: categoryId,
+  label: "Etykieta Ś",
   direction: "expense",
   reportingClass: "business_tax",
   currency: "PLN",
@@ -46,6 +47,7 @@ describe("parseTransactionFilters", () => {
         account: accountId,
         person: personId,
         category: categoryId,
+        label: "Etykieta Ś",
         direction: "expense",
         class: "business_tax",
         currency: "PLN",
@@ -71,6 +73,7 @@ describe("parseTransactionFilters", () => {
         "account",
         "person",
         "category",
+        "label",
         "direction",
         "class",
         "currency",
@@ -166,6 +169,21 @@ describe("parseTransactionFilters", () => {
     );
   });
 
+  it("reads the label trimmed and puts it right after the category in the address", () => {
+    expect(parseTransactionFilters({ label: "  etykieta ś \t" })).toEqual({
+      label: "etykieta ś",
+    });
+    expect(parseTransactionFilters({ label: "   " })).toEqual({});
+    expect(parseTransactionFilters({ label: ["Etykieta 1", "Etykieta 2"] })).toEqual({});
+    expect(
+      transactionsHref({ direction: "expense", label: "Bez etykiety", category: categoryId }),
+    ).toBe(`/transactions?category=${categoryId}&label=Bez+etykiety&direction=expense`);
+    const filters: TransactionFilters = { label: "A & B #1 ?x=/y" };
+    const href = transactionsHref(filters);
+    const params = Object.fromEntries(new URLSearchParams(href.slice(href.indexOf("?") + 1)));
+    expect(parseTransactionFilters(params)).toEqual(filters);
+  });
+
   it("keeps the valid filters next to invalid ones", () => {
     expect(
       parseTransactionFilters({ from: "2026-02-30", state: "approved", account: "x" }),
@@ -186,7 +204,7 @@ describe("transactionsHref", () => {
     const expected =
       "/transactions?q=opis+1&from=2026-03-01&to=2026-03-31" +
       `&account=${accountId}&person=${personId}&category=${categoryId}` +
-      "&direction=expense&class=business_tax&currency=PLN&scope=all" +
+      "&label=Etykieta+%C5%9A&direction=expense&class=business_tax&currency=PLN&scope=all" +
       "&duplicates=only&attention=income-in-expense&state=needs_review&page=3";
     expect(transactionsHref(allFilters, 3)).toBe(expected);
     expect(transactionsHref(reversed, 3)).toBe(expected);

@@ -2,7 +2,7 @@
 // classification states. Takes the filters and the options as props and reads
 // nothing, so the kitchen sink can show it with made-up options.
 
-import { ChevronDown, ChevronUp } from "lucide-react";
+import { ChevronDown, ChevronUp, X } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
 
@@ -19,6 +19,8 @@ import {
   attentionFilterNames,
   classificationStateFilterNames,
   directionNames,
+  labelFilterName,
+  removeLabelFilterName,
   reportingClassNames,
   reportingViewNames,
 } from "@/i18n/pl";
@@ -140,6 +142,11 @@ function FilterFields({
               emptyLabel="Wszystkie kategorie"
             />
           </div>
+          {/* The label is set from a link (the category matrix of the annual
+              report); a submit keeps it, in its place after the category. */}
+          {filters.label !== undefined && (
+            <input type="hidden" name="label" value={filters.label} />
+          )}
           <Field label="Typ" className={WIDE_ON_PHONE}>
             <NativeSelect
               name="direction"
@@ -256,6 +263,29 @@ function FilterFields({
 }
 
 /**
+ * The label filter, which has no field: the label the list is narrowed to and
+ * a link to the list with every other filter kept.
+ */
+function LabelFilter({ filters }: { filters: TransactionFilters }) {
+  return (
+    <Card className="px-4 py-4">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <p className="fbo-label">
+          <span className="text-muted-foreground">{labelFilterName}: </span>
+          <span className="font-medium">{filters.label}</span>
+        </p>
+        <Button variant="outline" asChild>
+          <Link href={transactionsHref({ ...filters, label: undefined })}>
+            <X aria-hidden="true" data-icon="inline-start" />
+            {removeLabelFilterName}
+          </Link>
+        </Button>
+      </div>
+    </Card>
+  );
+}
+
+/**
  * The classification states as links, each to the list with the other filters
  * kept and this state: links, not submit buttons, as the form sends no
  * button's value. The chosen one is marked and filled with the primary colour.
@@ -284,6 +314,7 @@ function StateLinks({ filters }: { filters: TransactionFilters }) {
 export function TransactionFiltersView(data: TransactionFiltersData) {
   return (
     <div className="flex flex-col gap-4">
+      {data.filters.label !== undefined && <LabelFilter filters={data.filters} />}
       <FilterFields {...data} />
       <StateLinks filters={data.filters} />
     </div>

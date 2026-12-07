@@ -6,6 +6,7 @@ import {
   formatSignedAmountInput,
   parseAmountInput,
   parseSignedAmountInput,
+  SIGNED_AMOUNT_MAX_MINOR,
 } from "@/lib/money/parse";
 
 const NBSP = " ";
@@ -183,24 +184,34 @@ describe("parseSignedAmountInput", () => {
     });
   });
 
-  it("reads the ends of the range of a PostgreSQL bigint and refuses anything past them", () => {
-    // 2^63 − 1 and −2^63 in minor units of a currency without decimal places.
-    expect(parseSignedAmountInput("9223372036854775807", "JPY")).toEqual({
+  it("reads the largest amount either way and refuses anything past it", () => {
+    expect(SIGNED_AMOUNT_MAX_MINOR).toBe(999_999_999_999_999n);
+    // 10^15 − 1 in minor units of a currency without decimal places.
+    expect(parseSignedAmountInput("999999999999999", "JPY")).toEqual({
       ok: true,
-      minor: 9223372036854775807n,
+      minor: 999_999_999_999_999n,
     });
-    expect(parseSignedAmountInput("-9223372036854775808", "JPY")).toEqual({
+    expect(parseSignedAmountInput("-999 999 999 999 999", "JPY")).toEqual({
       ok: true,
-      minor: -9223372036854775808n,
+      minor: -999_999_999_999_999n,
     });
-    expect(parseSignedAmountInput("9223372036854775808", "JPY")).toEqual({
+    expect(parseSignedAmountInput("9 999 999 999 999,99", "PLN")).toEqual({
+      ok: true,
+      minor: 999_999_999_999_999n,
+    });
+    expect(parseSignedAmountInput("1000000000000000", "JPY")).toEqual({
       ok: false,
       reason: "amount-out-of-range",
     });
-    expect(parseSignedAmountInput("-9223372036854775809", "JPY")).toEqual({
+    expect(parseSignedAmountInput("-1000000000000000", "JPY")).toEqual({
       ok: false,
       reason: "amount-out-of-range",
     });
+    expect(parseSignedAmountInput("10 000 000 000 000,00", "PLN")).toEqual({
+      ok: false,
+      reason: "amount-out-of-range",
+    });
+    // Past the range of a PostgreSQL bigint too.
     expect(parseSignedAmountInput("92 233 720 368 547 758,08", "PLN")).toEqual({
       ok: false,
       reason: "amount-out-of-range",

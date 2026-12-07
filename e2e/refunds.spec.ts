@@ -220,12 +220,15 @@ test("the label field takes a suggestion from the keyboard", async ({ page }) =>
   await expect(field).toHaveAttribute("aria-expanded", "false");
   await expect(partsCard(page).getByText(SAVED_MESSAGE)).toHaveCount(0);
 
-  // An arrow opens the list again; Escape closes it and keeps the text.
+  // A fragment opens the list again (the label typed in full is no
+  // suggestion); Escape closes it and keeps the text.
+  const fragment = label.slice(0, 3);
+  await field.fill(fragment);
+  await expect(suggestions.getByRole("option", { name: label, exact: true })).toBeVisible();
   await field.press("ArrowDown");
-  await expect(suggestions).toBeVisible();
   await field.press("Escape");
   await expect(suggestions).toBeHidden();
-  await expect(field).toHaveValue(label);
+  await expect(field).toHaveValue(fragment);
   await expect(field).not.toHaveAttribute("aria-activedescendant");
   await expect(field).toBeFocused();
 });

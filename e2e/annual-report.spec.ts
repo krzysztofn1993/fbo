@@ -29,13 +29,13 @@ const COLUMNS = [
   "Przychody",
   "W tym zwroty",
   "Wydatki",
+  "Wynik",
+  "Kompletność",
   "Podatki firmowe",
   "Oszczędności i inwestycje",
   "Wydatki bez podatków firmowych",
   "Wydatki bez podatków firmowych i oszczędności",
   "Przychody po podatkach firmowych",
-  "Wynik",
-  "Kompletność",
 ] as const;
 
 type Column = (typeof COLUMNS)[number];

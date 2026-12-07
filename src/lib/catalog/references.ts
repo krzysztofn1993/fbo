@@ -1,5 +1,5 @@
-// The registry of references: every column that points at a person or an
-// account, with what happens to the rows it is in when that record is deleted
+// The registry of references: every column that points at a person, an
+// account or a category, with what happens to the rows it is in when that record is deleted
 // or merged. The check that a record is in use (`countReferences` in
 // `queries.ts`) and the merge of two records (`repointReferences` in
 // `reference-write.ts`) read these lists, so a new reference counts as soon as
@@ -13,10 +13,19 @@
 // Data only, no reads or writes. Loaded by the database tests and by plain
 // `node` scripts, so it imports only packages and relative `.ts` paths.
 
-import type { AnyPgColumn } from "drizzle-orm/pg-core";
+import type { AnyPgColumn, PgTable } from "drizzle-orm/pg-core";
 
-import { accounts, legacyAccountMap, transactions } from "../db/schema.ts";
+import {
+  accounts,
+  categories,
+  legacyAccountMap,
+  legacyCategoryMap,
+  legacyClassificationResults,
+  transactionParts,
+  transactions,
+} from "../db/schema.ts";
 import type { DbTransaction } from "../db/transaction.ts";
+import type { CategoryId } from "../ids.ts";
 
 /**
  * What a reference does to the record it points at. Every rule keeps the
@@ -62,16 +71,50 @@ export const ACCOUNT_REFERENCES: readonly RecordReference[] = [
   { column: legacyAccountMap.accountId, rule: "repoint" },
 ];
 
+/** Every column that points at a category. */
+export const CATEGORY_REFERENCES: readonly RecordReference[] = [
+  // The parts of transactions in the category.
+  { column: transactionParts.categoryId, rule: "repoint" },
+  // The old categories the category was made from, so their later data lands on it.
+  { column: legacyCategoryMap.categoryId, rule: "repoint" },
+  // The classification results of the old version that chose the category.
+  { column: legacyClassificationResults.categoryId, rule: "repoint" },
+  // The subcategories of a root: a category with any is neither deleted nor
+  // merged, and the delete says so on its own (`has-children`).
+  { column: categories.parentId, rule: "block-delete" },
+];
+
+/** What a column of labels of another area does when two labels of a category become one. */
+export type LabelJoin = (
+  tx: DbTransaction,
+  change: {
+    categoryId: CategoryId;
+    /** The key (`labelKey`) of the label renamed. */
+    key: string;
+    /** The new spelling, which may be the spelling of another label of the category. */
+    to: string;
+  },
+) => Promise<{ updated: number; merged: number }>;
+
 /**
  * A column that holds a label of a labeled category outside the parts of
  * transactions (a budget line, a fixed item, a rule), with the column of the
  * category the label belongs to, in the same table. The spelling of a label in
  * a category (`canonicalLabel` in `label-canonical.ts`) reads these columns
- * when no part uses the label, and the unification of spellings
+ * when no part uses the label, the unification of spellings
  * (`unifyLabelSpellings` in `label-write.ts`) writes the chosen spelling to
- * them.
+ * them, and a rename of a label (`renameLabel`, same file) writes the new name
+ * to them in the same database transaction. Without `join` a rename only
+ * rewrites the column; with it, the area itself rewrites its rows and joins
+ * those that land on the same label (budget lines of one month, say), and
+ * gives how many rows it changed and how many it joined.
  */
-export type LabelReference = { label: AnyPgColumn; category: AnyPgColumn };
+export type LabelReference = {
+  table: PgTable;
+  column: AnyPgColumn;
+  categoryColumn: AnyPgColumn;
+  join?: LabelJoin;
+};
 
 /** Every column that holds a label of a category, besides the parts; none yet. */
 export const LABEL_REFERENCES: readonly LabelReference[] = [];

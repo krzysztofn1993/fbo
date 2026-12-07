@@ -36,6 +36,7 @@ const ACCOUNT_MERGE_WRITE = "src/lib/catalog/account-merge-write.ts";
 const REFERENCE_WRITE = "src/lib/catalog/reference-write.ts";
 const MANUAL_WRITE = "src/lib/transactions/manual-write.ts";
 const LABEL_WRITE = "src/lib/catalog/label-write.ts";
+const CATEGORY_WRITE = "src/lib/catalog/category-write.ts";
 
 export const historyCoverage: readonly HistoryCoverage[] = [
   {
@@ -115,6 +116,22 @@ export const historyCoverage: readonly HistoryCoverage[] = [
   // the caller (the migration from the old version) counts them in its own.
   { module: LABEL_WRITE, fn: "unifyLabelSpellings", kinds: ["label_spellings_unified"] },
   { module: LABEL_WRITE, fn: "unifyAllLabelSpellings", kinds: ["label_spellings_unified"] },
+  // One entry for the rename of a label, also when it joins another label; a
+  // rename to the very same spelling is refused and writes nothing.
+  { module: LABEL_WRITE, fn: "renameLabel", kinds: ["label_renamed"] },
+  { module: CATEGORY_WRITE, fn: "createCategory", kinds: ["category_created"] },
+  {
+    module: CATEGORY_WRITE,
+    fn: "updateCategory",
+    // An entry for a new name or kind, and one for the labels turned on or
+    // off, with the number of parts they changed; an edit that changes
+    // nothing writes nothing.
+    kinds: ["category_updated", "category_labels_enabled", "category_labels_disabled"],
+  },
+  // The category moved gets the entry; the sibling it swapped places with does not.
+  { module: CATEGORY_WRITE, fn: "moveCategoryUp", kinds: ["category_reordered"] },
+  { module: CATEGORY_WRITE, fn: "moveCategoryDown", kinds: ["category_reordered"] },
+  { module: CATEGORY_WRITE, fn: "deleteCategory", kinds: ["category_deleted"] },
   {
     module: "src/lib/legacy/write.ts",
     fn: "writeMigrationPlan",
@@ -133,4 +150,7 @@ export const historyExempt: readonly HistoryExemption[] = [
   // The rows of a merged record moved to the record that stays, by the rules
   // of the registry of references; the merge appends one entry for it all.
   { module: REFERENCE_WRITE, fn: "repointReferences", reason: PART_OF_A_WRITE },
+  // The positions of the siblings of a category, contiguous from 0 again
+  // after a change of their order, a delete or a move.
+  { module: CATEGORY_WRITE, fn: "renumberSiblings", reason: PART_OF_A_WRITE },
 ];

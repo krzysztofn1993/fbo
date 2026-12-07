@@ -16,6 +16,8 @@ import { z } from "zod";
 
 import {
   accountType,
+  categoryKind,
+  categoryType,
   historyEntryKind,
   historySource,
   reportingClass,
@@ -242,6 +244,92 @@ export const LabelSpellingsUnifiedDetailsSchema = z.strictObject({
 });
 export type LabelSpellingsUnifiedDetails = z.output<typeof LabelSpellingsUnifiedDetailsSchema>;
 
+/**
+ * A category added: where (the root above it, null for a root) and with which
+ * kind and type; its name is no field, since the history shows the name a
+ * record has now and keeps no history of names.
+ */
+export const CategoryCreatedDetailsSchema = z.strictObject({
+  categoryId: CategoryIdSchema,
+  parentId: CategoryIdSchema.nullable(),
+  kind: z.enum(categoryKind.enumValues),
+  type: z.enum(categoryType.enumValues),
+});
+
+/** The fields of a category an edit changed, on one side of it, besides the name and the labels. */
+const CategoryFieldChangesSchema = z.strictObject({
+  kind: z.enum(categoryKind.enumValues).optional(),
+});
+
+/**
+ * A category edited: whether its name changed (never the name itself) and its
+ * kind before and after when it changed, with the same fields on both sides.
+ * Turning its labels on or off is an entry of its own.
+ */
+export const CategoryUpdatedDetailsSchema = z.strictObject({
+  categoryId: CategoryIdSchema,
+  nameChanged: z.boolean(),
+  before: CategoryFieldChangesSchema,
+  after: CategoryFieldChangesSchema,
+});
+export type CategoryUpdatedDetails = z.output<typeof CategoryUpdatedDetailsSchema>;
+
+/**
+ * A category moved up or down among its siblings: its position before and
+ * after, from 0. The sibling it swapped places with gets no entry.
+ */
+export const CategoryReorderedDetailsSchema = z.strictObject({
+  categoryId: CategoryIdSchema,
+  fromPosition: z.int().nonnegative(),
+  toPosition: z.int().nonnegative(),
+});
+
+/**
+ * The labels of a category turned on or off: how many parts got the label of
+ * parts without one, or lost it. One entry for the category, none for each
+ * transaction.
+ */
+export const CategoryLabelsDetailsSchema = z.strictObject({
+  categoryId: CategoryIdSchema,
+  parts: z.int().nonnegative(),
+});
+
+/** A category deleted, with a snapshot of its name: the record is gone. */
+export const CategoryDeletedDetailsSchema = z.strictObject({
+  categoryId: CategoryIdSchema,
+  removedName: z.string(),
+});
+
+/**
+ * A label of a category renamed: its spelling before (`from`) and after
+ * (`to`) and the number of its parts; when the new name was the name of
+ * another label of the category, that label (`joined`, its spelling and its
+ * parts), which the rename joined into it; and for each column of another
+ * area that holds labels of the category, how many of its rows took the new
+ * name and how many were joined. Labels are values of the category, not
+ * descriptions.
+ */
+export const LabelRenamedDetailsSchema = z.strictObject({
+  categoryId: CategoryIdSchema,
+  from: z.string(),
+  to: z.string(),
+  parts: z.int().nonnegative(),
+  joined: z
+    .strictObject({
+      label: z.string(),
+      parts: z.int().nonnegative(),
+    })
+    .nullable(),
+  references: z.array(
+    z.strictObject({
+      table: z.string(),
+      updated: z.int().nonnegative(),
+      merged: z.int().nonnegative(),
+    }),
+  ),
+});
+export type LabelRenamedDetails = z.output<typeof LabelRenamedDetailsSchema>;
+
 /** The details schema of every kind; a kind without one does not compile. */
 export const historyDetailsSchemas = {
   classification_assigned: ClassificationChangeDetailsSchema,
@@ -267,6 +355,13 @@ export const historyDetailsSchemas = {
   transaction_updated: TransactionUpdatedDetailsSchema,
   transaction_deleted: TransactionDeletedDetailsSchema,
   label_spellings_unified: LabelSpellingsUnifiedDetailsSchema,
+  category_created: CategoryCreatedDetailsSchema,
+  category_updated: CategoryUpdatedDetailsSchema,
+  category_reordered: CategoryReorderedDetailsSchema,
+  category_labels_enabled: CategoryLabelsDetailsSchema,
+  category_labels_disabled: CategoryLabelsDetailsSchema,
+  category_deleted: CategoryDeletedDetailsSchema,
+  label_renamed: LabelRenamedDetailsSchema,
 } satisfies Record<HistoryEntryKind, z.ZodType>;
 
 /** The details of an entry of kind `K`, as code works with them. */

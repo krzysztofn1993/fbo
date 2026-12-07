@@ -11,10 +11,13 @@ import { DateText } from "@/components/date-text";
 import {
   accountTypeNames,
   asAccountName,
+  categoryKindNames,
+  categoryTypeNames,
   commentChangeNames,
   historyMissingSubjectNames,
   reportingClassNames,
   reportingScopeNames,
+  UNLABELED_PART_LABEL,
 } from "@/i18n/pl";
 import type { HistoryDetails, HistoryEntryKind, PartSnapshot } from "@/lib/history/entries";
 import { onePartChangeView } from "@/lib/history/part-change-view";
@@ -415,6 +418,33 @@ function TransactionUpdated({
   );
 }
 
+/** The category of an entry by the name it has now: "Kategoria: Root / Subcategory". */
+function categoryLine(context: ChangeContext, id: CategoryId): string {
+  return `Kategoria: ${categoryName(context.categoryPaths, id)}`;
+}
+
+/**
+ * A label renamed: its old spelling → the new one with its parts, or, when it
+ * joined another label of the category, both old spellings → the new one with
+ * the parts of each; then the rows of other areas that took the new name.
+ */
+function labelRenamedLines(
+  details: HistoryDetails<"label_renamed">,
+  context: ChangeContext,
+): string[] {
+  const { from, to, parts, joined } = details;
+  return [
+    categoryLine(context, details.categoryId),
+    joined === null
+      ? `${from} → ${to} (${partCount(parts)})`
+      : `${from} i ${joined.label} → ${to} (${parts} + ${joined.parts} części)`,
+    ...details.references.map(
+      (reference) =>
+        `${reference.table}: zmienione ${reference.updated}, połączone ${reference.merged}`,
+    ),
+  ];
+}
+
 /** How the details of every kind are shown; a kind missing here is a type error. */
 const entryChangeRenderers: {
   [K in HistoryEntryKind]: (details: HistoryDetails<K>, context: ChangeContext) => ReactNode;
@@ -511,6 +541,58 @@ const entryChangeRenderers: {
       ]}
     />
   ),
+  // The category by the name it has now (the history keeps no names of the
+  // past), with the kind and type it was added with.
+  category_created: (details, context) => (
+    <Lines
+      lines={[
+        categoryLine(context, details.categoryId),
+        `Rodzaj: ${categoryKindNames[details.kind]}`,
+        `Typ: ${categoryTypeNames[details.type]}`,
+      ]}
+    />
+  ),
+  // A changed name by the name it has now, and the kind before → after.
+  category_updated: (details, context) => (
+    <Lines
+      lines={[
+        details.nameChanged
+          ? `Zmieniono nazwę, obecna: ${categoryName(context.categoryPaths, details.categoryId)}`
+          : categoryLine(context, details.categoryId),
+        ...(details.before.kind !== undefined && details.after.kind !== undefined
+          ? [`Rodzaj: ${categoryKindNames[details.before.kind]} → ${categoryKindNames[details.after.kind]}`]
+          : []),
+      ]}
+    />
+  ),
+  // Positions from 1, as a list counts them.
+  category_reordered: (details, context) => (
+    <Lines
+      lines={[
+        categoryLine(context, details.categoryId),
+        `Pozycja: ${details.fromPosition + 1} → ${details.toPosition + 1}`,
+      ]}
+    />
+  ),
+  category_labels_enabled: (details, context) => (
+    <Lines
+      lines={[
+        categoryLine(context, details.categoryId),
+        `Etykieta „${UNLABELED_PART_LABEL}” nadana: ${partCount(details.parts)}`,
+      ]}
+    />
+  ),
+  category_labels_disabled: (details, context) => (
+    <Lines
+      lines={[
+        categoryLine(context, details.categoryId),
+        `Etykieta „${UNLABELED_PART_LABEL}” usunięta: ${partCount(details.parts)}`,
+      ]}
+    />
+  ),
+  // The category is gone, so its entry keeps the name it had.
+  category_deleted: (details) => <span className="fbo-label">Nazwa: {details.removedName}</span>,
+  label_renamed: (details, context) => <Lines lines={labelRenamedLines(details, context)} />,
 };
 
 /** The change recorded by an entry, by the renderer of its kind. */

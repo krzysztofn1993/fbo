@@ -12,7 +12,7 @@ import { e2eDatabaseUrl } from "./global-setup";
 // The visual gate of the UI contract: the kitchen sink (every component and
 // state of the views on the theme, made-up data), the transaction list (also
 // filtered), the history (also of one transaction and of one batch), the month overview, the
-// accounts (also the forms of a new and of an edited account, and the preview of a merge), the people and the category tree with the E2E data, on a desktop and on a phone, plus hover and keyboard focus (on the
+// accounts (also the forms of a new and of an edited account, and the preview of a merge), the people and the category tree (also the forms of a new and of an edited category, and the labels of one with the preview of a rename) with the E2E data, on a desktop and on a phone, plus hover and keyboard focus (on the
 // category tree with a folded group), and at the narrowest tablet width (next
 // to the sidebar) the month overview and the parts table of the details; also
 // the form of a new transaction and the details of one added by hand, which
@@ -350,6 +350,50 @@ for (const [name, viewport] of [
       await expect(page.getByRole("list", { name: "Drzewo kategorii" })).toBeVisible();
       await expect(page).toHaveScreenshot(`categories-${name}.png`, { fullPage: true });
     });
+
+    test("the form of a new subcategory", async ({ page }) => {
+      await signIn(page);
+      await page.goto("/categories");
+      await settled(page, "Kategorie", "Kategorie");
+      await page.getByRole("button", { name: "Działania: Kategoria C", exact: true }).click();
+      await page.getByRole("link", { name: "Dodaj podkategorię" }).click();
+      await settled(page, "Nowa kategoria", "Kategorie");
+      await expect(
+        page.getByLabel("Rodzaj", { exact: true }).filter({ visible: true }),
+      ).toHaveValue("income");
+      await expect(page).toHaveScreenshot(`category-new-${name}.png`, { fullPage: true });
+    });
+
+    test("the form of a labeled category with transactions", async ({ page }) => {
+      await signIn(page);
+      await page.goto("/categories");
+      await settled(page, "Kategorie", "Kategorie");
+      await page.getByRole("button", { name: "Działania: Kategoria A", exact: true }).click();
+      await page.getByRole("link", { name: "Edytuj" }).click();
+      await settled(page, "Kategoria", "Kategorie");
+      await expect(
+        page.getByRole("button", { name: "Usuń", exact: true }).filter({ visible: true }),
+      ).toBeDisabled();
+      await expect(page).toHaveScreenshot(`category-edit-${name}.png`, { fullPage: true });
+    });
+
+    test("the labels of a category with the preview of a rename", async ({ page }) => {
+      await signIn(page);
+      await page.goto("/categories");
+      await settled(page, "Kategorie", "Kategorie");
+      await page.getByRole("button", { name: "Działania: Kategoria A", exact: true }).click();
+      await page.getByRole("link", { name: "Etykiety" }).click();
+      await settled(page, "Etykiety", "Kategorie");
+      await page.getByRole("link", { name: "Zmień nazwę: etykieta 1" }).click();
+      const to = page.getByLabel("Nowa nazwa", { exact: true }).filter({ visible: true });
+      await to.fill("Etykieta 2");
+      await page.getByRole("button", { name: "Pokaż skutki" }).filter({ visible: true }).click();
+      // Nothing is renamed: the screenshot is of the preview only.
+      await expect(
+        page.getByText("„etykieta 1” → „Etykieta 2”: 1 część").filter({ visible: true }),
+      ).toBeVisible();
+      await expect(page).toHaveScreenshot(`category-labels-${name}.png`, { fullPage: true });
+    });
   });
 }
 
@@ -469,7 +513,7 @@ test("hover, keyboard focus and a folded group are visible on the category tree"
   const root = (name: string) =>
     tree.getByRole("listitem").filter({ has: page.getByRole("heading", { level: 2, name }) });
 
-  await root("Kategoria C").getByRole("button").hover();
+  await root("Kategoria C").getByRole("button", { name: "Zwiń podkategorie: Kategoria C" }).hover();
   await expect(root("Kategoria C")).toHaveScreenshot("categories-hover.png", STATE);
 
   // Folded from the keyboard, so that the button keeps a :focus-visible ring.

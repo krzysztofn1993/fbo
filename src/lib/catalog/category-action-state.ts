@@ -1,0 +1,227 @@
+// The states the category actions of `category-actions.ts` give their forms,
+// and the Polish message for each outcome: adding, editing, moving and
+// deleting a category, and renaming a label of one. Apart from that module
+// because a "use server" file may export async functions only, while a form
+// needs the initial state too; and so the messages can be tested without a
+// request.
+//
+// Loaded by the unit tests and by the browser, so it imports only relative
+// `.ts` paths, and from the write modules only types.
+
+import { CATEGORY_NAME_MAX_LENGTH } from "./category-fields.ts";
+import type {
+  CreateCategoryProblem,
+  DeleteCategoryProblem,
+  UpdateCategoryProblem,
+} from "./category-write.ts";
+import type { RenameLabelProblem } from "./label-write.ts";
+import { UNLABELED_PART_LABEL } from "./labels.ts";
+import { DATABASE_NOT_CONFIGURED_MESSAGE, WRITE_FAILED_MESSAGE } from "./person-action-state.ts";
+import { LABEL_TOO_LONG_MESSAGE } from "../transactions/approval-action-state.ts";
+
+/** A field of the category form a refusal can point at. */
+export type CategoryFormField = "name" | "kind" | "labeled";
+
+/**
+ * The fields as typed and ticked: React resets the fields of a form after its
+ * action, so the form shows them again from here. The list of kinds keeps its
+ * choice itself.
+ */
+export type CategoryTypedValues = { name: string; labeled: boolean };
+
+export type CategoryActionState =
+  | { status: "idle" }
+  | {
+      status: "error";
+      message: string;
+      /** Set when one field is what was refused, for `aria-invalid` and its description. */
+      field?: CategoryFormField;
+      values?: CategoryTypedValues;
+    };
+
+export const initialCategoryActionState: CategoryActionState = { status: "idle" };
+
+/**
+ * Why an action did not write: a refusal of a write, a kind that is not on the
+ * list (only a request not sent by the form has one), no database configured,
+ * or the write failing (the database down, a query error).
+ */
+export type CategoryActionProblem =
+  | CreateCategoryProblem
+  | UpdateCategoryProblem
+  | DeleteCategoryProblem
+  | "kind-invalid"
+  | "database-not-configured"
+  | "write-failed";
+
+export const CATEGORY_NAME_REQUIRED_MESSAGE = "Podaj nazwę kategorii.";
+export const CATEGORY_NAME_TOO_LONG_MESSAGE = `Nazwa może mieć najwyżej ${CATEGORY_NAME_MAX_LENGTH} znaków.`;
+export const CATEGORY_NAME_TAKEN_MESSAGE =
+  "Na tym poziomie jest już kategoria o tej nazwie (wielkość liter nie ma znaczenia).";
+export const CATEGORY_KIND_INVALID_MESSAGE = "Wybierz rodzaj z listy.";
+export const CATEGORY_NOT_FOUND_MESSAGE = "Nie ma już tej kategorii.";
+export const CATEGORY_PARENT_NOT_FOUND_MESSAGE = "Nie ma już kategorii głównej tej podkategorii.";
+export const CATEGORY_PARENT_NOT_ROOT_MESSAGE =
+  "Podkategorię można dodać tylko pod kategorią główną.";
+export const CATEGORY_PARENT_LABELED_MESSAGE =
+  "Kategoria z etykietami nie ma podkategorii: jej transakcje rozróżniają etykiety.";
+export const CATEGORY_PARENT_HAS_PARTS_MESSAGE =
+  "Ta kategoria ma transakcje; najpierw przenieś je albo scal kategorię.";
+export const CATEGORY_LABELED_NEEDS_ROOT_MESSAGE = "Etykiety może mieć tylko kategoria główna.";
+export const CATEGORY_LABELED_HAS_CHILDREN_MESSAGE =
+  "Kategoria ma podkategorie, więc nie może mieć etykiet.";
+export const CATEGORY_LABELS_IN_USE_MESSAGE = `Części tej kategorii mają etykiety inne niż „${UNLABELED_PART_LABEL}”, więc etykiet nie można wyłączyć.`;
+export const CATEGORY_BUILTIN_LOCKED_MESSAGE =
+  "To kategoria wbudowana: można zmienić jej nazwę, ale nie rodzaj ani etykiety.";
+export const CATEGORY_STALE_MESSAGE =
+  "Transakcje tej kategorii zmieniły się w międzyczasie. Sprawdź skutki i zapisz jeszcze raz.";
+export const CATEGORY_BUILTIN_MESSAGE = "Kategorii wbudowanej nie można usunąć.";
+export const CATEGORY_HAS_CHILDREN_MESSAGE =
+  "Kategoria ma podkategorie, więc nie można jej usunąć. Najpierw usuń je.";
+export const CATEGORY_IN_USE_MESSAGE =
+  "Kategoria ma transakcje albo pochodzi ze starej wersji, więc nie można jej usunąć.";
+
+/**
+ * The longest text sent back: one character past the limit is enough to show
+ * a name that is too long, and a request with a far longer one does not get it
+ * all back.
+ */
+const ECHOED_TEXT_MAX_LENGTH = CATEGORY_NAME_MAX_LENGTH + 1;
+
+function describeProblem(problem: CategoryActionProblem): {
+  message: string;
+  field?: CategoryFormField;
+} {
+  switch (problem) {
+    case "name-required":
+      return { message: CATEGORY_NAME_REQUIRED_MESSAGE, field: "name" };
+    case "name-too-long":
+      return { message: CATEGORY_NAME_TOO_LONG_MESSAGE, field: "name" };
+    case "name-taken":
+      return { message: CATEGORY_NAME_TAKEN_MESSAGE, field: "name" };
+    case "kind-invalid":
+      return { message: CATEGORY_KIND_INVALID_MESSAGE, field: "kind" };
+    case "not-found":
+      return { message: CATEGORY_NOT_FOUND_MESSAGE };
+    case "parent-not-found":
+      return { message: CATEGORY_PARENT_NOT_FOUND_MESSAGE };
+    case "parent-not-root":
+      return { message: CATEGORY_PARENT_NOT_ROOT_MESSAGE };
+    case "parent-labeled":
+      return { message: CATEGORY_PARENT_LABELED_MESSAGE };
+    case "parent-has-parts":
+      return { message: CATEGORY_PARENT_HAS_PARTS_MESSAGE };
+    case "labeled-needs-root":
+      return { message: CATEGORY_LABELED_NEEDS_ROOT_MESSAGE, field: "labeled" };
+    case "labeled-has-children":
+      return { message: CATEGORY_LABELED_HAS_CHILDREN_MESSAGE, field: "labeled" };
+    case "labels-in-use":
+      return { message: CATEGORY_LABELS_IN_USE_MESSAGE, field: "labeled" };
+    case "builtin-locked":
+      return { message: CATEGORY_BUILTIN_LOCKED_MESSAGE };
+    case "stale":
+      return { message: CATEGORY_STALE_MESSAGE };
+    case "builtin":
+      return { message: CATEGORY_BUILTIN_MESSAGE };
+    case "has-children":
+      return { message: CATEGORY_HAS_CHILDREN_MESSAGE };
+    case "in-use":
+      return { message: CATEGORY_IN_USE_MESSAGE };
+    case "database-not-configured":
+      return { message: DATABASE_NOT_CONFIGURED_MESSAGE };
+    case "write-failed":
+      return { message: WRITE_FAILED_MESSAGE };
+  }
+}
+
+/**
+ * The error state of an action for this problem. `values` are the fields of
+ * the form as they were sent (the name cut after `ECHOED_TEXT_MAX_LENGTH`).
+ */
+export function categoryErrorState(
+  problem: CategoryActionProblem,
+  values?: CategoryTypedValues,
+): CategoryActionState {
+  const { message, field } = describeProblem(problem);
+  return {
+    status: "error",
+    message,
+    ...(field !== undefined ? { field } : {}),
+    ...(values !== undefined
+      ? { values: { name: values.name.slice(0, ECHOED_TEXT_MAX_LENGTH), labeled: values.labeled } }
+      : {}),
+  };
+}
+
+/**
+ * The state of the order buttons of a category: idle, moved (the button that
+ * moved it takes the focus back after the tree is shown again), or a message.
+ */
+export type MoveCategoryActionState =
+  | { status: "idle" }
+  | {
+      status: "moved";
+      direction: "up" | "down";
+      /** Tells two moves in a row apart, so each one returns the focus. */
+      at: number;
+    }
+  | { status: "error"; message: string };
+
+export const initialMoveCategoryActionState: MoveCategoryActionState = { status: "idle" };
+
+export const CATEGORY_DIRECTION_INVALID_MESSAGE = "Wybierz „W górę” albo „W dół”.";
+
+/** The message of an order button that did not move its category. */
+export function moveErrorState(
+  problem: "not-found" | "direction-invalid" | "database-not-configured" | "write-failed",
+): MoveCategoryActionState {
+  const message =
+    problem === "direction-invalid"
+      ? CATEGORY_DIRECTION_INVALID_MESSAGE
+      : describeProblem(problem).message;
+  return { status: "error", message };
+}
+
+/** The state of the rename of a label: idle or a message (a rename goes back to the list). */
+export type RenameLabelActionState = { status: "idle" } | { status: "error"; message: string };
+
+export const initialRenameLabelActionState: RenameLabelActionState = { status: "idle" };
+
+export const LABEL_STALE_MESSAGE = "Lista się zmieniła — odśwież.";
+export const LABEL_NOT_FOUND_MESSAGE = "Nie ma już tej etykiety w tej kategorii.";
+export const LABEL_CATEGORY_NOT_LABELED_MESSAGE = "Ta kategoria nie ma już etykiet.";
+export const LABEL_UNCHANGED_MESSAGE = "To ta sama nazwa. Wpisz inną.";
+export const LABEL_REQUIRED_MESSAGE = "Podaj nową nazwę etykiety.";
+
+/** Why a rename of a label did not write, as the form shows it. */
+export type RenameLabelActionProblem =
+  | RenameLabelProblem
+  | "database-not-configured"
+  | "write-failed";
+
+/** The message of a rename that did not write. */
+export function renameLabelErrorState(problem: RenameLabelActionProblem): RenameLabelActionState {
+  const message = (() => {
+    switch (problem) {
+      case "not-found":
+        return CATEGORY_NOT_FOUND_MESSAGE;
+      case "category-not-labeled":
+        return LABEL_CATEGORY_NOT_LABELED_MESSAGE;
+      case "label-not-found":
+        return LABEL_NOT_FOUND_MESSAGE;
+      case "label-required":
+        return LABEL_REQUIRED_MESSAGE;
+      case "label-too-long":
+        return LABEL_TOO_LONG_MESSAGE;
+      case "unchanged":
+        return LABEL_UNCHANGED_MESSAGE;
+      case "stale":
+        return LABEL_STALE_MESSAGE;
+      case "database-not-configured":
+        return DATABASE_NOT_CONFIGURED_MESSAGE;
+      case "write-failed":
+        return WRITE_FAILED_MESSAGE;
+    }
+  })();
+  return { status: "error", message };
+}

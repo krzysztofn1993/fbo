@@ -1,9 +1,11 @@
 // The category tree: each root category in a row with its kind, the labeled
-// mark and the number of subcategories, and its subcategories indented under
-// it, folding away. Takes the data as props and reads nothing, so the kitchen
-// sink can show it with made-up categories.
+// and built-in marks and the number of subcategories, and its subcategories
+// indented under it, folding away. Every row has its order buttons and the
+// menu of its pages. Takes the data as props and reads nothing, so the
+// kitchen sink can show it with made-up categories and order buttons that
+// never submit.
 
-import { FolderTree, Tags } from "lucide-react";
+import { FolderTree, Lock, Tags } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import {
@@ -14,16 +16,32 @@ import {
   EmptyTitle,
 } from "@/components/ui/empty";
 import { Skeleton } from "@/components/ui/skeleton";
-import { categoryKindNames, categoryTypeNames, subcategoryCountName } from "@/i18n/pl";
-import type { RootCategoryNode } from "@/lib/catalog/queries";
+import {
+  builtinCategoryName,
+  categoryKindNames,
+  categoryTypeNames,
+  subcategoryCountName,
+} from "@/i18n/pl";
+import type { CategoryNode, CategoryTreeRoot } from "@/lib/catalog/queries";
 
 import { CategoryGroup } from "./category-group";
+import {
+  CategoryActionsMenu,
+  CategoryOrderButtons,
+  CategoryOrderButtonsPreview,
+} from "./category-row-actions";
 
-function RootHeader({ root }: { root: RootCategoryNode }) {
+function RootHeader({ root }: { root: CategoryTreeRoot }) {
   return (
     <div className="flex min-w-0 flex-col gap-1">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <h2 className="fbo-label text-base font-semibold">{root.name}</h2>
+        {root.builtinRole !== null && (
+          <Badge variant="secondary">
+            <Lock aria-hidden="true" />
+            {builtinCategoryName}
+          </Badge>
+        )}
         {root.type === "labeled" && (
           <Badge variant="outline">
             <Tags aria-hidden="true" />
@@ -38,21 +56,91 @@ function RootHeader({ root }: { root: RootCategoryNode }) {
   );
 }
 
-/** Root categories and their subcategories, in the order they are given. */
-export function CategoryTree({ tree }: { tree: readonly RootCategoryNode[] }) {
+/** The order buttons and the menu of one row. */
+function RowActions({
+  category,
+  index,
+  count,
+  root,
+  preview,
+}: {
+  category: CategoryNode;
+  /** Its place among its siblings, and how many there are. */
+  index: number;
+  count: number;
+  /** Whether it is a root, which may take subcategories. */
+  root: boolean;
+  preview: boolean;
+}) {
+  const OrderButtons = preview ? CategoryOrderButtonsPreview : CategoryOrderButtons;
+  return (
+    <>
+      <OrderButtons
+        id={category.id}
+        name={category.name}
+        first={index === 0}
+        last={index === count - 1}
+      />
+      <CategoryActionsMenu
+        id={category.id}
+        name={category.name}
+        takesSubcategories={root && category.type === "standard"}
+        labeled={category.type === "labeled"}
+      />
+    </>
+  );
+}
+
+/**
+ * Root categories and their subcategories, in the order they are given.
+ * `preview` gives order buttons that never submit, for the kitchen sink.
+ */
+export function CategoryTree({
+  tree,
+  preview = false,
+}: {
+  tree: readonly CategoryTreeRoot[];
+  preview?: boolean;
+}) {
   return (
     <ul aria-label="Drzewo kategorii" className="flex flex-col gap-3">
-      {tree.map((root) => (
+      {tree.map((root, rootIndex) => (
         <li key={root.id}>
-          <CategoryGroup name={root.name} header={<RootHeader root={root} />}>
+          <CategoryGroup
+            name={root.name}
+            header={<RootHeader root={root} />}
+            actions={
+              <RowActions
+                category={root}
+                index={rootIndex}
+                count={tree.length}
+                root
+                preview={preview}
+              />
+            }
+          >
             {root.children.length > 0 ? (
               <ul aria-label={`Podkategorie: ${root.name}`} className="ml-4 md:ml-7">
-                {root.children.map((child) => (
-                  <li key={child.id} className="flex flex-col gap-0.5 border-b border-l px-4 py-3">
-                    <span className="fbo-label text-sm font-medium">{child.name}</span>
-                    <span className="text-xs text-muted-foreground">
-                      {categoryKindNames[child.kind]}
-                    </span>
+                {root.children.map((child, index) => (
+                  <li
+                    key={child.id}
+                    className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-b border-l py-2 pr-2 pl-4"
+                  >
+                    <div className="flex min-w-0 flex-col gap-0.5">
+                      <span className="fbo-label text-sm font-medium">{child.name}</span>
+                      <span className="text-xs text-muted-foreground">
+                        {categoryKindNames[child.kind]}
+                      </span>
+                    </div>
+                    <div className="ml-auto flex items-center gap-1">
+                      <RowActions
+                        category={child}
+                        index={index}
+                        count={root.children.length}
+                        root={false}
+                        preview={preview}
+                      />
+                    </div>
                   </li>
                 ))}
               </ul>
@@ -73,7 +161,8 @@ export function NoCategories() {
         </EmptyMedia>
         <EmptyTitle>Nie ma jeszcze żadnych kategorii</EmptyTitle>
         <EmptyDescription>
-          Przenieś je ze starej wersji poleceniem <code>npm run legacy:migrate</code>.
+          Dodaj pierwszą kategorię główną albo przenieś kategorie ze starej wersji poleceniem{" "}
+          <code>npm run legacy:migrate</code>.
         </EmptyDescription>
       </EmptyHeader>
     </Empty>

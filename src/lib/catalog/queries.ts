@@ -1,20 +1,31 @@
 // Reads people, accounts and the category tree in the shape the pages show
-// them, how many rows point at a record, and the labels used in labeled
-// categories, which the label fields suggest.
+// them, how many rows point at a record, what an edit of a category touches,
+// the labels used in labeled categories, which the label fields suggest and
+// the page of the labels of a category lists, and what a rename of a label
+// would change.
 //
 // Takes the database handle as a parameter and knows nothing about Next, so
 // the database tests and the browser test setup can load it. Enum values stay
 // the English identifiers; the pages translate them. Imports only packages and
 // relative `.ts` paths.
 
-import { and, asc, count, eq, inArray, type SQL, sql } from "drizzle-orm";
+import { and, asc, count, eq, getTableName, inArray, isNotNull, type SQL, sql } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
+import { alias } from "drizzle-orm/pg-core";
 
 import { accounts, categories, persons, transactionParts, transactions } from "../db/schema.ts";
 import type { DbTransaction } from "../db/transaction.ts";
 import type { AccountId, CategoryId, PersonId } from "../ids.ts";
+import { type LabelProblem, normalizeLabel } from "../transactions/classification-approval.ts";
 import { labelKeySql } from "./label-sql.ts";
-import { ACCOUNT_REFERENCES, type RecordReference } from "./references.ts";
+import { chooseLabelSpelling } from "./label-spelling.ts";
+import { labelKey, UNLABELED_PART_LABEL } from "./labels.ts";
+import {
+  ACCOUNT_REFERENCES,
+  CATEGORY_REFERENCES,
+  LABEL_REFERENCES,
+  type RecordReference,
+} from "./references.ts";
 
 type Account = typeof accounts.$inferSelect;
 type Category = typeof categories.$inferSelect;
@@ -30,6 +41,12 @@ export type AccountListItem = Pick<
 export type CategoryNode = Pick<Category, "id" | "name" | "kind" | "type">;
 
 export type RootCategoryNode = CategoryNode & { children: CategoryNode[] };
+
+/**
+ * A root of the tree as `listCategoryTree` gives it: only a root may be built
+ * in, and `builtinRole` says what for (null for every other root).
+ */
+export type CategoryTreeRoot = RootCategoryNode & Pick<Category, "builtinRole">;
 
 const polishOrder = new Intl.Collator("pl");
 
@@ -165,7 +182,7 @@ export async function countReferences(
  * Root categories by `position`, each with its subcategories by `position`.
  * The schema allows two levels, so only direct children of a root are listed.
  */
-export async function listCategoryTree(db: NodePgDatabase): Promise<RootCategoryNode[]> {
+export async function listCategoryTree(db: NodePgDatabase): Promise<CategoryTreeRoot[]> {
   const rows = await db
     .select({
       id: categories.id,
@@ -173,12 +190,13 @@ export async function listCategoryTree(db: NodePgDatabase): Promise<RootCategory
       name: categories.name,
       kind: categories.kind,
       type: categories.type,
+      builtinRole: categories.builtinRole,
     })
     .from(categories)
     .orderBy(asc(categories.position), asc(categories.id));
 
-  const roots: RootCategoryNode[] = [];
-  const rootsById = new Map<CategoryId, RootCategoryNode>();
+  const roots: CategoryTreeRoot[] = [];
+  const rootsById = new Map<CategoryId, CategoryTreeRoot>();
   for (const { parentId, ...node } of rows) {
     if (parentId === null) {
       const root = { ...node, children: [] };
@@ -186,12 +204,233 @@ export async function listCategoryTree(db: NodePgDatabase): Promise<RootCategory
       rootsById.set(root.id, root);
     }
   }
-  for (const { parentId, ...node } of rows) {
+  // Only a root may be built in, so a subcategory leaves the field out.
+  for (const { parentId, id, name, kind, type } of rows) {
     if (parentId !== null) {
-      rootsById.get(parentId)?.children.push(node);
+      rootsById.get(parentId)?.children.push({ id, name, kind, type });
     }
   }
   return roots;
+}
+
+/** A category as its edit page shows it, with the root above it, if any. */
+export type CategoryDetails = Pick<
+  Category,
+  "id" | "parentId" | "name" | "kind" | "type" | "builtinRole"
+> & {
+  parent: Pick<Category, "id" | "name" | "kind" | "type"> | null;
+};
+
+/** One category with the root above it, or null when there is none with this ID. */
+export async function getCategory(
+  db: NodePgDatabase,
+  id: CategoryId,
+): Promise<CategoryDetails | null> {
+  const parents = alias(categories, "parents");
+  const [row] = await db
+    .select({
+      id: categories.id,
+      parentId: categories.parentId,
+      name: categories.name,
+      kind: categories.kind,
+      type: categories.type,
+      builtinRole: categories.builtinRole,
+      parentName: parents.name,
+      parentKind: parents.kind,
+      parentType: parents.type,
+    })
+    .from(categories)
+    .leftJoin(parents, eq(parents.id, categories.parentId))
+    .where(eq(categories.id, id));
+  if (row === undefined) {
+    return null;
+  }
+  const { parentName, parentKind, parentType, ...category } = row;
+  return {
+    ...category,
+    parent:
+      category.parentId === null || parentName === null || parentKind === null || parentType === null
+        ? null
+        : { id: category.parentId, name: parentName, kind: parentKind, type: parentType },
+  };
+}
+
+/** What an edit of a category touches, for the texts of its form. */
+export type CategoryEditImpact = {
+  /** Every part in the category, in any state; with any, no subcategory goes under it. */
+  parts: number;
+  /** The transactions with an approved part in it, whose totals a new kind changes. */
+  approvedTransactions: number;
+  /** Its parts without a label, which turning its labels on labels. */
+  unlabeledParts: number;
+  /** Its parts labeled `UNLABELED_PART_LABEL` (any case), which turning its labels off clears. */
+  unlabeledLabelParts: number;
+  /** Its parts with any other label, which keep its labels on. */
+  otherLabelParts: number;
+  /** Its subcategories. */
+  children: number;
+  /**
+   * Every row that points at it (`CATEGORY_REFERENCES`): its parts, the old
+   * categories it was made from, old classification results, subcategories.
+   * With any, it is not deleted.
+   */
+  references: number;
+};
+
+/** What an edit of the category `id` touches; zeros for a category that is not there. */
+export async function categoryEditImpact(
+  db: NodePgDatabase,
+  id: CategoryId,
+): Promise<CategoryEditImpact> {
+  const unlabeledKey = labelKey(UNLABELED_PART_LABEL);
+  const key = labelKeySql(transactionParts.label);
+  const [row] = await db
+    .select({
+      parts: sql<number>`count(*)::int`,
+      approvedTransactions: sql<number>`(count(distinct ${transactionParts.transactionId}) filter (where ${transactionParts.approved}))::int`,
+      unlabeledParts: sql<number>`(count(*) filter (where ${transactionParts.label} is null))::int`,
+      unlabeledLabelParts: sql<number>`(count(*) filter (where ${key} = ${unlabeledKey}))::int`,
+      otherLabelParts: sql<number>`(count(*) filter (where ${transactionParts.label} is not null and ${key} <> ${unlabeledKey}))::int`,
+    })
+    .from(transactionParts)
+    .where(eq(transactionParts.categoryId, id));
+  const [children] = await db
+    .select({ rows: count() })
+    .from(categories)
+    .where(eq(categories.parentId, id));
+  return {
+    parts: row?.parts ?? 0,
+    approvedTransactions: row?.approvedTransactions ?? 0,
+    unlabeledParts: row?.unlabeledParts ?? 0,
+    unlabeledLabelParts: row?.unlabeledLabelParts ?? 0,
+    otherLabelParts: row?.otherLabelParts ?? 0,
+    children: children?.rows ?? 0,
+    references: await countReferences(db, CATEGORY_REFERENCES, id),
+  };
+}
+
+/** A label of a category with its parts, in every state. */
+export type CategoryLabelGroup = {
+  /** The key of the label (`labelKey`), which names it in the address of its rename. */
+  key: string;
+  /** Its spelling in the category. */
+  label: string;
+  parts: number;
+};
+
+/** The labels of the parts of the category `categoryId` (`key` narrowing them), by key. */
+async function labelGroups(
+  db: NodePgDatabase,
+  categoryId: CategoryId,
+  keys?: readonly string[],
+): Promise<CategoryLabelGroup[]> {
+  const key = labelKeySql(transactionParts.label);
+  const rows = await db
+    .select({ key, label: transactionParts.label, parts: count() })
+    .from(transactionParts)
+    .where(
+      and(
+        eq(transactionParts.categoryId, categoryId),
+        isNotNull(transactionParts.label),
+        keys === undefined ? undefined : inArray(key, [...keys]),
+      ),
+    )
+    .groupBy(key, transactionParts.label);
+  const groups = new Map<string, { label: string; parts: number }[]>();
+  for (const row of rows) {
+    if (row.label !== null) {
+      groups.set(row.key, [...(groups.get(row.key) ?? []), { label: row.label, parts: row.parts }]);
+    }
+  }
+  return [...groups].map(([groupKey, spellings]) => ({
+    key: groupKey,
+    // One spelling in a category; should there still be several, the one
+    // the unification would keep.
+    label: spellings.length === 1 ? spellings[0].label : chooseLabelSpelling(spellings),
+    parts: spellings.reduce((sum, spelling) => sum + spelling.parts, 0),
+  }));
+}
+
+/**
+ * Every label of the parts of the category `categoryId`, in any state, with
+ * its parts, in Polish alphabetical order.
+ */
+export async function listCategoryLabelGroups(
+  db: NodePgDatabase,
+  categoryId: CategoryId,
+): Promise<CategoryLabelGroup[]> {
+  const groups = await labelGroups(db, categoryId);
+  return groups.sort((a, b) => polishOrder.compare(a.label, b.label) || a.key.localeCompare(b.key));
+}
+
+/** What a rename of a label would change, or why it cannot be done. */
+export type LabelRenamePreview =
+  | {
+      ok: true;
+      from: CategoryLabelGroup;
+      /** The new name as it would be saved: trimmed, with a capital first letter. */
+      to: string;
+      /** The other label of the category the new name names, which the rename joins. */
+      joined: CategoryLabelGroup | null;
+      /** For each column of another area with labels of the category, its rows that would change. */
+      references: { table: string; rows: number }[];
+    }
+  | { ok: false; reason: "label-not-found" | LabelProblem | "unchanged" };
+
+/**
+ * What renaming the label `fromKey` of the category `categoryId` to `to`
+ * would change: its parts, the parts of the label it would join, and the rows
+ * of other areas; the numbers the form sends back with the rename.
+ */
+export async function previewLabelRename(
+  db: NodePgDatabase,
+  { categoryId, fromKey, to }: { categoryId: CategoryId; fromKey: string; to: string },
+): Promise<LabelRenamePreview> {
+  const normalized = normalizeLabel("labeled", to);
+  if (!normalized.ok) {
+    return normalized;
+  }
+  if (normalized.label === null) {
+    return { ok: false, reason: "label-required" };
+  }
+  const name = normalized.label;
+  const toKey = labelKey(name);
+  const keys = [...new Set([fromKey, toKey])];
+  const groups = await labelGroups(db, categoryId, keys);
+  const from = groups.find((group) => group.key === fromKey);
+  if (from === undefined) {
+    return { ok: false, reason: "label-not-found" };
+  }
+  const joined = toKey === fromKey ? null : (groups.find((group) => group.key === toKey) ?? null);
+  if (joined === null && toKey === fromKey) {
+    const [other] = await db
+      .select({ rows: count() })
+      .from(transactionParts)
+      .where(
+        and(
+          eq(transactionParts.categoryId, categoryId),
+          eq(labelKeySql(transactionParts.label), fromKey),
+          sql`${transactionParts.label} <> ${name}`,
+        ),
+      );
+    if ((other?.rows ?? 0) === 0) {
+      return { ok: false, reason: "unchanged" };
+    }
+  }
+  const references: { table: string; rows: number }[] = [];
+  for (const reference of LABEL_REFERENCES) {
+    const [row] = await db
+      .select({ rows: count() })
+      .from(reference.table)
+      .where(
+        and(
+          eq(reference.categoryColumn, categoryId),
+          inArray(labelKeySql(reference.column), keys),
+        ),
+      );
+    references.push({ table: getTableName(reference.table), rows: row?.rows ?? 0 });
+  }
+  return { ok: true, from, to: name, joined, references };
 }
 
 /** The most labels a label field suggests for one category. */

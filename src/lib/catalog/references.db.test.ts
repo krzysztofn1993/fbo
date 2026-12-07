@@ -6,6 +6,7 @@ import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { repointReferences } from "@/lib/catalog/reference-write";
 import {
   ACCOUNT_REFERENCES,
+  CATEGORY_REFERENCES,
   PERSON_REFERENCES,
   type RecordReference,
 } from "@/lib/catalog/references";
@@ -16,11 +17,11 @@ import type { DbTransaction } from "@/lib/db/transaction";
 import { LegacyAccountIdSchema } from "@/lib/ids";
 
 // The registry of references against the foreign keys of the database: every
-// foreign key that points at a person or an account is listed, with its rule,
-// and every listed column is such a foreign key. A merge and the check that a
-// record is in use read the registry only, so a foreign key missing from it
-// would be left pointing at a merged record, which the delete of that record
-// then refuses with a database error.
+// foreign key that points at a person, an account or a category is listed,
+// with its rule, and every listed column is such a foreign key. A merge and
+// the check that a record is in use read the registry only, so a foreign key
+// missing from it would be left pointing at a merged record, which the delete
+// of that record then refuses with a database error.
 
 const pool = new pg.Pool({ connectionString: testDatabaseUrl(), max: 2 });
 const db = drizzle({ client: pool });
@@ -92,9 +93,12 @@ describe("the registry of references", () => {
     });
   });
 
-  // The categories get their list with the editing of the category tree; until
-  // then a category is neither deleted nor merged, so no list reads it.
-  it.todo("lists every foreign key to categories, and nothing else");
+  it("lists every foreign key to categories, and nothing else", async () => {
+    expect(await registryProblems(db, "categories", CATEGORY_REFERENCES)).toEqual({
+      unregistered: [],
+      notForeignKeys: [],
+    });
+  });
 
   it("names a new foreign key to accounts that is not registered", async () => {
     const rolledBack = db.transaction(async (tx) => {

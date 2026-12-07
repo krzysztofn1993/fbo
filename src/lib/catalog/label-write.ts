@@ -22,11 +22,24 @@
 // are then read again under the locks. A part another write adds meanwhile
 // already takes the spelling of its category.
 //
+// Renames a label of a labeled category, too (`renameLabel`): its spelling or
+// its text, in every part of the category with its key, in the old
+// classification results of the category and in the columns of other areas
+// that hold labels of the category (`LABEL_REFERENCES`), all in one database
+// transaction with one `label_renamed` entry. A new name that is the name of
+// another label of the category (by key, any case) joins the two: the parts of
+// both take the new spelling. The form shows how many parts each label has,
+// and the rename refuses with `stale` when those numbers changed. The locks
+// follow the same order as above: the transactions with parts of either label
+// first, then the category (`FOR NO KEY UPDATE`, the lock `canonicalLabel`
+// takes), so a part written meanwhile with a label new to the category waits
+// for the rename, or the rename for it, and neither ends in a deadlock.
+//
 // Takes the database handle as a parameter and is loaded by the database tests
 // and a plain `node` script, so it imports only packages and relative `.ts`
 // paths.
 
-import { and, asc, count, eq, inArray, isNotNull, sql } from "drizzle-orm";
+import { and, asc, count, eq, getTableName, inArray, isNotNull, sql } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 
 import {
@@ -36,13 +49,14 @@ import {
   transactions,
 } from "../db/schema.ts";
 import type { DbTransaction } from "../db/transaction.ts";
-import type { NewHistoryEntry } from "../history/entries.ts";
-import { appendHistoryEntries } from "../history/write.ts";
+import type { LabelRenamedDetails, NewHistoryEntry } from "../history/entries.ts";
+import { appendHistoryEntries, appendHistoryEntry } from "../history/write.ts";
 import { type CategoryId, type HistoryBatchId, HistoryBatchIdSchema, type TransactionId } from "../ids.ts";
+import { type LabelProblem, normalizeLabel } from "../transactions/classification-approval.ts";
 import { NEXT_VERSION } from "../transactions/transaction-version-write.ts";
 import { labelKeySql } from "./label-sql.ts";
 import { chooseLabelSpelling } from "./label-spelling.ts";
-import { capitalizeLabel } from "./labels.ts";
+import { capitalizeLabel, labelKey } from "./labels.ts";
 import { LABEL_REFERENCES } from "./references.ts";
 
 /**
@@ -211,10 +225,10 @@ export async function unifyLabelSpellings(
       );
     for (const reference of LABEL_REFERENCES) {
       await tx.execute(
-        sql`UPDATE ${reference.label.table} SET ${sql.identifier(reference.label.name)} = ${unification.to}
-          WHERE ${reference.category} = ${unification.categoryId}
-            AND ${labelKeySql(reference.label)} = ${unification.key}
-            AND ${reference.label} <> ${unification.to}`,
+        sql`UPDATE ${reference.table} SET ${sql.identifier(reference.column.name)} = ${unification.to}
+          WHERE ${reference.categoryColumn} = ${unification.categoryId}
+            AND ${labelKeySql(reference.column)} = ${unification.key}
+            AND ${reference.column} <> ${unification.to}`,
       );
     }
 
@@ -263,4 +277,190 @@ async function newBatchId(tx: DbTransaction): Promise<HistoryBatchId> {
  */
 export async function unifyAllLabelSpellings(db: NodePgDatabase): Promise<UnifyLabelsResult> {
   return db.transaction((tx) => unifyLabelSpellings(tx, { history: { kind: "entries" } }));
+}
+
+/** The rename of a label as the form sends it. */
+export type RenameLabelInput = {
+  categoryId: CategoryId;
+  /** The key (`labelKey`) of the label renamed, as the list of labels gives it. */
+  fromKey: string;
+  /** The new name as typed. */
+  to: string;
+  /** The parts of the label renamed, as the form showed them. */
+  expectedParts: number;
+  /** The parts of the other label the new name joins, as the form showed them; 0 for none. */
+  expectedJoinedParts: number;
+};
+
+/**
+ * Why a label is not renamed: the category is gone or has no labels, the
+ * category has no label with the key, the new name is empty or too long
+ * (`normalizeLabel`), it is the very same spelling (nothing to write), or the
+ * numbers of parts the form showed no longer hold.
+ */
+export type RenameLabelProblem =
+  | "not-found"
+  | "category-not-labeled"
+  | "label-not-found"
+  | LabelProblem
+  | "unchanged"
+  | "stale";
+
+export type RenameLabelResult =
+  | { ok: true; parts: number; joinedParts: number }
+  | { ok: false; reason: RenameLabelProblem };
+
+/** The spelling a group of parts of one label has: its one spelling, or the one the rule picks. */
+function groupSpelling(rows: readonly { label: string }[]): string {
+  const spellings = new Map<string, number>();
+  for (const { label } of rows) {
+    spellings.set(label, (spellings.get(label) ?? 0) + 1);
+  }
+  return spellings.size === 1
+    ? [...spellings.keys()][0]
+    : chooseLabelSpelling([...spellings].map(([label, parts]) => ({ label, parts })));
+}
+
+/**
+ * Renames the label `fromKey` of the category `categoryId` to `to` (trimmed,
+ * with a capital first letter) everywhere the category holds it, joining it
+ * with the label the new name already names in the category, if any; records
+ * one `label_renamed` entry.
+ */
+export async function renameLabel(
+  db: NodePgDatabase,
+  input: RenameLabelInput,
+): Promise<RenameLabelResult> {
+  const normalized = normalizeLabel("labeled", input.to);
+  if (!normalized.ok) {
+    return normalized;
+  }
+  if (normalized.label === null) {
+    return { ok: false, reason: "label-required" };
+  }
+  const to = normalized.label;
+  const toKey = labelKey(to);
+  const keys = [...new Set([input.fromKey, toKey])];
+  const { categoryId } = input;
+
+  return db.transaction(async (tx): Promise<RenameLabelResult> => {
+    const inLabels = and(
+      eq(transactionParts.categoryId, categoryId),
+      inArray(labelKeySql(transactionParts.label), keys),
+    );
+    // The locks: the transactions whose parts may change, then the category.
+    const lockedRows = await tx
+      .select({ id: transactions.id })
+      .from(transactions)
+      .where(
+        inArray(
+          transactions.id,
+          tx
+            .select({ id: transactionParts.transactionId })
+            .from(transactionParts)
+            .where(inLabels),
+        ),
+      )
+      .orderBy(asc(transactions.id))
+      .for("update");
+    const locked = new Set<TransactionId>(lockedRows.map((row) => row.id));
+    const [category] = await tx
+      .select({ type: categories.type })
+      .from(categories)
+      .where(eq(categories.id, categoryId))
+      .for("no key update");
+    if (category === undefined) {
+      return { ok: false, reason: "not-found" };
+    }
+    if (category.type !== "labeled") {
+      return { ok: false, reason: "category-not-labeled" };
+    }
+
+    // The parts of both labels again, now that no other write changes them.
+    const rows = await tx
+      .select({
+        transactionId: transactionParts.transactionId,
+        key: labelKeySql(transactionParts.label),
+        label: transactionParts.label,
+      })
+      .from(transactionParts)
+      .where(inLabels);
+    const parts = rows.flatMap((row) => (row.label === null ? [] : [{ ...row, label: row.label }]));
+    const fromParts = parts.filter((part) => part.key === input.fromKey);
+    if (fromParts.length === 0) {
+      return { ok: false, reason: "label-not-found" };
+    }
+    const joinedParts = toKey === input.fromKey ? [] : parts.filter((part) => part.key === toKey);
+    if (joinedParts.length === 0 && fromParts.every((part) => part.label === to)) {
+      return { ok: false, reason: "unchanged" };
+    }
+    if (
+      fromParts.length !== input.expectedParts ||
+      joinedParts.length !== input.expectedJoinedParts ||
+      parts.some((part) => !locked.has(part.transactionId))
+    ) {
+      return { ok: false, reason: "stale" };
+    }
+
+    const changed = await tx
+      .update(transactionParts)
+      .set({ label: to, updatedAt: sql`now()` })
+      .where(and(inLabels, sql`${transactionParts.label} <> ${to}`))
+      .returning({ transactionId: transactionParts.transactionId });
+    const touched = [...new Set(changed.map((row) => row.transactionId))];
+    if (touched.length > 0) {
+      await tx
+        .update(transactions)
+        .set({ updatedAt: NEXT_VERSION })
+        .where(inArray(transactions.id, touched));
+    }
+    await tx
+      .update(legacyClassificationResults)
+      .set({ label: to })
+      .where(
+        and(
+          eq(legacyClassificationResults.categoryId, categoryId),
+          inArray(labelKeySql(legacyClassificationResults.label), keys),
+          sql`${legacyClassificationResults.label} <> ${to}`,
+        ),
+      );
+
+    const references: LabelRenamedDetails["references"] = [];
+    for (const reference of LABEL_REFERENCES) {
+      const table = getTableName(reference.table);
+      if (reference.join !== undefined) {
+        const joined = await reference.join(tx, { categoryId, key: input.fromKey, to });
+        references.push({ table, ...joined });
+        continue;
+      }
+      const result = await tx.execute(
+        sql`UPDATE ${reference.table} SET ${sql.identifier(reference.column.name)} = ${to}
+          WHERE ${reference.categoryColumn} = ${categoryId}
+            AND ${labelKeySql(reference.column)} IN (${sql.join(
+              keys.map((key) => sql`${key}`),
+              sql`, `,
+            )})
+            AND ${reference.column} <> ${to}`,
+      );
+      references.push({ table, updated: result.rowCount ?? 0, merged: 0 });
+    }
+
+    await appendHistoryEntry(tx, {
+      kind: "label_renamed",
+      source: "manual",
+      transactionId: null,
+      details: {
+        categoryId,
+        from: groupSpelling(fromParts),
+        to,
+        parts: fromParts.length,
+        joined:
+          joinedParts.length === 0
+            ? null
+            : { label: groupSpelling(joinedParts), parts: joinedParts.length },
+        references,
+      },
+    });
+    return { ok: true, parts: fromParts.length, joinedParts: joinedParts.length };
+  });
 }

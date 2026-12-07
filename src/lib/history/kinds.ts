@@ -109,10 +109,14 @@ function accountMergedSubjects(details: HistoryDetails<"account_merged">): Histo
   ];
 }
 
-/** A unification of label spellings is about the category of the labels. */
-function labelSpellingsSubjects(
-  details: HistoryDetails<"label_spellings_unified">,
-): HistorySubject[] {
+/**
+ * For a kind whose entries are about one category, named by `categoryId` in
+ * the details: a category added, edited, reordered or deleted, its labels
+ * turned on or off, and its labels unified or renamed.
+ */
+function categorySubject(details: {
+  categoryId: HistorySubjectOf<"category">["id"];
+}): HistorySubject[] {
   return [{ kind: "category", id: details.categoryId }];
 }
 
@@ -139,7 +143,14 @@ export const historyKinds: { [K in HistoryEntryKind]: HistoryKindDefinition<K> }
   transaction_created: { area: "transactions", subjects: accountSubject },
   transaction_updated: { area: "transactions", subjects: noSubjects },
   transaction_deleted: { area: "transactions", subjects: accountSubject },
-  label_spellings_unified: { area: "catalog", subjects: labelSpellingsSubjects },
+  label_spellings_unified: { area: "catalog", subjects: categorySubject },
+  category_created: { area: "catalog", subjects: categorySubject },
+  category_updated: { area: "catalog", subjects: categorySubject },
+  category_reordered: { area: "catalog", subjects: categorySubject },
+  category_labels_enabled: { area: "catalog", subjects: categorySubject },
+  category_labels_disabled: { area: "catalog", subjects: categorySubject },
+  category_deleted: { area: "catalog", subjects: categorySubject },
+  label_renamed: { area: "catalog", subjects: categorySubject },
 };
 
 /**

@@ -10,7 +10,7 @@ import type { RootCategoryNode } from "@/lib/catalog/queries";
 import { type CategoryId, CategoryIdSchema } from "@/lib/ids";
 import { buildCategoryMatrix, type CategoryMatrix } from "@/lib/reporting/category-matrix";
 import type { CategoryMonthTotal, MatrixSide } from "@/lib/reporting/category-totals";
-import { monthsOfYear, type Year } from "@/lib/reporting/month";
+import { type Month, monthsOfYear, type Year } from "@/lib/reporting/month";
 import type { MonthTotals } from "@/lib/reporting/month-totals";
 
 const matrixCategoryId = (n: number) =>
@@ -71,6 +71,15 @@ function total(
   };
 }
 
+/**
+ * The made-up income of the built-in refunds in `month`: none in March, the
+ * same in every other month. The month totals of the report take it as their
+ * share of refunds, so the refunds row of the income matrix gives it too.
+ */
+export function sampleRefund(month: Month): bigint {
+  return month.endsWith("-03") ? 0n : 15000n;
+}
+
 /** The totals of one month, split so that each side adds up to the month totals. */
 function monthCategoryTotals(row: MonthTotals): CategoryMonthTotal[] {
   const march = row.month.endsWith("-03");
@@ -96,7 +105,7 @@ function monthCategoryTotals(row: MonthTotals): CategoryMonthTotal[] {
   if (row.savingsInvestment !== 0n) {
     totals.push(total("expense", row, ids.rootD, ids.rootD, row.savingsInvestment));
   }
-  const refund = march ? 0n : 15000n;
+  const refund = sampleRefund(row.month);
   totals.push(total("income", row, ids.rootE, ids.sub3, row.income - refund));
   if (refund !== 0n) {
     totals.push(total("income", row, ids.refunds, ids.refunds, refund, "Etykieta 3"));

@@ -27,6 +27,7 @@ const SHARED_METRICS = [
 const COLUMNS = [
   "Miesiąc",
   "Przychody",
+  "W tym zwroty",
   "Wydatki",
   "Podatki firmowe",
   "Oszczędności i inwestycje",
@@ -85,13 +86,17 @@ async function rowValues(page: Page, row: Locator): Promise<Record<Column, strin
   ) as Record<Column, string>;
 }
 
-/** The amount of a card of the month overview. */
-function overviewMetric(page: Page, name: string): Locator {
+/** A card of the month overview. */
+function overviewCard(page: Page, name: string): Locator {
   return page
     .getByRole("region", { name: "Przegląd miesiąca" })
     .locator("dl > div")
-    .filter({ has: page.locator("dt").getByText(name, { exact: true }) })
-    .locator("dd");
+    .filter({ has: page.locator("dt").getByText(name, { exact: true }) });
+}
+
+/** The amount of a card of the month overview: the first value of the card. */
+function overviewMetric(page: Page, name: string): Locator {
+  return overviewCard(page, name).locator("dd").first();
 }
 
 test("the report needs a session", async ({ page }) => {
@@ -130,6 +135,8 @@ test("March 2026 in the report gives the amounts of the month overview", async (
   expect(march).toEqual({
     Miesiąc: "marzec 2026",
     Przychody: zl("9 000,00"),
+    // The refund of the fixtures is booked in an expense category.
+    "W tym zwroty": zl("0,00"),
     Wydatki: zl("2 666,56"),
     "Podatki firmowe": zl("300,00"),
     "Oszczędności i inwestycje": zl("400,00"),
@@ -162,6 +169,9 @@ for (const { month, name } of [
         values[metric],
       );
     }
+    // The refunds: a line of the income card.
+    const refunds = overviewCard(page, "Przychody").locator("dd").nth(1);
+    expect(sameSpaces(await refunds.innerText())).toBe(`w tym zwroty: ${values["W tym zwroty"]}`);
   });
 }
 
@@ -249,6 +259,35 @@ for (const { link, filter, count } of [
     await expect(page.getByText(`Liczba transakcji: ${counted}`)).toBeVisible();
   });
 }
+
+test("the warning of inflows in expense categories lists them for the whole year", async ({
+  page,
+}) => {
+  await signIn(page);
+  await page.goto("/annual-report?year=2026&currency=PLN&scope=all");
+
+  // The one inflow of the fixtures booked in an expense category.
+  const warning = report(page).getByRole("status").filter({
+    hasText: "Wpływy w kategoriach wydatku: 1",
+  });
+  await expect(warning).toBeVisible();
+  await warning.getByRole("link", { name: "Pokaż wpływy w kategoriach wydatku" }).click();
+  await expect(page).toHaveURL(
+    "/transactions?from=2026-01-01&to=2026-12-31&currency=PLN&scope=all&attention=income-in-expense",
+  );
+  await expect(page.getByText("Liczba transakcji: 1")).toBeVisible();
+  await expect(page.getByRole("table").locator("tbody tr").getByRole("link")).toHaveText([
+    "Zwrot za zakupy",
+  ]);
+});
+
+test("a year without inflows in expense categories has no such warning", async ({ page }) => {
+  await signIn(page);
+  await page.goto("/annual-report?year=2026&currency=PLN&scope=business");
+
+  await expect(report(page).getByText("2026, PLN, Firmowe", { exact: true })).toBeVisible();
+  await expect(report(page).getByText(/^Wpływy w kategoriach wydatku/)).toHaveCount(0);
+});
 
 // The category matrices: the expense of every month comes from the parts of
 // the fixtures by category, Kategoria A is the labeled root with "etykieta 1"

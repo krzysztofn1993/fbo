@@ -1260,12 +1260,18 @@ describe("runLegacyMigration", () => {
       expect((await migrate()).status).toBe("migrated");
       const gathered = await monthTotals(db);
 
-      expect(gathered).toEqual(asSubcategories);
+      // The same totals; only the share of refunds in the income, which the
+      // subcategories had none of, comes from the gathered parts now.
+      expect(asSubcategories.map((row) => row.incomeRefunds)).toEqual(
+        asSubcategories.map(() => 0n),
+      );
+      expect(gathered.map((row) => ({ ...row, incomeRefunds: 0n }))).toEqual(asSubcategories);
       // The refunds count as income of their month and currency.
       const march = gathered.find(
         (row) => row.view === "all" && row.month === "2024-03" && row.currency === "PLN",
       );
       expect(march?.income).toBe(50000n + 2500n + 1100n);
+      expect(march?.incomeRefunds).toBe(2500n + 1100n);
     });
 
     it.each<[string, () => Promise<void>, string]>([

@@ -13,6 +13,7 @@ const businessMarch: MonthTotals = {
   month: "2026-03",
   currency: "PLN",
   income: 500_00n,
+  incomeRefunds: 80_00n,
   expense: 700_00n,
   businessTax: 120_00n,
   savingsInvestment: 30_00n,
@@ -33,6 +34,7 @@ const large = 2n ** 53n + 7n;
 const allFebruary: MonthTotals = {
   ...emptyMonthTotals("all", "2026-02", "EUR"),
   income: large,
+  incomeRefunds: 9n,
   expense: 1n,
   expenseWithoutBusinessTax: 1n,
   expenseWithoutBusinessTaxAndSavings: 1n,
@@ -53,6 +55,13 @@ describe("formatMonthTotalsCsv", () => {
       HEADER +
         "business,2026-03,PLN,50000,70000,12000,3000,58000,55000,-20000,4,7,5714,3,-4567\n" +
         "all,2026-02,EUR,9007199254740999,1,0,0,1,1,9007199254740998,3,3,10000,0,-9007199254740999\n",
+    );
+  });
+
+  it("keeps the columns of the old report: the refunds share of the income is not one", () => {
+    expect(formatMonthTotalsCsv([businessMarch]).split("\n")[0]).toBe(HEADER.trimEnd());
+    expect(formatMonthTotalsCsv([{ ...businessMarch, incomeRefunds: 0n }])).toBe(
+      formatMonthTotalsCsv([businessMarch]),
     );
   });
 

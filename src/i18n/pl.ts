@@ -38,10 +38,13 @@ type EnumValue<E extends { enumValues: readonly string[] }> = E["enumValues"][nu
  */
 export { UNLABELED_PART_LABEL } from "@/lib/catalog/labels";
 
-/** The amount fields of the month totals that the overview shows. */
+/**
+ * The amount fields of the month totals that the overview shows as cards; the
+ * refunds are a line in the card of the income.
+ */
 type MonthMetric = Exclude<
   { [K in keyof MonthTotals]: MonthTotals[K] extends bigint ? K : never }[keyof MonthTotals],
-  "pendingAmountMinor"
+  "pendingAmountMinor" | "incomeRefunds"
 >;
 
 export const accountTypeNames: Record<EnumValue<typeof accountType>, string> = {
@@ -307,6 +310,7 @@ export const monthMetricNames: Record<MonthMetric, string> = {
 /** The columns of the annual report, in the order it shows them. */
 export const annualMetricNames: Record<keyof AnnualAmounts, string> = {
   income: "Przychody",
+  incomeRefunds: "W tym zwroty",
   expense: "Wydatki",
   businessTax: "Podatki firmowe",
   savingsInvestment: "Oszczędności i inwestycje",

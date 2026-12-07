@@ -1,6 +1,7 @@
 // The month overview of the home page: the selection form, the month totals as
-// cards, the opening balances of the accounts, how complete the classification
-// is, and what needs attention, each item with a link to the transaction list
+// cards (the income with its share of refunds), the opening balances of the
+// accounts, how complete the classification is, and what needs attention,
+// each item with a link to the transaction list
 // filtered to the same selection, to the opening balances, or with the forms
 // that decide a difference between a stored and a computed balance. Takes the
 // data as props and reads nothing, so the kitchen sink can show it with
@@ -17,6 +18,7 @@ import {
   type LucideIcon,
   SearchCheck,
   TriangleAlert,
+  Undo2,
 } from "lucide-react";
 import Form from "next/form";
 import Link from "next/link";
@@ -33,7 +35,12 @@ import { Label } from "@/components/ui/label";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Progress } from "@/components/ui/progress";
 import { Skeleton } from "@/components/ui/skeleton";
-import { accountCountName, monthMetricNames, reportingViewNames } from "@/i18n/pl";
+import {
+  accountCountName,
+  attentionFilterNames,
+  monthMetricNames,
+  reportingViewNames,
+} from "@/i18n/pl";
 import { isUnresolved, type OpeningBalancesSummary } from "@/lib/balances/opening-balances";
 import { formatMonthName } from "@/lib/dates/format";
 import { addMonths, type Month, monthBounds, monthLastDay } from "@/lib/reporting/month";
@@ -83,6 +90,8 @@ export type MonthOverviewData = {
   totals: MonthTotals;
   /** The transactions of the selection in a possible duplicate pair. */
   duplicateTransactions: number;
+  /** The transactions of the selection with a positive part in an expense category. */
+  refundCandidates: number;
   openingBalances: OpeningBalancesSummary;
   /** Made-up states of the balance forms in the kitchen sink, which then never submit. */
   balancePreviews?: OpeningBalancePreviews;
@@ -153,10 +162,12 @@ function SelectionForm({ month, currency, view, currencies }: MonthOverviewData)
 }
 
 /**
- * One amount as a flat card: the label at the top, the amount at the bottom,
- * so the amounts of a row share a baseline. Totals are shown in the text
- * colour, as their label says what they count; only the result keeps the
- * colour of its sign.
+ * One amount as a flat card: the label at the top, the amount under it. A
+ * smaller card puts the amount at the bottom, so the amounts of a row share a
+ * baseline however their labels wrap; a lead card, whose label never wraps,
+ * keeps it under the label, so the line of refunds under the income leaves it
+ * in line with the others. Totals are shown in the text colour, as their label
+ * says what they count; only the result keeps the colour of its sign.
  */
 function MetricCard({
   metric,
@@ -168,7 +179,10 @@ function MetricCard({
   lead?: boolean;
 }) {
   return (
-    <Card size={lead ? "default" : "sm"} className={cn("justify-between", lead ? "px-5" : "px-3")}>
+    <Card
+      size={lead ? "default" : "sm"}
+      className={cn(lead ? "justify-start px-5" : "justify-between px-3")}
+    >
       <dt className="fbo-label font-medium text-muted-foreground">{monthMetricNames[metric]}</dt>
       <dd>
         <Amount
@@ -181,6 +195,12 @@ function MetricCard({
           )}
         />
       </dd>
+      {metric === "income" && (
+        // Close under the amount it is a share of, not a card gap away.
+        <dd className="-mt-3 text-sm text-muted-foreground">
+          w tym zwroty: <Amount amountMinor={totals.incomeRefunds} currency={totals.currency} />
+        </dd>
+      )}
     </Card>
   );
 }
@@ -269,7 +289,7 @@ function AttentionItem({
  */
 function selectionListHref(
   { month, currency, view }: Pick<MonthOverviewData, "month" | "currency" | "view">,
-  filter: Pick<TransactionFilters, "state" | "duplicates">,
+  filter: Pick<TransactionFilters, "state" | "duplicates" | "attention">,
 ): string {
   return transactionsHref({
     from: monthBounds(month).from,
@@ -281,13 +301,21 @@ function selectionListHref(
 }
 
 function Attention(data: MonthOverviewData) {
-  const { month, currency, totals, duplicateTransactions, openingBalances, balancePreviews } =
-    data;
+  const {
+    month,
+    currency,
+    totals,
+    duplicateTransactions,
+    refundCandidates,
+    openingBalances,
+    balancePreviews,
+  } = data;
   const differences = openingBalances.accounts.filter(isUnresolved);
   const nothing =
     totals.needsReviewCount === 0 &&
     totals.unclassifiedCount === 0 &&
     duplicateTransactions === 0 &&
+    refundCandidates === 0 &&
     openingBalances.missingCount === 0 &&
     differences.length === 0;
   return (
@@ -328,6 +356,15 @@ function Attention(data: MonthOverviewData) {
                 linkName="Pokaż możliwe duplikaty"
               >
                 Transakcje z możliwym duplikatem: {duplicateTransactions}
+              </AttentionItem>
+            )}
+            {refundCandidates > 0 && (
+              <AttentionItem
+                icon={Undo2}
+                href={selectionListHref(data, { attention: "income-in-expense" })}
+                linkName="Pokaż wpływy w kategoriach wydatku"
+              >
+                {attentionFilterNames["income-in-expense"]}: {refundCandidates}
               </AttentionItem>
             )}
             {openingBalances.missingCount > 0 && (

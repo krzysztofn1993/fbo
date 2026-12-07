@@ -556,6 +556,8 @@ test("a balance entered for an account without one counts in the sum and the nex
     await row.getByLabel(BALANCE_FIELD).fill("1 234,56");
     await row.getByRole("button", { name: "Zapisz" }).click();
     await expect(row.getByRole("status")).toHaveText("Zapisano saldo otwarcia.");
+    // The form closed under the focused button: the focus goes to the one that opens it.
+    await expect(row.getByRole("button", { name: "Popraw: bank 1" })).toBeFocused();
     await expectBalance(page, "bank 1", "wpisane", zl("1 234,56"));
     await expect(balances(page).getByText(zl("1 234,56"), { exact: true })).toHaveCount(2);
     await expect(balances(page).getByText("bez 1 konta bez salda", { exact: true })).toBeVisible();
@@ -600,6 +602,11 @@ test("\"Zostaw wpisane\" keeps the stored balance and takes the item away", asyn
 
   await item.getByRole("button", { name: "Zostaw wpisane: bank 1" }).click();
   await expect(item).toHaveCount(0);
+  // The item went away with its button: "Wymaga uwagi" says what was decided
+  // and takes the focus.
+  const status = attention(page).getByRole("status");
+  await expect(status).toHaveText("bank 1: Zostawiono wpisane saldo.");
+  await expect(status).toBeFocused();
   await expect(attention(page).getByText("Nic nie wymaga uwagi.")).toBeVisible();
   await expectBalance(page, "bank 1", "wpisane", zl("16 000,00"));
   await expect(balanceRow(page, "bank 1")).toContainText("Różnica zostawiona.");
@@ -618,6 +625,9 @@ test("\"Przyjmij wyliczone\" takes the computed balance as the stored one", asyn
 
   await item.getByRole("button", { name: "Przyjmij wyliczone: bank 1" }).click();
   await expect(item).toHaveCount(0);
+  const status = attention(page).getByRole("status");
+  await expect(status).toHaveText("bank 1: Przyjęto wyliczone saldo.");
+  await expect(status).toBeFocused();
   await expect(attention(page).getByText("Nic nie wymaga uwagi.")).toBeVisible();
   await expectBalance(page, "bank 1", "wpisane", zl("16 000,00"));
   await expect(balanceRow(page, "bank 1")).not.toContainText("Wyliczone:");
@@ -636,13 +646,16 @@ test("a balance entered by hand is deleted after its question and computed again
   const question = row.getByRole("group", {
     name: "Usunąć wpisane saldo? Saldo będzie wyliczane z sierpnia 2026.",
   });
-  // "Anuluj" keeps the balance and asks again next time.
+  // The question takes the focus to "Anuluj", which keeps the balance, gives
+  // the focus back to "Usuń saldo" and asks again next time.
+  await expect(question.getByRole("button", { name: "Anuluj" })).toBeFocused();
   await question.getByRole("button", { name: "Anuluj" }).click();
   await expect(question).toHaveCount(0);
+  await expect(row.getByRole("button", { name: "Usuń saldo" })).toBeFocused();
   await row.getByRole("button", { name: "Usuń saldo" }).click();
   await question.getByRole("button", { name: "Usuń", exact: true }).click();
 
   await expect(row.getByRole("status")).toHaveText("Usunięto wpisane saldo otwarcia.");
   await expect(row.getByText("wyliczone z sierpnia 2026", { exact: true })).toBeVisible();
-  await expect(row.getByRole("button", { name: "Wpisz saldo: bank 1" })).toBeVisible();
+  await expect(row.getByRole("button", { name: "Wpisz saldo: bank 1" })).toBeFocused();
 });

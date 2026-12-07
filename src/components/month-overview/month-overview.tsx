@@ -27,11 +27,11 @@ import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
 
 import { Amount } from "@/components/amount";
+import { SelectionField } from "@/components/selection-field";
 import { Alert, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Progress } from "@/components/ui/progress";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -97,15 +97,6 @@ export type MonthOverviewData = {
   balancePreviews?: OpeningBalancePreviews;
 };
 
-function Field({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <Label className="flex-col items-stretch gap-2 leading-snug">
-      <span className="text-muted-foreground">{label}</span>
-      {children}
-    </Label>
-  );
-}
-
 function SelectionForm({ month, currency, view, currencies }: MonthOverviewData) {
   return (
     <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
@@ -116,11 +107,11 @@ function SelectionForm({ month, currency, view, currencies }: MonthOverviewData)
         className="grid grid-cols-2 gap-3 sm:flex sm:flex-wrap sm:items-end"
       >
         <div className="col-span-2 sm:w-48">
-          <Field label="Miesiąc">
+          <SelectionField label="Miesiąc">
             <Input type="month" name="month" defaultValue={month} required />
-          </Field>
+          </SelectionField>
         </div>
-        <Field label="Waluta">
+        <SelectionField label="Waluta">
           <NativeSelect name="currency" defaultValue={currency} className="w-full sm:w-28">
             {currencies.map((code) => (
               <NativeSelectOption key={code} value={code}>
@@ -128,8 +119,8 @@ function SelectionForm({ month, currency, view, currencies }: MonthOverviewData)
               </NativeSelectOption>
             ))}
           </NativeSelect>
-        </Field>
-        <Field label="Ujęcie">
+        </SelectionField>
+        <SelectionField label="Ujęcie">
           <NativeSelect name="scope" defaultValue={view} className="w-full sm:w-36">
             {REPORTING_VIEWS.map((option) => (
               <NativeSelectOption key={option} value={option}>
@@ -137,7 +128,7 @@ function SelectionForm({ month, currency, view, currencies }: MonthOverviewData)
               </NativeSelectOption>
             ))}
           </NativeSelect>
-        </Field>
+        </SelectionField>
         <Button type="submit" className="col-span-2">
           Pokaż
         </Button>

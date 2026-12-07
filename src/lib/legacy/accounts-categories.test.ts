@@ -189,7 +189,7 @@ describe("accounts", () => {
 describe("renaming and merging accounts", () => {
   function withAccounts(
     rows: LegacyAccountRow[],
-    accounts: { name: string; legacyNames: string[] }[],
+    accounts: { name: string; legacyNames: string[]; person?: string }[],
   ): TranslationInput {
     return input({ accounts: rows, layout: { roots: [], accounts } });
   }
@@ -228,6 +228,26 @@ describe("renaming and merging accounts", () => {
     expect(report.renamedAccounts).toEqual([{ from: "Bank  1 ", to: "Konto główne" }]);
     expect(report.mergedAccounts).toEqual([]);
     expect(report).toMatchObject({ accountsMigrated: 2, accountMapRows: 2 });
+  });
+
+  it("renames no account whose entry gives its old name as it is, and lists a new spelling", () => {
+    const kept = account({ name: "bank 3" });
+    const respelled = account({ name: "bank 4", createdAt: day(3) });
+    const { plan, report } = translated(
+      withAccounts(
+        [kept, respelled],
+        [
+          // Only a person for the account, as the README says.
+          { name: "bank 3", legacyNames: ["bank 3"], person: "osoba A" },
+          { name: "Bank 4", legacyNames: ["bank 4"] },
+        ],
+      ),
+    );
+    expect(plan.accounts.map((a) => [a.name, a.person])).toEqual([
+      ["bank 3", "osoba A"],
+      ["Bank 4", null],
+    ]);
+    expect(report.renamedAccounts).toEqual([{ from: "bank 4", to: "Bank 4" }]);
   });
 
   it("merges accounts into one, oldest first, and maps every old ID", () => {

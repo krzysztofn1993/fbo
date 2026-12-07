@@ -4,7 +4,10 @@ import { afterAll, beforeEach, describe, expect, it } from "vitest";
 
 import {
   CATEGORY_LABELS_LIMIT,
+  categoryEditImpact,
+  getCategory,
   listAccounts,
+  listCategoryLabelGroups,
   listCategoryLabels,
   listCategoryTree,
   listLabeledCategoryLabels,
@@ -18,7 +21,7 @@ import {
   insertSubcategory,
   refundsCategoryId,
 } from "@/lib/db/test-rows";
-import type { CategoryId } from "@/lib/ids";
+import { type CategoryId, CategoryIdSchema } from "@/lib/ids";
 
 const pool = new pg.Pool({ connectionString: testDatabaseUrl(), max: 2 });
 const db = drizzle({ client: pool });
@@ -96,7 +99,7 @@ describe("listCategoryTree", () => {
     ]);
   });
 
-  it("nests each subcategory under its root with kind and type untranslated", async () => {
+  it("nests each subcategory under its root with kind, type and built-in role untranslated", async () => {
     const refunds = await refundsCategoryId(db);
     const labeled = await insertRootCategory(db, {
       name: "Kategoria A",
@@ -107,13 +110,28 @@ describe("listCategoryTree", () => {
     const child = await insertSubcategory(db, parent, { name: "Podkategoria 1", kind: "transfer" });
 
     expect(await listCategoryTree(db)).toEqual([
-      { id: refunds, name: "Zwroty", kind: "income", type: "labeled", children: [] },
-      { id: labeled, name: "Kategoria A", kind: "expense", type: "labeled", children: [] },
+      {
+        id: refunds,
+        name: "Zwroty",
+        kind: "income",
+        type: "labeled",
+        builtinRole: "refunds",
+        children: [],
+      },
+      {
+        id: labeled,
+        name: "Kategoria A",
+        kind: "expense",
+        type: "labeled",
+        builtinRole: null,
+        children: [],
+      },
       {
         id: parent,
         name: "Kategoria B",
         kind: "expense",
         type: "standard",
+        builtinRole: null,
         children: [{ id: child, name: "Podkategoria 1", kind: "transfer", type: "standard" }],
       },
     ]);
@@ -211,5 +229,88 @@ describe("listCategoryLabels", () => {
       ]),
     );
     expect(await listLabeledCategoryLabels(db, [])).toEqual(new Map());
+  });
+});
+
+describe("getCategory", () => {
+  it("gives a category with the root above it, and null for an unknown ID", async () => {
+    const refunds = await refundsCategoryId(db);
+    const parent = await insertRootCategory(db, { name: "Kategoria A", kind: "expense" });
+    const child = await insertSubcategory(db, parent, { name: "Podkategoria 1", kind: "income" });
+
+    expect(await getCategory(db, child)).toEqual({
+      id: child,
+      parentId: parent,
+      name: "Podkategoria 1",
+      kind: "income",
+      type: "standard",
+      builtinRole: null,
+      parent: { id: parent, name: "Kategoria A", kind: "expense", type: "standard" },
+    });
+    expect(await getCategory(db, refunds)).toMatchObject({
+      builtinRole: "refunds",
+      parentId: null,
+      parent: null,
+    });
+    expect(
+      await getCategory(db, CategoryIdSchema.parse("01900000-0000-7000-8000-0000000000c9")),
+    ).toBeNull();
+  });
+});
+
+describe("categoryEditImpact and listCategoryLabelGroups", () => {
+  it("count what an edit touches and the labels with their parts in every state", async () => {
+    const account = await insertAccount(db);
+    const category = await insertRootCategory(db, {
+      name: "Kategoria A",
+      kind: "expense",
+      type: "labeled",
+    });
+    const empty = await insertRootCategory(db, { name: "Kategoria B", kind: "expense" });
+    await insertSubcategory(db, empty, { name: "Podkategoria 1", kind: "expense" });
+    const parts: [string | null, boolean][] = [
+      ["Bez etykiety", true],
+      ["BEZ ETYKIETY", false],
+      [null, true],
+      ["żurek", true],
+      ["Ananas", false],
+      ["ananas", true],
+    ];
+    for (const [label, approved] of parts) {
+      const [row] = await db
+        .insert(transactions)
+        .values({ accountId: account, amountMinor: -100n, bookingDate: "2026-03-15", origin: "manual" })
+        .returning({ id: transactions.id });
+      await db
+        .insert(transactionParts)
+        .values({ transactionId: row.id, categoryId: category, amountMinor: -100n, label, approved });
+    }
+
+    expect(await categoryEditImpact(db, category)).toEqual({
+      parts: 6,
+      approvedTransactions: 4,
+      unlabeledParts: 1,
+      unlabeledLabelParts: 2,
+      otherLabelParts: 3,
+      children: 0,
+      references: 6,
+    });
+    expect(await categoryEditImpact(db, empty)).toEqual({
+      parts: 0,
+      approvedTransactions: 0,
+      unlabeledParts: 0,
+      unlabeledLabelParts: 0,
+      otherLabelParts: 0,
+      children: 1,
+      references: 1,
+    });
+
+    // Polish order, "ż" after "z"; of two spellings with a part each, upper case first.
+    expect(await listCategoryLabelGroups(db, category)).toEqual([
+      { key: "ananas", label: "Ananas", parts: 2 },
+      { key: "bez etykiety", label: "BEZ ETYKIETY", parts: 2 },
+      { key: "żurek", label: "żurek", parts: 1 },
+    ]);
+    expect(await listCategoryLabelGroups(db, empty)).toEqual([]);
   });
 });

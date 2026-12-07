@@ -108,6 +108,13 @@ export const historyEntryKind = pgEnum("history_entry_kind", [
   "transaction_updated",
   "transaction_deleted",
   "label_spellings_unified",
+  "category_created",
+  "category_updated",
+  "category_reordered",
+  "category_labels_enabled",
+  "category_labels_disabled",
+  "category_deleted",
+  "label_renamed",
 ]);
 
 /** Who or what made the decision a history entry records. */

@@ -47,6 +47,13 @@ describe("historyOperationOptions", () => {
           "Usunięto konto",
           "Scalono konta",
           "Ujednolicono pisownię etykiet",
+          "Dodano kategorię",
+          "Zmieniono kategorię",
+          "Zmieniono kolejność kategorii",
+          "Włączono etykiety kategorii",
+          "Wyłączono etykiety kategorii",
+          "Usunięto kategorię",
+          "Zmieniono nazwę etykiety",
         ],
       },
       {

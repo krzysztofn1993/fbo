@@ -75,7 +75,13 @@ export async function canonicalLabel(
     if (spellings.length > 0) {
       break;
     }
-    spellings = await spellingsIn(tx, reference.label, reference.category, categoryId, key);
+    spellings = await spellingsIn(
+      tx,
+      reference.column,
+      reference.categoryColumn,
+      categoryId,
+      key,
+    );
   }
   return spellings.length === 0 ? label : chooseLabelSpelling(spellings);
 }

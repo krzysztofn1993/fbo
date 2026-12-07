@@ -10,6 +10,15 @@
 // Imports nothing, so the browser, plain `node` scripts and the database tests
 // can all load it.
 
+/**
+ * The label the parts without one get when their category becomes labeled,
+ * and the only label that turning the labels of a category off again clears.
+ * A value of the data, in Polish, rather than a name of the translation file:
+ * the write needs it and cannot load that file, which re-exports it for the
+ * views.
+ */
+export const UNLABELED_PART_LABEL = "Bez etykiety";
+
 /** The key two labels share when they are the same label: trimmed, in lower case (Polish rules). */
 export function labelKey(label: string): string {
   return label.trim().toLocaleLowerCase("pl");

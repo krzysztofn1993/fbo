@@ -108,7 +108,7 @@ test("a root category folds its subcategories away and unfolds them again", asyn
   await expect(rootB).toContainText("2 podkategorie");
   // A root without subcategories has nothing to fold.
   await expect(root("Kategoria A")).toContainText("Bez podkategorii");
-  await expect(root("Kategoria A").getByRole("button")).toHaveCount(0);
+  await expect(root("Kategoria A").getByRole("button", { name: /podkategorie/ })).toHaveCount(0);
 
   const fold = page.getByRole("button", { name: "Zwiń podkategorie: Kategoria B" });
   await expect(fold).toHaveAttribute("aria-expanded", "true");

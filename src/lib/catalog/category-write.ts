@@ -1,0 +1,553 @@
+// Writes the category tree: adds a root or a subcategory, edits one (name,
+// kind, labels), moves one up or down among its siblings and deletes one
+// nothing points at. Each write runs in one database transaction and appends
+// its entries to the history of decisions in it (`category_created`,
+// `category_updated`, `category_labels_enabled`, `category_labels_disabled`,
+// `category_reordered`, `category_deleted`, each about the category), so a
+// change without its entry, or an entry without its change, cannot be
+// committed. A refused write returns its reason as a value and writes
+// nothing, and so does an edit that changes no field.
+//
+// The rules of the tree: two levels, a subcategory only under a root that is
+// neither labeled (a labeled category takes labels instead of subcategories)
+// nor holds parts (its parts could no longer be chosen; they are moved or the
+// category merged first), labels only on a root without subcategories, names
+// unique among the siblings regardless of case (`checkCategoryName` for the
+// rest). The built-in category keeps what the app recognises it by: its kind
+// and its labels stay, and it is not deleted; its name may change. Turning
+// the labels of a category on gives every part without a label the label
+// `UNLABELED_PART_LABEL`; turning them off is allowed while no part has any
+// other label (any case), and takes that label away again; either way the
+// version of every transaction whose parts changed moves on.
+//
+// Positions of siblings are contiguous from 0: a new category goes at the end,
+// and a move or a delete renumbers the siblings (`renumberSiblings`) through
+// temporary positions, since the unique `(parent_id, position)` is not
+// deferred. The rows of the siblings are locked first, by ascending ID, so two
+// writes to one group of siblings wait for each other.
+//
+// Locks follow the order of every write that touches transactions and a
+// catalog record: an edit that turns labels on or off locks the transactions
+// with parts in the category first (`FOR UPDATE`, by ascending ID), then the
+// category (`FOR UPDATE`, which also keeps new parts out of it until the
+// commit), and refuses with `stale` when a transaction outside the locked set
+// got a part in the category in between. Every other write locks catalog rows
+// only and never waits for a transaction.
+//
+// Takes the database handle as a parameter and is loaded by the database
+// tests, so it imports only packages and relative `.ts` paths.
+
+import { and, asc, count, eq, inArray, isNotNull, isNull, ne, type SQL, sql } from "drizzle-orm";
+import type { NodePgDatabase } from "drizzle-orm/node-postgres";
+
+import { type categoryKind, categories, transactionParts, transactions } from "../db/schema.ts";
+import type { DbTransaction } from "../db/transaction.ts";
+import type { NewHistoryEntry } from "../history/entries.ts";
+import { appendHistoryEntry } from "../history/write.ts";
+import type { CategoryId, TransactionId } from "../ids.ts";
+import { NEXT_VERSION } from "../transactions/transaction-version-write.ts";
+import { type CategoryNameProblem, checkCategoryName } from "./category-fields.ts";
+import { labelKeySql } from "./label-sql.ts";
+import { labelKey, UNLABELED_PART_LABEL } from "./labels.ts";
+import { contiguousPositions, type MoveDirection, moveInOrder, withoutItem } from "./positions.ts";
+import { countReferences } from "./queries.ts";
+import { CATEGORY_REFERENCES } from "./references.ts";
+
+export type CategoryKind = (typeof categoryKind.enumValues)[number];
+
+/** The fields of a new category as a form gives them; the name as typed. */
+export type NewCategoryInput = {
+  /** The root the category goes under; null for a new root. */
+  parentId: CategoryId | null;
+  name: string;
+  kind: CategoryKind;
+  /** Whether it takes labels; only a root can. */
+  labeled: boolean;
+};
+
+/** Why a category cannot be added. */
+export type CreateCategoryProblem =
+  | CategoryNameProblem
+  | "name-taken"
+  | "parent-not-found"
+  | "parent-not-root"
+  | "parent-labeled"
+  | "parent-has-parts"
+  | "labeled-needs-root";
+
+export type CreateCategoryResult =
+  | { ok: true; id: CategoryId }
+  | { ok: false; reason: CreateCategoryProblem };
+
+/** The fields of a category as the edit form gives them; the name as typed. */
+export type UpdateCategoryInput = {
+  id: CategoryId;
+  name: string;
+  kind: CategoryKind;
+  labeled: boolean;
+};
+
+/** Why an edit of a category is refused. */
+export type UpdateCategoryProblem =
+  | CategoryNameProblem
+  | "name-taken"
+  | "not-found"
+  | "builtin-locked"
+  | "labeled-needs-root"
+  | "labeled-has-children"
+  | "labels-in-use"
+  | "stale";
+
+/** `changed: false` for an edit that changes no field: nothing written, no entry. */
+export type UpdateCategoryResult =
+  | { ok: true; changed: boolean }
+  | { ok: false; reason: UpdateCategoryProblem };
+
+/** `changed: false` for a category already first (up) or last (down): nothing written. */
+export type MoveCategoryResult = { ok: true; changed: boolean } | { ok: false; reason: "not-found" };
+
+/** Why a category is not deleted. */
+export type DeleteCategoryProblem = "not-found" | "builtin" | "has-children" | "in-use";
+
+export type DeleteCategoryResult = { ok: true } | { ok: false; reason: DeleteCategoryProblem };
+
+/** The siblings of a category: the children of `parentId`, or the roots for null. */
+function siblingsOf(parentId: CategoryId | null): SQL {
+  return parentId === null ? isNull(categories.parentId) : eq(categories.parentId, parentId);
+}
+
+/**
+ * Locks the siblings under `parentId` (the roots for null) by ascending ID and
+ * gives them in the order of their positions.
+ */
+async function lockSiblings(
+  tx: DbTransaction,
+  parentId: CategoryId | null,
+): Promise<{ id: CategoryId; position: number }[]> {
+  const rows = await tx
+    .select({ id: categories.id, position: categories.position })
+    .from(categories)
+    .where(siblingsOf(parentId))
+    .orderBy(asc(categories.id))
+    .for("update");
+  return rows.sort((a, b) => a.position - b.position);
+}
+
+/**
+ * Whether a sibling under `parentId` other than `exceptId` has the name
+ * `name`, regardless of case, as the unique index compares names (`lower`).
+ */
+async function nameTaken(
+  tx: DbTransaction,
+  parentId: CategoryId | null,
+  name: string,
+  exceptId?: CategoryId,
+): Promise<boolean> {
+  const [row] = await tx
+    .select({ id: categories.id })
+    .from(categories)
+    .where(
+      and(
+        siblingsOf(parentId),
+        sql`lower(${categories.name}) = lower(${name})`,
+        exceptId === undefined ? undefined : ne(categories.id, exceptId),
+      ),
+    )
+    .limit(1);
+  return row !== undefined;
+}
+
+/** How many rows of `table` have `where`. */
+async function countWhere(
+  tx: DbTransaction,
+  table: typeof categories | typeof transactionParts,
+  where: SQL | undefined,
+): Promise<number> {
+  const [row] = await tx.select({ rows: count() }).from(table).where(where);
+  return row?.rows ?? 0;
+}
+
+/**
+ * Gives the siblings in `order` the positions 0, 1, 2… in that order. The
+ * list is the whole group of siblings: every row of the group moves first
+ * above the highest position it uses, then to its index, two statements in
+ * the open transaction, since `(parent_id, position)` is unique and not
+ * deferred. The caller has locked the rows.
+ */
+export async function renumberSiblings(
+  tx: DbTransaction,
+  order: readonly CategoryId[],
+): Promise<void> {
+  if (order.length === 0) {
+    return;
+  }
+  const ids = [...order];
+  await tx
+    .update(categories)
+    .set({
+      position: sql`${categories.position} + (select max(inner_categories.position) + 1
+        from ${categories} as inner_categories
+        where ${inArray(sql`inner_categories.id`, ids)})`,
+    })
+    .where(inArray(categories.id, ids));
+  const positions = sql.join(
+    contiguousPositions(ids).map(
+      ({ id, position }) => sql`when ${id}::uuid then ${position}::integer`,
+    ),
+    sql` `,
+  );
+  await tx
+    .update(categories)
+    .set({ position: sql`case ${categories.id} ${positions} end` })
+    .where(inArray(categories.id, ids));
+}
+
+/** Adds a category with the fields of `input` at the end of its siblings and gives its ID. */
+export async function createCategory(
+  db: NodePgDatabase,
+  input: NewCategoryInput,
+): Promise<CreateCategoryResult> {
+  const name = checkCategoryName(input.name);
+  if (!name.ok) {
+    return name;
+  }
+  if (input.labeled && input.parentId !== null) {
+    return { ok: false, reason: "labeled-needs-root" };
+  }
+  const { parentId } = input;
+  return db.transaction(async (tx): Promise<CreateCategoryResult> => {
+    if (parentId !== null) {
+      // Locked, so no part goes into the root before its first subcategory does.
+      const [parent] = await tx
+        .select({ parentId: categories.parentId, type: categories.type })
+        .from(categories)
+        .where(eq(categories.id, parentId))
+        .for("update");
+      if (parent === undefined) {
+        return { ok: false, reason: "parent-not-found" };
+      }
+      if (parent.parentId !== null) {
+        return { ok: false, reason: "parent-not-root" };
+      }
+      if (parent.type === "labeled") {
+        return { ok: false, reason: "parent-labeled" };
+      }
+      if ((await countWhere(tx, transactionParts, eq(transactionParts.categoryId, parentId))) > 0) {
+        return { ok: false, reason: "parent-has-parts" };
+      }
+    }
+    const siblings = await lockSiblings(tx, parentId);
+    if (await nameTaken(tx, parentId, name.name)) {
+      return { ok: false, reason: "name-taken" };
+    }
+
+    const type = input.labeled ? "labeled" : "standard";
+    const position = siblings.length === 0 ? 0 : siblings[siblings.length - 1].position + 1;
+    const [row] = await tx
+      .insert(categories)
+      .values({ parentId, name: name.name, kind: input.kind, type, position })
+      .returning({ id: categories.id });
+    await appendHistoryEntry(tx, {
+      kind: "category_created",
+      source: "manual",
+      transactionId: null,
+      details: { categoryId: row.id, parentId, kind: input.kind, type },
+    });
+    return { ok: true, id: row.id };
+  });
+}
+
+/**
+ * Locks the transactions with a part in the category `id`, by ascending ID,
+ * and gives their IDs.
+ */
+async function lockCategoryTransactions(
+  tx: DbTransaction,
+  id: CategoryId,
+): Promise<Set<TransactionId>> {
+  const rows = await tx
+    .select({ id: transactions.id })
+    .from(transactions)
+    .where(
+      inArray(
+        transactions.id,
+        tx
+          .select({ id: transactionParts.transactionId })
+          .from(transactionParts)
+          .where(eq(transactionParts.categoryId, id)),
+      ),
+    )
+    .orderBy(asc(transactions.id))
+    .for("update");
+  return new Set(rows.map((row) => row.id));
+}
+
+/** The fields of a category an edit reads under its lock. */
+async function readCategory(tx: DbTransaction, id: CategoryId, lock: boolean) {
+  const query = tx
+    .select({
+      parentId: categories.parentId,
+      name: categories.name,
+      kind: categories.kind,
+      type: categories.type,
+      builtinRole: categories.builtinRole,
+    })
+    .from(categories)
+    .where(eq(categories.id, id));
+  const [row] = lock ? await query.for("update") : await query;
+  return row;
+}
+
+/**
+ * Gives the category `id` the fields of `input`. Only the fields that differ
+ * are written and recorded; the very same fields write nothing and give
+ * `changed: false`. A change of the name is a change, also of its case only.
+ */
+export async function updateCategory(
+  db: NodePgDatabase,
+  input: UpdateCategoryInput,
+): Promise<UpdateCategoryResult> {
+  return db.transaction(async (tx): Promise<UpdateCategoryResult> => {
+    const before = await readCategory(tx, input.id, false);
+    if (before === undefined) {
+      return { ok: false, reason: "not-found" };
+    }
+    // A change of the labels writes parts, so their transactions are locked
+    // before the category.
+    const labelsChange = (before.type === "labeled") !== input.labeled;
+    const locked = labelsChange
+      ? await lockCategoryTransactions(tx, input.id)
+      : new Set<TransactionId>();
+    const category = await readCategory(tx, input.id, true);
+    if (category === undefined) {
+      return { ok: false, reason: "not-found" };
+    }
+    // Its labels turned on or off by another write between the two reads.
+    if ((category.type === "labeled") !== input.labeled && !labelsChange) {
+      return { ok: false, reason: "stale" };
+    }
+    if ((category.type === "labeled") === input.labeled && labelsChange) {
+      return { ok: false, reason: "stale" };
+    }
+
+    // The name is checked only when it changes: the migration from the old
+    // version limits no length.
+    let name = category.name;
+    if (input.name.trim() !== category.name) {
+      const checked = checkCategoryName(input.name);
+      if (!checked.ok) {
+        return checked;
+      }
+      if (await nameTaken(tx, category.parentId, checked.name, input.id)) {
+        return { ok: false, reason: "name-taken" };
+      }
+      name = checked.name;
+    }
+    const kindChanged = input.kind !== category.kind;
+    if (category.builtinRole !== null && (kindChanged || labelsChange)) {
+      return { ok: false, reason: "builtin-locked" };
+    }
+
+    const inCategory = eq(transactionParts.categoryId, input.id);
+    if (labelsChange && input.labeled) {
+      if (category.parentId !== null) {
+        return { ok: false, reason: "labeled-needs-root" };
+      }
+      if ((await countWhere(tx, categories, eq(categories.parentId, input.id))) > 0) {
+        return { ok: false, reason: "labeled-has-children" };
+      }
+    }
+    if (labelsChange && !input.labeled) {
+      const otherLabels = await countWhere(
+        tx,
+        transactionParts,
+        and(
+          inCategory,
+          isNotNull(transactionParts.label),
+          ne(labelKeySql(transactionParts.label), labelKey(UNLABELED_PART_LABEL)),
+        ),
+      );
+      if (otherLabels > 0) {
+        return { ok: false, reason: "labels-in-use" };
+      }
+    }
+    if (labelsChange) {
+      // A part another write put in the category before its lock, on a
+      // transaction this write has not locked.
+      const holders = await tx
+        .selectDistinct({ id: transactionParts.transactionId })
+        .from(transactionParts)
+        .where(inCategory);
+      if (holders.some((row) => !locked.has(row.id))) {
+        return { ok: false, reason: "stale" };
+      }
+    }
+
+    const nameChanged = name !== category.name;
+    if (!nameChanged && !kindChanged && !labelsChange) {
+      return { ok: true, changed: false };
+    }
+    const type = input.labeled ? "labeled" : "standard";
+    await tx
+      .update(categories)
+      .set({ name, kind: input.kind, type, updatedAt: sql`now()` })
+      .where(eq(categories.id, input.id));
+
+    const entries: NewHistoryEntry[] = [];
+    if (nameChanged || kindChanged) {
+      entries.push({
+        kind: "category_updated",
+        source: "manual",
+        transactionId: null,
+        details: {
+          categoryId: input.id,
+          nameChanged,
+          before: kindChanged ? { kind: category.kind } : {},
+          after: kindChanged ? { kind: input.kind } : {},
+        },
+      });
+    }
+    if (labelsChange) {
+      const changed = await tx
+        .update(transactionParts)
+        .set(
+          input.labeled
+            ? { label: UNLABELED_PART_LABEL, updatedAt: sql`now()` }
+            : { label: null, updatedAt: sql`now()` },
+        )
+        .where(
+          and(
+            inCategory,
+            input.labeled ? isNull(transactionParts.label) : isNotNull(transactionParts.label),
+          ),
+        )
+        .returning({ transactionId: transactionParts.transactionId });
+      const touched = [...new Set(changed.map((row) => row.transactionId))];
+      if (touched.length > 0) {
+        await tx
+          .update(transactions)
+          .set({ updatedAt: NEXT_VERSION })
+          .where(inArray(transactions.id, touched));
+      }
+      entries.push({
+        kind: input.labeled ? "category_labels_enabled" : "category_labels_disabled",
+        source: "manual",
+        transactionId: null,
+        details: { categoryId: input.id, parts: changed.length },
+      });
+    }
+    for (const entry of entries) {
+      await appendHistoryEntry(tx, entry);
+    }
+    return { ok: true, changed: true };
+  });
+}
+
+/** Swaps the category `id` with its neighbour in `direction` among its siblings. */
+async function moveCategory(
+  db: NodePgDatabase,
+  id: CategoryId,
+  direction: MoveDirection,
+): Promise<MoveCategoryResult> {
+  return db.transaction(async (tx): Promise<MoveCategoryResult> => {
+    const [category] = await tx
+      .select({ parentId: categories.parentId })
+      .from(categories)
+      .where(eq(categories.id, id));
+    if (category === undefined) {
+      return { ok: false, reason: "not-found" };
+    }
+    const siblings = await lockSiblings(tx, category.parentId);
+    const current = siblings.find((sibling) => sibling.id === id);
+    if (current === undefined) {
+      // Deleted, or moved under another root, before the lock.
+      return { ok: false, reason: "not-found" };
+    }
+    const moved = moveInOrder(
+      siblings.map((sibling) => sibling.id),
+      id,
+      direction,
+    );
+    if (moved === null) {
+      return { ok: true, changed: false };
+    }
+    await renumberSiblings(tx, moved.order);
+    await appendHistoryEntry(tx, {
+      kind: "category_reordered",
+      source: "manual",
+      transactionId: null,
+      details: { categoryId: id, fromPosition: current.position, toPosition: moved.to },
+    });
+    return { ok: true, changed: true };
+  });
+}
+
+/** Moves the category `id` one place up among its siblings: before the one above it. */
+export async function moveCategoryUp(
+  db: NodePgDatabase,
+  input: { id: CategoryId },
+): Promise<MoveCategoryResult> {
+  return moveCategory(db, input.id, "up");
+}
+
+/** Moves the category `id` one place down among its siblings: after the one below it. */
+export async function moveCategoryDown(
+  db: NodePgDatabase,
+  input: { id: CategoryId },
+): Promise<MoveCategoryResult> {
+  return moveCategory(db, input.id, "down");
+}
+
+/**
+ * Deletes the category `id` when it is not built in, has no subcategories and
+ * no other row points at it (`CATEGORY_REFERENCES`): no part, no old category
+ * it was made from, no classification result of the old version. Its
+ * siblings close the gap. Its entry keeps a snapshot of its name.
+ */
+export async function deleteCategory(
+  db: NodePgDatabase,
+  input: { id: CategoryId },
+): Promise<DeleteCategoryResult> {
+  return db.transaction(async (tx): Promise<DeleteCategoryResult> => {
+    const [placed] = await tx
+      .select({ parentId: categories.parentId })
+      .from(categories)
+      .where(eq(categories.id, input.id));
+    if (placed === undefined) {
+      return { ok: false, reason: "not-found" };
+    }
+    const siblings = await lockSiblings(tx, placed.parentId);
+    if (!siblings.some((sibling) => sibling.id === input.id)) {
+      return { ok: false, reason: "not-found" };
+    }
+    const category = await readCategory(tx, input.id, false);
+    if (category === undefined) {
+      return { ok: false, reason: "not-found" };
+    }
+    if (category.builtinRole !== null) {
+      return { ok: false, reason: "builtin" };
+    }
+    if ((await countWhere(tx, categories, eq(categories.parentId, input.id))) > 0) {
+      return { ok: false, reason: "has-children" };
+    }
+    if ((await countReferences(tx, CATEGORY_REFERENCES, input.id)) > 0) {
+      return { ok: false, reason: "in-use" };
+    }
+
+    await tx.delete(categories).where(eq(categories.id, input.id));
+    await renumberSiblings(
+      tx,
+      withoutItem(
+        siblings.map((sibling) => sibling.id),
+        input.id,
+      ),
+    );
+    await appendHistoryEntry(tx, {
+      kind: "category_deleted",
+      source: "manual",
+      transactionId: null,
+      details: { categoryId: input.id, removedName: category.name },
+    });
+    return { ok: true };
+  });
+}

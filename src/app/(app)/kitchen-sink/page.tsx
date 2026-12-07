@@ -26,6 +26,17 @@ import {
   CategoryTreeSkeleton,
   NoCategories,
 } from "@/components/categories/category-tree";
+import {
+  CategoryFormSkeleton,
+  EditCategoryFormsPreview,
+  NewCategoryFormPreview,
+} from "@/components/categories/category-form";
+import {
+  CategoryLabelsPreview,
+  CategoryLabelsSkeleton,
+  CategoryWithoutLabels,
+} from "@/components/categories/category-labels";
+import { CategoryOrderButtonsPreview } from "@/components/categories/category-row-actions";
 import { DatabaseNotConfigured } from "@/components/database-not-configured";
 import {
   HistoryFilterCards,
@@ -77,6 +88,12 @@ import {
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { accountErrorState } from "@/lib/catalog/account-action-state";
+import {
+  CATEGORY_NOT_FOUND_MESSAGE,
+  CATEGORY_PARENT_HAS_PARTS_MESSAGE,
+  categoryErrorState,
+  renameLabelErrorState,
+} from "@/lib/catalog/category-action-state";
 import { mergeErrorState } from "@/lib/catalog/merge-action-state";
 import type { AccountMergePreview } from "@/lib/catalog/merge-queries";
 import {
@@ -87,8 +104,11 @@ import {
 import type {
   AccountEditImpact,
   AccountListItem,
+  CategoryDetails,
+  CategoryEditImpact,
+  CategoryLabelGroup,
+  CategoryTreeRoot,
   PersonListItem,
-  RootCategoryNode,
 } from "@/lib/catalog/queries";
 import type { HistoryFilters } from "@/lib/history/filters";
 import type { HistoryTransactionLookup } from "@/lib/history/queries";
@@ -130,6 +150,7 @@ import {
   sampleSubjectHistoryItems,
   sampleTransactionHistoryItems,
   sampleLabelSpellingsHistoryItems,
+  sampleCategoryHistoryItems,
   sampleManualTransactionHistoryItems,
   sampleTransactionSettingsHistoryItems,
 } from "./history-samples";
@@ -435,12 +456,13 @@ const categoryId = (n: number) =>
 
 // Made-up categories: every kind, a labeled root, a root without
 // subcategories, a long name that has to wrap, and the built-in refunds.
-const sampleTree: RootCategoryNode[] = [
+const sampleTree: CategoryTreeRoot[] = [
   {
     id: categoryId(1),
     name: "Kategoria A",
     kind: "expense",
     type: "standard",
+    builtinRole: null,
     children: [
       { id: categoryId(2), name: "Podkategoria 1", kind: "expense", type: "standard" },
       {
@@ -451,15 +473,80 @@ const sampleTree: RootCategoryNode[] = [
       },
     ],
   },
-  { id: categoryId(4), name: "Kategoria B", kind: "expense", type: "labeled", children: [] },
+  {
+    id: categoryId(4),
+    name: "Kategoria B",
+    kind: "expense",
+    type: "labeled",
+    builtinRole: null,
+    children: [],
+  },
   {
     id: categoryId(5),
     name: "Kategoria C",
     kind: "income",
     type: "standard",
+    builtinRole: null,
     children: [{ id: categoryId(6), name: "Podkategoria 2", kind: "income", type: "standard" }],
   },
-  { id: categoryId(7), name: "Zwroty", kind: "income", type: "labeled", children: [] },
+  {
+    id: categoryId(7),
+    name: "Zwroty",
+    kind: "income",
+    type: "labeled",
+    builtinRole: "refunds",
+    children: [],
+  },
+];
+
+// A made-up root with subcategories and its edit page, a subcategory and the
+// labels of a labeled category.
+const sampleRootCategory: CategoryDetails = {
+  id: categoryId(1),
+  parentId: null,
+  name: "Kategoria A",
+  kind: "expense",
+  type: "standard",
+  builtinRole: null,
+  parent: null,
+};
+const sampleSubcategory: CategoryDetails = {
+  id: categoryId(2),
+  parentId: categoryId(1),
+  name: "Podkategoria 1",
+  kind: "expense",
+  type: "standard",
+  builtinRole: null,
+  parent: { id: categoryId(1), name: "Kategoria A", kind: "expense", type: "standard" },
+};
+const sampleCategoryParent = { id: categoryId(1), name: "Kategoria A", kind: "expense" } as const;
+const sampleCategoryImpact: CategoryEditImpact = {
+  parts: 14,
+  approvedTransactions: 9,
+  unlabeledParts: 14,
+  unlabeledLabelParts: 0,
+  otherLabelParts: 0,
+  children: 0,
+  references: 15,
+};
+const sampleEmptyCategoryImpact: CategoryEditImpact = {
+  parts: 0,
+  approvedTransactions: 0,
+  unlabeledParts: 0,
+  unlabeledLabelParts: 0,
+  otherLabelParts: 0,
+  children: 0,
+  references: 0,
+};
+const sampleLabelCategory = { id: categoryId(4), name: "Kategoria B" };
+const sampleLabelGroups: CategoryLabelGroup[] = [
+  { key: "etykieta 1", label: "Etykieta 1", parts: 3 },
+  { key: "etykieta 2", label: "Etykieta 2", parts: 1 },
+  {
+    key: "etykieta z bardzo długą nazwą, która musi się zawinąć w wąskiej kolumnie",
+    label: "Etykieta z bardzo długą nazwą, która musi się zawinąć w wąskiej kolumnie",
+    parts: 12,
+  },
 ];
 
 // Made-up filters: several set, one of them behind "more filters", and the
@@ -1369,6 +1456,19 @@ export default function KitchenSinkPage() {
         </FilteredHistory>
       </Section>
 
+      <Section title="Historia zmian — drzewo kategorii i nazwy etykiet">
+        <FilteredHistory filters={{}}>
+          <HistoryList
+            items={sampleCategoryHistoryItems}
+            total={sampleCategoryHistoryItems.length}
+            page={1}
+            pageCount={1}
+            filters={{}}
+            categoryPaths={sampleHistoryCategoryPaths}
+          />
+        </FilteredHistory>
+      </Section>
+
       <Section title="Historia zmian — filtr partii">
         <FilteredHistory
           filters={sampleHistoryBatchFilters}
@@ -1686,7 +1786,7 @@ export default function KitchenSinkPage() {
       </Section>
 
       <Section title="Drzewo kategorii">
-        <CategoryTree tree={sampleTree} />
+        <CategoryTree tree={sampleTree} preview />
       </Section>
 
       <Section title="Brak kategorii">
@@ -1695,6 +1795,146 @@ export default function KitchenSinkPage() {
 
       <Section title="Ładowanie kategorii">
         <CategoryTreeSkeleton />
+      </Section>
+
+      <Section title="Kolejność kategorii — jedyna w grupie, błąd">
+        <div className="flex flex-wrap items-start gap-6">
+          <CategoryOrderButtonsPreview id={categoryId(2)} name="Podkategoria 1" first last />
+          <CategoryOrderButtonsPreview
+            id={categoryId(3)}
+            name="Podkategoria 2"
+            first
+            last={false}
+            state={{ status: "error", message: CATEGORY_NOT_FOUND_MESSAGE }}
+          />
+        </div>
+      </Section>
+
+      <Section title="Nowa kategoria główna">
+        <NewCategoryFormPreview parent={null} />
+      </Section>
+
+      <Section title="Nowa podkategoria — błąd nazwy">
+        <NewCategoryFormPreview
+          parent={{ ...sampleCategoryParent, problem: null }}
+          state={categoryErrorState("name-taken", { name: "Podkategoria 1", labeled: false })}
+        />
+      </Section>
+
+      <Section title="Nowa podkategoria — kategoria z transakcjami">
+        <NewCategoryFormPreview
+          parent={{ ...sampleCategoryParent, problem: CATEGORY_PARENT_HAS_PARTS_MESSAGE }}
+        />
+      </Section>
+
+      <Section title="Edycja kategorii głównej — skutki zmiany rodzaju i włączenia etykiet">
+        <EditCategoryFormsPreview category={sampleRootCategory} impact={sampleCategoryImpact} />
+      </Section>
+
+      <Section title="Edycja kategorii z etykietami — wyłączenie zablokowane, odmowa usunięcia">
+        <EditCategoryFormsPreview
+          category={{ ...sampleRootCategory, type: "labeled" }}
+          impact={{ ...sampleCategoryImpact, unlabeledParts: 0, otherLabelParts: 2 }}
+          deleteState={categoryErrorState("in-use")}
+        />
+      </Section>
+
+      <Section title="Edycja kategorii wbudowanej">
+        <EditCategoryFormsPreview
+          category={{
+            ...sampleRootCategory,
+            name: "Zwroty",
+            kind: "income",
+            type: "labeled",
+            builtinRole: "refunds",
+          }}
+          impact={{ ...sampleCategoryImpact, unlabeledParts: 0 }}
+        />
+      </Section>
+
+      <Section title="Edycja podkategorii — błąd nazwy i potwierdzenie usunięcia">
+        <EditCategoryFormsPreview
+          category={sampleSubcategory}
+          impact={sampleEmptyCategoryImpact}
+          editState={categoryErrorState("name-required", { name: "", labeled: false })}
+          confirmingDelete
+        />
+      </Section>
+
+      <Section title="Edycja kategorii — odmowa etykiet">
+        <EditCategoryFormsPreview
+          category={sampleRootCategory}
+          impact={sampleEmptyCategoryImpact}
+          editState={categoryErrorState("labeled-has-children", {
+            name: "Kategoria A",
+            labeled: true,
+          })}
+        />
+      </Section>
+
+      <Section title="Ładowanie kategorii — formularz">
+        <CategoryFormSkeleton withDelete />
+      </Section>
+
+      <Section title="Etykiety kategorii">
+        <CategoryLabelsPreview
+          category={sampleLabelCategory}
+          labels={sampleLabelGroups}
+          selectedKey={null}
+          to={null}
+          preview={null}
+        />
+      </Section>
+
+      <Section title="Etykiety — zmiana nazwy, podgląd">
+        <CategoryLabelsPreview
+          category={sampleLabelCategory}
+          labels={sampleLabelGroups}
+          selectedKey="etykieta 1"
+          to="Etykieta 4"
+          preview={{
+            ok: true,
+            from: sampleLabelGroups[0],
+            to: "Etykieta 4",
+            joined: null,
+            references: [],
+          }}
+        />
+      </Section>
+
+      <Section title="Etykiety — połączenie z inną etykietą, lista się zmieniła">
+        <CategoryLabelsPreview
+          category={sampleLabelCategory}
+          labels={sampleLabelGroups}
+          selectedKey="etykieta 1"
+          to="etykieta 2"
+          preview={{
+            ok: true,
+            from: sampleLabelGroups[0],
+            to: "Etykieta 2",
+            joined: sampleLabelGroups[1],
+            references: [],
+          }}
+          state={renameLabelErrorState("stale")}
+        />
+      </Section>
+
+      <Section title="Etykiety — ta sama nazwa">
+        <CategoryLabelsPreview
+          category={sampleLabelCategory}
+          labels={sampleLabelGroups}
+          selectedKey="etykieta 2"
+          to="Etykieta 2"
+          preview={{ ok: false, reason: "unchanged" }}
+        />
+      </Section>
+
+      <Section title="Etykiety — kategoria bez etykiet">
+        <CategoryWithoutLabels category={sampleLabelCategory} />
+      </Section>
+
+      <Section title="Ładowanie etykiet">
+        <CategoryLabelsSkeleton />
       </Section>
     </>
   );

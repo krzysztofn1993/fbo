@@ -28,6 +28,8 @@ const OTHER_PERSON = PersonIdSchema.parse("019a1b2c-3d4e-7f00-8a00-0000000000e2"
 const ACCOUNT = AccountIdSchema.parse(ACCOUNT_ID);
 const OTHER_ACCOUNT = AccountIdSchema.parse("019a1b2c-3d4e-7f00-8a00-0000000000a2");
 const TRANSACTION_ID = TransactionIdSchema.parse("019a1b2c-3d4e-7f00-8a00-0000000000d1");
+const CATEGORY = CategoryIdSchema.parse(CATEGORY_ID);
+const OTHER_CATEGORY = CategoryIdSchema.parse("019a1b2c-3d4e-7f00-8a00-0000000000c2");
 
 const PART = {
   categoryId: CategoryIdSchema.parse(CATEGORY_ID),
@@ -207,6 +209,60 @@ const ENTRIES: { [K in NewHistoryEntry["kind"]]: Extract<NewHistoryEntry, { kind
       labels: [{ from: ["etykieta 1", "ETYKIETA 1"], to: "Etykieta 1", parts: 3 }],
     },
   },
+  category_created: {
+    kind: "category_created",
+    source: "manual",
+    transactionId: null,
+    details: { categoryId: CATEGORY, parentId: OTHER_CATEGORY, kind: "expense", type: "standard" },
+  },
+  category_updated: {
+    kind: "category_updated",
+    source: "manual",
+    transactionId: null,
+    details: {
+      categoryId: CATEGORY,
+      nameChanged: true,
+      before: { kind: "expense" },
+      after: { kind: "income" },
+    },
+  },
+  category_reordered: {
+    kind: "category_reordered",
+    source: "manual",
+    transactionId: null,
+    details: { categoryId: CATEGORY, fromPosition: 2, toPosition: 1 },
+  },
+  category_labels_enabled: {
+    kind: "category_labels_enabled",
+    source: "manual",
+    transactionId: null,
+    details: { categoryId: CATEGORY, parts: 4 },
+  },
+  category_labels_disabled: {
+    kind: "category_labels_disabled",
+    source: "manual",
+    transactionId: null,
+    details: { categoryId: CATEGORY, parts: 0 },
+  },
+  category_deleted: {
+    kind: "category_deleted",
+    source: "manual",
+    transactionId: null,
+    details: { categoryId: CATEGORY, removedName: "Kategoria A" },
+  },
+  label_renamed: {
+    kind: "label_renamed",
+    source: "manual",
+    transactionId: null,
+    details: {
+      categoryId: CATEGORY,
+      from: "Etykieta 1",
+      to: "Etykieta 2",
+      parts: 3,
+      joined: { label: "Etykieta 2", parts: 1 },
+      references: [{ table: "table_1", updated: 2, merged: 1 }],
+    },
+  },
 };
 
 /** The kinds whose entries are about one person, named in their details. */
@@ -215,8 +271,21 @@ const PERSON_KINDS = ["person_created", "person_renamed", "person_deleted"] as c
 /** The kinds whose entries are about an account, and maybe people, named in their details. */
 const ACCOUNT_KINDS = ["account_created", "account_updated", "account_deleted"] as const;
 
+/** The kinds whose entries are about one category, named in their details. */
+const CATEGORY_KINDS = [
+  "label_spellings_unified",
+  "category_created",
+  "category_updated",
+  "category_reordered",
+  "category_labels_enabled",
+  "category_labels_disabled",
+  "category_deleted",
+  "label_renamed",
+] as const;
+
 /** The kinds that give subjects. */
 const KINDS_WITH_SUBJECTS: readonly string[] = [
+  ...CATEGORY_KINDS,
   ...PERSON_KINDS,
   ...ACCOUNT_KINDS,
   "transaction_person_changed",
@@ -224,7 +293,6 @@ const KINDS_WITH_SUBJECTS: readonly string[] = [
   "account_merged",
   "transaction_created",
   "transaction_deleted",
-  "label_spellings_unified",
 ];
 
 describe("historyKinds", () => {
@@ -266,6 +334,13 @@ describe("historyKinds", () => {
       transaction_updated: "transactions",
       transaction_deleted: "transactions",
       label_spellings_unified: "catalog",
+      category_created: "catalog",
+      category_updated: "catalog",
+      category_reordered: "catalog",
+      category_labels_enabled: "catalog",
+      category_labels_disabled: "catalog",
+      category_deleted: "catalog",
+      label_renamed: "catalog",
     });
   });
 });
@@ -363,10 +438,10 @@ describe("subjectsOf", () => {
     expect(subjectsOf(ENTRIES.transaction_deleted)).toEqual([{ kind: "account", id: ACCOUNT }]);
   });
 
-  it("gives the category of a unification of label spellings", () => {
-    expect(subjectsOf(ENTRIES.label_spellings_unified)).toEqual([
-      { kind: "category", id: CategoryIdSchema.parse(CATEGORY_ID) },
-    ]);
+  it("gives the category of an entry about a category or its labels, never its parent", () => {
+    for (const kind of CATEGORY_KINDS) {
+      expect(subjectsOf(ENTRIES[kind]), kind).toEqual([{ kind: "category", id: CATEGORY }]);
+    }
   });
 
   it("gives an account named twice by a real kind once", () => {

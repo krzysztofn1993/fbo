@@ -171,7 +171,12 @@ describe("setOpeningBalance", () => {
     const { account } = await accountWithChain();
 
     expect(
-      await setOpeningBalance(db, { accountId: account, month: "2026-02", amountMinor: 7_500n }),
+      await setOpeningBalance(db, {
+        accountId: account,
+        month: "2026-02",
+        amountMinor: 7_500n,
+        currency: "PLN",
+      }),
     ).toEqual({ ok: true, outcome: "saved" });
 
     expect(await storedOf(account, "2026-02")).toMatchObject({
@@ -200,7 +205,12 @@ describe("setOpeningBalance", () => {
 
   it("makes a difference unresolved once a transaction changes after the balance was entered", async () => {
     const { account, transaction } = await accountWithChain();
-    await setOpeningBalance(db, { accountId: account, month: "2026-02", amountMinor: 7_500n });
+    await setOpeningBalance(db, {
+      accountId: account,
+      month: "2026-02",
+      amountMinor: 7_500n,
+      currency: "PLN",
+    });
 
     await db
       .update(transactions)
@@ -218,7 +228,12 @@ describe("setOpeningBalance", () => {
   it("enters a balance without an earlier one with nothing remembered, also a negative one", async () => {
     const account = await insertAccount(db);
 
-    await setOpeningBalance(db, { accountId: account, month: "2026-02", amountMinor: -12_345n });
+    await setOpeningBalance(db, {
+      accountId: account,
+      month: "2026-02",
+      amountMinor: -12_345n,
+      currency: "PLN",
+    });
 
     expect(await storedOf(account, "2026-02")).toMatchObject({
       amountMinor: -12_345n,
@@ -245,7 +260,12 @@ describe("setOpeningBalance", () => {
     });
 
     expect(
-      await setOpeningBalance(db, { accountId: account, month: "2026-01", amountMinor: 11_000n }),
+      await setOpeningBalance(db, {
+        accountId: account,
+        month: "2026-01",
+        amountMinor: 11_000n,
+        currency: "PLN",
+      }),
     ).toEqual({ ok: true, outcome: "saved" });
 
     expect(await storedOf(account, "2026-01")).toMatchObject({
@@ -263,11 +283,21 @@ describe("setOpeningBalance", () => {
 
   it("writes nothing for the same amount, source and computed balance, not even updated_at", async () => {
     const { account } = await accountWithChain();
-    await setOpeningBalance(db, { accountId: account, month: "2026-02", amountMinor: 7_500n });
+    await setOpeningBalance(db, {
+      accountId: account,
+      month: "2026-02",
+      amountMinor: 7_500n,
+      currency: "PLN",
+    });
     const before = { ...(await everything()), row: await storedOf(account, "2026-02") };
 
     expect(
-      await setOpeningBalance(db, { accountId: account, month: "2026-02", amountMinor: 7_500n }),
+      await setOpeningBalance(db, {
+        accountId: account,
+        month: "2026-02",
+        amountMinor: 7_500n,
+        currency: "PLN",
+      }),
     ).toEqual({ ok: true, outcome: "unchanged" });
 
     expect({ ...(await everything()), row: await storedOf(account, "2026-02") }).toEqual(before);
@@ -275,10 +305,20 @@ describe("setOpeningBalance", () => {
 
   it("records a correction with the balance before and after and moves updated_at", async () => {
     const { account } = await accountWithChain();
-    await setOpeningBalance(db, { accountId: account, month: "2026-02", amountMinor: 7_500n });
+    await setOpeningBalance(db, {
+      accountId: account,
+      month: "2026-02",
+      amountMinor: 7_500n,
+      currency: "PLN",
+    });
     const first = await storedOf(account, "2026-02");
 
-    await setOpeningBalance(db, { accountId: account, month: "2026-02", amountMinor: 8_100n });
+    await setOpeningBalance(db, {
+      accountId: account,
+      month: "2026-02",
+      amountMinor: 8_100n,
+      currency: "PLN",
+    });
 
     const second = await storedOf(account, "2026-02");
     expect(second).toMatchObject({ amountMinor: 8_100n, keptComputedMinor: 8_000n });
@@ -300,8 +340,23 @@ describe("setOpeningBalance", () => {
         accountId: missingAccount,
         month: "2026-02",
         amountMinor: 1n,
+        currency: "PLN",
       }),
     ).toEqual({ ok: false, reason: "account_not_found" });
+    expect(await everything()).toEqual(before);
+  });
+
+  it("refuses an amount read in a currency the account no longer has and writes nothing", async () => {
+    const { account } = await accountWithChain();
+    const before = await everything();
+    expect(
+      await setOpeningBalance(db, {
+        accountId: account,
+        month: "2026-02",
+        amountMinor: 7_500n,
+        currency: "EUR",
+      }),
+    ).toEqual({ ok: false, reason: "currency_changed" });
     expect(await everything()).toEqual(before);
   });
 
@@ -321,10 +376,20 @@ describe("setOpeningBalance", () => {
       FOR EACH STATEMENT EXECUTE FUNCTION fail_history_insert()`);
     try {
       await expect(
-        setOpeningBalance(db, { accountId: account, month: "2026-02", amountMinor: 1n }),
+        setOpeningBalance(db, {
+          accountId: account,
+          month: "2026-02",
+          amountMinor: 1n,
+          currency: "PLN",
+        }),
       ).rejects.toThrow();
       await expect(
-        setOpeningBalance(db, { accountId: account, month: "2026-03", amountMinor: 1n }),
+        setOpeningBalance(db, {
+          accountId: account,
+          month: "2026-03",
+          amountMinor: 1n,
+          currency: "PLN",
+        }),
       ).rejects.toThrow();
       await expect(
         acceptComputedBalance(db, {
@@ -486,7 +551,12 @@ describe("keepStoredBalance", () => {
 describe("deleteOpeningBalance", () => {
   it("deletes a balance entered by hand: the month is computed again and later ones from the earlier anchor", async () => {
     const { account } = await accountWithChain();
-    await setOpeningBalance(db, { accountId: account, month: "2026-02", amountMinor: 5_000n });
+    await setOpeningBalance(db, {
+      accountId: account,
+      month: "2026-02",
+      amountMinor: 5_000n,
+      currency: "PLN",
+    });
     await book(account, "2026-02-10", -300n);
     expect(await rowOf(account, "2026-03")).toMatchObject({
       amountMinor: 4_700n,
@@ -520,7 +590,12 @@ describe("deleteOpeningBalance", () => {
 
   it("leaves a month without an earlier balance with none", async () => {
     const account = await insertAccount(db);
-    await setOpeningBalance(db, { accountId: account, month: "2026-02", amountMinor: 100n });
+    await setOpeningBalance(db, {
+      accountId: account,
+      month: "2026-02",
+      amountMinor: 100n,
+      currency: "PLN",
+    });
 
     await deleteOpeningBalance(db, { accountId: account, month: "2026-02" });
 
@@ -554,7 +629,12 @@ describe("deleteOpeningBalance", () => {
       legacyAccountId: LegacyAccountIdSchema.parse("6f1c2a7e-0d3b-4c8a-9e21-3b5d7f9a1c02"),
       amountMinor: 10_000n,
     });
-    await setOpeningBalance(db, { accountId: account, month: "2026-01", amountMinor: 9_000n });
+    await setOpeningBalance(db, {
+      accountId: account,
+      month: "2026-01",
+      amountMinor: 9_000n,
+      currency: "PLN",
+    });
 
     expect(await deleteOpeningBalance(db, { accountId: account, month: "2026-01" })).toEqual({
       ok: true,

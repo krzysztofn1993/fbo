@@ -10,12 +10,18 @@
 // would leave the balance as it is (`unchanged`: no entry, `updated_at` stays).
 //
 // Each write locks the account row first (`FOR NO KEY UPDATE`), so two writes
-// of the balances of one account run one after the other and a balance the
-// computed one starts from cannot change between the computation and the
-// write, then the stored balance of the month (`FOR UPDATE`). The computed
-// balance is computed again inside the transaction, never taken from the
-// form: accepting or keeping it compares it with the amount the user saw and
-// refuses another one (`stale`).
+// of the balances of one account run one after the other, a stored balance
+// the computed one starts from cannot change between the computation and the
+// write, and neither can the currency of the account; then the stored balance
+// of the month (`FOR UPDATE`). The computed balance is computed again inside
+// the transaction, never taken from the form: accepting or keeping it
+// compares it with the amount the user saw and refuses another one (`stale`).
+// Entering a balance takes the currency its amount was read in and refuses
+// another one (`currency_changed`), as the currency says the decimal places.
+// The transactions of the account are not locked: one committed by another
+// session while a write runs may be missing from the computed balance it
+// remembers. That fails safe: the difference then needs attention again once
+// the computed balance is read with it.
 //
 // Takes the database handle as a parameter and is loaded by the database
 // tests, so it imports only packages and relative `.ts` paths.
@@ -36,7 +42,8 @@ export type OpeningBalanceWriteRefusal =
   | "no_stored_balance"
   | "no_computed_balance"
   | "migrated_balance"
-  | "stale";
+  | "stale"
+  | "currency_changed";
 
 /** `unchanged` for a write that leaves the balance as it is: nothing written, no entry. */
 export type OpeningBalanceWriteResult =
@@ -163,16 +170,21 @@ async function writeBalance(
  * the month: the balance becomes `amountMinor`, entered by hand (a balance
  * moved over from the old version becomes one entered by hand; its trace
  * stays), with the computed balance of now remembered, so a difference to it
- * needs no attention until the computed balance changes.
+ * needs no attention until the computed balance changes. `currency` is the
+ * currency the amount was read in; an account in another one by now is
+ * refused (`currency_changed`), as its amount would have other decimal places.
  */
 export async function setOpeningBalance(
   db: NodePgDatabase,
-  input: OpeningBalanceTarget & { amountMinor: bigint },
+  input: OpeningBalanceTarget & { amountMinor: bigint; currency: string },
 ): Promise<OpeningBalanceWriteResult> {
   return db.transaction(async (tx): Promise<OpeningBalanceWriteResult> => {
     const locked = await lockBalance(tx, input);
     if (locked === null) {
       return { ok: false, reason: "account_not_found" };
+    }
+    if (locked.currency !== input.currency) {
+      return { ok: false, reason: "currency_changed" };
     }
     return writeBalance(tx, input, locked, "opening_balance_set", {
       amountMinor: input.amountMinor,

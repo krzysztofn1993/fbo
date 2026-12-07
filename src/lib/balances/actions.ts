@@ -132,6 +132,7 @@ export async function saveOpeningBalance(
       accountId,
       month,
       amountMinor: parsed.minor,
+      currency,
     });
     return { result, currency };
   }, BALANCE_WRITE_FAILED);

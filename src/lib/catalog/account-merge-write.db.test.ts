@@ -435,7 +435,12 @@ describe("mergeAccounts", () => {
 
     // Entered by hand on the source in the month the target has one.
     expect(
-      await setOpeningBalance(db, { accountId: source, month: "2026-02", amountMinor: 500n }),
+      await setOpeningBalance(db, {
+        accountId: source,
+        month: "2026-02",
+        amountMinor: 500n,
+        currency: "PLN",
+      }),
     ).toEqual({ ok: true, outcome: "saved" });
     const before = {
       accounts: await accountIds(),

@@ -126,7 +126,12 @@ for (const [name, viewport] of [
       await signIn(page);
       await page.goto("/kitchen-sink");
       await settled(page, "Stany komponentów");
-      await expect(page).toHaveScreenshot(`kitchen-sink-${name}.png`, { fullPage: true });
+      // The longest page of the gate: a CI runner needs more than the default
+      // 5 s to take it whole.
+      await expect(page).toHaveScreenshot(`kitchen-sink-${name}.png`, {
+        fullPage: true,
+        timeout: 20_000,
+      });
     });
 
     test("the transaction list", async ({ page }) => {

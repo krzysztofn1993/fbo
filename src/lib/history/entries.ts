@@ -72,6 +72,10 @@ export const LegacyDataMigratedDetailsSchema = z.strictObject({
   categories: z.int().nonnegative(),
   transactions: z.int().nonnegative(),
   labelSpellingsUnified: z.int().nonnegative().optional(),
+  /** The people the layout file made the migration create (optional: older entries have none). */
+  people: z.int().nonnegative().optional(),
+  /** Whether the layout file gave a built-in category another name (optional, as `people`). */
+  builtinRenamed: z.boolean().optional(),
 });
 export type LegacyDataMigratedDetails = z.output<typeof LegacyDataMigratedDetailsSchema>;
 
@@ -218,12 +222,16 @@ const TransactionFieldChangesSchema = z.strictObject({
  * A transaction added by hand corrected: its booking date and amount before
  * and after, with the same fields on both sides and only those that changed,
  * and whether its description changed (never its text). A new account is an
- * entry of its own (`transaction_account_changed`).
+ * entry of its own (`transaction_account_changed`). A new amount of a
+ * transaction with one part moves that part with it: `parts` then holds the
+ * part before and after, as every change of the parts records them (an
+ * optional field: entries written before it have none).
  */
 export const TransactionUpdatedDetailsSchema = z.strictObject({
   before: TransactionFieldChangesSchema,
   after: TransactionFieldChangesSchema,
   descriptionChanged: z.boolean(),
+  parts: ClassificationChangeDetailsSchema.optional(),
 });
 export type TransactionUpdatedDetails = z.output<typeof TransactionUpdatedDetailsSchema>;
 

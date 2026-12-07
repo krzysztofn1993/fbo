@@ -142,6 +142,28 @@ describe("parseHistoryDetails", () => {
     ).toThrow("labelSpellingsUnified: too_small");
   });
 
+  it("reads the people a migration created and whether it renamed a built-in category, and an entry written without them", () => {
+    const details = {
+      accounts: 3,
+      categories: 12,
+      transactions: 40,
+      labelSpellingsUnified: 2,
+      people: 2,
+      builtinRenamed: true,
+    };
+    expect(parseHistoryDetails("legacy_data_migrated", details)).toEqual(details);
+    const older = parseHistoryDetails("legacy_data_migrated", {
+      accounts: 3,
+      categories: 12,
+      transactions: 40,
+    });
+    expect(older).not.toHaveProperty("people");
+    expect(older).not.toHaveProperty("builtinRenamed");
+    expect(() => parseHistoryDetails("legacy_data_migrated", { ...details, people: -1 })).toThrow(
+      "people: too_small",
+    );
+  });
+
   it("rejects counts that are negative, fractional or missing, and extra fields", () => {
     for (const details of [
       { accounts: -1, categories: 12, transactions: 0 },
@@ -368,6 +390,26 @@ describe("parseHistoryDetails", () => {
     expect(() =>
       parseHistoryDetails("transaction_updated", { before: {}, after: {} }),
     ).toThrow("descriptionChanged: invalid_type");
+
+    // A new amount that moved the one part records it before and after.
+    const part = {
+      categoryId: "01900000-0000-7000-8000-000000000001",
+      amountMinor: "-1250",
+      label: null,
+      reportingClass: "standard",
+      approved: true,
+    };
+    const withPart = parseHistoryDetails("transaction_updated", {
+      ...updated,
+      parts: { before: [part], after: [{ ...part, amountMinor: "-1500" }] },
+    });
+    expect(withPart.parts).toEqual({
+      before: [{ ...part, amountMinor: -1250n }],
+      after: [{ ...part, amountMinor: -1500n }],
+    });
+    expect(() =>
+      parseHistoryDetails("transaction_updated", { ...updated, parts: { before: [part] } }),
+    ).toThrow("parts.after: invalid_type");
   });
 
   it("reads a merge of accounts with the numbers it moved and the name of the account gone", () => {

@@ -25,13 +25,14 @@ function fail(message: string): never {
   process.exit(1);
 }
 
-// Drizzle wraps database errors; the cause carries the PostgreSQL message.
+// Drizzle wraps database errors in a message with the failed query and its
+// parameters, which hold labels; the cause carries the PostgreSQL or
+// connection message, which is what matters and names no label.
 function describeError(error: unknown): string {
   if (!(error instanceof Error)) {
     return String(error);
   }
-  const cause = error.cause instanceof Error ? `\n${error.cause.message}` : "";
-  return `${error.message.trimEnd()}${cause}`;
+  return error.cause instanceof Error ? error.cause.message : error.message;
 }
 
 async function main(): Promise<void> {

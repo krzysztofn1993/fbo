@@ -27,6 +27,17 @@ export type HistoryExemption = {
 };
 
 const CLASSIFICATION_WRITE = "src/lib/transactions/classification-write.ts";
+const PERSON_WRITE = "src/lib/catalog/person-write.ts";
+const ACCOUNT_WRITE = "src/lib/catalog/account-write.ts";
+const SETTINGS_WRITE = "src/lib/transactions/settings-write.ts";
+const TRANSACTION_VERSION_WRITE = "src/lib/transactions/transaction-version-write.ts";
+const ACCOUNT_MOVE_WRITE = "src/lib/transactions/account-move-write.ts";
+const ACCOUNT_MERGE_WRITE = "src/lib/catalog/account-merge-write.ts";
+const REFERENCE_WRITE = "src/lib/catalog/reference-write.ts";
+const MANUAL_WRITE = "src/lib/transactions/manual-write.ts";
+const LABEL_WRITE = "src/lib/catalog/label-write.ts";
+const CATEGORY_WRITE = "src/lib/catalog/category-write.ts";
+const CATEGORY_MERGE_WRITE = "src/lib/catalog/category-merge-write.ts";
 
 export const historyCoverage: readonly HistoryCoverage[] = [
   {
@@ -61,6 +72,75 @@ export const historyCoverage: readonly HistoryCoverage[] = [
       "classification_approved",
     ],
   },
+  { module: PERSON_WRITE, fn: "createPerson", kinds: ["person_created"] },
+  // A rename to the very same name writes nothing.
+  { module: PERSON_WRITE, fn: "renamePerson", kinds: ["person_renamed"] },
+  { module: PERSON_WRITE, fn: "deletePerson", kinds: ["person_deleted"] },
+  { module: ACCOUNT_WRITE, fn: "createAccount", kinds: ["account_created"] },
+  // An edit that changes no field writes nothing.
+  { module: ACCOUNT_WRITE, fn: "updateAccount", kinds: ["account_updated"] },
+  { module: ACCOUNT_WRITE, fn: "deleteAccount", kinds: ["account_deleted"] },
+  {
+    module: SETTINGS_WRITE,
+    fn: "updateTransactionSettings",
+    // One entry for each field that changed, the date, amount and description
+    // of a transaction added by hand in one; a save that changes no field
+    // writes nothing.
+    kinds: [
+      "transaction_account_changed",
+      "transaction_updated",
+      "transaction_person_changed",
+      "transaction_scope_changed",
+      "transaction_comment_changed",
+    ],
+  },
+  // One entry for each transaction moved, with the batch of the move when
+  // several move; a transaction already on the account gets none.
+  {
+    module: ACCOUNT_MOVE_WRITE,
+    fn: "moveTransactionsToAccount",
+    kinds: ["transaction_account_changed"],
+  },
+  // The core of every move, which the caller runs on rows it has locked.
+  {
+    module: ACCOUNT_MOVE_WRITE,
+    fn: "moveLockedTransactions",
+    kinds: ["transaction_account_changed"],
+  },
+  // A transaction added by hand, with its part when a category was chosen, is
+  // one entry, not an addition and an approval.
+  { module: MANUAL_WRITE, fn: "createManualTransaction", kinds: ["transaction_created"] },
+  { module: MANUAL_WRITE, fn: "deleteManualTransaction", kinds: ["transaction_deleted"] },
+  // One entry for the whole merge, none for each transaction it moves.
+  { module: ACCOUNT_MERGE_WRITE, fn: "mergeAccounts", kinds: ["account_merged"] },
+  // One entry for each category whose labels got one spelling, or none when
+  // the caller (the migration from the old version) counts them in its own.
+  { module: LABEL_WRITE, fn: "unifyLabelSpellings", kinds: ["label_spellings_unified"] },
+  { module: LABEL_WRITE, fn: "unifyAllLabelSpellings", kinds: ["label_spellings_unified"] },
+  // One entry for the rename of a label, also when it joins another label; a
+  // rename to the very same spelling is refused and writes nothing.
+  { module: LABEL_WRITE, fn: "renameLabel", kinds: ["label_renamed"] },
+  { module: CATEGORY_WRITE, fn: "createCategory", kinds: ["category_created"] },
+  {
+    module: CATEGORY_WRITE,
+    fn: "updateCategory",
+    // An entry for a new name or kind, and one for the labels turned on or
+    // off, with the number of parts they changed; an edit that changes
+    // nothing writes nothing.
+    kinds: ["category_updated", "category_labels_enabled", "category_labels_disabled"],
+  },
+  // The category moved gets the entry; the sibling it swapped places with does not.
+  { module: CATEGORY_WRITE, fn: "moveCategoryUp", kinds: ["category_reordered"] },
+  { module: CATEGORY_WRITE, fn: "moveCategoryDown", kinds: ["category_reordered"] },
+  { module: CATEGORY_WRITE, fn: "deleteCategory", kinds: ["category_deleted"] },
+  // The category moved gets the entry; its old and new siblings, renumbered, do not.
+  { module: CATEGORY_WRITE, fn: "moveCategory", kinds: ["category_moved"] },
+  // One entry for the whole merge, none for each transaction whose parts it moves.
+  {
+    module: CATEGORY_MERGE_WRITE,
+    fn: "mergeCategories",
+    kinds: ["category_merged"],
+  },
   {
     module: "src/lib/legacy/write.ts",
     fn: "writeMigrationPlan",
@@ -68,4 +148,18 @@ export const historyCoverage: readonly HistoryCoverage[] = [
   },
 ];
 
-export const historyExempt: readonly HistoryExemption[] = [];
+/** Why a helper of a write records nothing itself. */
+const PART_OF_A_WRITE = "Part of a write that appends its own entry.";
+
+export const historyExempt: readonly HistoryExemption[] = [
+  // The lock and the version of a transaction, which every write of a
+  // transaction or its parts takes and moves.
+  { module: TRANSACTION_VERSION_WRITE, fn: "lockTransaction", reason: PART_OF_A_WRITE },
+  { module: TRANSACTION_VERSION_WRITE, fn: "touchTransaction", reason: PART_OF_A_WRITE },
+  // The rows of a merged record moved to the record that stays, by the rules
+  // of the registry of references; the merge appends one entry for it all.
+  { module: REFERENCE_WRITE, fn: "repointReferences", reason: PART_OF_A_WRITE },
+  // The positions of the siblings of a category, contiguous from 0 again
+  // after a change of their order, a delete or a move.
+  { module: CATEGORY_WRITE, fn: "renumberSiblings", reason: PART_OF_A_WRITE },
+];

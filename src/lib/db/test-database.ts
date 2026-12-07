@@ -5,7 +5,9 @@
 // Loaded by Vitest and Playwright setup code as well as by tests, so it uses
 // only package and relative `.ts` imports, never `@/` or `server-only`.
 
-import { resolve } from "node:path";
+import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 
 import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
@@ -84,12 +86,45 @@ async function ensureDatabase(url: string, name: string): Promise<void> {
 export type PrepareOptions = {
   /** Apply the migrations from drizzle/ after recreating the schema (default true). */
   migrations?: boolean;
+  /**
+   * Apply the migrations only up to the one with this tag (such as
+   * `0011_history_entry_subjects_append_only`), so a test can write rows in
+   * the shape the data had before a later migration and then apply the rest
+   * with `applyMigrations`.
+   */
+  untilMigration?: string;
 };
+
+type Journal = { entries: { tag: string }[] };
+
+/**
+ * Applies the migrations of drizzle/ up to and including `tag`: from a copy of
+ * the folder in a temporary directory whose journal ends at that migration.
+ * Throws when no migration has the tag.
+ */
+async function migrateUntil(pool: pg.Pool, tag: string): Promise<void> {
+  const dir = await mkdtemp(join(tmpdir(), "fbo-migrations-"));
+  try {
+    await cp(MIGRATIONS_FOLDER, dir, { recursive: true });
+    const journalPath = join(dir, "meta", "_journal.json");
+    const journal = JSON.parse(await readFile(journalPath, "utf8")) as Journal;
+    const last = journal.entries.findIndex((entry) => entry.tag === tag);
+    if (last === -1) {
+      throw new Error(`No migration has the tag "${tag}".`);
+    }
+    journal.entries = journal.entries.slice(0, last + 1);
+    await writeFile(journalPath, JSON.stringify(journal));
+    await migrate(drizzle({ client: pool }), { migrationsFolder: dir });
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
 
 /**
  * Makes the database of `url` exist and start empty: creates it if needed,
  * drops the `public` and `drizzle` schemas with everything in them, recreates
- * `public` and, unless `migrations` is false, applies the migrations.
+ * `public` and, unless `migrations` is false, applies the migrations, all of
+ * them or those up to `untilMigration`.
  */
 export async function prepareTestDatabase(
   url: string,
@@ -105,9 +140,25 @@ export async function prepareTestDatabase(
         " DROP SCHEMA IF EXISTS public CASCADE;" +
         " CREATE SCHEMA public;",
     );
-    if (options.migrations ?? true) {
+    if (options.untilMigration !== undefined) {
+      await migrateUntil(pool, options.untilMigration);
+    } else if (options.migrations ?? true) {
       await migrate(drizzle({ client: pool }), { migrationsFolder: MIGRATIONS_FOLDER });
     }
+  } finally {
+    await pool.end();
+  }
+}
+
+/**
+ * Applies the migrations of drizzle/ that the test database of `url` does not
+ * have yet, as `npm run db:migrate` does; after `untilMigration`, the rest.
+ */
+export async function applyMigrations(url: string): Promise<void> {
+  disposableDatabaseName(url);
+  const pool = new pg.Pool({ connectionString: url, max: 1 });
+  try {
+    await migrate(drizzle({ client: pool }), { migrationsFolder: MIGRATIONS_FOLDER });
   } finally {
     await pool.end();
   }
@@ -118,7 +169,14 @@ type Queryable = {
   query<R extends pg.QueryResultRow>(text: string): Promise<pg.QueryResult<R>>;
 };
 
-/** Empties every table in the `public` schema; run between tests. */
+/**
+ * Empties every table in the `public` schema and then puts back the rows a
+ * fresh database starts with (the starter person and the built-in refunds
+ * category), through the same SQL
+ * function the migration calls, so a test starts from what a new instance
+ * has; run between tests. A database without that function (shaped like the
+ * old version) is only emptied.
+ */
 export async function truncateTables(client: Queryable): Promise<void> {
   const result = await client.query<{ name: string }>(
     "SELECT quote_ident(tablename) AS name FROM pg_tables WHERE schemaname = 'public'",
@@ -128,4 +186,10 @@ export async function truncateTables(client: Queryable): Promise<void> {
   }
   const tables = result.rows.map((row) => `public.${row.name}`).join(", ");
   await client.query(`TRUNCATE TABLE ${tables} RESTART IDENTITY CASCADE`);
+  const seed = await client.query<{ present: boolean }>(
+    "SELECT to_regprocedure('public.fbo_seed_starter_rows()') IS NOT NULL AS present",
+  );
+  if (seed.rows[0]?.present === true) {
+    await client.query("SELECT public.fbo_seed_starter_rows()");
+  }
 }

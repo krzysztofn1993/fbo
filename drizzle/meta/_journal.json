@@ -85,6 +85,125 @@
       "when": 1796561608338,
       "tag": "0011_history_entry_subjects_append_only",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1796586059461,
+      "tag": "0012_persons",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1796586061924,
+      "tag": "0013_persons_starter",
+      "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1796586070375,
+      "tag": "0014_accounts_person_required",
+      "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "7",
+      "when": 1796589212441,
+      "tag": "0015_history_account_kinds",
+      "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1796590744677,
+      "tag": "0016_transaction_person_comment",
+      "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1796592857560,
+      "tag": "0017_history_transaction_account_kind",
+      "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1796595340800,
+      "tag": "0018_history_account_merged_kind",
+      "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1796597027892,
+      "tag": "0019_transaction_origin",
+      "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1796597030173,
+      "tag": "0020_transaction_origin_backfill",
+      "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1796597034585,
+      "tag": "0021_transaction_origin_required",
+      "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1796599179001,
+      "tag": "0022_category_kind_without_mixed_guard",
+      "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1796599195780,
+      "tag": "0023_category_kinds_builtin_refunds",
+      "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1796599201743,
+      "tag": "0024_refunds_starter",
+      "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1796601794506,
+      "tag": "0025_history_category_kinds",
+      "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1796604560923,
+      "tag": "0026_history_category_move_merge_kinds",
+      "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "version": "7",
+      "when": 1796606900731,
+      "tag": "0027_legacy_category_map_label",
+      "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "7",
+      "when": 1796647663679,
+      "tag": "0028_history_entries_kind_index",
+      "breakpoints": true
     }
   ]
 }

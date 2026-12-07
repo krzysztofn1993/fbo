@@ -3,8 +3,9 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import pg from "pg";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 
-import { accounts, categories, transactionParts, transactions } from "@/lib/db/schema";
+import { transactionParts, transactions } from "@/lib/db/schema";
 import { testDatabaseUrl, truncateTables } from "@/lib/db/test-database";
+import { insertAccount, insertRootCategory } from "@/lib/db/test-rows";
 import type { AccountId, CategoryId, TransactionId } from "@/lib/ids";
 import { type ClassifiedPart, classificationState } from "@/lib/transactions/classification-state";
 import { CLASSIFICATION_STATE_CASES } from "@/lib/transactions/classification-state-cases";
@@ -21,20 +22,8 @@ afterAll(async () => {
   await pool.end();
 });
 
-async function insertAccount(): Promise<AccountId> {
-  const [row] = await db
-    .insert(accounts)
-    .values({ name: "bank 1", type: "bank", currency: "PLN", reportingScope: "personal" })
-    .returning({ id: accounts.id });
-  return row.id;
-}
-
-async function insertCategory(): Promise<CategoryId> {
-  const [row] = await db
-    .insert(categories)
-    .values({ name: "Kategoria A", kind: "expense", position: 0 })
-    .returning({ id: categories.id });
-  return row.id;
+function insertCategory(): Promise<CategoryId> {
+  return insertRootCategory(db, { name: "Kategoria A", kind: "expense" });
 }
 
 /** Inserts one transaction with the given parts, all in one category. */
@@ -46,7 +35,7 @@ async function insertTransaction(
 ): Promise<TransactionId> {
   const [row] = await db
     .insert(transactions)
-    .values({ accountId, bookingDate: "2026-03-01", amountMinor })
+    .values({ accountId, bookingDate: "2026-03-01", amountMinor, origin: "legacy_migration" })
     .returning({ id: transactions.id });
   for (const part of parts) {
     await db.insert(transactionParts).values({ transactionId: row.id, categoryId, ...part });
@@ -58,7 +47,7 @@ describe("classificationStates", () => {
   it.each(CLASSIFICATION_STATE_CASES)(
     "agrees with classificationState: $name",
     async ({ amountMinor, parts, expected }) => {
-      const account = await insertAccount();
+      const account = await insertAccount(db);
       const category = await insertCategory();
       const id = await insertTransaction(account, category, amountMinor, parts);
 
@@ -73,7 +62,7 @@ describe("classificationStates", () => {
   );
 
   it("gives exactly one row per transaction, with several parts and with none", async () => {
-    const account = await insertAccount();
+    const account = await insertAccount(db);
     const category = await insertCategory();
     const several = await insertTransaction(account, category, -3000n, [
       { amountMinor: -1000n, approved: true },
@@ -103,7 +92,7 @@ describe("classificationStates", () => {
   });
 
   it("joins into a query on transactions", async () => {
-    const account = await insertAccount();
+    const account = await insertAccount(db);
     const category = await insertCategory();
     const id = await insertTransaction(account, category, -1250n, [
       { amountMinor: -1250n, approved: true },

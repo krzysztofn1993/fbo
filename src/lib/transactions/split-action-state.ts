@@ -93,11 +93,15 @@ export function splitErrorState(problem: SplitActionProblem): SplitActionState {
 
 const polishPlural = new Intl.PluralRules("pl");
 
+/** An amount that is missing or cannot be read. */
+export const AMOUNT_INVALID_MESSAGE = "Wpisz kwotę, np. 70,00.";
+
 /**
- * "Kwota może mieć najwyżej 2 miejsca po przecinku." with the noun in the
- * Polish plural of the number, or for 0 places that it must be whole.
+ * An amount with more decimal places than `currency` has: "Kwota może mieć
+ * najwyżej 2 miejsca po przecinku." with the noun in the Polish plural of the
+ * number, or for 0 places that it must be whole.
  */
-function tooPreciseMessage(currency: string): string {
+export function tooPreciseMessage(currency: string): string {
   const digits = currencyFractionDigits(currency);
   if (digits === 0) {
     return "Kwota musi być liczbą całkowitą.";
@@ -122,7 +126,7 @@ export function splitPartMessage(problem: SplitPartProblem, currency: string): s
       return LABEL_TOO_LONG_MESSAGE;
     case "amount-missing":
     case "amount-invalid":
-      return "Wpisz kwotę, np. 70,00.";
+      return AMOUNT_INVALID_MESSAGE;
     case "amount-too-precise":
       return tooPreciseMessage(currency);
     case "amount-zero":

@@ -3,6 +3,7 @@
 // the schema enum or the list of values it names, so a new value without a name
 // here fails the type check.
 
+import { UNLABELED_PART_LABEL } from "@/lib/catalog/labels";
 import type {
   accountType,
   categoryKind,
@@ -13,14 +14,24 @@ import type {
   legacySourceKind,
   reportingClass,
   reportingScope,
+  transactionOrigin,
 } from "@/lib/db/schema";
 import type { HistoryArea } from "@/lib/history/areas";
+import type { AccountUpdatedDetails, CommentChange } from "@/lib/history/entries";
 import type { MonthTotals, ReportingView } from "@/lib/reporting/month-totals";
 import type { ClassificationState } from "@/lib/transactions/classification-state";
-import type { Direction } from "@/lib/transactions/filters";
+import type { AttentionFilter, Direction } from "@/lib/transactions/filters";
+import type { ManualDirection } from "@/lib/transactions/manual-fields";
 import type { SourceTrace } from "@/lib/transactions/queries";
 
 type EnumValue<E extends { enumValues: readonly string[] }> = E["enumValues"][number];
+
+/**
+ * The label the parts without one get when their category becomes labeled.
+ * A value of the data, kept with the rules of labels, which the writes load
+ * without this file; shown under this name.
+ */
+export { UNLABELED_PART_LABEL } from "@/lib/catalog/labels";
 
 /** The amount fields of the month totals that the overview shows. */
 type MonthMetric = Exclude<
@@ -46,7 +57,6 @@ export const categoryKindNames: Record<EnumValue<typeof categoryKind>, string> =
   income: "Przychód",
   expense: "Wydatek",
   transfer: "Transfer",
-  mixed: "Mieszany",
 };
 
 export const categoryTypeNames: Record<EnumValue<typeof categoryType>, string> = {
@@ -80,6 +90,18 @@ export const directionNames: Record<Direction, string> = {
   expense: "Wydatki",
 };
 
+/** The direction of one transaction added by hand, in its form. */
+export const manualDirectionNames: Record<ManualDirection, string> = {
+  expense: "Wydatek",
+  income: "Wpływ",
+};
+
+/** Where a transaction came from, in its details. */
+export const transactionOriginNames: Record<EnumValue<typeof transactionOrigin>, string> = {
+  legacy_migration: "Przeniesiona ze starej wersji",
+  manual: "Dodana ręcznie",
+};
+
 /** The badge of a transaction that may be a duplicate of another one. */
 export const possibleDuplicateName = "Możliwy duplikat";
 
@@ -88,6 +110,17 @@ export const legacySourceKindNames: Record<EnumValue<typeof legacySourceKind>, s
   bank_file: "Plik z banku",
   bank_api: "Połączenie z bankiem",
   manual: "Ręcznie",
+};
+
+/**
+ * The fields of an account that an edit records in the history besides the
+ * name (`account_updated`), in the order the history shows them.
+ */
+export const accountFieldNames: Record<keyof AccountUpdatedDetails["before"], string> = {
+  type: "Typ",
+  currency: "Waluta",
+  reportingScope: "Zakres",
+  personId: "Osoba",
 };
 
 /**
@@ -108,6 +141,11 @@ export const sourceTraceFieldNames: Record<Exclude<keyof SourceTrace, "importerV
     bankSyncStartedAt: "Pobrano",
   };
 
+/** The transactions a filter of the list picks out for a look. */
+export const attentionFilterNames: Record<AttentionFilter, string> = {
+  "income-in-expense": "Wpływy w kategoriach wydatku",
+};
+
 /** What an entry of the history of decisions records. */
 export const historyEntryKindNames: Record<EnumValue<typeof historyEntryKind>, string> = {
   classification_assigned: "Przypisano kategorię",
@@ -116,7 +154,50 @@ export const historyEntryKindNames: Record<EnumValue<typeof historyEntryKind>, s
   legacy_data_migrated: "Przeniesiono dane ze starej wersji",
   approval_withdrawn: "Cofnięto zatwierdzenie",
   split_saved: "Zapisano podział",
+  person_created: "Dodano osobę",
+  person_renamed: "Zmieniono nazwę osoby",
+  person_deleted: "Usunięto osobę",
+  account_created: "Dodano konto",
+  account_updated: "Zmieniono konto",
+  account_deleted: "Usunięto konto",
+  transaction_person_changed: "Zmieniono osobę transakcji",
+  transaction_scope_changed: "Zmieniono zakres transakcji",
+  transaction_comment_changed: "Zmieniono komentarz transakcji",
+  transaction_account_changed: "Przeniesiono na inne konto",
+  account_merged: "Scalono konta",
+  transaction_created: "Dodano transakcję",
+  transaction_updated: "Poprawiono transakcję",
+  transaction_deleted: "Usunięto transakcję",
+  label_spellings_unified: "Ujednolicono pisownię etykiet",
+  category_created: "Dodano kategorię",
+  category_updated: "Zmieniono kategorię",
+  category_reordered: "Zmieniono kolejność kategorii",
+  category_labels_enabled: "Włączono etykiety kategorii",
+  category_labels_disabled: "Wyłączono etykiety kategorii",
+  category_deleted: "Usunięto kategorię",
+  label_renamed: "Zmieniono nazwę etykiety",
+  category_moved: "Przeniesiono kategorię",
+  category_merged: "Scalono kategorie",
 };
+
+/** What happened to the comment of a transaction, as the history says it. */
+export const commentChangeNames: Record<CommentChange, string> = {
+  added: "Dodano komentarz",
+  changed: "Zmieniono treść komentarza",
+  removed: "Usunięto komentarz",
+};
+
+/**
+ * A person or reporting scope that a transaction takes from its account,
+ * rather than one set on the transaction: "Jak konto (Prywatne)".
+ */
+export const asAccountName = "Jak konto";
+
+/** A transaction whose reporting scope was set by hand, as its badge on the list says. */
+export const scopeOverriddenName = "Zakres zmieniony";
+
+/** A transaction with a comment, as the mark on the list names it. */
+export const hasCommentName = "Ma komentarz";
 
 /** What the history shows as the operation of an entry this version cannot read. */
 export const unreadableHistoryEntryName = "Nie można odczytać wpisu";
@@ -147,12 +228,14 @@ export const wholeHistoryAreaName = "Wszystkie w tym obszarze";
 export const historySubjectKindNames: Record<EnumValue<typeof historySubjectKind>, string> = {
   account: "Konto",
   category: "Kategoria",
+  person: "Osoba",
 };
 
 /** What the history shows for a record an entry is about that was deleted since. */
 export const historyMissingSubjectNames: Record<EnumValue<typeof historySubjectKind>, string> = {
   account: "Usunięte konto",
   category: "Usunięta kategoria",
+  person: "Usunięta osoba",
 };
 
 /** The link from an entry to every entry of its batch, followed by their number. */
@@ -200,4 +283,183 @@ export function historyEntryCountName(count: number): string {
     few: "wpisy",
   };
   return `${count} ${forms[polishPlural.select(count)] ?? "wpisów"}`;
+}
+
+/** The number of accounts of a person: "Bez kont", "1 konto", "2 konta", "5 kont", "22 konta". */
+export function accountCountName(count: number): string {
+  if (count === 0) {
+    return "Bez kont";
+  }
+  const forms: Partial<Record<Intl.LDMLPluralRule, string>> = {
+    one: "konto",
+    few: "konta",
+  };
+  return `${count} ${forms[polishPlural.select(count)] ?? "kont"}`;
+}
+
+/**
+ * The number of transactions a person was set on by hand: "1 transakcja z
+ * osobą ustawioną ręcznie", "2 transakcje…", "5 transakcji…".
+ */
+export function personOverrideCountName(count: number): string {
+  const forms: Partial<Record<Intl.LDMLPluralRule, string>> = {
+    one: "transakcja",
+    few: "transakcje",
+  };
+  return `${count} ${forms[polishPlural.select(count)] ?? "transakcji"} z osobą ustawioną ręcznie`;
+}
+
+/**
+ * Why a person cannot be deleted: its accounts ("Osoba jest przypisana do 1
+ * konta…", "…do 2 kont…") and the transactions it was set on by hand ("…do 3
+ * transakcji…"). "Do" takes the genitive.
+ */
+export function personInUseText(accountCount: number, overrideCount = 0): string {
+  const uses = [
+    ...(accountCount > 0 ? [accountCount === 1 ? "1 konta" : `${accountCount} kont`] : []),
+    ...(overrideCount > 0 ? [`${overrideCount} transakcji`] : []),
+  ].join(" i ");
+  return `Osoba jest przypisana do ${uses}, więc nie można jej usunąć. Usunąć można osobę bez kont i bez transakcji z osobą ustawioną ręcznie.`;
+}
+
+/** The number of transactions as an object: "1 transakcję", "2 transakcje", "5 transakcji". */
+export function transactionCountName(count: number): string {
+  const forms: Partial<Record<Intl.LDMLPluralRule, string>> = {
+    one: "transakcję",
+    few: "transakcje",
+  };
+  return `${count} ${forms[polishPlural.select(count)] ?? "transakcji"}`;
+}
+
+/**
+ * What a change of the reporting scope of an account does to its transactions
+ * that follow it (`count`, those without a scope set by hand). "Dotyczy" takes
+ * the genitive, whose plural is "transakcji" for every number.
+ */
+export function accountScopeImpactText(count: number): string {
+  if (count === 0) {
+    return "Zakres konta nie dotyczy dziś żadnej transakcji: konto nie ma transakcji albo każda ma zakres ustawiony ręcznie.";
+  }
+  return `Zmiana zakresu dotyczy ${count} transakcji tego konta (poza tymi z zakresem ustawionym ręcznie) i przelicza sumy wszystkich miesięcy, także minionych.`;
+}
+
+/**
+ * What a change of the person of an account does to its transactions that
+ * follow it (`count`, those without a person set by hand).
+ */
+export function accountPersonImpactText(count: number): string {
+  if (count === 0) {
+    return "Osoba konta nie dotyczy dziś żadnej transakcji: konto nie ma transakcji albo każda ma osobę ustawioną ręcznie.";
+  }
+  return `Zmiana osoby dotyczy ${count} transakcji tego konta (poza tymi z osobą ustawioną ręcznie), także z minionych miesięcy.`;
+}
+
+/**
+ * Why an account cannot be deleted: its transactions, or, with none, the rows
+ * that tie it to the old version.
+ */
+export function accountInUseText(transactionCount: number): string {
+  const reason =
+    transactionCount > 0
+      ? `Konto ma ${transactionCountName(transactionCount)}`
+      : "Konto pochodzi ze starej wersji";
+  return `${reason}, więc nie można go usunąć.`;
+}
+
+/** The mark of a built-in category, which keeps its kind and labels and is not deleted. */
+export const builtinCategoryName = "Wbudowana";
+
+/** "1 część", "2 części", "5 części": the nominative, also the accusative. */
+export function partCountName(count: number): string {
+  return `${count} ${count === 1 ? "część" : "części"}`;
+}
+
+/**
+ * What a change of the kind of a category does to the month totals: its
+ * approved transactions count on the other side from then on.
+ */
+export function categoryKindImpactText(approvedTransactions: number): string {
+  if (approvedTransactions === 0) {
+    return "Kategoria nie ma zatwierdzonych transakcji, więc zmiana rodzaju nie zmieni sum miesięcy.";
+  }
+  // "Dotyczy" takes the genitive.
+  const transactions =
+    approvedTransactions === 1
+      ? "1 zatwierdzonej transakcji"
+      : `${approvedTransactions} zatwierdzonych transakcji`;
+  return `Zmiana rodzaju przelicza sumy wszystkich miesięcy z częściami tej kategorii, także minionych: dotyczy ${transactions}.`;
+}
+
+/**
+ * The kinds a category cannot take because approved transactions would then
+ * have a split that mixes kinds, or null when there are none: "Na rodzaj
+ * „Przychód” nie można jej zmienić: podział 2 zatwierdzonych transakcji
+ * mieszałby wtedy rodzaje."
+ */
+export function categoryKindMixedSplitsText(
+  mixedSplits: Partial<Record<keyof typeof categoryKindNames, number>>,
+): string | null {
+  const refused = (Object.keys(categoryKindNames) as (keyof typeof categoryKindNames)[]).flatMap(
+    (kind) => {
+      const transactions = mixedSplits[kind] ?? 0;
+      if (transactions === 0) {
+        return [];
+      }
+      const genitive =
+        transactions === 1
+          ? "1 zatwierdzonej transakcji"
+          : `${transactions} zatwierdzonych transakcji`;
+      return [
+        `Na rodzaj „${categoryKindNames[kind]}” nie można jej zmienić: podział ${genitive} mieszałby wtedy rodzaje.`,
+      ];
+    },
+  );
+  return refused.length === 0 ? null : refused.join(" ");
+}
+
+/** What turning the labels of a category on does to its parts without a label. */
+export function labelsOnImpactText(unlabeledParts: number): string {
+  if (unlabeledParts === 0) {
+    return "Kategoria nie ma części bez etykiety, więc włączenie etykiet nie zmieni żadnej transakcji.";
+  }
+  const parts = unlabeledParts === 1 ? "1 części" : `${unlabeledParts} częściom`;
+  return `Włączenie etykiet nada etykietę „${UNLABELED_PART_LABEL}” ${parts} tej kategorii.`;
+}
+
+/**
+ * What turning the labels of a category off does: takes the label of parts
+ * without one away, unless parts have other labels, which stops it.
+ */
+export function labelsOffImpactText(unlabeledParts: number, otherLabelParts: number): string {
+  if (otherLabelParts > 0) {
+    return `Części tej kategorii mają etykiety inne niż „${UNLABELED_PART_LABEL}” (${otherLabelParts}), więc etykiet nie można wyłączyć. Najpierw zmień ich nazwę na „${UNLABELED_PART_LABEL}”.`;
+  }
+  if (unlabeledParts === 0) {
+    return "Kategoria nie ma części z etykietami, więc wyłączenie etykiet nie zmieni żadnej transakcji.";
+  }
+  // "Z" takes the genitive: "z 1 części", "z 5 części".
+  return `Wyłączenie etykiet usunie etykietę „${UNLABELED_PART_LABEL}” z ${unlabeledParts} części tej kategorii.`;
+}
+
+/** Why a category cannot be deleted, or null when it can. */
+export function categoryUndeletableText(category: {
+  builtin: boolean;
+  children: number;
+  references: number;
+}): string | null {
+  if (category.builtin) {
+    return "Kategorii wbudowanej nie można usunąć.";
+  }
+  if (category.children > 0) {
+    return "Kategoria ma podkategorie, więc nie można jej usunąć. Najpierw usuń je.";
+  }
+  if (category.references > 0) {
+    return "Kategoria ma transakcje albo pochodzi ze starej wersji, więc nie można jej usunąć.";
+  }
+  return null;
+}
+
+/** What a rename of a label to the name of another label of the category does. */
+export function labelJoinText(joined: { label: string; parts: number }, parts: number): string {
+  return `Połączy z etykietą „${joined.label}” (${partCountName(joined.parts)}) — razem ${parts} + ${joined.parts}.`;
 }

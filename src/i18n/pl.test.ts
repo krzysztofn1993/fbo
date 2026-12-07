@@ -1,6 +1,17 @@
 import { describe, expect, it } from "vitest";
 
-import { historyEntryCountName, subcategoryCountName } from "@/i18n/pl";
+import {
+  accountCountName,
+  accountInUseText,
+  accountPersonImpactText,
+  accountScopeImpactText,
+  categoryKindMixedSplitsText,
+  historyEntryCountName,
+  personInUseText,
+  personOverrideCountName,
+  subcategoryCountName,
+  transactionCountName,
+} from "@/i18n/pl";
 
 describe("subcategoryCountName", () => {
   it.each([
@@ -31,5 +42,89 @@ describe("historyEntryCountName", () => {
     [25, "25 wpisów"],
   ])("names %i entries in the Polish plural form", (count, name) => {
     expect(historyEntryCountName(count)).toBe(name);
+  });
+});
+
+describe("accountCountName", () => {
+  it.each([
+    [0, "Bez kont"],
+    [1, "1 konto"],
+    [2, "2 konta"],
+    [4, "4 konta"],
+    [5, "5 kont"],
+    [12, "12 kont"],
+    [21, "21 kont"],
+    [22, "22 konta"],
+  ])("names %i accounts %j", (count, name) => {
+    expect(accountCountName(count)).toBe(name);
+  });
+});
+
+describe("personInUseText", () => {
+  it.each([
+    [1, "do 1 konta,"],
+    [2, "do 2 kont,"],
+    [5, "do 5 kont,"],
+    [22, "do 22 kont,"],
+  ])("names %i accounts in the genitive", (count, fragment) => {
+    expect(personInUseText(count)).toContain(fragment);
+  });
+
+  it("names the transactions a person was set on by hand, alone or after the accounts", () => {
+    expect(personInUseText(0, 1)).toMatch(/^Osoba jest przypisana do 1 transakcji,/);
+    expect(personInUseText(0, 5)).toContain("do 5 transakcji,");
+    expect(personInUseText(2, 3)).toContain("do 2 kont i 3 transakcji,");
+  });
+});
+
+describe("personOverrideCountName", () => {
+  it.each([
+    [1, "1 transakcja z osobą ustawioną ręcznie"],
+    [2, "2 transakcje z osobą ustawioną ręcznie"],
+    [5, "5 transakcji z osobą ustawioną ręcznie"],
+    [22, "22 transakcje z osobą ustawioną ręcznie"],
+  ])("names %i transactions %j", (count, name) => {
+    expect(personOverrideCountName(count)).toBe(name);
+  });
+});
+
+describe("transactionCountName", () => {
+  it.each([
+    [1, "1 transakcję"],
+    [2, "2 transakcje"],
+    [4, "4 transakcje"],
+    [5, "5 transakcji"],
+    [12, "12 transakcji"],
+    [22, "22 transakcje"],
+  ])("names %i transactions %j", (count, name) => {
+    expect(transactionCountName(count)).toBe(name);
+  });
+});
+
+describe("the texts of the account form", () => {
+  it("count the transactions a change of the scope or the person reaches", () => {
+    expect(accountScopeImpactText(1)).toContain("dotyczy 1 transakcji tego konta");
+    expect(accountScopeImpactText(5)).toContain("dotyczy 5 transakcji tego konta");
+    expect(accountScopeImpactText(0)).toContain("nie dotyczy dziś żadnej transakcji");
+    expect(accountPersonImpactText(2)).toContain(
+      "dotyczy 2 transakcji tego konta (poza tymi z osobą ustawioną ręcznie)",
+    );
+    expect(accountPersonImpactText(0)).toContain("nie dotyczy dziś żadnej transakcji");
+  });
+
+  it("say why an account cannot be deleted", () => {
+    expect(accountInUseText(1)).toBe("Konto ma 1 transakcję, więc nie można go usunąć.");
+    expect(accountInUseText(3)).toMatch(/^Konto ma 3 transakcje,/);
+    expect(accountInUseText(0)).toMatch(/^Konto pochodzi ze starej wersji,/);
+  });
+});
+
+describe("categoryKindMixedSplitsText", () => {
+  it("names each kind a category cannot take, with the splits it would mix", () => {
+    expect(categoryKindMixedSplitsText({})).toBeNull();
+    expect(categoryKindMixedSplitsText({ income: 0, transfer: 0 })).toBeNull();
+    expect(categoryKindMixedSplitsText({ income: 1, transfer: 4 })).toBe(
+      "Na rodzaj „Przychód” nie można jej zmienić: podział 1 zatwierdzonej transakcji mieszałby wtedy rodzaje. Na rodzaj „Transfer” nie można jej zmienić: podział 4 zatwierdzonych transakcji mieszałby wtedy rodzaje.",
+    );
   });
 });

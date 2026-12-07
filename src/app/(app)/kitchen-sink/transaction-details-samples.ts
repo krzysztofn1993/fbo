@@ -1,7 +1,7 @@
 // Made-up transactions for the details view in the kitchen sink: one with
 // everything filled in and waiting for review (split parts, a long category
-// path and label, a scope override, two possible duplicates, the trace of a
-// bank sync), one approved with the trace of a spreadsheet row (a long file
+// path and label, a scope and a person set by hand, a comment of two lines,
+// two possible duplicates, the trace of a bank sync), one approved with the trace of a spreadsheet row (a long file
 // name and raw value), one entered by hand in the old version (a trace with no
 // fields), and one with nothing (no parts, description, operation date or
 // source trace), in another currency. Then the categories their parts can be
@@ -19,7 +19,13 @@ import {
   categoryApprovalOptions,
 } from "@/lib/catalog/category-options";
 import type { RootCategoryNode } from "@/lib/catalog/queries";
-import { CategoryIdSchema, TransactionIdSchema, TransactionPartIdSchema } from "@/lib/ids";
+import {
+  AccountIdSchema,
+  CategoryIdSchema,
+  PersonIdSchema,
+  TransactionIdSchema,
+  TransactionPartIdSchema,
+} from "@/lib/ids";
 import { taxLabelKey } from "@/lib/transactions/classification-approval";
 import type { TransactionDetails } from "@/lib/transactions/queries";
 
@@ -29,6 +35,22 @@ const partId = (n: number) =>
   TransactionPartIdSchema.parse(`01900000-0000-7000-8000-0000000002${String(n).padStart(2, "0")}`);
 const categoryId = (n: number) =>
   CategoryIdSchema.parse(`01900000-0000-7000-8000-0000000003${String(n).padStart(2, "0")}`);
+/** The made-up accounts of the kitchen sink (`sampleAccounts` there, 1–4) and of these transactions. */
+export const sampleAccountId = (n: number) =>
+  AccountIdSchema.parse(`01900000-0000-7000-8000-00000000010${n}`);
+/** The made-up people of the kitchen sink (`samplePeople` there). */
+export const samplePersonId = (n: number) =>
+  PersonIdSchema.parse(`01900000-0000-7000-8000-00000000020${n}`);
+
+/** The person fields of a transaction that takes the person of its account. */
+function asAccountPerson(n: number, name: string) {
+  return {
+    personOverrideId: null,
+    personId: samplePersonId(n),
+    personName: name,
+    accountPersonName: name,
+  };
+}
 
 export const sampleTransactionDetails: TransactionDetails = {
   id: transactionId(1),
@@ -36,9 +58,16 @@ export const sampleTransactionDetails: TransactionDetails = {
   operationDate: "2026-03-05",
   description: "Zakupy podzielone na trzy części, z długim opisem, który musi się zawinąć",
   amountMinor: -250000n,
+  origin: "legacy_migration",
+  accountId: sampleAccountId(5),
   accountName: "Oszczędności i inwestycje osoby A",
   accountReportingScope: "business",
   reportingScopeOverride: "personal",
+  personOverrideId: samplePersonId(2),
+  personId: samplePersonId(2),
+  personName: "osoba B",
+  accountPersonName: "osoba A",
+  comment: "Zwrot części kosztów od osoby B w kwietniu.\nDruga linia komentarza zostaje pod pierwszą.",
   currency: "PLN",
   state: "needs_review",
   sourceKind: "bank_api",
@@ -124,9 +153,13 @@ export const sampleApprovedTransactionDetails: TransactionDetails = {
   operationDate: "2026-03-10",
   description: "Wynagrodzenie za marzec",
   amountMinor: 900000n,
+  origin: "legacy_migration",
+  accountId: sampleAccountId(6),
   accountName: "Konto osoby A",
   accountReportingScope: "personal",
   reportingScopeOverride: null,
+  ...asAccountPerson(1, "osoba A"),
+  comment: null,
   currency: "PLN",
   state: "approved",
   sourceKind: "legacy_excel",
@@ -147,11 +180,11 @@ export const sampleApprovedTransactionDetails: TransactionDetails = {
   parts: [
     {
       id: partId(4),
-      categoryId: categoryId(4),
+      categoryId: categoryId(8),
       categoryType: "standard",
-      categoryKind: "mixed",
+      categoryKind: "income",
       categorySelectable: true,
-      categoryName: "Kategoria D",
+      categoryName: "Kategoria G",
       parentCategoryName: null,
       amountMinor: 900000n,
       label: null,
@@ -170,9 +203,13 @@ export const sampleManualTransactionDetails: TransactionDetails = {
   operationDate: null,
   description: "Wpisana ręcznie",
   amountMinor: -3500n,
+  origin: "legacy_migration",
+  accountId: sampleAccountId(6),
   accountName: "Konto osoby A",
   accountReportingScope: "personal",
   reportingScopeOverride: null,
+  ...asAccountPerson(1, "osoba A"),
+  comment: null,
   currency: "PLN",
   state: "approved",
   sourceKind: "manual",
@@ -194,7 +231,7 @@ export const sampleManualTransactionDetails: TransactionDetails = {
       id: partId(5),
       categoryId: categoryId(4),
       categoryType: "standard",
-      categoryKind: "mixed",
+      categoryKind: "expense",
       categorySelectable: true,
       categoryName: "Kategoria D",
       parentCategoryName: null,
@@ -215,9 +252,13 @@ export const sampleBareTransactionDetails: TransactionDetails = {
   operationDate: null,
   description: null,
   amountMinor: 4200n,
+  origin: "legacy_migration",
+  accountId: sampleAccountId(2),
   accountName: "Ćwiczebne konto",
   accountReportingScope: "excluded",
   reportingScopeOverride: null,
+  ...asAccountPerson(1, "osoba A"),
+  comment: null,
   currency: "EUR",
   state: "unclassified",
   sourceKind: null,
@@ -226,6 +267,44 @@ export const sampleBareTransactionDetails: TransactionDetails = {
   possibleDuplicates: [],
   hasPossibleDuplicate: false,
   version: "1774000000000000",
+};
+
+/** A cash payment added by hand: its date, amount and description can be corrected. */
+export const sampleAddedByHandTransactionDetails: TransactionDetails = {
+  id: transactionId(17),
+  bookingDate: "2026-03-14",
+  operationDate: null,
+  description: "Wydatek gotówką",
+  amountMinor: -4550n,
+  origin: "manual",
+  accountId: sampleAccountId(4),
+  accountName: "Dom",
+  accountReportingScope: "personal",
+  reportingScopeOverride: null,
+  ...asAccountPerson(1, "osoba A"),
+  comment: "Komentarz do wydatku gotówką.",
+  currency: "PLN",
+  state: "approved",
+  sourceKind: null,
+  sourceTrace: null,
+  parts: [
+    {
+      id: partId(6),
+      categoryId: categoryId(4),
+      categoryType: "standard",
+      categoryKind: "expense",
+      categorySelectable: true,
+      categoryName: "Kategoria D",
+      parentCategoryName: null,
+      amountMinor: -4550n,
+      label: null,
+      reportingClass: "standard",
+      approved: true,
+    },
+  ],
+  possibleDuplicates: [],
+  hasPossibleDuplicate: false,
+  version: "1782000000000000",
 };
 
 // The categories of the parts above, plus a labeled one, as a tree: the roots
@@ -246,7 +325,7 @@ const sampleApprovalTree: RootCategoryNode[] = [
     ],
   },
   { id: categoryId(2), name: "Kategoria A", kind: "expense", type: "standard", children: [] },
-  { id: categoryId(5), name: "Kategoria B", kind: "mixed", type: "labeled", children: [] },
+  { id: categoryId(5), name: "Kategoria B", kind: "expense", type: "labeled", children: [] },
   {
     id: categoryId(11),
     name: "Kategoria C",
@@ -254,14 +333,23 @@ const sampleApprovalTree: RootCategoryNode[] = [
     type: "standard",
     children: [{ id: categoryId(3), name: "Podkategoria 3", kind: "expense", type: "standard" }],
   },
-  { id: categoryId(4), name: "Kategoria D", kind: "mixed", type: "standard", children: [] },
+  { id: categoryId(4), name: "Kategoria D", kind: "expense", type: "standard", children: [] },
   { id: categoryId(6), name: "Kategoria E", kind: "expense", type: "labeled", children: [] },
   { id: categoryId(7), name: "Kategoria F", kind: "transfer", type: "standard", children: [] },
   { id: categoryId(8), name: "Kategoria G", kind: "income", type: "standard", children: [] },
+  { id: categoryId(12), name: "Zwroty", kind: "income", type: "labeled", children: [] },
 ];
 
-export const sampleApprovalOptions: CategoryApprovalOption[] =
-  categoryApprovalOptions(sampleApprovalTree);
+/** The labels the labeled categories use, which their label fields suggest. */
+const sampleCategoryLabels = new Map([
+  [categoryId(5), ["Etykieta 1", "Etykieta 2", "Etykieta z bardzo długą nazwą"]],
+  [categoryId(12), ["Zwrot 1"]],
+]);
+
+export const sampleApprovalOptions: CategoryApprovalOption[] = categoryApprovalOptions(
+  sampleApprovalTree,
+  sampleCategoryLabels,
+);
 
 /** One part waiting for review, its amount the whole amount. */
 export const sampleNeedsReviewClassification: ClassificationTransaction = {
@@ -297,7 +385,7 @@ export const sampleLabeledClassification: ClassificationTransaction = {
     {
       categoryId: categoryId(5),
       categoryType: "labeled",
-      categoryKind: "mixed",
+      categoryKind: "expense",
       categorySelectable: true,
       categoryName: "Kategoria B",
       parentCategoryName: null,
@@ -346,7 +434,7 @@ export const sampleUnapprovableSplitClassification: ClassificationTransaction = 
     {
       categoryId: categoryId(4),
       categoryType: "standard",
-      categoryKind: "mixed",
+      categoryKind: "expense",
       categorySelectable: true,
       categoryName: "Kategoria D",
       parentCategoryName: null,

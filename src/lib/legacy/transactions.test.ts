@@ -55,6 +55,7 @@ function category(
 }
 
 const PLAN: MigrationPlan = {
+  people: [],
   accounts: [
     {
       key: BANK,
@@ -63,6 +64,7 @@ const PLAN: MigrationPlan = {
       type: "bank",
       currency: "PLN",
       reportingScope: "personal",
+      person: null,
       createdAt: day(1),
       updatedAt: day(1),
     },
@@ -73,12 +75,14 @@ const PLAN: MigrationPlan = {
       type: "cash",
       currency: "EUR",
       reportingScope: "business",
+      person: null,
       createdAt: day(1),
       updatedAt: day(1),
     },
   ],
   rootCategories: [category(LABELED, [LABELED], "labeled", 0), category(ROOT, [ROOT], "standard", 1)],
   subcategories: [{ ...category(SUB, [SUB, SUB_MERGED], "standard", 0), parentKey: ROOT }],
+  builtin: null,
 };
 
 let nextId = 1;
@@ -242,6 +246,7 @@ describe("translateTransactions", () => {
         amountMinor: -1500n,
         description: "opis 1",
         reportingScopeOverride: "business",
+        comment: null,
         createdAt: day(10),
         updatedAt: day(10),
         source: expect.objectContaining({
@@ -273,7 +278,7 @@ describe("translateTransactions", () => {
     ]);
   });
 
-  it("keeps labels in a labeled category and drops them elsewhere, with the part", () => {
+  it("keeps labels in a labeled category with a capital first letter and drops them elsewhere, with the part", () => {
     const labeled = transaction();
     const income = transaction({ amountMinor: 50000n });
     const { transactions, report } = translated(
@@ -288,12 +293,107 @@ describe("translateTransactions", () => {
 
     const byId = new Map(transactions.map((item) => [item.legacyId, item]));
     expect(byId.get(labeled.id)?.parts).toEqual([
-      expect.objectContaining({ categoryKey: LABELED, label: "etykieta 1" }),
+      expect.objectContaining({ categoryKey: LABELED, label: "Etykieta 1" }),
     ]);
     expect(byId.get(income.id)?.parts).toEqual([
       expect.objectContaining({ categoryKey: SUB, amountMinor: 50000n, label: null }),
     ]);
     expect(report).toMatchObject({ labelsKept: 1, labelsDropped: 1 });
+  });
+
+  describe("with old subcategories gathered into the built-in refunds", () => {
+    const REFUND = LegacyCategoryIdSchema.parse("c0000000-0000-4000-8000-000000000021");
+    const REFUND_MERGED = LegacyCategoryIdSchema.parse("c0000000-0000-4000-8000-000000000022");
+    const TAX_REFUND = LegacyCategoryIdSchema.parse("c0000000-0000-4000-8000-000000000023");
+    const GATHERING: MigrationPlan = {
+      ...PLAN,
+      builtin: {
+        role: "refunds",
+        position: 2,
+        name: null,
+        gathered: [
+          { legacyIds: [REFUND, REFUND_MERGED], name: "refund 1", kind: "income", label: "Refund 1" },
+          { legacyIds: [TAX_REFUND], name: "tax refund 1", kind: "income", label: "Podatek" },
+        ],
+      },
+    };
+    const gathering = (snapshot: Partial<TransactionTranslationInput["snapshot"]>) => ({
+      ...input(snapshot),
+      plan: GATHERING,
+    });
+
+    it("moves their parts and old results to the refunds with the label of the layout file", () => {
+      const refund = transaction({ amountMinor: 2000n });
+      const merged = transaction({ amountMinor: 3000n });
+      const tax = transaction({ amountMinor: 4000n });
+      const { transactions, report } = translated(
+        gathering({
+          transactions: [refund, merged, tax],
+          parts: [
+            part(refund, { categoryId: REFUND, label: " Refund  1" }),
+            part(merged, { categoryId: REFUND_MERGED, amountMinor: 1000n }),
+            part(merged, { categoryId: TAX_REFUND, amountMinor: 2000n, label: "zwrot za rok" }),
+            part(tax, { categoryId: TAX_REFUND, label: "inna etykieta" }),
+          ],
+          classificationResults: [
+            result(refund, { categoryId: REFUND, label: "refund 1" }),
+            result(tax, { categoryId: TAX_REFUND, label: null }),
+          ],
+        }),
+      );
+
+      const byId = new Map(transactions.map((item) => [item.legacyId, item]));
+      expect(byId.get(refund.id)?.parts).toEqual([
+        expect.objectContaining({ categoryKey: "refunds", label: "Refund 1", amountMinor: 2000n }),
+      ]);
+      expect(byId.get(refund.id)?.classificationResults).toEqual([
+        expect.objectContaining({ categoryKey: "refunds", label: "Refund 1" }),
+      ]);
+      expect(byId.get(merged.id)?.parts.map((item) => [item.categoryKey, item.label])).toEqual([
+        ["refunds", "Refund 1"],
+        ["refunds", "Podatek"],
+      ]);
+      expect(byId.get(tax.id)?.classificationResults).toEqual([
+        expect.objectContaining({ categoryKey: "refunds", label: "Podatek" }),
+      ]);
+      // A label of its own other than the name of its subcategory is replaced and counted.
+      expect(report).toMatchObject({
+        gatheredParts: 4,
+        gatheredLabelsReplaced: 2,
+        labelsKept: 0,
+        labelsDropped: 0,
+      });
+    });
+
+    it("rejects a negative part in a gathered subcategory", () => {
+      const outflow = transaction({ amountMinor: -500n });
+      expect(
+        problemsOf(
+          gathering({ transactions: [outflow], parts: [part(outflow, { categoryId: TAX_REFUND })] }),
+        ),
+      ).toEqual([
+        `Part 1 of transaction (old ID ${outflow.id}) is negative, but its subcategory ` +
+          '"tax refund 1" is gathered into the built-in "refunds" category of income.',
+      ]);
+    });
+  });
+
+  it("moves a note into the comment, trimmed, and leaves a blank one out, counting both", () => {
+    const noted = transaction({ note: "  notatka 1\ndruga linia " });
+    const blank = transaction({ note: " \n " });
+    const longest = transaction({ note: ` ${"ż".repeat(1000)} ` });
+    const plain = transaction();
+
+    const { transactions, report } = translated(
+      input({ transactions: [noted, blank, longest, plain] }),
+    );
+
+    const byId = new Map(transactions.map((item) => [item.legacyId, item.comment]));
+    expect(byId.get(noted.id)).toBe("notatka 1\ndruga linia");
+    expect(byId.get(blank.id)).toBeNull();
+    expect(byId.get(longest.id)).toBe("ż".repeat(1000));
+    expect(byId.get(plain.id)).toBeNull();
+    expect(report).toMatchObject({ commentsMoved: 2, blankNotesSkipped: 1 });
   });
 
   it("derives the states from the parts and their approval, and counts everything", () => {
@@ -327,6 +427,10 @@ describe("translateTransactions", () => {
       byState: { unclassified: 2, needs_review: 1, approved: 2 },
       labelsKept: 0,
       labelsDropped: 0,
+      gatheredParts: 0,
+      gatheredLabelsReplaced: 0,
+      commentsMoved: 0,
+      blankNotesSkipped: 0,
       classificationResults: 3,
       resultsByStatus: { suggested: 1, approved: 1, rejected: 1, conflict: 0, superseded: 0 },
       // The bank row without parts has two spreadsheet rows of its amount and day.
@@ -488,7 +592,11 @@ describe("translateTransactions", () => {
         { reportingScopeOverride: "family" },
         'unknown reporting scope override "family"',
       ],
-      ["with a note", { note: "notatka" }, "has a note"],
+      [
+        "with a note longer than a comment can hold",
+        { note: "x".repeat(1001) },
+        "has a note longer than 1000 characters",
+      ],
       [
         "marked as a refund",
         { refundOfTransactionId: LegacyTransactionIdSchema.parse("d0000000-0000-4000-8000-000000009999") },
@@ -582,7 +690,11 @@ describe("translateTransactions", () => {
     });
 
     it("lists every problem of every transaction at once, by old ID, without descriptions or amounts", () => {
-      const first = transaction({ accountId: null, note: "notatka", description: "opis tajny" });
+      const first = transaction({
+        accountId: null,
+        note: "notatka tajna ".repeat(80),
+        description: "opis tajny",
+      });
       const second = bankTransaction({ currency: "EUR", amountMinor: -98765n });
       const problems = problemsOf(
         input({
@@ -593,7 +705,7 @@ describe("translateTransactions", () => {
       expect(problems).toHaveLength(4);
       expect(problems.slice(0, 2).every((problem) => problem.includes(first.id))).toBe(true);
       expect(problems.slice(2).every((problem) => problem.includes(second.id))).toBe(true);
-      expect(problems.join("\n")).not.toMatch(/opis tajny|98765/);
+      expect(problems.join("\n")).not.toMatch(/opis tajny|notatka tajna|98765/);
     });
   });
 });

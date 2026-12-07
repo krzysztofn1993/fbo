@@ -14,6 +14,7 @@ import {
   AccountIdSchema,
   CategoryIdSchema,
   HistoryBatchIdSchema,
+  PersonIdSchema,
   TransactionIdSchema,
 } from "@/lib/ids";
 
@@ -21,6 +22,7 @@ const transactionId = TransactionIdSchema.parse("01900000-0000-7000-8000-0000000
 const batchId = HistoryBatchIdSchema.parse("01900000-0000-7000-8000-000000000004");
 const accountId = AccountIdSchema.parse("01900000-0000-7000-8000-000000000005");
 const categoryId = CategoryIdSchema.parse("01900000-0000-7000-8000-000000000006");
+const personId = PersonIdSchema.parse("01900000-0000-7000-8000-000000000007");
 
 const allFilters: HistoryFilters = {
   transactionId,
@@ -172,6 +174,9 @@ describe("parseHistoryFilters", () => {
     expect(parseHistoryFilters({ subject: `category:${categoryId}` })).toEqual({
       subject: { kind: "category", id: categoryId },
     });
+    expect(parseHistoryFilters({ subject: `person:${personId}` })).toEqual({
+      subject: { kind: "person", id: personId },
+    });
   });
 
   it("rejects a subject of an unknown kind, without a kind or with a bad ID", () => {
@@ -275,6 +280,9 @@ describe("historyHref", () => {
   it("writes a subject as <kind>:<id> and a kind bare", () => {
     expect(historyHref({ subject: { kind: "category", id: categoryId } })).toBe(
       `/history?subject=category%3A${categoryId}`,
+    );
+    expect(historyHref({ subject: { kind: "person", id: personId } })).toBe(
+      `/history?subject=person%3A${personId}`,
     );
     expect(historyHref({ kind: "legacy_data_migrated" })).toBe(
       "/history?kind=legacy_data_migrated",

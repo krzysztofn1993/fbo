@@ -5,15 +5,18 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vites
 
 import { accounts, historyEntries, historyEntrySubjects } from "@/lib/db/schema";
 import { testDatabaseUrl, truncateTables } from "@/lib/db/test-database";
+import { insertAccount } from "@/lib/db/test-rows";
 import { type NewHistoryEntry, parseHistoryDetails } from "@/lib/history/entries";
 import { insertFixtureHistoryEntry } from "@/lib/history/fixture-insert";
 import { type HistorySubject, HistorySubjectSchema, historyKinds } from "@/lib/history/kinds";
-import { appendHistoryEntry } from "@/lib/history/write";
+import { appendHistoryEntries, appendHistoryEntry } from "@/lib/history/write";
 import {
+  type AccountId,
   AccountIdSchema,
   CategoryIdSchema,
   HistoryBatchIdSchema,
   type HistoryEntryId,
+  type TransactionId,
   TransactionIdSchema,
 } from "@/lib/ids";
 
@@ -189,12 +192,7 @@ describe("appendHistoryEntry", () => {
 
     await expect(
       db.transaction(async (tx) => {
-        await tx.insert(accounts).values({
-          name: "konto 1",
-          type: "bank",
-          currency: "PLN",
-          reportingScope: "personal",
-        });
+        await insertAccount(tx, { name: "konto 1" });
         await appendHistoryEntry(tx, invalid);
       }),
     ).rejects.toThrow(/"classification_assigned"/);
@@ -216,7 +214,7 @@ describe("appendHistoryEntry", () => {
   });
 
   it("writes the subjects the registry derives from the details, with the entry", async () => {
-    // No kind derives subjects yet, so the registry entry of one is replaced for this test.
+    // No kind derives several subjects yet, so the registry entry of one is replaced for this test.
     const subjects = vi
       .spyOn(historyKinds.legacy_data_migrated, "subjects")
       .mockReturnValue(SUBJECTS);
@@ -236,12 +234,7 @@ describe("appendHistoryEntry", () => {
     ]);
 
     await db.transaction(async (tx) => {
-      await tx.insert(accounts).values({
-        name: "konto 1",
-        type: "bank",
-        currency: "PLN",
-        reportingScope: "personal",
-      });
+      await insertAccount(tx, { name: "konto 1" });
       await appendHistoryEntry(tx, MIGRATED);
     });
 
@@ -269,6 +262,112 @@ describe("appendHistoryEntry", () => {
     const outsideTransaction = () =>
       // @ts-expect-error The database handle is not a transaction.
       appendHistoryEntry(db, ASSIGNED);
+    expect(outsideTransaction).toBeTypeOf("function");
+  });
+});
+
+/** A made-up UUIDv7 that ends in the number `n`, for IDs that need no row. */
+function madeUpId(n: number): string {
+  return `019a1b2c-3d4e-7f00-8a00-${n.toString(16).padStart(12, "0")}`;
+}
+
+const MANY = 1000;
+
+/** Entry `n` of many: a move of transaction `n` from account `2n` to account `2n + 1`. */
+function moveEntry(n: number): Extract<NewHistoryEntry, { kind: "transaction_account_changed" }> {
+  return {
+    kind: "transaction_account_changed",
+    source: "manual",
+    transactionId: TransactionIdSchema.parse(madeUpId(n)),
+    batchId: BATCH_ID,
+    details: {
+      fromAccountId: AccountIdSchema.parse(madeUpId(2 * n)),
+      toAccountId: AccountIdSchema.parse(madeUpId(2 * n + 1)),
+    },
+  };
+}
+
+describe("appendHistoryEntries", () => {
+  it("appends 1 000 entries of one batch with their subjects in one transaction", async () => {
+    const entries = Array.from({ length: MANY }, (_, n) => moveEntry(n));
+
+    await db.transaction((tx) => appendHistoryEntries(tx, entries));
+
+    const rows = await db.select().from(historyEntries).orderBy(historyEntries.id);
+    expect(rows).toHaveLength(MANY);
+    expect(new Set(rows.map((row) => row.batchId))).toEqual(new Set([BATCH_ID]));
+    // In the order given, since the database gives UUIDv7 IDs in the order of the insert.
+    expect(rows.map((row) => row.transactionId)).toEqual(
+      entries.map((entry) => entry.transactionId),
+    );
+
+    const subjects = await db.select().from(historyEntrySubjects);
+    expect(subjects).toHaveLength(2 * MANY);
+    const byEntry = new Map<HistoryEntryId, AccountId[]>();
+    for (const subject of subjects) {
+      expect(subject.subjectKind).toBe("account");
+      byEntry.set(subject.entryId, [
+        ...(byEntry.get(subject.entryId) ?? []),
+        AccountIdSchema.parse(subject.subjectId),
+      ]);
+    }
+    const index = new Map<TransactionId | null, number>(
+      entries.map((entry, n) => [entry.transactionId, n]),
+    );
+    for (const row of rows) {
+      const entry = entries[index.get(row.transactionId)!];
+      expect(parseHistoryDetails(row.kind, row.details)).toEqual(entry.details);
+      expect([...(byEntry.get(row.id) ?? [])].sort()).toEqual([
+        entry.details.fromAccountId,
+        entry.details.toAccountId,
+      ]);
+    }
+  });
+
+  it("appends nothing for no entries", async () => {
+    await db.transaction((tx) => appendHistoryEntries(tx, []));
+    expect(await db.select().from(historyEntries)).toEqual([]);
+  });
+
+  it("rolls back every entry and the change for a bad detail in one of them", async () => {
+    const entries: NewHistoryEntry[] = Array.from({ length: MANY }, (_, n) => moveEntry(n));
+    entries[MANY / 2] = {
+      ...moveEntry(MANY / 2),
+      details: { fromAccountId: "konto 1" },
+    } as unknown as NewHistoryEntry;
+
+    await expect(
+      db.transaction(async (tx) => {
+        await insertAccount(tx, { name: "konto 1" });
+        await appendHistoryEntries(tx, entries);
+      }),
+    ).rejects.toThrow(/"transaction_account_changed"/);
+
+    expect(await db.select().from(accounts)).toEqual([]);
+    expect(await db.select().from(historyEntries)).toEqual([]);
+    expect(await db.select().from(historyEntrySubjects)).toEqual([]);
+  });
+
+  it("rolls back entries of several inserts with the change", async () => {
+    // One past a batch: two inserts of entries, both rolled back.
+    const entries = Array.from({ length: MANY + 1 }, (_, n) => moveEntry(n));
+
+    await expect(
+      db.transaction(async (tx) => {
+        await appendHistoryEntries(tx, entries);
+        throw new Error("the change failed");
+      }),
+    ).rejects.toThrow("the change failed");
+
+    expect(await db.select().from(historyEntries)).toEqual([]);
+    expect(await db.select().from(historyEntrySubjects)).toEqual([]);
+  });
+
+  it("takes only the handle of a database transaction", () => {
+    // Never called: the check is the type error.
+    const outsideTransaction = () =>
+      // @ts-expect-error The database handle is not a transaction.
+      appendHistoryEntries(db, [ASSIGNED]);
     expect(outsideTransaction).toBeTypeOf("function");
   });
 });

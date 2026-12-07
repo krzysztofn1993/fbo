@@ -77,6 +77,7 @@ describe("the rule against data writes outside the write functions", { timeout: 
   it.each([
     ["tx.insert in a write file", TX_INSERT, "src/lib/example/example-write.ts"],
     ["tx.insert in a test", TX_INSERT, "src/lib/example/example.db.test.ts"],
+    ["db.insert in the rows the tests insert", TX_INSERT.replaceAll("tx", "db"), "src/lib/db/test-rows.ts"],
     [
       "cookieStore.delete",
       "export function example(cookieStore: any) {\n  cookieStore.delete('session');\n}\n",

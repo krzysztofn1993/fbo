@@ -36,6 +36,42 @@ describe("historyOperationOptions", () => {
         ],
       },
       {
+        heading: "Konta i kategorie",
+        labels: [
+          "Wszystkie w tym obszarze",
+          "Dodano osobę",
+          "Zmieniono nazwę osoby",
+          "Usunięto osobę",
+          "Dodano konto",
+          "Zmieniono konto",
+          "Usunięto konto",
+          "Scalono konta",
+          "Ujednolicono pisownię etykiet",
+          "Dodano kategorię",
+          "Zmieniono kategorię",
+          "Zmieniono kolejność kategorii",
+          "Włączono etykiety kategorii",
+          "Wyłączono etykiety kategorii",
+          "Usunięto kategorię",
+          "Zmieniono nazwę etykiety",
+          "Przeniesiono kategorię",
+          "Scalono kategorie",
+        ],
+      },
+      {
+        heading: "Transakcje",
+        labels: [
+          "Wszystkie w tym obszarze",
+          "Zmieniono osobę transakcji",
+          "Zmieniono zakres transakcji",
+          "Zmieniono komentarz transakcji",
+          "Przeniesiono na inne konto",
+          "Dodano transakcję",
+          "Poprawiono transakcję",
+          "Usunięto transakcję",
+        ],
+      },
+      {
         heading: "Migracja",
         labels: ["Wszystkie w tym obszarze", "Przeniesiono dane ze starej wersji"],
       },
@@ -43,11 +79,11 @@ describe("historyOperationOptions", () => {
   });
 
   it("leaves out the areas without kinds", () => {
-    expect(groups.map((group) => group.heading)).not.toContain(historyAreaNames.catalog);
+    expect(groups.map((group) => group.heading)).not.toContain(historyAreaNames.rules);
   });
 
   it("gives the values the filters read, and names a chosen area by the area", () => {
-    const [classification, migration] = groups;
+    const [classification, , , migration] = groups;
     expect(classification.options[0]).toEqual({
       value: "area:classification",
       label: "Wszystkie w tym obszarze",

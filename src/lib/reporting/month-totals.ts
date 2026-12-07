@@ -13,8 +13,7 @@
 //   (`classification-state-sql.ts`); only `approved` ones add to the amounts.
 // - A part adds by the kind of its own category, never by the kind of the
 //   root: `income` adds its amount to income, `expense` adds minus its amount
-//   to expense (so a refund lowers expense), `mixed` goes to income when
-//   positive and to expense when negative, `transfer` adds nothing.
+//   to expense (so a refund lowers expense), `transfer` adds nothing.
 // - Business tax and savings/investment are the parts counted as expense with
 //   that reporting class; a class on any other part has no effect.
 //
@@ -96,10 +95,8 @@ export function emptyMonthTotals(view: ReportingView, month: Month, currency: st
   };
 }
 
-const countsAsIncome = sql`(${categories.kind} = 'income'
-  OR (${categories.kind} = 'mixed' AND ${transactionParts.amountMinor} > 0))`;
-const countsAsExpense = sql`(${categories.kind} = 'expense'
-  OR (${categories.kind} = 'mixed' AND ${transactionParts.amountMinor} < 0))`;
+const countsAsIncome = sql`${categories.kind} = 'income'`;
+const countsAsExpense = sql`${categories.kind} = 'expense'`;
 
 /**
  * What the parts of each transaction would add to the amounts, as `numeric`;

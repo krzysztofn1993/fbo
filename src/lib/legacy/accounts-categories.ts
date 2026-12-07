@@ -4,7 +4,10 @@
 //
 // Records carry no new ID (the database gives one on insert); each one is keyed
 // by the old ID of its leading row, the oldest of the rows it was made from,
-// and lists every old ID it replaces for the legacy maps.
+// and lists every old ID it replaces for the legacy maps. The built-in refunds
+// of the new database are no record of the plan: the layout file may give
+// them a place among the roots, a new name and old subcategories to gather
+// as labels, and they are keyed by their role.
 //
 // The rows arrive with their shape already checked (see `read.ts`); the values
 // that must fit the new schema (enums, currency) are checked here by Zod
@@ -15,10 +18,12 @@
 
 import { z } from "zod";
 
-import { accountType, categoryKind, reportingScope } from "../db/schema.ts";
+import { capitalizeLabel } from "../catalog/labels.ts";
+import { accountType, categoryBuiltinRole, categoryKind, reportingScope } from "../db/schema.ts";
 import type { LegacyAccountId, LegacyCategoryId } from "../ids.ts";
 import {
   type CategoryLayout,
+  type LayoutGathered,
   type LayoutRoot,
   type NormalizedName,
   normalizeCategoryName,
@@ -82,6 +87,11 @@ export type NewAccount = {
   type: AccountType;
   currency: string;
   reportingScope: ReportingScope;
+  /**
+   * Name of the person the layout entry of the account gives it, or null;
+   * resolved against the people of the database when the plan is written.
+   */
+  person: string | null;
   createdAt: Date;
   updatedAt: Date;
 };
@@ -105,12 +115,47 @@ export type NewSubcategory = NewCategory & {
   parentKey: LegacyCategoryId;
 };
 
+/** The role of a built-in category of the new database, its key in the plan. */
+export type BuiltinRole = (typeof categoryBuiltinRole.enumValues)[number];
+
+/** The key of a category in the plan: a record of the plan, or a built-in category. */
+export type PlanCategoryKey = LegacyCategoryId | BuiltinRole;
+
+/** An old subcategory (with the rows merged into it) that became a label of a built-in category. */
+export type GatheredSubcategory = {
+  /** Every old ID of the group, the oldest first. */
+  legacyIds: LegacyCategoryId[];
+  /** Spelling of the oldest row. */
+  name: string;
+  kind: CategoryKind;
+  /** The label its parts and old classification results take, with a capital first letter. */
+  label: string;
+};
+
+/** A built-in category as the layout file places it. */
+export type PlannedBuiltin = {
+  role: BuiltinRole;
+  /** Its position among the roots of the plan, whose positions leave it free. */
+  position: number;
+  /** The name the layout file gives it, or null to keep its name. */
+  name: string | null;
+  /** In the order of the layout file. */
+  gathered: GatheredSubcategory[];
+};
+
 export type MigrationPlan = {
+  /** The people the layout file lists, to create unless the database has them. */
+  people: string[];
   accounts: NewAccount[];
   /** In position order. */
   rootCategories: NewCategory[];
   /** Grouped by parent in the order of `rootCategories`, each group in position order. */
   subcategories: NewSubcategory[];
+  /**
+   * The built-in category the layout file places, or null: the built-in
+   * categories then go after the roots.
+   */
+  builtin: PlannedBuiltin | null;
 };
 
 export type MergedGroup = {
@@ -129,7 +174,7 @@ export type MigrationReport = {
   subcategories: number;
   accountMapRows: number;
   categoryMapRows: number;
-  /** Accounts renamed by a layout entry with one old name. */
+  /** Accounts renamed by a layout entry with one old name spelled otherwise. */
   renamedAccounts: { from: string; to: string }[];
   /** Accounts made by a layout entry from several old accounts. */
   mergedAccounts: { name: string; oldAccountCount: number }[];
@@ -139,6 +184,10 @@ export type MigrationReport = {
   renamedCategories: { from: string; to: string }[];
   /** Subcategories without a layout entry, placed after the matched ones. */
   appendedSubcategories: { parentName: string; name: string }[];
+  /** Old subcategories (merged groups counting once) gathered into a built-in category as labels. */
+  gatheredSubcategories: number;
+  /** Distinct labels those subcategories became. */
+  gatheredLabels: number;
   layoutWarnings: string[];
 };
 
@@ -247,12 +296,17 @@ function translateAccounts(input: TranslationInput, problems: string[]) {
     }
   });
 
-  type Planned = { name: string; rows: ValidAccount[]; fromLayout: boolean };
+  type Planned = {
+    name: string;
+    rows: ValidAccount[];
+    fromLayout: boolean;
+    person: string | null;
+  };
   const planned: Planned[] = [];
   for (const row of active) {
     const valid = entryOf.has(row.id) ? undefined : checkAccount(row, problems);
     if (valid !== undefined) {
-      planned.push({ name: row.name, rows: [valid], fromLayout: false });
+      planned.push({ name: row.name, rows: [valid], fromLayout: false, person: null });
     }
   }
   layoutAccounts.forEach((entry, index) => {
@@ -269,9 +323,13 @@ function translateAccounts(input: TranslationInput, problems: string[]) {
       );
       return;
     }
-    planned.push({ name: entry.name, rows, fromLayout: true });
+    planned.push({ name: entry.name, rows, fromLayout: true, person: entry.person ?? null });
     if (rows.length === 1) {
-      renamed.push({ from: rows[0].name, to: entry.name });
+      // An entry with the old name as it is only gives the account a person:
+      // no rename. Any other spelling, a change of case or spacing too, is one.
+      if (rows[0].name !== entry.name) {
+        renamed.push({ from: rows[0].name, to: entry.name });
+      }
     } else {
       merged.push({ name: entry.name, oldAccountCount: rows.length });
     }
@@ -298,7 +356,7 @@ function translateAccounts(input: TranslationInput, problems: string[]) {
     }
   }
 
-  for (const { name, rows } of planned.sort((a, b) => byCreation(a.rows[0], b.rows[0]))) {
+  for (const { name, rows, person } of planned.sort((a, b) => byCreation(a.rows[0], b.rows[0]))) {
     const lead = rows[0];
     migrated.push({
       key: lead.id,
@@ -307,6 +365,7 @@ function translateAccounts(input: TranslationInput, problems: string[]) {
       type: lead.type,
       currency: lead.currency,
       reportingScope: lead.reportingScope,
+      person,
       createdAt: lead.createdAt,
       updatedAt: new Date(Math.max(...rows.map((row) => row.updatedAt.getTime()))),
     });
@@ -461,10 +520,33 @@ export function translateAccountsAndCategories(input: TranslationInput): Transla
   }
   placedRoots.sort((a, b) => a.layoutIndex - b.layoutIndex);
 
+  // The built-in entry takes the place it has among the roots that match an
+  // old root category; the roots after it move one further.
+  const builtinEntry = input.layout.builtin;
+  const builtinPosition =
+    builtinEntry === undefined
+      ? placedRoots.length
+      : placedRoots.filter((root) => root.layoutIndex < builtinEntry.before).length;
+  const gatherFrom =
+    builtinEntry === undefined ? undefined : normalizeCategoryName(builtinEntry.legacyRoot);
+  if (builtinEntry !== undefined && gatherFrom !== undefined && !rootGroups.has(gatherFrom)) {
+    problems.push(
+      `The built-in "${builtinEntry.role}" entry gathers subcategories of "${builtinEntry.legacyRoot}", ` +
+        "which matches no root category.",
+    );
+  }
+  // In the order of the layout file, which `gathered` keeps.
+  const gatheredEntries = new Map<NormalizedName, LayoutGathered>();
+  for (const entry of builtinEntry?.gathered ?? []) {
+    gatheredEntries.set(normalizeCategoryName(entry.legacyName), entry);
+  }
+  const gathered: GatheredSubcategory[] = [];
+
   const rootCategories: NewCategory[] = [];
   const subcategories: NewSubcategory[] = [];
 
-  placedRoots.forEach(({ name, group, layoutRoot }, position) => {
+  placedRoots.forEach(({ name, group, layoutRoot }, index) => {
+    const position = index < builtinPosition ? index : index + 1;
     const type = layoutRoot.labeled ? "labeled" : "standard";
     const root = toCategory(group, layoutRoot.name, position, type);
     rootCategories.push(root);
@@ -476,6 +558,39 @@ export function translateAccountsAndCategories(input: TranslationInput): Transla
     }
 
     const childGroups = groupByName(childrenByRoot.get(name) ?? [], root.name, problems);
+    if (name === gatherFrom && builtinEntry !== undefined) {
+      for (const [childKey, entry] of gatheredEntries) {
+        const childGroup = childGroups.get(childKey);
+        if (childGroup === undefined) {
+          problems.push(
+            `The built-in "${builtinEntry.role}" entry gathers "${entry.legacyName}", which matches ` +
+              `no subcategory of "${builtinEntry.legacyRoot}".`,
+          );
+          continue;
+        }
+        if (layoutRoot.children.some((child) => normalizeCategoryName(child) === childKey)) {
+          problems.push(
+            `The built-in "${builtinEntry.role}" entry gathers "${entry.legacyName}", which also has ` +
+              `a place of its own under "${layoutRoot.name}" in the layout file.`,
+          );
+          continue;
+        }
+        childGroups.delete(childKey);
+        const lead = childGroup.rows[0];
+        gathered.push({
+          legacyIds: childGroup.rows.map((row) => row.id),
+          name: lead.name,
+          kind: childGroup.kind,
+          label: capitalizeLabel(entry.label),
+        });
+        if (childGroup.kind !== "income") {
+          layoutWarnings.push(
+            `Subcategory "${lead.name}" of "${root.name}" is of the kind ${childGroup.kind}; ` +
+              `gathered into the built-in "${builtinEntry.role}", its parts count as income.`,
+          );
+        }
+      }
+    }
     if (layoutRoot.labeled) {
       labeledCategories.push(root.name);
       if (childGroups.size > 0) {
@@ -535,13 +650,27 @@ export function translateAccountsAndCategories(input: TranslationInput): Transla
     return { ok: false, problems };
   }
 
-  const categoryMapRows = [...rootCategories, ...subcategories].reduce(
+  const categoryMapRows = [...rootCategories, ...subcategories, ...gathered].reduce(
     (sum, category) => sum + category.legacyIds.length,
     0,
   );
   return {
     ok: true,
-    plan: { accounts: accounts.migrated, rootCategories, subcategories },
+    plan: {
+      people: input.layout.people ?? [],
+      accounts: accounts.migrated,
+      rootCategories,
+      subcategories,
+      builtin:
+        builtinEntry === undefined
+          ? null
+          : {
+              role: builtinEntry.role,
+              position: builtinPosition,
+              name: builtinEntry.name ?? null,
+              gathered,
+            },
+    },
     report: {
       accountsMigrated: accounts.migrated.length,
       accountsSkipped: accounts.skipped,
@@ -555,6 +684,8 @@ export function translateAccountsAndCategories(input: TranslationInput): Transla
       labeledCategories,
       renamedCategories,
       appendedSubcategories,
+      gatheredSubcategories: gathered.length,
+      gatheredLabels: new Set(gathered.map((subcategory) => subcategory.label)).size,
       layoutWarnings,
     },
   };

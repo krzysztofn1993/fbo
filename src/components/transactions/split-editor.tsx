@@ -23,6 +23,7 @@ import { flushSync } from "react-dom";
 import { Alert, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { LabelInput } from "@/components/transactions/label-input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { reportingClassNames } from "@/i18n/pl";
@@ -510,15 +511,13 @@ export function SplitEditor({
                       >
                         Etykieta
                       </Label>
-                      <Input
+                      <LabelInput
                         id={fieldId("label")}
                         name={`parts.${index}.label`}
-                        type="text"
-                        autoComplete="off"
                         maxLength={LABEL_MAX_LENGTH}
+                        labels={option.labels}
                         value={row.label}
-                        onChange={(event) => {
-                          const label = event.target.value;
+                        onValueChange={(label) => {
                           update(row.key, "label", (current) => suggested({ ...current, label }));
                         }}
                         aria-invalid={labelError !== null || undefined}

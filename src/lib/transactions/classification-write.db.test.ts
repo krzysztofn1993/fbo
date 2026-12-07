@@ -4,13 +4,13 @@ import pg from "pg";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 
 import {
-  accounts,
   categories,
   historyEntries,
   transactionParts,
   transactions,
 } from "@/lib/db/schema";
 import { testDatabaseUrl, truncateTables } from "@/lib/db/test-database";
+import { insertAccount, insertRootCategory, insertSubcategory } from "@/lib/db/test-rows";
 import { parseHistoryDetails } from "@/lib/history/entries";
 import {
   type AccountId,
@@ -34,7 +34,7 @@ import { getTransaction } from "@/lib/transactions/queries";
 const pool = new pg.Pool({ connectionString: testDatabaseUrl(), max: 1 });
 const db = drizzle({ client: pool });
 
-/** Makes category names and positions unique within a test. */
+/** Makes category names unique within a test. */
 let categoryCount = 0;
 
 beforeEach(async () => {
@@ -53,27 +53,20 @@ type NewPart = Omit<typeof transactionParts.$inferInsert, "transactionId">;
 const missingCategory = CategoryIdSchema.parse("0190a000-0000-7000-8000-0000000000c1");
 const missingTransaction = TransactionIdSchema.parse("0190a000-0000-7000-8000-0000000000d1");
 
-async function insertAccount(): Promise<AccountId> {
-  const [row] = await db
-    .insert(accounts)
-    .values({ name: "bank 1", type: "bank", currency: "PLN", reportingScope: "personal" })
-    .returning({ id: accounts.id });
-  return row.id;
-}
 
-/** An expense category with a unique name and position, under `parentId` when given. */
-async function insertCategory(values: Partial<Category> = {}): Promise<CategoryId> {
+/**
+ * An expense category with a unique name, after its siblings, under
+ * `parentId` when given.
+ */
+function insertCategory(
+  values: Partial<Omit<Category, "id" | "position">> = {},
+): Promise<CategoryId> {
   categoryCount += 1;
-  const [row] = await db
-    .insert(categories)
-    .values({
-      name: `Kategoria ${categoryCount}`,
-      kind: "expense",
-      position: categoryCount,
-      ...values,
-    })
-    .returning({ id: categories.id });
-  return row.id;
+  const { parentId, ...rest } = values;
+  const fields = { name: `Kategoria ${categoryCount}`, kind: "expense" as const, ...rest };
+  return parentId === undefined || parentId === null
+    ? insertRootCategory(db, fields)
+    : insertSubcategory(db, parentId, fields);
 }
 
 /** Inserts one transaction booked on 2026-03-15 with its parts. */
@@ -84,7 +77,7 @@ async function insertTransaction(
 ): Promise<TransactionId> {
   const [row] = await db
     .insert(transactions)
-    .values({ accountId, amountMinor, bookingDate: "2026-03-15" })
+    .values({ accountId, amountMinor, bookingDate: "2026-03-15", origin: "legacy_migration" })
     .returning({ id: transactions.id });
   for (const part of parts) {
     await db.insert(transactionParts).values({ transactionId: row.id, ...part });
@@ -182,7 +175,7 @@ async function marchTotals() {
 
 describe("approveCategory", () => {
   it("puts a transaction without parts into one approved part that the month totals count", async () => {
-    const account = await insertAccount();
+    const account = await insertAccount(db);
     const category = await insertCategory();
     const id = await insertTransaction(account, -1250n);
     expect(await stateOf(id)).toBe("unclassified");
@@ -214,7 +207,7 @@ describe("approveCategory", () => {
   });
 
   it("changes the category of an approved part in place with the class the form sends", async () => {
-    const account = await insertAccount();
+    const account = await insertAccount(db);
     const labeled = await insertCategory({ type: "labeled" });
     const root = await insertCategory();
     const child = await insertCategory({ parentId: root, name: "Podkategoria 1" });
@@ -277,11 +270,12 @@ describe("approveCategory", () => {
       reportingClass: "business_tax",
     });
     expect(toLabeled).toEqual({ ok: true, changed: true });
+    // Trimmed, with a capital first letter: a label new to the category.
     expect(await partsOf(id)).toEqual([
       expect.objectContaining({
         id: before.id,
         categoryId: labeled,
-        label: "etykieta 2",
+        label: "Etykieta 2",
         reportingClass: "business_tax",
         approved: true,
       }),
@@ -310,26 +304,26 @@ describe("approveCategory", () => {
         id,
         "classification_changed",
         [recorded(child, -1250n, taxed)],
-        [recorded(labeled, -1250n, { label: "etykieta 2", ...taxed })],
+        [recorded(labeled, -1250n, { label: "Etykieta 2", ...taxed })],
       ),
       manualEntry(
         id,
         "classification_changed",
-        [recorded(labeled, -1250n, { label: "etykieta 2", ...taxed })],
-        [recorded(labeled, -1250n, { label: "etykieta 3", ...taxed })],
+        [recorded(labeled, -1250n, { label: "Etykieta 2", ...taxed })],
+        [recorded(labeled, -1250n, { label: "Etykieta 3", ...taxed })],
       ),
     ]);
   });
 
   it("changes nothing when an approved transaction gets the category and label it has", async () => {
-    const account = await insertAccount();
+    const account = await insertAccount(db);
     const labeled = await insertCategory({ type: "labeled" });
     const standard = await insertCategory();
     const withLabel = await insertTransaction(account, -1250n, [
       {
         categoryId: labeled,
         amountMinor: -1250n,
-        label: "etykieta 1",
+        label: "Etykieta 1",
         reportingClass: "business_tax",
         approved: true,
       },
@@ -338,9 +332,11 @@ describe("approveCategory", () => {
       { categoryId: standard, amountMinor: 800n, approved: true },
     ]);
 
+    // Another case of the label is the label of the category, so no change.
     for (const [id, categoryId, label, reportingClass] of [
-      [withLabel, labeled, "etykieta 1", "business_tax"],
+      [withLabel, labeled, "Etykieta 1", "business_tax"],
       [withLabel, labeled, "  etykieta 1  ", "business_tax"],
+      [withLabel, labeled, "ETYKIETA 1", "business_tax"],
       // A standard category drops whatever label comes with it.
       [withoutLabel, standard, "etykieta 1", "standard"],
     ] as const) {
@@ -360,7 +356,7 @@ describe("approveCategory", () => {
   });
 
   it("records a different category for a part that needs review as a change", async () => {
-    const account = await insertAccount();
+    const account = await insertAccount(db);
     const first = await insertCategory();
     const second = await insertCategory();
     const id = await insertTransaction(account, -1250n, [
@@ -387,7 +383,7 @@ describe("approveCategory", () => {
   });
 
   it("sets the amount of one part that does not match the transaction to the full amount", async () => {
-    const account = await insertAccount();
+    const account = await insertAccount(db);
     const category = await insertCategory();
     const id = await insertTransaction(account, -1250n, [
       { categoryId: category, amountMinor: -1000n, approved: false },
@@ -417,7 +413,7 @@ describe("approveCategory", () => {
   });
 
   it("refuses a root category with subcategories and an unknown category", async () => {
-    const account = await insertAccount();
+    const account = await insertAccount(db);
     const root = await insertCategory();
     await insertCategory({ parentId: root, name: "Podkategoria 1" });
     const id = await insertTransaction(account, -1250n);
@@ -445,7 +441,7 @@ describe("approveCategory", () => {
   });
 
   it("refuses a stale version without a change, and a write makes the old version stale", async () => {
-    const account = await insertAccount();
+    const account = await insertAccount(db);
     const first = await insertCategory();
     const second = await insertCategory();
     const id = await insertTransaction(account, -1250n);
@@ -492,7 +488,7 @@ describe("approveCategory", () => {
   });
 
   it("lets only one of two concurrent writes from the same version through", async () => {
-    const account = await insertAccount();
+    const account = await insertAccount(db);
     const first = await insertCategory();
     const second = await insertCategory();
     const id = await insertTransaction(account, -1250n);
@@ -523,7 +519,7 @@ describe("approveCategory", () => {
   });
 
   it("writes neither the parts nor the version when the history entry cannot be inserted", async () => {
-    const account = await insertAccount();
+    const account = await insertAccount(db);
     const first = await insertCategory();
     const second = await insertCategory();
     const id = await insertTransaction(account, -1250n, [
@@ -562,7 +558,7 @@ describe("approveCategory", () => {
   });
 
   it("refuses to change the category of two parts", async () => {
-    const account = await insertAccount();
+    const account = await insertAccount(db);
     const category = await insertCategory();
     const id = await insertTransaction(account, 4000n, [
       { categoryId: category, amountMinor: 3000n, approved: false },
@@ -583,7 +579,7 @@ describe("approveCategory", () => {
   });
 
   it("puts a part in a root with subcategories into a subcategory", async () => {
-    const account = await insertAccount();
+    const account = await insertAccount(db);
     const root = await insertCategory();
     const child = await insertCategory({ parentId: root, name: "Podkategoria 1" });
     const id = await insertTransaction(account, -1250n, [
@@ -606,7 +602,7 @@ describe("approveCategory", () => {
   });
 
   it("moves updated_at of the transaction and of the part on", async () => {
-    const account = await insertAccount();
+    const account = await insertAccount(db);
     const category = await insertCategory();
     const id = await insertTransaction(account, -1250n, [
       { categoryId: category, amountMinor: -1250n, approved: false },
@@ -654,7 +650,7 @@ describe("approveCategory", () => {
 
 describe("approveCategory with a reporting class", () => {
   it("writes the class on a new part, and changes it on the existing part in place", async () => {
-    const account = await insertAccount();
+    const account = await insertAccount(db);
     const category = await insertCategory();
     const id = await insertTransaction(account, -1250n);
 
@@ -708,7 +704,7 @@ describe("approveCategory with a reporting class", () => {
 
 describe("approveParts", () => {
   it("approves one unapproved part, and the month totals count it", async () => {
-    const account = await insertAccount();
+    const account = await insertAccount(db);
     const category = await insertCategory();
     const id = await insertTransaction(account, -1250n, [
       { categoryId: category, amountMinor: -1250n, approved: false },
@@ -741,7 +737,7 @@ describe("approveParts", () => {
   });
 
   it("approves two parts that sum exactly to the amount", async () => {
-    const account = await insertAccount();
+    const account = await insertAccount(db);
     const first = await insertCategory();
     const second = await insertCategory();
     const id = await insertTransaction(account, -4000n, [
@@ -770,7 +766,7 @@ describe("approveParts", () => {
     { name: "do not sum to the amount", amountMinor: -4000n, amounts: [-3000n, -999n] },
     { name: "go the other way", amountMinor: -1000n, amounts: [-2000n, 1000n] },
   ])("refuses two parts that $name", async ({ amountMinor, amounts }) => {
-    const account = await insertAccount();
+    const account = await insertAccount(db);
     const category = await insertCategory();
     const id = await insertTransaction(
       account,
@@ -787,7 +783,7 @@ describe("approveParts", () => {
   });
 
   it("refuses an approved transaction and one without parts", async () => {
-    const account = await insertAccount();
+    const account = await insertAccount(db);
     const category = await insertCategory();
     const approved = await insertTransaction(account, -1250n, [
       { categoryId: category, amountMinor: -1250n, approved: true },
@@ -805,7 +801,7 @@ describe("approveParts", () => {
   });
 
   it("refuses a part in a root with subcategories without a change", async () => {
-    const account = await insertAccount();
+    const account = await insertAccount(db);
     const root = await insertCategory();
     await insertCategory({ parentId: root, name: "Podkategoria 1" });
     const id = await insertTransaction(account, -1250n, [
@@ -822,7 +818,7 @@ describe("approveParts", () => {
   });
 
   it("refuses a part in a labeled category without a label", async () => {
-    const account = await insertAccount();
+    const account = await insertAccount(db);
     const labeled = await insertCategory({ type: "labeled" });
     const id = await insertTransaction(account, -1250n, [
       { categoryId: labeled, amountMinor: -1250n, label: null, approved: false },
@@ -837,7 +833,7 @@ describe("approveParts", () => {
   });
 
   it("refuses a label of the old version longer than a label may be", async () => {
-    const account = await insertAccount();
+    const account = await insertAccount(db);
     const labeled = await insertCategory({ type: "labeled" });
     const id = await insertTransaction(account, -1250n, [
       { categoryId: labeled, amountMinor: -1250n, label: "x".repeat(201), approved: false },
@@ -862,7 +858,7 @@ describe("approveParts", () => {
 
 describe("withdrawApproval", () => {
   it("takes the approval from one part and keeps everything else", async () => {
-    const account = await insertAccount();
+    const account = await insertAccount(db);
     const labeled = await insertCategory({ type: "labeled" });
     const id = await insertTransaction(account, -1250n, [
       {
@@ -899,7 +895,7 @@ describe("withdrawApproval", () => {
   });
 
   it("takes the approval from every part of a split and records them in order", async () => {
-    const account = await insertAccount();
+    const account = await insertAccount(db);
     const first = await insertCategory();
     const second = await insertCategory();
     const id = await insertTransaction(account, -4000n, [
@@ -957,7 +953,7 @@ describe("withdrawApproval", () => {
   });
 
   it("refuses a stale version, and a withdrawal makes the old version stale", async () => {
-    const account = await insertAccount();
+    const account = await insertAccount(db);
     const category = await insertCategory();
     const id = await insertTransaction(account, -1250n, [
       { categoryId: category, amountMinor: -1250n, approved: true },
@@ -994,7 +990,7 @@ describe("withdrawApproval", () => {
   });
 
   it("refuses a transaction that is not approved without a change", async () => {
-    const account = await insertAccount();
+    const account = await insertAccount(db);
     const category = await insertCategory();
     const toReview = await insertTransaction(account, -1250n, [
       { categoryId: category, amountMinor: -1250n, approved: false },
@@ -1017,7 +1013,7 @@ describe("withdrawApproval", () => {
   });
 
   it("refuses a transaction whose parts could not be approved again unchanged", async () => {
-    const account = await insertAccount();
+    const account = await insertAccount(db);
     const root = await insertCategory();
     await insertCategory({ parentId: root, name: "Podkategoria 1" });
     const labeled = await insertCategory({ type: "labeled" });
@@ -1041,7 +1037,7 @@ describe("withdrawApproval", () => {
   });
 
   it("writes neither the parts nor the version when the history entry cannot be inserted", async () => {
-    const account = await insertAccount();
+    const account = await insertAccount(db);
     const category = await insertCategory();
     const id = await insertTransaction(account, -1250n, [
       { categoryId: category, amountMinor: -1250n, approved: true },
@@ -1070,7 +1066,7 @@ describe("withdrawApproval", () => {
   });
 
   it("lets one approval bring the parts back as they were", async () => {
-    const account = await insertAccount();
+    const account = await insertAccount(db);
     const first = await insertCategory();
     const labeled = await insertCategory({ type: "labeled" });
     const id = await insertTransaction(account, -4000n, [
@@ -1102,7 +1098,7 @@ describe("withdrawApproval", () => {
   });
 
   it("lets only one of a withdrawal and an approval sent at once through", async () => {
-    const account = await insertAccount();
+    const account = await insertAccount(db);
     const first = await insertCategory();
     const second = await insertCategory();
     const id = await insertTransaction(account, -1250n, [
@@ -1147,7 +1143,7 @@ describe("withdrawApproval", () => {
   });
 
   it("takes the transaction out of the month totals, and one approval puts it back", async () => {
-    const account = await insertAccount();
+    const account = await insertAccount(db);
     const standard = await insertCategory();
     const tax = await insertCategory();
     const savings = await insertCategory();
@@ -1231,7 +1227,7 @@ async function detailParts(id: TransactionId) {
 
 describe("saveSplit", () => {
   it("splits an unclassified expense into three approved parts in the order given", async () => {
-    const account = await insertAccount();
+    const account = await insertAccount(db);
     const first = await insertCategory();
     const second = await insertCategory();
     const third = await insertCategory();
@@ -1260,7 +1256,7 @@ describe("saveSplit", () => {
   });
 
   it("splits a part that needs review into two and records the part it replaced", async () => {
-    const account = await insertAccount();
+    const account = await insertAccount(db);
     const first = await insertCategory();
     const second = await insertCategory();
     const id = await insertTransaction(account, -10000n, [
@@ -1281,7 +1277,7 @@ describe("saveSplit", () => {
   });
 
   it("changes a split into another one and then into one part, each with new parts", async () => {
-    const account = await insertAccount();
+    const account = await insertAccount(db);
     const first = await insertCategory();
     const second = await insertCategory();
     const third = await insertCategory();
@@ -1324,7 +1320,7 @@ describe("saveSplit", () => {
   });
 
   it("splits an inflow in a labeled category, the amounts positive and the labels trimmed", async () => {
-    const account = await insertAccount();
+    const account = await insertAccount(db);
     const refunds = await insertCategory({ type: "labeled", kind: "income" });
     const id = await insertTransaction(account, 10000n);
 
@@ -1336,8 +1332,8 @@ describe("saveSplit", () => {
     ).toEqual({ ok: true, outcome: "saved" });
 
     const after = [
-      recorded(refunds, 6000n, { label: "etykieta 1" }),
-      recorded(refunds, 4000n, { label: "etykieta 2" }),
+      recorded(refunds, 6000n, { label: "Etykieta 1" }),
+      recorded(refunds, 4000n, { label: "Etykieta 2" }),
     ];
     expect(await detailParts(id)).toEqual(after);
     expect(await stateOf(id)).toBe("approved");
@@ -1347,7 +1343,7 @@ describe("saveSplit", () => {
   });
 
   it("refuses a split that breaks a rule and changes nothing", async () => {
-    const account = await insertAccount();
+    const account = await insertAccount(db);
     const standard = await insertCategory();
     const other = await insertCategory();
     const income = await insertCategory({ kind: "income" });
@@ -1415,7 +1411,7 @@ describe("saveSplit", () => {
   });
 
   it("refuses a stale version after a save, and a stale version comes before the rule", async () => {
-    const account = await insertAccount();
+    const account = await insertAccount(db);
     const first = await insertCategory();
     const second = await insertCategory();
     const id = await insertTransaction(account, -10000n);
@@ -1436,7 +1432,7 @@ describe("saveSplit", () => {
   });
 
   it("writes nothing for the same approved parts in another order", async () => {
-    const account = await insertAccount();
+    const account = await insertAccount(db);
     const first = await insertCategory();
     const labeled = await insertCategory({ type: "labeled" });
     const id = await insertTransaction(account, -10000n, [
@@ -1444,7 +1440,7 @@ describe("saveSplit", () => {
       {
         categoryId: labeled,
         amountMinor: -3000n,
-        label: "etykieta 1",
+        label: "Etykieta 1",
         reportingClass: "business_tax",
         approved: true,
       },
@@ -1462,9 +1458,9 @@ describe("saveSplit", () => {
   });
 
   it("writes another layout of the same classification without a history entry", async () => {
-    const account = await insertAccount();
+    const account = await insertAccount(db);
     const labeled = await insertCategory({ type: "labeled" });
-    const same = { label: "etykieta 1", reportingClass: "business_tax" } as const;
+    const same = { label: "Etykieta 1", reportingClass: "business_tax" } as const;
     const id = await insertTransaction(account, -10000n, [
       { categoryId: labeled, amountMinor: -10000n, approved: true, ...same },
     ]);
@@ -1502,7 +1498,7 @@ describe("saveSplit", () => {
   });
 
   it("records the same layout on a transaction that needs review as a saved split", async () => {
-    const account = await insertAccount();
+    const account = await insertAccount(db);
     const category = await insertCategory();
     const id = await insertTransaction(account, -10000n, [
       { categoryId: category, amountMinor: -10000n, approved: false },
@@ -1520,7 +1516,7 @@ describe("saveSplit", () => {
   });
 
   it("records one part saved in place of one part with the kind of the comparison", async () => {
-    const account = await insertAccount();
+    const account = await insertAccount(db);
     const first = await insertCategory();
     const second = await insertCategory();
     const unclassified = await insertTransaction(account, -10000n);
@@ -1556,7 +1552,7 @@ describe("saveSplit", () => {
   });
 
   it("leaves parts that the month totals count by their category and class", async () => {
-    const account = await insertAccount();
+    const account = await insertAccount(db);
     const standard = await insertCategory();
     const taxes = await insertCategory({ type: "labeled" });
     const savings = await insertCategory();
@@ -1584,7 +1580,7 @@ describe("saveSplit", () => {
   });
 
   it("lets only one of two concurrent saves from the same version through", async () => {
-    const account = await insertAccount();
+    const account = await insertAccount(db);
     const first = await insertCategory();
     const second = await insertCategory();
     const id = await insertTransaction(account, -10000n);
@@ -1617,7 +1613,7 @@ describe("saveSplit", () => {
   });
 
   it("writes neither the parts nor the version when the history entry cannot be inserted", async () => {
-    const account = await insertAccount();
+    const account = await insertAccount(db);
     const first = await insertCategory();
     const second = await insertCategory();
     const id = await insertTransaction(account, -10000n, [
@@ -1647,5 +1643,90 @@ describe("saveSplit", () => {
       await pool.query("DROP TRIGGER fail_history_insert ON history_entries");
       await pool.query("DROP FUNCTION fail_history_insert()");
     }
+  });
+});
+
+describe("the spelling of a label in its category", () => {
+  it("gives the part the spelling the category uses, whatever the case typed", async () => {
+    const account = await insertAccount(db);
+    const labeled = await insertCategory({ type: "labeled" });
+    await insertTransaction(account, -500n, [
+      { categoryId: labeled, amountMinor: -500n, label: "ETYKIETA 1", approved: true },
+    ]);
+    const id = await insertTransaction(account, -1250n);
+
+    expect(
+      await approveCategory(db, {
+        transactionId: id,
+        version: await versionOf(id),
+        categoryId: labeled,
+        label: " etykieta 1 ",
+        reportingClass: "standard",
+      }),
+    ).toEqual({ ok: true, changed: true });
+    expect((await partsOf(id)).map((part) => part.label)).toEqual(["ETYKIETA 1"]);
+    expect(await historyOf()).toEqual([
+      manualEntry(id, "classification_assigned", [], [
+        recorded(labeled, -1250n, { label: "ETYKIETA 1" }),
+      ]),
+    ]);
+  });
+
+  it("writes a label new to the category with a capital first letter, the rest as typed", async () => {
+    const account = await insertAccount(db);
+    const labeled = await insertCategory({ type: "labeled" });
+    const other = await insertCategory({ type: "labeled" });
+    // The same label in another category does not count.
+    await insertTransaction(account, -500n, [
+      { categoryId: other, amountMinor: -500n, label: "ETYKIETA 1", approved: true },
+    ]);
+    const id = await insertTransaction(account, -1250n);
+
+    await approveCategory(db, {
+      transactionId: id,
+      version: await versionOf(id),
+      categoryId: labeled,
+      label: "etykieta 1 payPal",
+      reportingClass: "standard",
+    });
+    expect((await partsOf(id)).map((part) => part.label)).toEqual(["Etykieta 1 payPal"]);
+  });
+
+  it("writes one spelling for the parts of a split that spell one label in two ways", async () => {
+    const account = await insertAccount(db);
+    const labeled = await insertCategory({ type: "labeled" });
+    const id = await insertTransaction(account, -10000n);
+
+    expect(
+      await saveParts(id, [
+        splitPart(labeled, "50", { label: "etykieta 1" }),
+        splitPart(labeled, "30", { label: "ETYKIETA 1" }),
+        splitPart(labeled, "20", { label: "Etykieta 2" }),
+      ]),
+    ).toEqual({ ok: true, outcome: "saved" });
+    // A part each: "Etykieta 1" and "ETYKIETA 1" tie, and upper case goes first.
+    expect((await detailParts(id))?.map((part) => part.label)).toEqual([
+      "ETYKIETA 1",
+      "ETYKIETA 1",
+      "Etykieta 2",
+    ]);
+  });
+
+  it("takes the spelling of the category over the spellings of a split", async () => {
+    const account = await insertAccount(db);
+    const labeled = await insertCategory({ type: "labeled" });
+    await insertTransaction(account, -500n, [
+      { categoryId: labeled, amountMinor: -500n, label: "Etykieta 1", approved: false },
+    ]);
+    const id = await insertTransaction(account, -10000n);
+
+    await saveParts(id, [
+      splitPart(labeled, "50", { label: "ETYKIETA 1" }),
+      splitPart(labeled, "50", { label: "ETYKIETA 1" }),
+    ]);
+    expect((await detailParts(id))?.map((part) => part.label)).toEqual([
+      "Etykieta 1",
+      "Etykieta 1",
+    ]);
   });
 });

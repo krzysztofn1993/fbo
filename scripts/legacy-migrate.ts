@@ -1,10 +1,16 @@
 // Moves the active accounts, all categories and all transactions of the old
 // version into the empty tables of the new one, once, marks the pairs of
 // possible duplicates among the transactions, and prints a summary: the names
-// of the renamed and merged accounts, of the renamed, merged, labeled and
-// appended categories and any layout file warnings, the transactions as
-// counts only (no descriptions or amounts), and a last line saying that the
-// migration's entry was recorded in the history of decisions.
+// of the renamed and merged accounts, of the people created or found in the
+// database and the person of each account, of the renamed, merged, labeled
+// and appended categories and any layout file warnings (with the accounts
+// the layout file gives no person and the people it gives no account), the
+// built-in categories of the database with their positions among the roots
+// and any new name the layout file gives them, the old subcategories the file
+// gathers into the built-in refunds as labels, as counts only, the
+// transactions as counts only (no descriptions or amounts), the number of
+// labels given one spelling in their category, and a last line saying that
+// the migration's entry was recorded in the history of decisions.
 //
 // Needs DATABASE_URL (the new database), LEGACY_DATABASE_URL (a separate
 // database restored from the old version's dump) and
@@ -46,6 +52,8 @@ function formatTransactions(report: MigrationReport["transactions"]): string[] {
     `Classification states: ${counts(report.byState)}`,
     `Part labels: ${report.labelsKept} kept in labeled categories, ` +
       `${report.labelsDropped} dropped outside them`,
+    `Notes: ${report.commentsMoved} moved into the comment of their transaction, ` +
+      `${report.blankNotesSkipped} blank ones left out`,
     `Old classification results: ${report.classificationResults} ` +
       `(by status: ${counts(report.resultsByStatus)})`,
     `Possible duplicate pairs (bank row ~ spreadsheet row): ${pairs.pairs} ` +
@@ -53,6 +61,28 @@ function formatTransactions(report: MigrationReport["transactions"]): string[] {
       `1-3 days without a competitor ${pairs.nearDateWithoutCompetitor}, ` +
       `with a competitor ${pairs.withCompetitor})`,
     `Possible duplicate pairs by month of the bank booking date: ${months}`,
+  ];
+}
+
+function formatPeople(report: MigrationReport["people"]): string[] {
+  return [
+    ...list("People created", report.created),
+    ...list("People of the layout file the database already had", report.reused),
+    ...list(
+      "Person of each account from the layout file",
+      report.assigned.map((entry) => `${entry.account} -> ${entry.person}`),
+    ),
+  ];
+}
+
+/** The warnings about people, which join those of the layout file. */
+function peopleWarnings(report: MigrationReport["people"]): string[] {
+  return [
+    ...report.defaulted.map(
+      (entry) =>
+        `Account "${entry.account}" has no person in the layout file, so it got "${entry.person}".`,
+    ),
+    ...report.unused.map((name) => `Person "${name}" of the layout file has no account.`),
   ];
 }
 
@@ -70,6 +100,7 @@ function formatReport(report: MigrationReport): string {
       "Merged accounts",
       report.mergedAccounts.map((merge) => `${merge.name} (${merge.oldAccountCount} old accounts)`),
     ),
+    ...formatPeople(report.people),
     ...list(
       "Merged groups",
       report.mergedGroups.map(
@@ -80,6 +111,18 @@ function formatReport(report: MigrationReport): string {
     ),
     ...list("Labeled categories", report.labeledCategories),
     ...list(
+      "Built-in categories",
+      report.builtinCategories.map(
+        (builtin) =>
+          `${builtin.name} (position ${builtin.position}` +
+          `${builtin.renamedFrom === null ? "" : `, renamed from ${builtin.renamedFrom}`})`,
+      ),
+    ),
+    "Old subcategories gathered into a built-in category as labels: " +
+      `${report.gatheredSubcategories} (${report.gatheredLabels} labels, ` +
+      `${report.transactions.gatheredParts} parts, ` +
+      `${report.transactions.gatheredLabelsReplaced} labels of their own replaced)`,
+    ...list(
       "Renamed",
       report.renamedCategories.map((rename) => `${rename.from} -> ${rename.to}`),
     ),
@@ -87,8 +130,9 @@ function formatReport(report: MigrationReport): string {
       "Subcategories without a layout entry, placed last",
       report.appendedSubcategories.map((entry) => `${entry.parentName} / ${entry.name}`),
     ),
-    ...list("Layout file warnings", report.layoutWarnings),
+    ...list("Layout file warnings", [...report.layoutWarnings, ...peopleWarnings(report.people)]),
     ...formatTransactions(report.transactions),
+    `Labels given one spelling in their category: ${report.labelSpellingsUnified}`,
     "The migration was recorded as one entry in the history of decisions (/history).",
   ];
   return `${lines.join("\n")}\n`;

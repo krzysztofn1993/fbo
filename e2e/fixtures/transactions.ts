@@ -41,6 +41,9 @@ export type FixtureTransaction = {
   operationDate?: string;
   amountMinor: bigint;
   reportingScopeOverride?: "personal" | "business" | "excluded";
+  /** A person of `catalog.ts` set by hand in place of the person of the account. */
+  person?: string;
+  comment?: string;
   sourceKind?: "legacy_excel" | "bank_file" | "bank_api" | "manual";
   /** Without it, a transaction with a `sourceKind` has a trace with no fields. */
   source?: FixtureSource;
@@ -101,6 +104,9 @@ const cases: FixtureTransaction[] = [
     bookingDate: "2026-03-08",
     operationDate: "2026-03-07",
     amountMinor: -50000n,
+    // The account belongs to "osoba A".
+    person: "osoba B",
+    comment: "Zażółć gęślą: zwrot od osoby B",
     sourceKind: "bank_api",
     source: {
       bankName: "bank 1",

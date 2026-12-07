@@ -15,10 +15,36 @@
 // checked with the others, so any trace of history alone also refuses a
 // second run.
 //
+// The built-in categories (refunds) that a fresh database has are the one
+// exception to empty tables: they stay, and under the lock they move to the
+// place the layout file gives them among the roots of the plan, or after
+// those roots, which take the other positions from 0 (two updates, the first
+// out of the way of the second, as the positions of siblings are unique at
+// every row); the layout file may rename them too. The old subcategories the
+// file gathers into one map to it with their label, and the parts and old
+// results the plan gives it point at it. A root of the plan named as a
+// built-in category (by its new name when the file renames it), in any case,
+// is a problem that ends the transaction before any write: the name is to be
+// changed in the layout file. So is a built-in category the plan places that
+// the database lacks.
+//
+// The labels of the parts come with a capital first letter from the
+// translation; after the parts and the old classification results are in, the
+// labels a category spells in several ways get one spelling
+// (`unifyLabelSpellings`) without entries of their own: their number goes to
+// the entry of the migration.
+//
+// The people are locked with them but not checked: a fresh database has the
+// starter person. Under the lock the people of the layout file are resolved
+// against those the database has (`resolveLayoutPeople`); a person the
+// database has is not created again, an account without a person in the file
+// gets the oldest person of the database, and a problem ends the transaction
+// before any write. The new people go in before the accounts.
+//
 // Loaded by the `legacy:migrate` script under plain `node`, so it imports only
 // packages and relative `.ts` paths and uses only erasable syntax.
 
-import { sql } from "drizzle-orm";
+import { asc, eq, isNotNull, sql } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 
 import {
@@ -31,10 +57,12 @@ import {
   legacyClassificationResults,
   legacyTransactionMap,
   legacyTransactionSources,
+  persons,
   possibleDuplicates,
   transactionParts,
   transactions,
 } from "../db/schema.ts";
+import { unifyLabelSpellings } from "../catalog/label-write.ts";
 import { appendHistoryEntry } from "../history/write.ts";
 import type {
   AccountId,
@@ -42,9 +70,11 @@ import type {
   LegacyAccountId,
   LegacyCategoryId,
   LegacyTransactionId,
+  PersonId,
   TransactionId,
 } from "../ids.ts";
-import type { MigrationPlan, NewCategory } from "./accounts-categories.ts";
+import type { MigrationPlan, NewCategory, PlanCategoryKey } from "./accounts-categories.ts";
+import { type PeopleReport, resolveLayoutPeople } from "./category-layout.ts";
 import type { NewDuplicatePair } from "./duplicates.ts";
 import type { NewTransaction } from "./transactions.ts";
 
@@ -55,6 +85,21 @@ import type { NewTransaction } from "./transactions.ts";
 export type MigrationWritePlan = MigrationPlan & {
   transactions: readonly NewTransaction[];
   duplicates: readonly NewDuplicatePair[];
+};
+
+/**
+ * A built-in category of the database, the position it took among the roots
+ * and, when the layout file renamed it, its name before.
+ */
+export type BuiltinCategoryReport = { name: string; position: number; renamedFrom: string | null };
+
+/** What the write did besides the plan, for the summary. */
+export type MigrationWriteReport = {
+  people: PeopleReport;
+  /** The built-in categories, in the order of their positions. */
+  builtinCategories: BuiltinCategoryReport[];
+  /** The labels (a category and a label each) given one spelling. */
+  labelSpellingsUnified: number;
 };
 
 /** Rows per multi-row insert; the widest table has about 25 columns. */
@@ -68,6 +113,35 @@ export class AlreadyMigratedError extends Error {
         "are not empty. To try again, start from a fresh database and run `npm run db:migrate` first.",
     );
     this.name = "AlreadyMigratedError";
+  }
+}
+
+/**
+ * Thrown when the people of the layout file do not fit the people of the
+ * database; every problem is listed.
+ */
+export class LayoutPeopleError extends Error {
+  readonly problems: string[];
+
+  constructor(problems: string[]) {
+    super(`The people of the category layout file do not fit the database:\n${problems.join("\n")}`);
+    this.name = "LayoutPeopleError";
+    this.problems = problems;
+  }
+}
+
+/**
+ * Thrown when the built-in categories of the database do not fit the plan: a
+ * root category of the plan has the name of one, or the plan places one the
+ * database lacks; every problem is listed.
+ */
+export class BuiltinCategoryError extends Error {
+  readonly problems: string[];
+
+  constructor(problems: string[]) {
+    super(`The built-in categories of the database do not fit the plan:\n${problems.join("\n")}`);
+    this.name = "BuiltinCategoryError";
+    this.problems = problems;
   }
 }
 
@@ -87,11 +161,15 @@ function lookup<K, V>(map: ReadonlyMap<K, V>, key: K, what: string): V {
   return value;
 }
 
+/**
+ * Writes the plan; gives what was done about people, the built-in categories
+ * and the spellings of labels, for the summary.
+ */
 export async function writeMigrationPlan(
   db: NodePgDatabase,
   plan: MigrationWritePlan,
-): Promise<void> {
-  await db.transaction(async (tx) => {
+): Promise<MigrationWriteReport> {
+  return db.transaction(async (tx) => {
     const tables = [
       accounts,
       categories,
@@ -108,13 +186,18 @@ export async function writeMigrationPlan(
     ];
     await tx.execute(
       sql`LOCK TABLE ${sql.join(
-        tables.map((table) => sql`${table}`),
+        [...tables, persons].map((table) => sql`${table}`),
         sql`, `,
       )} IN EXCLUSIVE MODE`,
     );
+    // Every table empty but for the built-in categories.
     const existing = await tx.execute<{ has_rows: boolean }>(
       sql`SELECT ${sql.join(
-        tables.map((table) => sql`EXISTS (SELECT 1 FROM ${table})`),
+        tables.map((table) =>
+          table === categories
+            ? sql`EXISTS (SELECT 1 FROM ${categories} WHERE ${categories.builtinRole} IS NULL)`
+            : sql`EXISTS (SELECT 1 FROM ${table})`,
+        ),
         sql` OR `,
       )} AS has_rows`,
     );
@@ -122,10 +205,71 @@ export async function writeMigrationPlan(
       throw new AlreadyMigratedError();
     }
 
+    const existingPeople = await tx
+      .select({ id: persons.id, name: persons.name })
+      .from(persons)
+      .orderBy(asc(persons.id));
+    const people = resolveLayoutPeople({
+      people: plan.people,
+      accounts: plan.accounts.map((account) => ({
+        account: account.name,
+        person: account.person,
+      })),
+      existing: existingPeople,
+    });
+    if (!people.ok) {
+      throw new LayoutPeopleError(people.problems);
+    }
+    // The built-in categories, all roots: none may share a name, the one the
+    // layout file gives it if any, with a root of the plan.
+    const builtins = await tx
+      .select({
+        id: categories.id,
+        name: categories.name,
+        role: categories.builtinRole,
+        position: categories.position,
+      })
+      .from(categories)
+      .where(isNotNull(categories.builtinRole))
+      .orderBy(asc(categories.position));
+    const placed = plan.builtin;
+    const placedBuiltin =
+      placed === null ? undefined : builtins.find((builtin) => builtin.role === placed.role);
+    const builtinProblems: string[] = [];
+    if (placed !== null && placedBuiltin === undefined) {
+      builtinProblems.push(
+        `The layout file places the built-in "${placed.role}" category, which the database does ` +
+          "not have; start from a fresh database.",
+      );
+    }
+    const nameOf = (builtin: (typeof builtins)[number]) =>
+      builtin === placedBuiltin && placed !== null && placed.name !== null
+        ? placed.name
+        : builtin.name;
+    const builtinNames = new Set(builtins.map((builtin) => nameOf(builtin).toLowerCase()));
+    for (const root of plan.rootCategories) {
+      if (builtinNames.has(root.name.toLowerCase())) {
+        builtinProblems.push(
+          `Root category "${root.name}" has the name of a built-in category of the database; ` +
+            "give it another name in the layout file.",
+        );
+      }
+    }
+    if (builtinProblems.length > 0) {
+      throw new BuiltinCategoryError(builtinProblems);
+    }
+
+    const createdIds = new Map<string, PersonId>();
+    for (const name of people.create) {
+      const [row] = await tx.insert(persons).values({ name }).returning({ id: persons.id });
+      createdIds.set(name, row.id);
+    }
+
     // The IDs given back by `RETURNING` carry their brands from the schema.
     const accountIds = new Map<LegacyAccountId, AccountId>();
     const accountMap: { legacyId: LegacyAccountId; accountId: AccountId }[] = [];
-    for (const account of plan.accounts) {
+    for (const [index, account] of plan.accounts.entries()) {
+      const person = people.people[index];
       const [row] = await tx
         .insert(accounts)
         .values({
@@ -133,6 +277,8 @@ export async function writeMigrationPlan(
           type: account.type,
           currency: account.currency,
           reportingScope: account.reportingScope,
+          personId:
+            "existing" in person ? person.existing : lookup(createdIds, person.create, "person"),
           createdAt: account.createdAt,
           updatedAt: account.updatedAt,
         })
@@ -146,9 +292,13 @@ export async function writeMigrationPlan(
       await tx.insert(legacyAccountMap).values(accountMap);
     }
 
-    // Key of a category in the plan → its new ID.
-    const categoryIds = new Map<LegacyCategoryId, CategoryId>();
-    const categoryMap: { legacyId: LegacyCategoryId; categoryId: CategoryId }[] = [];
+    // Key of a category in the plan → its new ID; a built-in category by its role.
+    const categoryIds = new Map<PlanCategoryKey, CategoryId>();
+    const categoryMap: {
+      legacyId: LegacyCategoryId;
+      categoryId: CategoryId;
+      label: string | null;
+    }[] = [];
     const insertCategory = async (
       category: NewCategory,
       parentId: CategoryId | null,
@@ -167,10 +317,56 @@ export async function writeMigrationPlan(
         .returning({ id: categories.id });
       categoryIds.set(category.key, row.id);
       for (const legacyId of category.legacyIds) {
-        categoryMap.push({ legacyId, categoryId: row.id });
+        categoryMap.push({ legacyId, categoryId: row.id, label: null });
       }
       return row.id;
     };
+
+    // The built-in category the layout file places goes to its place, which
+    // the roots of the plan leave free; the others go after the roots. First
+    // out of the way of every position either side takes.
+    const firstAfterRoots =
+      Math.max(
+        plan.rootCategories.reduce((last, root) => Math.max(last, root.position), -1),
+        placedBuiltin === undefined || placed === null ? -1 : placed.position,
+      ) + 1;
+    let nextAfterRoots = firstAfterRoots;
+    const builtinCategories = builtins.map((builtin) => ({
+      id: builtin.id,
+      name: nameOf(builtin),
+      position:
+        builtin === placedBuiltin && placed !== null ? placed.position : nextAfterRoots++,
+      renamedFrom: nameOf(builtin) === builtin.name ? null : builtin.name,
+    }));
+    builtinCategories.sort((a, b) => a.position - b.position);
+    const outOfTheWay =
+      firstAfterRoots +
+      builtins.length +
+      builtins.reduce((last, builtin) => Math.max(last, builtin.position), 0) +
+      1;
+    for (const [index, builtin] of builtinCategories.entries()) {
+      await tx
+        .update(categories)
+        .set({ position: outOfTheWay + index })
+        .where(eq(categories.id, builtin.id));
+    }
+    for (const builtin of builtinCategories) {
+      await tx
+        .update(categories)
+        .set({
+          position: builtin.position,
+          ...(builtin.renamedFrom === null ? {} : { name: builtin.name, updatedAt: sql`now()` }),
+        })
+        .where(eq(categories.id, builtin.id));
+    }
+    if (placed !== null && placedBuiltin !== undefined) {
+      categoryIds.set(placed.role, placedBuiltin.id);
+      for (const subcategory of placed.gathered) {
+        for (const legacyId of subcategory.legacyIds) {
+          categoryMap.push({ legacyId, categoryId: placedBuiltin.id, label: subcategory.label });
+        }
+      }
+    }
 
     for (const root of plan.rootCategories) {
       await insertCategory(root, null);
@@ -198,6 +394,8 @@ export async function writeMigrationPlan(
           amountMinor: transaction.amountMinor,
           description: transaction.description,
           reportingScopeOverride: transaction.reportingScopeOverride,
+          comment: transaction.comment,
+          origin: "legacy_migration",
           createdAt: transaction.createdAt,
           updatedAt: transaction.updatedAt,
         })
@@ -259,6 +457,9 @@ export async function writeMigrationPlan(
       await tx.insert(legacyClassificationResults).values(batch);
     }
 
+    // One spelling for each label of a category; counted in the entry below.
+    const unified = await unifyLabelSpellings(tx, { history: { kind: "none" } });
+
     // The row from the bank first, the row from the spreadsheet second.
     const transactionIds = new Map(
       transactionMap.map((row) => [row.legacyId, row.transactionId] as const),
@@ -281,7 +482,19 @@ export async function writeMigrationPlan(
         accounts: plan.accounts.length,
         categories: plan.rootCategories.length + plan.subcategories.length,
         transactions: plan.transactions.length,
+        labelSpellingsUnified: unified.labels,
+        people: people.create.length,
+        builtinRenamed: builtinCategories.some((builtin) => builtin.renamedFrom !== null),
       },
     });
+    return {
+      people: people.report,
+      builtinCategories: builtinCategories.map(({ name, position, renamedFrom }) => ({
+        name,
+        position,
+        renamedFrom,
+      })),
+      labelSpellingsUnified: unified.labels,
+    };
   });
 }

@@ -9,7 +9,12 @@ import {
   translateAccountsAndCategories,
   type TranslationInput,
 } from "@/lib/legacy/accounts-categories";
-import type { CategoryLayout, LayoutRoot } from "@/lib/legacy/category-layout";
+import type {
+  CategoryLayout,
+  LayoutBuiltin,
+  LayoutGathered,
+  LayoutRoot,
+} from "@/lib/legacy/category-layout";
 
 function day(n: number): Date {
   return new Date(Date.UTC(2024, 0, n));
@@ -111,6 +116,7 @@ describe("accounts", () => {
         type: "bank",
         currency: "PLN",
         reportingScope: "personal",
+        person: null,
         createdAt: day(1),
         updatedAt: day(5),
       },
@@ -121,6 +127,7 @@ describe("accounts", () => {
         type: "cash",
         currency: "EUR",
         reportingScope: "business",
+        person: null,
         createdAt: day(3),
         updatedAt: day(3),
       },
@@ -182,10 +189,31 @@ describe("accounts", () => {
 describe("renaming and merging accounts", () => {
   function withAccounts(
     rows: LegacyAccountRow[],
-    accounts: { name: string; legacyNames: string[] }[],
+    accounts: { name: string; legacyNames: string[]; person?: string }[],
   ): TranslationInput {
     return input({ accounts: rows, layout: { roots: [], accounts } });
   }
+
+  it("gives each account the person of its layout entry and the plan the people of the file", () => {
+    const listed = account({ name: "bank 1", createdAt: day(1) });
+    const unlisted = account({ name: "bank 2", createdAt: day(2) });
+    const { plan } = translated(
+      input({
+        accounts: [listed, unlisted],
+        layout: {
+          roots: [],
+          people: ["osoba A", "osoba B"],
+          accounts: [{ name: "bank 1", legacyNames: ["bank 1"], person: "osoba A" }],
+        },
+      }),
+    );
+    expect(plan.people).toEqual(["osoba A", "osoba B"]);
+    expect(plan.accounts.map((a) => [a.name, a.person])).toEqual([
+      ["bank 1", "osoba A"],
+      ["bank 2", null],
+    ]);
+    expect(translated(input({ accounts: [listed] })).plan.people).toEqual([]);
+  });
 
   it("renames an account listed with one old name and keeps the others", () => {
     const listed = account({ name: "Bank  1 " });
@@ -202,6 +230,26 @@ describe("renaming and merging accounts", () => {
     expect(report).toMatchObject({ accountsMigrated: 2, accountMapRows: 2 });
   });
 
+  it("renames no account whose entry gives its old name as it is, and lists a new spelling", () => {
+    const kept = account({ name: "bank 3" });
+    const respelled = account({ name: "bank 4", createdAt: day(3) });
+    const { plan, report } = translated(
+      withAccounts(
+        [kept, respelled],
+        [
+          // Only a person for the account, as the README says.
+          { name: "bank 3", legacyNames: ["bank 3"], person: "osoba A" },
+          { name: "Bank 4", legacyNames: ["bank 4"] },
+        ],
+      ),
+    );
+    expect(plan.accounts.map((a) => [a.name, a.person])).toEqual([
+      ["bank 3", "osoba A"],
+      ["Bank 4", null],
+    ]);
+    expect(report.renamedAccounts).toEqual([{ from: "bank 4", to: "Bank 4" }]);
+  });
+
   it("merges accounts into one, oldest first, and maps every old ID", () => {
     const older = account({ name: "bank 2", createdAt: day(1), updatedAt: day(4) });
     const newer = account({ name: "bank 1", createdAt: day(2), updatedAt: day(9) });
@@ -216,6 +264,7 @@ describe("renaming and merging accounts", () => {
         type: "bank",
         currency: "PLN",
         reportingScope: "personal",
+        person: null,
         createdAt: day(1),
         updatedAt: day(9),
       },
@@ -328,12 +377,21 @@ describe("categories", () => {
     expect(problems).toEqual([expect.stringContaining('unknown kind "savings"')]);
   });
 
-  it("accepts every kind of the old version", () => {
-    const kinds = ["income", "expense", "transfer", "mixed"];
+  it("accepts the kinds income, expense and transfer of the old version", () => {
+    const kinds = ["income", "expense", "transfer"];
     const rows = kinds.map((kind, index) => category(`Kategoria ${index}`, null, { kind }));
     const layout: CategoryLayout = { roots: rows.map((row) => root(row.name)) };
     const { plan } = translated(input({ categories: rows, layout }));
     expect(plan.rootCategories.map((r) => r.kind)).toEqual(kinds);
+  });
+
+  it("rejects the kind mixed of the old version, naming the category", () => {
+    const mixed = category("Kategoria A", null, { kind: "mixed" });
+    const problems = problemsOf(
+      input({ categories: [mixed], layout: { roots: [root("Kategoria A")] } }),
+    );
+    expect(problems).toEqual([expect.stringContaining('unknown kind "mixed"')]);
+    expect(problems[0]).toContain("Kategoria A");
   });
 });
 
@@ -515,6 +573,220 @@ describe("category type", () => {
   });
 });
 
+describe("the built-in refunds of the layout file", () => {
+  /** The "builtin" entry before `roots[before]`, gathering from "Kategoria B". */
+  function refunds(before: number, gathered: LayoutGathered[], name?: string): LayoutBuiltin {
+    return {
+      role: "refunds",
+      before,
+      legacyRoot: "Kategoria B",
+      gathered,
+      ...(name === undefined ? {} : { name }),
+    };
+  }
+
+  /** Made-up roots: "Kategoria A" of expense, "Kategoria B" of income with refund subcategories. */
+  function rows() {
+    const a = category("Kategoria A");
+    const b = category("Kategoria B", null, { kind: "income" });
+    return {
+      a,
+      b,
+      salary: category("Wynagrodzenie", b),
+      refund1: category("refund 1", b, { createdAt: day(2) }),
+      refund1Again: category("Refund  1", b, { createdAt: day(3) }),
+      refund2: category("refnud 2", b),
+      tax1: category("tax refund 1", b),
+      tax2: category("tax refund 2", b),
+    };
+  }
+
+  const GATHERED: LayoutGathered[] = [
+    { legacyName: "refund 1", label: "refund 1" },
+    { legacyName: "refnud 2", label: "refund 2" },
+    { legacyName: "tax refund 1", label: "Podatek" },
+    { legacyName: "tax refund 2", label: "Podatek" },
+  ];
+
+  it("gathers the named subcategories as labels and takes the place of the entry", () => {
+    const old = rows();
+    const { plan, report } = translated(
+      input({
+        categories: Object.values(old),
+        layout: {
+          roots: [root("Kategoria A"), root("Kategoria B", ["Wynagrodzenie"])],
+          builtin: refunds(1, GATHERED, "Zwroty i rabaty"),
+        },
+      }),
+    );
+
+    // The roots leave position 1 free for the built-in category.
+    expect(plan.rootCategories.map((r) => [r.name, r.position])).toEqual([
+      ["Kategoria A", 0],
+      ["Kategoria B", 2],
+    ]);
+    expect(tree(plan)).toEqual([
+      ["Kategoria A", []],
+      ["Kategoria B", ["Wynagrodzenie"]],
+    ]);
+    expect(plan.builtin).toEqual({
+      role: "refunds",
+      position: 1,
+      name: "Zwroty i rabaty",
+      gathered: [
+        {
+          legacyIds: [old.refund1.id, old.refund1Again.id],
+          name: "refund 1",
+          kind: "income",
+          label: "Refund 1",
+        },
+        { legacyIds: [old.refund2.id], name: "refnud 2", kind: "income", label: "Refund 2" },
+        { legacyIds: [old.tax1.id], name: "tax refund 1", kind: "income", label: "Podatek" },
+        { legacyIds: [old.tax2.id], name: "tax refund 2", kind: "income", label: "Podatek" },
+      ],
+    });
+    expect(report).toMatchObject({
+      rootCategories: 2,
+      subcategories: 1,
+      // Every old row, those gathered too.
+      categoryMapRows: 8,
+      gatheredSubcategories: 4,
+      gatheredLabels: 3,
+      appendedSubcategories: [],
+      layoutWarnings: [],
+    });
+  });
+
+  it("places the entry among the roots that match an old category", () => {
+    const old = rows();
+    const categories = [old.a, old.b, old.tax1];
+    const gathered = [{ legacyName: "tax refund 1", label: "Podatek" }];
+    const placed = (roots: LayoutRoot[], before: number) => {
+      const { plan } = translated(
+        input({ categories, layout: { roots, builtin: refunds(before, gathered) } }),
+      );
+      return {
+        roots: plan.rootCategories.map((r) => [r.name, r.position]),
+        builtin: plan.builtin?.position,
+        name: plan.builtin?.name,
+      };
+    };
+
+    expect(placed([root("Kategoria A"), root("Kategoria B")], 0)).toEqual({
+      roots: [
+        ["Kategoria A", 1],
+        ["Kategoria B", 2],
+      ],
+      builtin: 0,
+      name: null,
+    });
+    expect(placed([root("Kategoria A"), root("Kategoria B")], 2)).toEqual({
+      roots: [
+        ["Kategoria A", 0],
+        ["Kategoria B", 1],
+      ],
+      builtin: 2,
+      name: null,
+    });
+    // A layout root without an old category takes no place.
+    expect(placed([root("Kategoria X"), root("Kategoria A"), root("Kategoria B")], 2)).toEqual({
+      roots: [
+        ["Kategoria A", 0],
+        ["Kategoria B", 2],
+      ],
+      builtin: 1,
+      name: null,
+    });
+  });
+
+  it("leaves the built-in categories out of the plan without a builtin entry", () => {
+    const old = rows();
+    const { plan } = translated(
+      input({
+        categories: [old.a, old.b],
+        layout: { roots: [root("Kategoria A"), root("Kategoria B")] },
+      }),
+    );
+    expect(plan.builtin).toBeNull();
+    expect(plan.rootCategories.map((r) => r.position)).toEqual([0, 1]);
+  });
+
+  it("lets a labeled root keep none of its subcategories once all are gathered", () => {
+    const old = rows();
+    const { plan } = translated(
+      input({
+        categories: [old.a, old.b, old.tax1, old.tax2],
+        layout: {
+          roots: [root("Kategoria A"), root("Kategoria B", [], true)],
+          builtin: refunds(2, GATHERED.slice(2)),
+        },
+      }),
+    );
+    expect(plan.rootCategories.map((r) => [r.name, r.type])).toEqual([
+      ["Kategoria A", "standard"],
+      ["Kategoria B", "labeled"],
+    ]);
+    expect(plan.builtin?.gathered.map((subcategory) => subcategory.label)).toEqual([
+      "Podatek",
+      "Podatek",
+    ]);
+  });
+
+  it("rejects an old root that does not exist, a name that matches no subcategory and one placed twice", () => {
+    const old = rows();
+    const layout = (legacyRoot: string): CategoryLayout => ({
+      roots: [root("Kategoria A"), root("Kategoria B", ["Wynagrodzenie", "tax refund 1"])],
+      builtin: {
+        ...refunds(2, [
+          { legacyName: "tax refund 1", label: "Podatek" },
+          { legacyName: "refund 9", label: "refund 9" },
+        ]),
+        legacyRoot,
+      },
+    });
+    expect(problemsOf(input({ categories: Object.values(old), layout: layout("Kategoria B") }))).toEqual([
+      'The built-in "refunds" entry gathers "tax refund 1", which also has a place of its own ' +
+        'under "Kategoria B" in the layout file.',
+      'The built-in "refunds" entry gathers "refund 9", which matches no subcategory of "Kategoria B".',
+    ]);
+    expect(problemsOf(input({ categories: Object.values(old), layout: layout("Kategoria Z") }))).toEqual([
+      'The built-in "refunds" entry gathers subcategories of "Kategoria Z", which matches no root category.',
+    ]);
+  });
+
+  it("rejects a subcategory on a third level under a gathered one", () => {
+    const old = rows();
+    const problems = problemsOf(
+      input({
+        categories: [old.a, old.b, old.tax1, category("Podkategoria 9", old.tax1)],
+        layout: {
+          roots: [root("Kategoria A"), root("Kategoria B")],
+          builtin: refunds(2, [{ legacyName: "tax refund 1", label: "Podatek" }]),
+        },
+      }),
+    );
+    expect(problems).toEqual([expect.stringContaining("is on a third level")]);
+  });
+
+  it("warns about a gathered subcategory of another kind than income", () => {
+    const a = category("Kategoria A");
+    const b = category("Kategoria B");
+    const { report } = translated(
+      input({
+        categories: [a, b, category("refund 1", b)],
+        layout: {
+          roots: [root("Kategoria A"), root("Kategoria B")],
+          builtin: refunds(2, [{ legacyName: "refund 1", label: "refund 1" }]),
+        },
+      }),
+    );
+    expect(report.layoutWarnings).toEqual([
+      'Subcategory "refund 1" of "Kategoria B" is of the kind expense; gathered into the built-in ' +
+        '"refunds", its parts count as income.',
+    ]);
+  });
+});
+
 describe("renaming root categories", () => {
   it("matches an old root by legacyName and gives it the layout name", () => {
     const income = category("Income ", null, { kind: "income" });
@@ -610,6 +882,8 @@ describe("report", () => {
       labeledCategories: ["Kategoria B"],
       renamedCategories: [],
       appendedSubcategories: [{ parentName: "Kategoria A", name: "Podkategoria 2" }],
+      gatheredSubcategories: 0,
+      gatheredLabels: 0,
       layoutWarnings: [],
     });
   });

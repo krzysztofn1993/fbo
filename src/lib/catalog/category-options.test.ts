@@ -3,6 +3,8 @@ import { describe, expect, it } from "vitest";
 import {
   categoryApprovalOptions,
   categoryFilterOptions,
+  categoryMergeTargetOptions,
+  categoryMoveParentOptions,
   foldForSearch,
   matchesSearch,
 } from "@/lib/catalog/category-options";
@@ -25,7 +27,7 @@ const tree: RootCategoryNode[] = [
       { id: categoryId(3), name: "Podkategoria 1", kind: "expense", type: "standard" },
     ],
   },
-  { id: categoryId(4), name: "Kategoria A", kind: "mixed", type: "labeled", children: [] },
+  { id: categoryId(4), name: "Kategoria A", kind: "expense", type: "labeled", children: [] },
   {
     id: categoryId(5),
     name: "Kategoria C",
@@ -71,7 +73,7 @@ describe("categoryApprovalOptions", () => {
         type: "standard",
         kind: "expense",
       },
-      { id: categoryId(4), label: "Kategoria A", type: "labeled", kind: "mixed" },
+      { id: categoryId(4), label: "Kategoria A", type: "labeled", kind: "expense" },
       {
         id: categoryId(6),
         label: "Kategoria C / Podkategoria 3",
@@ -85,7 +87,7 @@ describe("categoryApprovalOptions", () => {
     const root: RootCategoryNode = {
       id: categoryId(8),
       name: "Kategoria E",
-      kind: "mixed",
+      kind: "expense",
       type: "standard",
       children: [{ id: categoryId(9), name: "Podkategoria 4", kind: "transfer", type: "standard" }],
     };
@@ -104,15 +106,97 @@ describe("categoryApprovalOptions", () => {
     };
     expect(categoryApprovalOptions([standardRoot, tree[1]])).toEqual([
       { id: categoryId(7), label: "Kategoria D", type: "standard", kind: "expense" },
-      { id: categoryId(4), label: "Kategoria A", type: "labeled", kind: "mixed" },
+      { id: categoryId(4), label: "Kategoria A", type: "labeled", kind: "expense" },
     ]);
     expect(categoryApprovalOptions([tree[0]]).map((option) => option.id)).not.toContain(
       categoryId(1),
     );
   });
 
+  it("gives a labeled category the labels it uses, and no other category any", () => {
+    const labels = new Map([
+      [categoryId(4), ["Etykieta 1", "Etykieta 2"]],
+      // A category that is not labeled gets none, whatever the map says.
+      [categoryId(6), ["Etykieta 3"]],
+    ]);
+    const options = categoryApprovalOptions(tree, labels);
+    expect(options.find((option) => option.id === categoryId(4))).toEqual({
+      id: categoryId(4),
+      label: "Kategoria A",
+      type: "labeled",
+      kind: "expense",
+      labels: ["Etykieta 1", "Etykieta 2"],
+    });
+    expect(options.filter((option) => option.labels !== undefined)).toHaveLength(1);
+    expect(categoryApprovalOptions(tree, new Map())[2]).not.toHaveProperty("labels");
+  });
+
   it("gives no options for an empty tree", () => {
     expect(categoryApprovalOptions([])).toEqual([]);
+  });
+});
+
+describe("categoryMoveParentOptions", () => {
+  it("offers the other roots without labels or parts to a subcategory", () => {
+    expect(
+      categoryMoveParentOptions(tree, { id: categoryId(2), parentId: categoryId(1) }, new Set()),
+    ).toEqual([{ id: categoryId(5), label: "Kategoria C" }]);
+    expect(
+      categoryMoveParentOptions(
+        tree,
+        { id: categoryId(2), parentId: categoryId(1) },
+        new Set([categoryId(5)]),
+      ),
+    ).toEqual([]);
+  });
+
+  it("offers a root every other root that takes subcategories, never itself", () => {
+    const roots: RootCategoryNode[] = [
+      ...tree,
+      {
+        id: categoryId(7),
+        name: "Kategoria D",
+        kind: "expense",
+        type: "standard",
+        children: [],
+      },
+    ];
+    expect(
+      categoryMoveParentOptions(roots, { id: categoryId(7), parentId: null }, new Set()),
+    ).toEqual([
+      { id: categoryId(1), label: "Kategoria B" },
+      { id: categoryId(5), label: "Kategoria C" },
+    ]);
+  });
+});
+
+describe("categoryMergeTargetOptions", () => {
+  it("offers the categories a part can be in, but the source", () => {
+    expect(categoryMergeTargetOptions(tree, { id: categoryId(2), type: "standard" })).toEqual([
+      { id: categoryId(3), label: "Kategoria B / Podkategoria 1" },
+      { id: categoryId(4), label: "Kategoria A" },
+      { id: categoryId(6), label: "Kategoria C / Podkategoria 3" },
+    ]);
+  });
+
+  it("offers a labeled source only labeled categories", () => {
+    const labeled: RootCategoryNode[] = [
+      ...tree,
+      {
+        id: categoryId(7),
+        name: "Kategoria D",
+        kind: "expense",
+        type: "labeled",
+        children: [],
+      },
+    ];
+    expect(
+      categoryMergeTargetOptions(labeled, {
+        id: categoryId(4),
+        type: "labeled",
+      }),
+    ).toEqual([{ id: categoryId(7), label: "Kategoria D" }]);
+    expect(categoryMergeTargetOptions(tree, { id: categoryId(4), type: "labeled" })).toEqual([]);
   });
 });
 

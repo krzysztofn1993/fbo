@@ -1,0 +1,1 @@
+ALTER TABLE "legacy_category_map" ADD COLUMN "label" text;

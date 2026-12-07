@@ -90,9 +90,15 @@ export type ParsedSignedAmountInput =
   | { ok: true; minor: bigint }
   | { ok: false; reason: SignedAmountInputProblem };
 
-/** The range of a PostgreSQL `bigint`, which the parser itself does not check. */
-const BIGINT_MIN = -(2n ** 63n);
-const BIGINT_MAX = 2n ** 63n - 1n;
+/**
+ * The largest size of an amount with a sign, in minor units: below 10^15
+ * (ten trillion zł), far above any real balance and far inside the range of a
+ * PostgreSQL `bigint` (about 9.2 × 10^18), which the parser itself does not
+ * check. A sum of such amounts (two balances of merged accounts, a balance
+ * and the transactions after it) therefore stays inside that range instead of
+ * failing in the database.
+ */
+export const SIGNED_AMOUNT_MAX_MINOR = 10n ** 15n - 1n;
 
 /** A minus sign: the hyphen-minus a keyboard types, or the minus sign U+2212. */
 const MINUS_SIGNS = ["-", "−"];
@@ -103,8 +109,8 @@ const MINUS_SIGNS = ["-", "−"];
  * before the amount, and the rest read by `parseAmountInput`, with the same
  * separators, decimal places and longest length. "-1 234,56" PLN → -123456n,
  * "-0" → 0n. A minus anywhere else, a second one or a space after it is
- * `amount-invalid`; an amount outside the range of a PostgreSQL `bigint` is
- * `amount-out-of-range`.
+ * `amount-invalid`; an amount larger than `SIGNED_AMOUNT_MAX_MINOR` either
+ * way is `amount-out-of-range`.
  */
 export function parseSignedAmountInput(text: string, currency: string): ParsedSignedAmountInput {
   if (text.length > AMOUNT_INPUT_MAX_LENGTH) {
@@ -121,7 +127,7 @@ export function parseSignedAmountInput(text: string, currency: string): ParsedSi
     return amount;
   }
   const minor = negative ? -amount.minor : amount.minor;
-  if (minor < BIGINT_MIN || minor > BIGINT_MAX) {
+  if (minor < -SIGNED_AMOUNT_MAX_MINOR || minor > SIGNED_AMOUNT_MAX_MINOR) {
     return { ok: false, reason: "amount-out-of-range" };
   }
   return { ok: true, minor };

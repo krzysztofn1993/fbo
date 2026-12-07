@@ -206,7 +206,8 @@ Transactions are described [below](#transactions).
    person of that account: one of `"people"` or a person the new database
    already has, such as the starter person "Wspólne" of a fresh database. To
    give an account a person without renaming it, write an entry whose
-   `"name"` is its one old name. People are matched regardless of case and
+   `"name"` is its one old name, spelled as it is: the summary then does not
+   list it as renamed, while a change of case or spacing is a rename. People are matched regardless of case and
    spacing; a person of `"people"` the database already has is not created
    again. A person listed twice, an empty name and a `"person"` that is
    neither in `"people"` nor in the database are errors. An account without a

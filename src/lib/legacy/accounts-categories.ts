@@ -174,7 +174,7 @@ export type MigrationReport = {
   subcategories: number;
   accountMapRows: number;
   categoryMapRows: number;
-  /** Accounts renamed by a layout entry with one old name. */
+  /** Accounts renamed by a layout entry with one old name spelled otherwise. */
   renamedAccounts: { from: string; to: string }[];
   /** Accounts made by a layout entry from several old accounts. */
   mergedAccounts: { name: string; oldAccountCount: number }[];
@@ -325,7 +325,11 @@ function translateAccounts(input: TranslationInput, problems: string[]) {
     }
     planned.push({ name: entry.name, rows, fromLayout: true, person: entry.person ?? null });
     if (rows.length === 1) {
-      renamed.push({ from: rows[0].name, to: entry.name });
+      // An entry with the old name as it is only gives the account a person:
+      // no rename. Any other spelling, a change of case or spacing too, is one.
+      if (rows[0].name !== entry.name) {
+        renamed.push({ from: rows[0].name, to: entry.name });
+      }
     } else {
       merged.push({ name: entry.name, oldAccountCount: rows.length });
     }

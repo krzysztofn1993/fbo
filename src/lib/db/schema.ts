@@ -115,6 +115,8 @@ export const historyEntryKind = pgEnum("history_entry_kind", [
   "category_labels_disabled",
   "category_deleted",
   "label_renamed",
+  "category_moved",
+  "category_merged",
 ]);
 
 /** Who or what made the decision a history entry records. */

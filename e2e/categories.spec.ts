@@ -10,8 +10,9 @@ import { password, username } from "./fixtures/test-account";
 import { e2eDatabaseUrl } from "./global-setup";
 
 // Editing the category tree: a root and its subcategories added, moved and
-// deleted through the pages; the labels of a category turned on and off; and
-// a label renamed and joined with another one. The tests that need
+// deleted through the pages; the labels of a category turned on and off; a
+// label renamed and joined with another one; and a category moved to another
+// place and merged into another category. The tests that need
 // transactions write their own made-up categories and transactions into a
 // month no other spec opens (the fixtures are booked in 2026-01…2026-04) and
 // remove them afterwards, as they remove every category they add, so the
@@ -108,6 +109,25 @@ async function openFromMenu(page: Page, category: string, link: string): Promise
     }
     await page.getByRole("link", { name: link, exact: true }).click({ timeout: 2000 });
   }).toPass();
+}
+
+/** Chooses `option` in the choice field `label`, found by typing `fragment` into its search. */
+async function choose(page: Page, label: string, fragment: string, option: string): Promise<void> {
+  await page.getByRole("combobox", { name: label }).filter({ visible: true }).click();
+  await page.getByRole("combobox", { name: "Szukaj kategorii" }).fill(fragment);
+  await page.getByRole("option", { name: option, exact: true }).click();
+  await expect(page.getByRole("combobox", { name: label }).filter({ visible: true })).toContainText(
+    option,
+  );
+}
+
+/** The rows of the history list, newest first. */
+function historyRows(page: Page): Locator {
+  return page
+    .getByRole("table")
+    .filter({ has: page.getByRole("columnheader", { name: "Zmiana", exact: true }) })
+    .filter({ visible: true })
+    .locator("tbody tr");
 }
 
 /** Adds a root category of the test after the roots there are, and gives its ID. */
@@ -379,6 +399,128 @@ test("a label is renamed and then joined with another label of its category", as
     await page.goto(`/history?subject=category:${category}`);
     await expect(history.first()).toContainText(
       "Etykieta nowa i Etykieta druga → ETYKIETA DRUGA (2 + 1 części)",
+    );
+  });
+});
+
+test("a category is moved under another root and back to the level of the roots", async ({
+  page,
+}) => {
+  const moved = await insertRoot("Kategoria przenoszona testowa", "standard");
+  const parent = await insertRoot("Kategoria nadrzędna testowa", "standard");
+  const transaction = await insertPart(moved, null, "Wydatek w przenoszonej kategorii");
+  await signIn(page);
+
+  await test.step("a root with transactions goes under another root", async () => {
+    await page.goto("/categories");
+    await openFromMenu(page, "Kategoria przenoszona testowa", "Przenieś…");
+    await expect(page).toHaveURL(`/categories/${moved}/move`);
+    await choose(page, "Nowe miejsce", "nadrzędna testowa", "Kategoria nadrzędna testowa");
+    await button(page, "Pokaż skutki").click();
+    await expect(page).toHaveURL(`/categories/${moved}/move?parent=${parent}`);
+    await expect(
+      page
+        .getByText(
+          "„Kategoria przenoszona testowa”: poziom główny → kategoria „Kategoria nadrzędna testowa”",
+        )
+        .filter({ visible: true }),
+    ).toBeVisible();
+    await button(page, "Przenieś kategorię").click();
+    await expect(page).toHaveURL("/categories");
+    await expect(rootHeadings(page)).toHaveText([...FIXTURE_ROOTS, "Kategoria nadrzędna testowa"]);
+    await expect(root(page, "Kategoria nadrzędna testowa").getByRole("listitem")).toHaveText([
+      /^Kategoria przenoszona testowa\s*Wydatek$/,
+    ]);
+
+    await page.goto(`/transactions/${transaction}`);
+    await expect(partCells(page).nth(0)).toHaveText(
+      "Kategoria nadrzędna testowa / Kategoria przenoszona testowa",
+    );
+  });
+
+  await test.step("a root that holds the category now is no place for another root", async () => {
+    await page.goto(`/categories/${parent}/move`);
+    await expect(page.getByText("Kategoria ma podkategorie").filter({ visible: true })).toBeVisible();
+  });
+
+  await test.step("the subcategory goes back to the level of the roots", async () => {
+    await page.goto("/categories");
+    await openFromMenu(page, "Kategoria przenoszona testowa", "Przenieś…");
+    await choose(page, "Nowe miejsce", "poziom", "Poziom główny");
+    await button(page, "Pokaż skutki").click();
+    await expect(page).toHaveURL(`/categories/${moved}/move?parent=`);
+    await expect(
+      page.getByText("Stanie się kategorią główną, ostatnią na liście.", { exact: false }).filter({
+        visible: true,
+      }),
+    ).toBeVisible();
+    await button(page, "Przenieś kategorię").click();
+    await expect(page).toHaveURL("/categories");
+    await expect(rootHeadings(page)).toHaveText([
+      ...FIXTURE_ROOTS,
+      "Kategoria nadrzędna testowa",
+      "Kategoria przenoszona testowa",
+    ]);
+
+    await page.goto(`/history?subject=category:${moved}`);
+    await expect(historyRows(page).first().getByRole("cell").nth(1)).toHaveText(
+      "Przeniesiono kategorię",
+    );
+    await expect(historyRows(page).first()).toContainText(
+      "pod „Kategoria nadrzędna testowa” → poziom główny",
+    );
+  });
+});
+
+test("a category merged into a labeled one gives its parts its name as a label", async ({
+  page,
+}) => {
+  const source = await insertRoot("Subskrypcja testowa", "standard");
+  const target = await insertRoot("Kategoria docelowa z etykietami", "labeled");
+  const moved = await insertPart(source, null, "Wydatek w scalanej kategorii");
+  await insertPart(target, "Etykieta stała", "Wydatek w kategorii docelowej");
+  await signIn(page);
+
+  await test.step("the preview shows the label the parts get, and the merge removes the category", async () => {
+    await page.goto("/categories");
+    await openFromMenu(page, "Subskrypcja testowa", "Scal z…");
+    await expect(page).toHaveURL(`/categories/${source}/merge`);
+    await choose(page, "Kategoria docelowa", "docelowa z", "Kategoria docelowa z etykietami");
+    await button(page, "Pokaż skutki").click();
+    await expect(page).toHaveURL(`/categories/${source}/merge?target=${target}`);
+    await expect(
+      page
+        .getByText(
+          "Części bez etykiety (1) dostaną etykietę „Subskrypcja testowa”, z nazwy scalanej kategorii.",
+        )
+        .filter({ visible: true }),
+    ).toBeVisible();
+    await button(page, "Scal kategorie").click();
+    await expect(page).toHaveURL("/categories");
+    await expect(rootHeadings(page)).toHaveText([
+      ...FIXTURE_ROOTS,
+      "Kategoria docelowa z etykietami",
+    ]);
+
+    await page.goto(`/transactions/${moved}`);
+    await expect(partCells(page).nth(0)).toHaveText("Kategoria docelowa z etykietami");
+    await expect(partCells(page).nth(2)).toHaveText("Subskrypcja testowa");
+  });
+
+  await test.step("the list filtered by the target shows the transactions of both", async () => {
+    await page.goto(`/transactions?category=${target}&from=${MONTH}-01&to=${MONTH}-30`);
+    for (const description of ["Wydatek w scalanej kategorii", "Wydatek w kategorii docelowej"]) {
+      await expect(page.getByText(description).filter({ visible: true }).first()).toBeVisible();
+    }
+  });
+
+  await test.step("the old address of the merged category shows the history of the target", async () => {
+    await page.goto(`/history?subject=category:${source}`);
+    await expect(historyRows(page).first().getByRole("cell").nth(1)).toHaveText(
+      "Scalono kategorie",
+    );
+    await expect(historyRows(page).first()).toContainText(
+      "Kategoria: Subskrypcja testowa → Kategoria docelowa z etykietami",
     );
   });
 });

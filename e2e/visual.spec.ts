@@ -12,7 +12,7 @@ import { e2eDatabaseUrl } from "./global-setup";
 // The visual gate of the UI contract: the kitchen sink (every component and
 // state of the views on the theme, made-up data), the transaction list (also
 // filtered), the history (also of one transaction and of one batch), the month overview, the
-// accounts (also the forms of a new and of an edited account, and the preview of a merge), the people and the category tree (also the forms of a new and of an edited category, and the labels of one with the preview of a rename) with the E2E data, on a desktop and on a phone, plus hover and keyboard focus (on the
+// accounts (also the forms of a new and of an edited account, and the preview of a merge), the people and the category tree (also the forms of a new and of an edited category, the labels of one with the preview of a rename, and the previews of a move and of a merge of a category) with the E2E data, on a desktop and on a phone, plus hover and keyboard focus (on the
 // category tree with a folded group), and at the narrowest tablet width (next
 // to the sidebar) the month overview and the parts table of the details; also
 // the form of a new transaction and the details of one added by hand, which
@@ -96,6 +96,21 @@ async function openDetails(page: Page, description: string): Promise<void> {
   await page.getByRole("link", { name: description, exact: true }).click();
   await settled(page, "Transakcja", "Transakcje");
   await expect(page.getByRole("region", { name: "Możliwy duplikat" })).toBeVisible();
+}
+
+/** Chooses `option` in the category field `label`, found by typing `fragment` into its search. */
+async function chooseCategory(
+  page: Page,
+  label: string,
+  fragment: string,
+  option: string,
+): Promise<void> {
+  await page.getByRole("combobox", { name: label }).filter({ visible: true }).click();
+  await page.getByRole("combobox", { name: "Szukaj kategorii" }).fill(fragment);
+  await page.getByRole("option", { name: option, exact: true }).click();
+  await expect(page.getByRole("combobox", { name: label }).filter({ visible: true })).toContainText(
+    option,
+  );
 }
 
 for (const [name, viewport] of [
@@ -393,6 +408,47 @@ for (const [name, viewport] of [
         page.getByText("„etykieta 1” → „Etykieta 2”: 1 część").filter({ visible: true }),
       ).toBeVisible();
       await expect(page).toHaveScreenshot(`category-labels-${name}.png`, { fullPage: true });
+    });
+
+    test("the preview of a move of a category", async ({ page }) => {
+      await signIn(page);
+      await page.goto("/categories");
+      await settled(page, "Kategorie", "Kategorie");
+      await page.getByRole("button", { name: "Działania: Podkategoria 3", exact: true }).click();
+      await page.getByRole("link", { name: "Przenieś…" }).click();
+      await settled(page, "Przenoszenie kategorii", "Kategorie");
+      await chooseCategory(page, "Nowe miejsce", "kategoria b", "Kategoria B");
+      await page.getByRole("button", { name: "Pokaż skutki" }).filter({ visible: true }).click();
+      await expect(page).toHaveURL(/\/move\?parent=/);
+      // Nothing is moved: the screenshot is of the preview only.
+      await expect(
+        page.getByRole("button", { name: "Przenieś kategorię" }).filter({ visible: true }),
+      ).toBeVisible();
+      await page.mouse.move(0, 0);
+      await expect(page).toHaveScreenshot(`category-move-${name}.png`, { fullPage: true });
+    });
+
+    test("the preview of a merge of categories", async ({ page }) => {
+      await signIn(page);
+      await page.goto("/categories");
+      await settled(page, "Kategorie", "Kategorie");
+      await page.getByRole("button", { name: "Działania: Podkategoria 3", exact: true }).click();
+      await page.getByRole("link", { name: "Scal z…" }).click();
+      await settled(page, "Scalanie kategorii", "Kategorie");
+      await chooseCategory(
+        page,
+        "Kategoria docelowa",
+        "podkategoria 1",
+        "Kategoria B / Podkategoria 1",
+      );
+      await page.getByRole("button", { name: "Pokaż skutki" }).filter({ visible: true }).click();
+      await expect(page).toHaveURL(/\/merge\?target=/);
+      // Nothing is merged: the screenshot is of the preview only.
+      await expect(
+        page.getByRole("button", { name: "Scal kategorie" }).filter({ visible: true }),
+      ).toBeVisible();
+      await page.mouse.move(0, 0);
+      await expect(page).toHaveScreenshot(`category-merge-${name}.png`, { fullPage: true });
     });
   });
 }

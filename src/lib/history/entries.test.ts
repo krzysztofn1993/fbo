@@ -390,6 +390,57 @@ describe("parseHistoryDetails", () => {
     );
   });
 
+  it("reads a move of a category with the roots it left and went under, null for the roots", () => {
+    const moved = {
+      categoryId: "019a1b2c-3d4e-7f00-8a00-0000000000c1",
+      fromParentId: "019a1b2c-3d4e-7f00-8a00-0000000000c2",
+      toParentId: null,
+    };
+    expect(parseHistoryDetails("category_moved", moved)).toEqual(moved);
+    expect(() => parseHistoryDetails("category_moved", { ...moved, name: "Kategoria A" })).toThrow(
+      "(root): unrecognized_keys",
+    );
+    expect(() =>
+      parseHistoryDetails("category_moved", {
+        ...moved,
+        toParentId: undefined,
+      }),
+    ).toThrow("toParentId: invalid_type");
+  });
+
+  it("reads a merge of categories with its numbers, the name of the category gone and the kind", () => {
+    const merged = {
+      sourceId: "019a1b2c-3d4e-7f00-8a00-0000000000c1",
+      targetId: "019a1b2c-3d4e-7f00-8a00-0000000000c2",
+      removedName: "Kategoria A",
+      parts: 4,
+      legacyResults: 2,
+      labelsAssigned: 3,
+      labelsUnified: 1,
+      kindChanged: { before: "expense", after: "income" },
+    };
+    expect(parseHistoryDetails("category_merged", merged)).toEqual(merged);
+    expect(parseHistoryDetails("category_merged", { ...merged, kindChanged: null })).toEqual({
+      ...merged,
+      kindChanged: null,
+    });
+    expect(() =>
+      parseHistoryDetails("category_merged", {
+        ...merged,
+        labels: ["Etykieta 1"],
+      }),
+    ).toThrow("(root): unrecognized_keys");
+    expect(() => parseHistoryDetails("category_merged", { ...merged, parts: -1 })).toThrow(
+      "parts: too_small",
+    );
+    expect(() =>
+      parseHistoryDetails("category_merged", {
+        ...merged,
+        kindChanged: { before: "expense", after: "mixed" },
+      }),
+    ).toThrow("kindChanged.after: invalid_value");
+  });
+
   it("reads the labels of a category given one spelling, with their old spellings and parts", () => {
     const unified = {
       categoryId: "019a1b2c-3d4e-7f00-8a00-0000000000c1",

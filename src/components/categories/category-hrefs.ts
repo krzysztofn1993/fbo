@@ -20,3 +20,18 @@ export function newCategoryHref(parentId?: CategoryId): string {
     ? "/categories/new"
     : `/categories/new?${new URLSearchParams({ parent: parentId })}`;
 }
+
+/**
+ * The address of the move page of a category, with the place chosen: the ID
+ * of a root, or "" for the level of the roots.
+ */
+export function categoryMoveHref(id: CategoryId, parentId?: CategoryId | ""): string {
+  const base = `/categories/${id}/move`;
+  return parentId === undefined ? base : `${base}?${new URLSearchParams({ parent: parentId })}`;
+}
+
+/** The address of the merge page of a category, with the category to merge into when chosen. */
+export function categoryMergeHref(id: CategoryId, targetId?: CategoryId): string {
+  const base = `/categories/${id}/merge`;
+  return targetId === undefined ? base : `${base}?${new URLSearchParams({ target: targetId })}`;
+}

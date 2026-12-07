@@ -31,6 +31,7 @@ import {
   getHistoryTransaction,
   historyCategoryPaths,
   listHistoryEntries,
+  listMergeRedirects,
 } from "@/lib/history/queries";
 
 type SearchParams = PageProps<"/history">["searchParams"];
@@ -104,9 +105,11 @@ async function HistoryEntries({ searchParams }: { searchParams: SearchParams }) 
   const requested = parseHistoryPage(params);
 
   // What the cards of the filters show, read only for the filters that are set.
-  const [list, tree, transaction, batch, subject] = await Promise.all([
+  const [list, tree, redirects, transaction, batch, subject] = await Promise.all([
     listHistoryEntries(db, filters, requested),
     listCategoryTree(db),
+    // A category merged into another is named by the category it went into.
+    listMergeRedirects(db),
     filters.transactionId === undefined
       ? Promise.resolve(undefined)
       : getHistoryTransaction(db, filters.transactionId),
@@ -121,7 +124,7 @@ async function HistoryEntries({ searchParams }: { searchParams: SearchParams }) 
   if (list.total === 0 && !hasHistoryFilters(filters)) {
     return <NoHistoryEntries />;
   }
-  const categoryPaths = historyCategoryPaths(tree);
+  const categoryPaths = historyCategoryPaths(tree, redirects);
   const lookups: HistoryLookups = { transaction, batch, subject };
   return (
     <div className="flex flex-col gap-4">

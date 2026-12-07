@@ -37,6 +37,7 @@ const REFERENCE_WRITE = "src/lib/catalog/reference-write.ts";
 const MANUAL_WRITE = "src/lib/transactions/manual-write.ts";
 const LABEL_WRITE = "src/lib/catalog/label-write.ts";
 const CATEGORY_WRITE = "src/lib/catalog/category-write.ts";
+const CATEGORY_MERGE_WRITE = "src/lib/catalog/category-merge-write.ts";
 
 export const historyCoverage: readonly HistoryCoverage[] = [
   {
@@ -132,6 +133,14 @@ export const historyCoverage: readonly HistoryCoverage[] = [
   { module: CATEGORY_WRITE, fn: "moveCategoryUp", kinds: ["category_reordered"] },
   { module: CATEGORY_WRITE, fn: "moveCategoryDown", kinds: ["category_reordered"] },
   { module: CATEGORY_WRITE, fn: "deleteCategory", kinds: ["category_deleted"] },
+  // The category moved gets the entry; its old and new siblings, renumbered, do not.
+  { module: CATEGORY_WRITE, fn: "moveCategory", kinds: ["category_moved"] },
+  // One entry for the whole merge, none for each transaction whose parts it moves.
+  {
+    module: CATEGORY_MERGE_WRITE,
+    fn: "mergeCategories",
+    kinds: ["category_merged"],
+  },
   {
     module: "src/lib/legacy/write.ts",
     fn: "writeMigrationPlan",

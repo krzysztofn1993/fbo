@@ -1,6 +1,7 @@
 // The states the category actions of `category-actions.ts` give their forms,
-// and the Polish message for each outcome: adding, editing, moving and
-// deleting a category, and renaming a label of one. Apart from that module
+// and the Polish message for each outcome: adding, editing, reordering,
+// deleting, moving to another place and merging a category, and renaming a
+// label of one. Apart from that module
 // because a "use server" file may export async functions only, while a form
 // needs the initial state too; and so the messages can be tested without a
 // request.
@@ -9,6 +10,8 @@
 // `.ts` paths, and from the write modules only types.
 
 import { CATEGORY_NAME_MAX_LENGTH } from "./category-fields.ts";
+import type { MergeCategoriesResult } from "./category-merge-write.ts";
+import type { CategoryMoveProblem } from "./category-move-queries.ts";
 import type {
   CreateCategoryProblem,
   DeleteCategoryProblem,
@@ -224,4 +227,134 @@ export function renameLabelErrorState(problem: RenameLabelActionProblem): Rename
     }
   })();
   return { status: "error", message };
+}
+
+/**
+ * The state of the move of a category to another place and of the merge of
+ * one into another: idle or a message (both go back to the tree when done).
+ */
+export type CategoryPlaceActionState = { status: "idle" } | { status: "error"; message: string };
+
+export const initialCategoryPlaceActionState: CategoryPlaceActionState = {
+  status: "idle",
+};
+
+/**
+ * Why a move did not write: a refusal of the write, no place in the form (only
+ * a request not sent by the form has none), no database configured, or the
+ * write failing.
+ */
+export type CategoryMoveActionProblem =
+  CategoryMoveProblem | "place-missing" | "database-not-configured" | "write-failed";
+
+export const CATEGORY_MOVE_PARENT_NOT_FOUND_MESSAGE =
+  "Nie ma już wybranej kategorii głównej. Wybierz inne miejsce.";
+export const CATEGORY_MOVE_BUILTIN_MESSAGE =
+  "Kategoria wbudowana zostaje kategorią główną, więc nie można jej przenieść.";
+export const CATEGORY_MOVE_SAME_PARENT_MESSAGE = "Kategoria już tu jest. Wybierz inne miejsce.";
+export const CATEGORY_MOVE_HAS_CHILDREN_MESSAGE =
+  "Kategoria główna z podkategoriami nie może stać się podkategorią. Najpierw przenieś jej podkategorie albo je usuń.";
+export const CATEGORY_MOVE_LABELED_MESSAGE =
+  "Kategoria z etykietami zostaje kategorią główną: etykiety ma tylko kategoria główna.";
+export const CATEGORY_MOVE_PARENT_NOT_ROOT_MESSAGE =
+  "Kategorię można przenieść tylko pod kategorię główną albo na poziom główny.";
+export const CATEGORY_MOVE_PARENT_LABELED_MESSAGE =
+  "Wybrana kategoria główna ma etykiety, więc nie może mieć podkategorii. Wybierz inne miejsce.";
+export const CATEGORY_MOVE_PARENT_HAS_PARTS_MESSAGE =
+  "Wybrana kategoria główna ma własne transakcje, więc nie może mieć podkategorii. Wybierz inne miejsce albo najpierw przenieś jej transakcje.";
+export const CATEGORY_MOVE_NAME_TAKEN_MESSAGE =
+  "W wybranym miejscu jest już kategoria o tej nazwie (wielkość liter nie ma znaczenia). Najpierw zmień nazwę jednej z nich.";
+export const CATEGORY_MOVE_PLACE_MISSING_MESSAGE = "Wybierz, dokąd przenieść kategorię.";
+
+/** The message of a move for this problem; also the refusal its preview shows. */
+export function categoryMoveMessage(problem: CategoryMoveActionProblem): string {
+  switch (problem) {
+    case "not-found":
+      return CATEGORY_NOT_FOUND_MESSAGE;
+    case "parent-not-found":
+      return CATEGORY_MOVE_PARENT_NOT_FOUND_MESSAGE;
+    case "builtin":
+      return CATEGORY_MOVE_BUILTIN_MESSAGE;
+    case "same-parent":
+      return CATEGORY_MOVE_SAME_PARENT_MESSAGE;
+    case "has-children":
+      return CATEGORY_MOVE_HAS_CHILDREN_MESSAGE;
+    case "labeled-needs-root":
+      return CATEGORY_MOVE_LABELED_MESSAGE;
+    case "parent-not-root":
+      return CATEGORY_MOVE_PARENT_NOT_ROOT_MESSAGE;
+    case "parent-labeled":
+      return CATEGORY_MOVE_PARENT_LABELED_MESSAGE;
+    case "parent-has-parts":
+      return CATEGORY_MOVE_PARENT_HAS_PARTS_MESSAGE;
+    case "name-taken":
+      return CATEGORY_MOVE_NAME_TAKEN_MESSAGE;
+    case "place-missing":
+      return CATEGORY_MOVE_PLACE_MISSING_MESSAGE;
+    case "database-not-configured":
+      return DATABASE_NOT_CONFIGURED_MESSAGE;
+    case "write-failed":
+      return WRITE_FAILED_MESSAGE;
+  }
+}
+
+/** The error state of a move for this problem. */
+export function categoryMoveErrorState(
+  problem: CategoryMoveActionProblem,
+): CategoryPlaceActionState {
+  return { status: "error", message: categoryMoveMessage(problem) };
+}
+
+/**
+ * Why a merge did not write: a refusal of the write, no valid category or
+ * numbers in the form, no database configured, or the write failing.
+ */
+export type CategoryMergeActionProblem =
+  | Extract<MergeCategoriesResult, { ok: false }>["reason"]
+  | "target-missing"
+  | "database-not-configured"
+  | "write-failed";
+
+export const CATEGORY_MERGE_SAME_MESSAGE = "Wybierz inną kategorię niż ta, którą scalasz.";
+export const CATEGORY_MERGE_NOT_FOUND_MESSAGE =
+  "Nie ma już jednej z tych kategorii. Wróć do listy kategorii.";
+export const CATEGORY_MERGE_BUILTIN_MESSAGE =
+  "Kategorii wbudowanej nie można scalić z inną; może być tylko kategorią docelową.";
+export const CATEGORY_MERGE_HAS_CHILDREN_MESSAGE =
+  "Scalić można tylko kategorie bez podkategorii: kategorię docelową wybierz spośród podkategorii albo kategorii głównych bez podkategorii.";
+export const CATEGORY_MERGE_LABELED_MESSAGE =
+  "Kategorię z etykietami można scalić tylko z inną kategorią z etykietami: inaczej etykiety by zginęły.";
+export const CATEGORY_MERGE_COUNT_CHANGED_MESSAGE =
+  "Transakcje kategorii zmieniły się od otwarcia tej strony. Sprawdź nowy podgląd i potwierdź jeszcze raz.";
+export const CATEGORY_MERGE_TARGET_MISSING_MESSAGE = "Wybierz kategorię docelową z listy.";
+
+/** The message of a merge for this problem; also the refusal its preview shows. */
+export function categoryMergeMessage(problem: CategoryMergeActionProblem): string {
+  switch (problem) {
+    case "same-category":
+      return CATEGORY_MERGE_SAME_MESSAGE;
+    case "not-found":
+      return CATEGORY_MERGE_NOT_FOUND_MESSAGE;
+    case "builtin-source":
+      return CATEGORY_MERGE_BUILTIN_MESSAGE;
+    case "has-children":
+      return CATEGORY_MERGE_HAS_CHILDREN_MESSAGE;
+    case "labeled-into-standard":
+      return CATEGORY_MERGE_LABELED_MESSAGE;
+    case "count-changed":
+      return CATEGORY_MERGE_COUNT_CHANGED_MESSAGE;
+    case "target-missing":
+      return CATEGORY_MERGE_TARGET_MISSING_MESSAGE;
+    case "database-not-configured":
+      return DATABASE_NOT_CONFIGURED_MESSAGE;
+    case "write-failed":
+      return WRITE_FAILED_MESSAGE;
+  }
+}
+
+/** The error state of a merge for this problem. */
+export function categoryMergeErrorState(
+  problem: CategoryMergeActionProblem,
+): CategoryPlaceActionState {
+  return { status: "error", message: categoryMergeMessage(problem) };
 }

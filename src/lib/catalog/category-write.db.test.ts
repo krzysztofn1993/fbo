@@ -4,9 +4,11 @@ import pg from "pg";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 
 import { CATEGORY_NAME_MAX_LENGTH } from "@/lib/catalog/category-fields";
+import { previewCategoryMove } from "@/lib/catalog/category-move-queries";
 import {
   createCategory,
   deleteCategory,
+  moveCategory,
   moveCategoryDown,
   moveCategoryUp,
   renumberSiblings,
@@ -570,6 +572,229 @@ describe("deleteCategory", () => {
     expect(await deleteCategory(db, { id: MISSING })).toEqual({ ok: false, reason: "not-found" });
 
     expect(await db.select().from(categories).orderBy(asc(categories.id))).toEqual(before);
+    expect(await historyOf()).toEqual([]);
+  });
+});
+
+describe("moveCategory", () => {
+  it("moves a subcategory under another root and to the roots, at the end, closing the gap", async () => {
+    const rootA = await insertRootCategory(db, {
+      name: "Kategoria A",
+      kind: "expense",
+    });
+    const rootB = await insertRootCategory(db, {
+      name: "Kategoria B",
+      kind: "expense",
+    });
+    const sub1 = await insertSubcategory(db, rootA, {
+      name: "Podkategoria 1",
+      kind: "income",
+    });
+    await insertSubcategory(db, rootA, {
+      name: "Podkategoria 2",
+      kind: "expense",
+    });
+    await insertSubcategory(db, rootA, {
+      name: "Podkategoria 3",
+      kind: "expense",
+    });
+    await insertSubcategory(db, rootB, {
+      name: "Podkategoria 4",
+      kind: "expense",
+    });
+    const sub2 = (
+      await db.select().from(categories).where(eq(categories.name, "Podkategoria 2"))
+    )[0].id;
+
+    expect(await moveCategory(db, { id: sub1, newParentId: rootB })).toEqual({
+      ok: true,
+    });
+    expect(await siblings(rootA)).toEqual([
+      ["Podkategoria 2", 0],
+      ["Podkategoria 3", 1],
+    ]);
+    expect(await siblings(rootB)).toEqual([
+      ["Podkategoria 4", 0],
+      ["Podkategoria 1", 1],
+    ]);
+    // Its kind stays, though it differs from the kind of its new root.
+    const [moved] = await db.select().from(categories).where(eq(categories.id, sub1));
+    expect(moved).toMatchObject({ parentId: rootB, kind: "income" });
+
+    expect(await moveCategory(db, { id: sub2, newParentId: null })).toEqual({
+      ok: true,
+    });
+    expect(await siblings(rootA)).toEqual([["Podkategoria 3", 0]]);
+    expect(await siblings(null)).toEqual([
+      ["Zwroty", 0],
+      ["Kategoria A", 1],
+      ["Kategoria B", 2],
+      ["Podkategoria 2", 3],
+    ]);
+
+    expect(await historyOf()).toEqual([
+      {
+        kind: "category_moved",
+        source: "manual",
+        transactionId: null,
+        details: { categoryId: sub1, fromParentId: rootA, toParentId: rootB },
+      },
+      {
+        kind: "category_moved",
+        source: "manual",
+        transactionId: null,
+        details: { categoryId: sub2, fromParentId: rootA, toParentId: null },
+      },
+    ]);
+    expect(await subjectsOf()).toEqual(
+      expect.arrayContaining([
+        { kind: "category", id: sub1 },
+        { kind: "category", id: sub2 },
+      ]),
+    );
+    expect(await subjectsOf()).toHaveLength(2);
+  });
+
+  it("moves a root without subcategories, with its parts, under another root", async () => {
+    const account = await insertAccount(db);
+    const first = await insertRootCategory(db, {
+      name: "Kategoria A",
+      kind: "expense",
+    });
+    const target = await insertRootCategory(db, {
+      name: "Kategoria B",
+      kind: "expense",
+    });
+    await insertRootCategory(db, { name: "Kategoria C", kind: "expense" });
+    const transaction = await insertPart(account, first);
+    const version = await versionOf(transaction);
+
+    expect(await moveCategory(db, { id: first, newParentId: target })).toEqual({
+      ok: true,
+    });
+    expect(await siblings(null)).toEqual([
+      ["Zwroty", 0],
+      ["Kategoria B", 1],
+      ["Kategoria C", 2],
+    ]);
+    expect(await siblings(target)).toEqual([["Kategoria A", 0]]);
+    // The part stays in the category, and the transaction is not touched.
+    const [part] = await db.select().from(transactionParts);
+    expect(part.categoryId).toBe(first);
+    expect(await versionOf(transaction)).toBe(version);
+  });
+
+  it("refuses every rule of the tree and writes nothing", async () => {
+    const account = await insertAccount(db);
+    const refunds = await refundsCategoryId(db);
+    const rootA = await insertRootCategory(db, {
+      name: "Kategoria A",
+      kind: "expense",
+    });
+    const sub1 = await insertSubcategory(db, rootA, {
+      name: "Podkategoria 1",
+      kind: "expense",
+    });
+    const rootB = await insertRootCategory(db, {
+      name: "Kategoria B",
+      kind: "expense",
+    });
+    await insertSubcategory(db, rootB, {
+      name: "PODKATEGORIA 1",
+      kind: "expense",
+    });
+    const labeled = await insertRootCategory(db, {
+      name: "Kategoria C",
+      kind: "expense",
+      type: "labeled",
+    });
+    const withParts = await insertRootCategory(db, {
+      name: "Kategoria D",
+      kind: "expense",
+    });
+    await insertPart(account, withParts);
+    const alone = await insertRootCategory(db, {
+      name: "Kategoria E",
+      kind: "expense",
+    });
+    const before = await db.select().from(categories).orderBy(asc(categories.id));
+
+    const refusals: [Parameters<typeof moveCategory>[1], string][] = [
+      [{ id: MISSING, newParentId: null }, "not-found"],
+      [{ id: refunds, newParentId: alone }, "builtin"],
+      [{ id: sub1, newParentId: rootA }, "same-parent"],
+      [{ id: alone, newParentId: null }, "same-parent"],
+      [{ id: alone, newParentId: alone }, "same-parent"],
+      [{ id: rootA, newParentId: alone }, "has-children"],
+      [{ id: labeled, newParentId: alone }, "labeled-needs-root"],
+      [{ id: alone, newParentId: MISSING }, "parent-not-found"],
+      [{ id: alone, newParentId: sub1 }, "parent-not-root"],
+      [{ id: sub1, newParentId: labeled }, "parent-labeled"],
+      [{ id: sub1, newParentId: withParts }, "parent-has-parts"],
+      // The name of a sibling there, in another case.
+      [{ id: sub1, newParentId: rootB }, "name-taken"],
+    ];
+    for (const [input, reason] of refusals) {
+      expect(await moveCategory(db, input), reason).toEqual({
+        ok: false,
+        reason,
+      });
+      // The preview refuses the same.
+      expect(await previewCategoryMove(db, input.id, input.newParentId), reason).toEqual({
+        ok: false,
+        reason,
+      });
+    }
+    expect(await db.select().from(categories).orderBy(asc(categories.id))).toEqual(before);
+    expect(await historyOf()).toEqual([]);
+  });
+
+  it("refuses a name taken among the roots when a subcategory goes to their level", async () => {
+    const rootA = await insertRootCategory(db, {
+      name: "Kategoria A",
+      kind: "expense",
+    });
+    const sub = await insertSubcategory(db, rootA, {
+      name: "zwroty",
+      kind: "expense",
+    });
+
+    expect(await moveCategory(db, { id: sub, newParentId: null })).toEqual({
+      ok: false,
+      reason: "name-taken",
+    });
+    expect(await historyOf()).toEqual([]);
+  });
+
+  it("previews where a category goes", async () => {
+    const rootA = await insertRootCategory(db, {
+      name: "Kategoria A",
+      kind: "expense",
+    });
+    const rootB = await insertRootCategory(db, {
+      name: "Kategoria B",
+      kind: "expense",
+    });
+    const sub = await insertSubcategory(db, rootA, {
+      name: "Podkategoria 1",
+      kind: "income",
+    });
+
+    expect(await previewCategoryMove(db, sub, rootB)).toEqual({
+      ok: true,
+      category: {
+        id: sub,
+        name: "Podkategoria 1",
+        kind: "income",
+        type: "standard",
+      },
+      from: { id: rootA, name: "Kategoria A" },
+      to: { id: rootB, name: "Kategoria B" },
+    });
+    expect(await previewCategoryMove(db, sub, null)).toMatchObject({
+      ok: true,
+      to: null,
+    });
     expect(await historyOf()).toEqual([]);
   });
 });

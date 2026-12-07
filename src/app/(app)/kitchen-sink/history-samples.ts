@@ -39,6 +39,10 @@ const CATEGORY_A = categoryId(1);
 const SUBCATEGORY_1 = categoryId(2);
 const SUBCATEGORY_2 = categoryId(3);
 const LABELED = categoryId(4);
+const CATEGORY_B = categoryId(5);
+// Merged into other categories since, so the map gives the path of each target.
+const MERGED_INTO_SUBCATEGORY = categoryId(7);
+const MERGED_INTO_LABELED = categoryId(8);
 // Not in `sampleHistoryCategoryPaths`: deleted since the entry was recorded.
 const DELETED_CATEGORY = categoryId(9);
 
@@ -47,6 +51,9 @@ export const sampleHistoryCategoryPaths: CategoryPaths = new Map([
   [SUBCATEGORY_1, "Kategoria B / Podkategoria 1"],
   [SUBCATEGORY_2, "Kategoria B / Podkategoria 2"],
   [LABELED, "Kategoria z etykietami"],
+  [CATEGORY_B, "Kategoria B"],
+  [MERGED_INTO_SUBCATEGORY, "Kategoria B / Podkategoria 1"],
+  [MERGED_INTO_LABELED, "Kategoria z etykietami"],
 ]);
 
 /** The transaction most entries below are about, and of the transaction filter. */
@@ -806,6 +813,77 @@ export const sampleLabelSpellingsHistoryItems: HistoryListItem[] = [
     kind: "legacy_data_migrated",
     source: "migration",
     details: { accounts: 4, categories: 12, transactions: 345, labelSpellingsUnified: 3 },
+    transactionId: null,
+    transaction: null,
+  },
+];
+
+/**
+ * Categories moved and merged: a subcategory moved under another root and one
+ * made a root, a merge that changes the kind of the parts, and a merge into a
+ * labeled category that gives labels; each merge lists the target once, with
+ * the category merged away.
+ */
+export const sampleCategoryPlaceHistoryItems: HistoryListItem[] = [
+  {
+    id: entryId(87),
+    batch: null,
+    subjects: [{ kind: "category", id: LABELED, mergedIds: [MERGED_INTO_LABELED] }],
+    recordedAt: new Date("2026-03-12T09:03:00Z"),
+    kind: "category_merged",
+    source: "manual",
+    details: {
+      sourceId: MERGED_INTO_LABELED,
+      targetId: LABELED,
+      removedName: "Kategoria E",
+      parts: 14,
+      legacyResults: 3,
+      labelsAssigned: 12,
+      labelsUnified: 2,
+      kindChanged: null,
+    },
+    transactionId: null,
+    transaction: null,
+  },
+  {
+    id: entryId(86),
+    batch: null,
+    subjects: [{ kind: "category", id: SUBCATEGORY_1, mergedIds: [MERGED_INTO_SUBCATEGORY] }],
+    recordedAt: new Date("2026-03-12T09:02:00Z"),
+    kind: "category_merged",
+    source: "manual",
+    details: {
+      sourceId: MERGED_INTO_SUBCATEGORY,
+      targetId: SUBCATEGORY_1,
+      removedName: "Podkategoria 3",
+      parts: 5,
+      legacyResults: 0,
+      labelsAssigned: 0,
+      labelsUnified: 0,
+      kindChanged: { before: "income", after: "expense" },
+    },
+    transactionId: null,
+    transaction: null,
+  },
+  {
+    id: entryId(85),
+    batch: null,
+    subjects: [{ kind: "category", id: CATEGORY_A }],
+    recordedAt: new Date("2026-03-12T09:01:00Z"),
+    kind: "category_moved",
+    source: "manual",
+    details: { categoryId: CATEGORY_A, fromParentId: CATEGORY_B, toParentId: null },
+    transactionId: null,
+    transaction: null,
+  },
+  {
+    id: entryId(84),
+    batch: null,
+    subjects: [{ kind: "category", id: SUBCATEGORY_2 }],
+    recordedAt: new Date("2026-03-12T09:00:00Z"),
+    kind: "category_moved",
+    source: "manual",
+    details: { categoryId: SUBCATEGORY_2, fromParentId: CATEGORY_A, toParentId: CATEGORY_B },
     transactionId: null,
     transaction: null,
   },

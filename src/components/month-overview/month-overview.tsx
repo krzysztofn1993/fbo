@@ -51,7 +51,11 @@ import {
 } from "@/lib/reporting/month-totals";
 import { type TransactionFilters, transactionsHref } from "@/lib/transactions/filters";
 
-import { BalanceDecision, BalanceDecisionPreview } from "./opening-balance-form";
+import {
+  BalanceDecision,
+  BalanceDecisionPreview,
+  BalanceDecisionStatus,
+} from "./opening-balance-form";
 import {
   OPENING_BALANCES_ID,
   type OpeningBalancePreviews,
@@ -315,91 +319,93 @@ function Attention(data: MonthOverviewData) {
         <SectionTitle>Wymaga uwagi</SectionTitle>
       </CardHeader>
       <CardContent>
-        {nothing ? (
-          <p className="flex items-center gap-2 text-muted-foreground">
-            <CircleCheck aria-hidden="true" className="size-4" />
-            <span>Nic nie wymaga uwagi.</span>
-          </p>
-        ) : (
-          <ul className="flex flex-col divide-y">
-            {totals.needsReviewCount > 0 && (
-              <AttentionItem
-                icon={SearchCheck}
-                href={selectionListHref(data, { state: "needs_review" })}
-                linkName="Pokaż do przeglądu"
-              >
-                Transakcje do przeglądu: {totals.needsReviewCount}
-              </AttentionItem>
-            )}
-            {totals.unclassifiedCount > 0 && (
-              <AttentionItem
-                icon={CircleHelp}
-                href={selectionListHref(data, { state: "unclassified" })}
-                linkName="Pokaż niesklasyfikowane"
-              >
-                Transakcje niesklasyfikowane: {totals.unclassifiedCount}
-              </AttentionItem>
-            )}
-            {duplicateTransactions > 0 && (
-              <AttentionItem
-                icon={TriangleAlert}
-                href={selectionListHref(data, { duplicates: true })}
-                linkName="Pokaż możliwe duplikaty"
-              >
-                Transakcje z możliwym duplikatem: {duplicateTransactions}
-              </AttentionItem>
-            )}
-            {refundCandidates > 0 && (
-              <AttentionItem
-                icon={Undo2}
-                href={selectionListHref(data, { attention: "income-in-expense" })}
-                linkName="Pokaż wpływy w kategoriach wydatku"
-              >
-                {attentionFilterNames["income-in-expense"]}: {refundCandidates}
-              </AttentionItem>
-            )}
-            {openingBalances.missingCount > 0 && (
-              <AttentionItem
-                icon={CircleDashed}
-                href={`#${OPENING_BALANCES_ID}`}
-                linkName="Pokaż salda otwarcia"
-              >
-                Brak salda otwarcia: {accountCountName(openingBalances.missingCount)}
-              </AttentionItem>
-            )}
-            {differences.map((row) => {
-              if (row.computed === null || row.amountMinor === null) {
-                return null;
-              }
-              const decision = {
-                accountId: row.accountId,
-                accountName: row.accountName,
-                month,
-                expectedComputedMinor: row.computed.amountMinor.toString(),
-              };
-              return (
+        <BalanceDecisionStatus>
+          {nothing ? (
+            <p className="flex items-center gap-2 text-muted-foreground">
+              <CircleCheck aria-hidden="true" className="size-4" />
+              <span>Nic nie wymaga uwagi.</span>
+            </p>
+          ) : (
+            <ul className="flex flex-col divide-y">
+              {totals.needsReviewCount > 0 && (
                 <AttentionItem
-                  key={row.accountId}
-                  icon={Scale}
-                  forms={
-                    balancePreviews === undefined ? (
-                      <BalanceDecision {...decision} />
-                    ) : (
-                      <BalanceDecisionPreview
-                        {...decision}
-                        state={balancePreviews.decisions?.[row.accountId]}
-                      />
-                    )
-                  }
+                  icon={SearchCheck}
+                  href={selectionListHref(data, { state: "needs_review" })}
+                  linkName="Pokaż do przeglądu"
                 >
-                  <span className="fbo-label">{row.accountName}</span>: zapisane{" "}
-                  <Amount amountMinor={row.amountMinor} currency={currency} />, wyliczone{" "}
-                  <Amount amountMinor={row.computed.amountMinor} currency={currency} />
+                  Transakcje do przeglądu: {totals.needsReviewCount}
                 </AttentionItem>
-              );
-            })}
-          </ul>
-        )}
+              )}
+              {totals.unclassifiedCount > 0 && (
+                <AttentionItem
+                  icon={CircleHelp}
+                  href={selectionListHref(data, { state: "unclassified" })}
+                  linkName="Pokaż niesklasyfikowane"
+                >
+                  Transakcje niesklasyfikowane: {totals.unclassifiedCount}
+                </AttentionItem>
+              )}
+              {duplicateTransactions > 0 && (
+                <AttentionItem
+                  icon={TriangleAlert}
+                  href={selectionListHref(data, { duplicates: true })}
+                  linkName="Pokaż możliwe duplikaty"
+                >
+                  Transakcje z możliwym duplikatem: {duplicateTransactions}
+                </AttentionItem>
+              )}
+              {refundCandidates > 0 && (
+                <AttentionItem
+                  icon={Undo2}
+                  href={selectionListHref(data, { attention: "income-in-expense" })}
+                  linkName="Pokaż wpływy w kategoriach wydatku"
+                >
+                  {attentionFilterNames["income-in-expense"]}: {refundCandidates}
+                </AttentionItem>
+              )}
+              {openingBalances.missingCount > 0 && (
+                <AttentionItem
+                  icon={CircleDashed}
+                  href={`#${OPENING_BALANCES_ID}`}
+                  linkName="Pokaż salda otwarcia"
+                >
+                  Brak salda otwarcia: {accountCountName(openingBalances.missingCount)}
+                </AttentionItem>
+              )}
+              {differences.map((row) => {
+                if (row.computed === null || row.amountMinor === null) {
+                  return null;
+                }
+                const decision = {
+                  accountId: row.accountId,
+                  accountName: row.accountName,
+                  month,
+                  expectedComputedMinor: row.computed.amountMinor.toString(),
+                };
+                return (
+                  <AttentionItem
+                    key={row.accountId}
+                    icon={Scale}
+                    forms={
+                      balancePreviews === undefined ? (
+                        <BalanceDecision {...decision} />
+                      ) : (
+                        <BalanceDecisionPreview
+                          {...decision}
+                          state={balancePreviews.decisions?.[row.accountId]}
+                        />
+                      )
+                    }
+                  >
+                    <span className="fbo-label">{row.accountName}</span>: zapisane{" "}
+                    <Amount amountMinor={row.amountMinor} currency={currency} />, wyliczone{" "}
+                    <Amount amountMinor={row.computed.amountMinor} currency={currency} />
+                  </AttentionItem>
+                );
+              })}
+            </ul>
+          )}
+        </BalanceDecisionStatus>
       </CardContent>
     </Card>
   );

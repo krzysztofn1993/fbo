@@ -11,11 +11,22 @@
 // Amounts come from the server as text: the field's starting value and the
 // computed balance the decision was shown with, which the action compares
 // with the one it computes again.
+//
+// Focus never falls to the page: a save or a deletion that closes the form
+// gives it to the button that opens it again, the question before a deletion
+// takes it to its "Anuluj" and gives it back to "Usuń saldo", and a decision
+// that takes its item away gives it to the message of "Wymaga uwagi" saying
+// what was decided (`BalanceDecisionStatus`).
 
 import { CircleAlert, CircleCheck, Pencil, Plus, Save, Trash2 } from "lucide-react";
 import {
+  createContext,
   type FormEvent,
+  type ReactNode,
+  type Ref,
+  use,
   useActionState,
+  useEffect,
   useId,
   useRef,
   useState,
@@ -81,10 +92,22 @@ function GeneralError({ state }: { state: BalanceActionState }) {
   );
 }
 
-/** The message of a saved form; always there, so a screen reader announces it. */
-function SavedMessage({ state }: { state: BalanceActionState }) {
+/**
+ * The message of a saved form; its region is always there, so a screen reader
+ * announces the message put into it. `ref` and `tabIndex` let the region take
+ * the focus.
+ */
+function SavedMessage({
+  state,
+  ref,
+  tabIndex,
+}: {
+  state: BalanceActionState;
+  ref?: Ref<HTMLDivElement>;
+  tabIndex?: number;
+}) {
   return (
-    <div role="status" className="empty:hidden">
+    <div ref={ref} tabIndex={tabIndex} role="status" className="empty:hidden">
       {state.status === "saved" && (
         <p className="flex items-start gap-2 rounded-lg bg-success px-4 py-3 text-sm font-medium text-success-foreground">
           <CircleCheck aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
@@ -239,12 +262,86 @@ function OpeningBalanceEditorView({
     toggleRef.current?.focus();
   }
 
-  if (!open) {
-    // A save or a deletion closed the form; its message stays until it opens again.
-    const saved = [saveShown, removeShown].find((state) => state.status === "saved");
-    return (
-      <div className="flex flex-col gap-3">
-        <SavedMessage state={saved ?? initialBalanceActionState} />
+  // A save or a deletion closes the form under its focused button: the focus
+  // goes to the button that opens the form again, not to the page.
+  const wasOpen = useRef(open);
+  useEffect(() => {
+    if (wasOpen.current && !open && document.activeElement === document.body) {
+      toggleRef.current?.focus();
+    }
+    wasOpen.current = open;
+  }, [open]);
+
+  // A save or a deletion closed the form; its message stays until it opens
+  // again. The region of the message is there open or closed, so a screen
+  // reader announces the message put into it.
+  const saved = open
+    ? undefined
+    : [saveShown, removeShown].find((state) => state.status === "saved");
+  return (
+    <div className="flex flex-col gap-3">
+      <SavedMessage state={saved ?? initialBalanceActionState} />
+      {open ? (
+        <div className="flex flex-col gap-4 rounded-md border bg-muted p-3">
+          <form
+            action={save.submit.action}
+            onSubmit={save.submit.onSubmit}
+            aria-busy={save.pending}
+            aria-label={`Saldo otwarcia: ${accountName}`}
+            className="flex flex-col gap-4"
+          >
+            <HiddenTarget accountId={accountId} month={month} />
+            <GeneralError state={saveShown} />
+            <Field
+              label={`Saldo na 1. dzień miesiąca (${currency})`}
+              error={amountError}
+              note="Salda wyliczone kolejnych miesięcy liczą się od tego salda."
+            >
+              {({ id, describedBy, invalid }) => (
+                <Input
+                  ref={amountRef}
+                  id={id}
+                  name="amount"
+                  type="text"
+                  autoComplete="off"
+                  placeholder="0,00"
+                  maxLength={AMOUNT_INPUT_MAX_LENGTH}
+                  defaultValue={typedAmount ?? storedAmount ?? ""}
+                  aria-invalid={invalid || undefined}
+                  aria-describedby={describedBy}
+                  className="tabular-nums sm:max-w-64"
+                />
+              )}
+            </Field>
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+              <Button type="submit" disabled={busy} className="w-full sm:w-auto">
+                {save.pending ? <Spinner /> : <Save aria-hidden="true" data-icon="inline-start" />}
+                {save.pending ? "Zapisywanie…" : "Zapisz"}
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={busy}
+                onClick={closeForm}
+                className="w-full sm:w-auto"
+              >
+                Anuluj
+              </Button>
+            </div>
+          </form>
+          {deletable && (
+            <DeleteBalanceForm
+              accountId={accountId}
+              month={month}
+              computedFrom={computedFrom}
+              binding={remove}
+              shown={removeShown}
+              busy={busy}
+              initiallyConfirming={initiallyConfirming}
+            />
+          )}
+        </div>
+      ) : (
         <Button
           ref={toggleRef}
           type="button"
@@ -260,68 +357,6 @@ function OpeningBalanceEditorView({
           )}
           {storedAmount === null ? "Wpisz saldo" : "Popraw"}
         </Button>
-      </div>
-    );
-  }
-
-  return (
-    <div className="flex flex-col gap-4 rounded-md border bg-muted p-3">
-      <form
-        action={save.submit.action}
-        onSubmit={save.submit.onSubmit}
-        aria-busy={save.pending}
-        aria-label={`Saldo otwarcia: ${accountName}`}
-        className="flex flex-col gap-4"
-      >
-        <HiddenTarget accountId={accountId} month={month} />
-        <GeneralError state={saveShown} />
-        <Field
-          label={`Saldo na 1. dzień miesiąca (${currency})`}
-          error={amountError}
-          note="Salda wyliczone kolejnych miesięcy liczą się od tego salda."
-        >
-          {({ id, describedBy, invalid }) => (
-            <Input
-              ref={amountRef}
-              id={id}
-              name="amount"
-              type="text"
-              autoComplete="off"
-              placeholder="0,00"
-              maxLength={AMOUNT_INPUT_MAX_LENGTH}
-              defaultValue={typedAmount ?? storedAmount ?? ""}
-              aria-invalid={invalid || undefined}
-              aria-describedby={describedBy}
-              className="tabular-nums sm:max-w-64"
-            />
-          )}
-        </Field>
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-          <Button type="submit" disabled={busy} className="w-full sm:w-auto">
-            {save.pending ? <Spinner /> : <Save aria-hidden="true" data-icon="inline-start" />}
-            {save.pending ? "Zapisywanie…" : "Zapisz"}
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
-            disabled={busy}
-            onClick={closeForm}
-            className="w-full sm:w-auto"
-          >
-            Anuluj
-          </Button>
-        </div>
-      </form>
-      {deletable && (
-        <DeleteBalanceForm
-          accountId={accountId}
-          month={month}
-          computedFrom={computedFrom}
-          binding={remove}
-          shown={removeShown}
-          busy={busy}
-          initiallyConfirming={initiallyConfirming}
-        />
       )}
     </div>
   );
@@ -350,6 +385,15 @@ function DeleteBalanceForm({
 }) {
   const [confirming, setConfirming] = useState(initiallyConfirming);
   const questionId = useId();
+  const askRef = useRef<HTMLButtonElement>(null);
+  const cancelRef = useRef<HTMLButtonElement>(null);
+
+  // The question takes the focus to its "Anuluj", the least harmful answer,
+  // and gives it back to "Usuń saldo" when it goes away unanswered.
+  function ask(next: boolean) {
+    flushSync(() => setConfirming(next));
+    (next ? cancelRef : askRef).current?.focus();
+  }
   return (
     <form
       action={binding.submit.action}
@@ -377,10 +421,11 @@ function DeleteBalanceForm({
               {binding.pending ? "Usuwanie…" : "Usuń"}
             </Button>
             <Button
+              ref={cancelRef}
               type="button"
               variant="outline"
               disabled={busy}
-              onClick={() => setConfirming(false)}
+              onClick={() => ask(false)}
               className="w-full sm:w-auto"
             >
               Anuluj
@@ -389,10 +434,11 @@ function DeleteBalanceForm({
         </div>
       ) : (
         <Button
+          ref={askRef}
           type="button"
           variant="outline"
           disabled={busy}
-          onClick={() => setConfirming(true)}
+          onClick={() => ask(true)}
           className="w-full sm:w-fit"
         >
           <Trash2 aria-hidden="true" data-icon="inline-start" />
@@ -412,18 +458,66 @@ export type BalanceDecisionProps = {
   expectedComputedMinor: string;
 };
 
+/** Says in "Wymaga uwagi" what a decision about a difference decided. */
+const DecisionReport = createContext<((message: string) => void) | null>(null);
+
+/**
+ * The message of the last decision about a difference, above the items of
+ * "Wymaga uwagi". A decision that changed something takes its item away
+ * with the item's own message, so the message is said here instead, in a
+ * region that stays when the items change, and takes the focus the vanished
+ * button had.
+ */
+export function BalanceDecisionStatus({ children }: { children: ReactNode }) {
+  const [report, setReport] = useState<{ message: string; count: number } | null>(null);
+  const statusRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (report !== null) {
+      statusRef.current?.focus();
+    }
+  }, [report]);
+  return (
+    <DecisionReport
+      value={(message) => setReport((last) => ({ message, count: (last?.count ?? 0) + 1 }))}
+    >
+      <div className="flex flex-col gap-4">
+        <SavedMessage
+          ref={statusRef}
+          tabIndex={-1}
+          state={
+            report === null
+              ? initialBalanceActionState
+              : { status: "saved", message: report.message }
+          }
+        />
+        {children}
+      </div>
+    </DecisionReport>
+  );
+}
+
 /**
  * "Przyjmij wyliczone" and "Zostaw wpisane" for the difference between the
  * stored and the computed balance of an account. A decision that changed
- * something takes the item away.
+ * something takes the item away; its message goes to `BalanceDecisionStatus`.
  */
 export function BalanceDecision(props: BalanceDecisionProps) {
+  const report = use(DecisionReport);
+  const decide =
+    (action: typeof acceptComputedOpeningBalance) =>
+    async (previous: BalanceActionState, formData: FormData) => {
+      const next = await action(previous, formData);
+      if (next.status === "saved" && report !== null) {
+        report(`${props.accountName}: ${next.message}`);
+      }
+      return next;
+    };
   const [acceptState, acceptAction, accepting] = useActionState(
-    acceptComputedOpeningBalance,
+    decide(acceptComputedOpeningBalance),
     initialBalanceActionState,
   );
   const [keepState, keepAction, keeping] = useActionState(
-    keepStoredOpeningBalance,
+    decide(keepStoredOpeningBalance),
     initialBalanceActionState,
   );
   return (
@@ -431,6 +525,7 @@ export function BalanceDecision(props: BalanceDecisionProps) {
       {...props}
       accept={{ state: acceptState, pending: accepting, submit: { action: acceptAction } }}
       keep={{ state: keepState, pending: keeping, submit: { action: keepAction } }}
+      savedHere={report === null}
     />
   );
 }
@@ -445,6 +540,7 @@ export function BalanceDecisionPreview({
       {...props}
       accept={{ state, pending: false, submit: preventSubmit }}
       keep={{ state: initialBalanceActionState, pending: false, submit: preventSubmit }}
+      savedHere
     />
   );
 }
@@ -456,7 +552,13 @@ function BalanceDecisionView({
   expectedComputedMinor,
   accept,
   keep,
-}: BalanceDecisionProps & { accept: FormBinding; keep: FormBinding }) {
+  savedHere,
+}: BalanceDecisionProps & {
+  accept: FormBinding;
+  keep: FormBinding;
+  /** Whether the message of a decision shows under its buttons, not in `BalanceDecisionStatus`. */
+  savedHere: boolean;
+}) {
   const busy = accept.pending || keep.pending;
   const decisions = [
     { binding: accept, name: "Przyjmij wyliczone" },
@@ -492,7 +594,7 @@ function BalanceDecisionView({
         return (
           <div key={name} className="flex flex-col gap-3 empty:hidden">
             <GeneralError state={shown} />
-            {shown.status === "saved" && <SavedMessage state={shown} />}
+            {savedHere && shown.status === "saved" && <SavedMessage state={shown} />}
           </div>
         );
       })}

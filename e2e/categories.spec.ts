@@ -1,10 +1,11 @@
 import { expect, test } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
-import { eq, inArray, isNull, sql } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import pg from "pg";
 
 import { accounts, categories, transactionParts, transactions } from "../src/lib/db/schema.ts";
+import { insertRootCategory } from "../src/lib/db/test-rows.ts";
 import type { CategoryId, TransactionId } from "../src/lib/ids.ts";
 import { password, username } from "./fixtures/test-account";
 import { e2eDatabaseUrl } from "./global-setup";
@@ -133,17 +134,7 @@ function historyRows(page: Page): Locator {
 /** Adds a root category of the test after the roots there are, and gives its ID. */
 async function insertRoot(name: string, type: "standard" | "labeled"): Promise<CategoryId> {
   addedCategories.push(name);
-  const [row] = await database()
-    .insert(categories)
-    .values({
-      name,
-      kind: "expense",
-      type,
-      parentId: null,
-      position: sql<number>`(select max(${categories.position}) + 1 from ${categories} where ${isNull(categories.parentId)})`,
-    })
-    .returning({ id: categories.id });
-  return row.id;
+  return insertRootCategory(database(), { name, kind: "expense", type });
 }
 
 /** Adds an approved expense of the test with one part of `label` in `categoryId`. */

@@ -5,6 +5,7 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import pg from "pg";
 
 import { accounts, categories, transactionParts, transactions } from "../src/lib/db/schema.ts";
+import { insertRootCategory } from "../src/lib/db/test-rows.ts";
 import type { CategoryId, TransactionId } from "../src/lib/ids.ts";
 import { password, username } from "./fixtures/test-account";
 import { e2eDatabaseUrl } from "./global-setup";
@@ -74,11 +75,7 @@ test.afterAll(async () => {
 
 test.beforeEach(async () => {
   for (const category of TEST_CATEGORIES) {
-    const [row] = await database()
-      .insert(categories)
-      .values(category)
-      .returning({ id: categories.id });
-    categoryIds.set(category.name, row.id);
+    categoryIds.set(category.name, await insertRootCategory(database(), category));
   }
 });
 

@@ -18,7 +18,12 @@ import {
   transactions,
 } from "../src/lib/db/schema.ts";
 import { prepareTestDatabase } from "../src/lib/db/test-database.ts";
-import { insertAccount, insertPerson } from "../src/lib/db/test-rows.ts";
+import {
+  insertAccount,
+  insertPerson,
+  insertRootCategory,
+  insertSubcategory,
+} from "../src/lib/db/test-rows.ts";
 import { type Env, nonBlankOr } from "../src/lib/env.ts";
 import type { NewHistoryEntry, PartSnapshot } from "../src/lib/history/entries.ts";
 import { insertFixtureHistoryEntry } from "../src/lib/history/fixture-insert.ts";
@@ -78,22 +83,15 @@ export default async function globalSetup(): Promise<void> {
     }
     const roots = [...fixtureCategories].sort((a, b) => a.name.localeCompare(b.name));
     for (const root of roots) {
-      const [row] = await db
-        .insert(categories)
-        .values({
-          name: root.name,
-          kind: root.kind,
-          type: root.type,
-          position: builtinRoots.length + root.position,
-        })
-        .returning({ id: categories.id });
-      categoryIds.set(root.name, row.id);
+      const rootId = await insertRootCategory(db, {
+        name: root.name,
+        kind: root.kind,
+        type: root.type,
+        position: builtinRoots.length + root.position,
+      });
+      categoryIds.set(root.name, rootId);
       for (const child of root.children ?? []) {
-        const [childRow] = await db
-          .insert(categories)
-          .values({ parentId: row.id, ...child })
-          .returning({ id: categories.id });
-        categoryIds.set(`${root.name} / ${child.name}`, childRow.id);
+        categoryIds.set(`${root.name} / ${child.name}`, await insertSubcategory(db, rootId, child));
       }
     }
 

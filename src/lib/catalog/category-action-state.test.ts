@@ -2,6 +2,13 @@ import { describe, expect, it } from "vitest";
 
 import {
   CATEGORY_IN_USE_MESSAGE,
+  CATEGORY_MERGE_COUNT_CHANGED_MESSAGE,
+  CATEGORY_MOVE_NAME_TAKEN_MESSAGE,
+  CATEGORY_MOVE_PARENT_HAS_PARTS_MESSAGE,
+  type CategoryMergeActionProblem,
+  type CategoryMoveActionProblem,
+  categoryMergeErrorState,
+  categoryMoveErrorState,
   CATEGORY_LABELS_IN_USE_MESSAGE,
   CATEGORY_NAME_TAKEN_MESSAGE,
   CATEGORY_PARENT_HAS_PARTS_MESSAGE,
@@ -103,6 +110,64 @@ describe("moveErrorState and renameLabelErrorState", () => {
     expect(renameLabelErrorState("label-too-long")).toEqual({
       status: "error",
       message: "Etykieta może mieć najwyżej 200 znaków.",
+    });
+  });
+});
+
+describe("categoryMoveErrorState and categoryMergeErrorState", () => {
+  it("give a message of its own for every refusal of a move", () => {
+    const problems: CategoryMoveActionProblem[] = [
+      "not-found",
+      "parent-not-found",
+      "builtin",
+      "same-parent",
+      "has-children",
+      "labeled-needs-root",
+      "parent-not-root",
+      "parent-labeled",
+      "parent-has-parts",
+      "name-taken",
+      "place-missing",
+      "database-not-configured",
+      "write-failed",
+    ];
+    const messages = problems.map((problem) => {
+      const state = categoryMoveErrorState(problem);
+      expect(state.status, problem).toBe("error");
+      return state.status === "error" ? state.message : "";
+    });
+    expect(new Set(messages).size).toBe(problems.length);
+    expect(categoryMoveErrorState("name-taken")).toEqual({
+      status: "error",
+      message: CATEGORY_MOVE_NAME_TAKEN_MESSAGE,
+    });
+    expect(categoryMoveErrorState("parent-has-parts")).toEqual({
+      status: "error",
+      message: CATEGORY_MOVE_PARENT_HAS_PARTS_MESSAGE,
+    });
+  });
+
+  it("give a message of its own for every refusal of a merge", () => {
+    const problems: CategoryMergeActionProblem[] = [
+      "same-category",
+      "not-found",
+      "builtin-source",
+      "has-children",
+      "labeled-into-standard",
+      "count-changed",
+      "target-missing",
+      "database-not-configured",
+      "write-failed",
+    ];
+    const messages = problems.map((problem) => {
+      const state = categoryMergeErrorState(problem);
+      expect(state.status, problem).toBe("error");
+      return state.status === "error" ? state.message : "";
+    });
+    expect(new Set(messages).size).toBe(problems.length);
+    expect(categoryMergeErrorState("count-changed")).toEqual({
+      status: "error",
+      message: CATEGORY_MERGE_COUNT_CHANGED_MESSAGE,
     });
   });
 });

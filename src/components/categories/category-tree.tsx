@@ -68,10 +68,13 @@ function RowActions({
   /** Its place among its siblings, and how many there are. */
   index: number;
   count: number;
-  /** Whether it is a root, which may take subcategories. */
-  root: boolean;
+  /** A root with its subcategories and built-in role; null for a subcategory. */
+  root: CategoryTreeRoot | null;
   preview: boolean;
 }) {
+  // A subcategory may always move and merge; a root as long as it is not built
+  // in and has no subcategories, and to move, has no labels (it stays a root).
+  const fixedRoot = root !== null && (root.builtinRole !== null || root.children.length > 0);
   const OrderButtons = preview ? CategoryOrderButtonsPreview : CategoryOrderButtons;
   return (
     <>
@@ -84,8 +87,10 @@ function RowActions({
       <CategoryActionsMenu
         id={category.id}
         name={category.name}
-        takesSubcategories={root && category.type === "standard"}
+        takesSubcategories={root !== null && category.type === "standard"}
         labeled={category.type === "labeled"}
+        movable={!fixedRoot && category.type === "standard"}
+        mergeable={!fixedRoot}
       />
     </>
   );
@@ -114,7 +119,7 @@ export function CategoryTree({
                 category={root}
                 index={rootIndex}
                 count={tree.length}
-                root
+                root={root}
                 preview={preview}
               />
             }
@@ -137,7 +142,7 @@ export function CategoryTree({
                         category={child}
                         index={index}
                         count={root.children.length}
-                        root={false}
+                        root={null}
                         preview={preview}
                       />
                     </div>

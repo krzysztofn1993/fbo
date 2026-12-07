@@ -111,13 +111,21 @@ function accountMergedSubjects(details: HistoryDetails<"account_merged">): Histo
 
 /**
  * For a kind whose entries are about one category, named by `categoryId` in
- * the details: a category added, edited, reordered or deleted, its labels
- * turned on or off, and its labels unified or renamed.
+ * the details: a category added, edited, reordered, moved or deleted, its
+ * labels turned on or off, and its labels unified or renamed.
  */
 function categorySubject(details: {
   categoryId: HistorySubjectOf<"category">["id"];
 }): HistorySubject[] {
   return [{ kind: "category", id: details.categoryId }];
+}
+
+/** A merge of categories is about the category that went away and the category it went into. */
+function categoryMergedSubjects(details: HistoryDetails<"category_merged">): HistorySubject[] {
+  return [
+    { kind: "category", id: details.sourceId },
+    { kind: "category", id: details.targetId },
+  ];
 }
 
 export const historyKinds: { [K in HistoryEntryKind]: HistoryKindDefinition<K> } = {
@@ -151,6 +159,8 @@ export const historyKinds: { [K in HistoryEntryKind]: HistoryKindDefinition<K> }
   category_labels_disabled: { area: "catalog", subjects: categorySubject },
   category_deleted: { area: "catalog", subjects: categorySubject },
   label_renamed: { area: "catalog", subjects: categorySubject },
+  category_moved: { area: "catalog", subjects: categorySubject },
+  category_merged: { area: "catalog", subjects: categoryMergedSubjects },
 };
 
 /**

@@ -54,6 +54,8 @@ describe("historyOperationOptions", () => {
           "Wyłączono etykiety kategorii",
           "Usunięto kategorię",
           "Zmieniono nazwę etykiety",
+          "Przeniesiono kategorię",
+          "Scalono kategorie",
         ],
       },
       {

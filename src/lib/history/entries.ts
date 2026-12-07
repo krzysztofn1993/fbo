@@ -330,6 +330,44 @@ export const LabelRenamedDetailsSchema = z.strictObject({
 });
 export type LabelRenamedDetails = z.output<typeof LabelRenamedDetailsSchema>;
 
+/**
+ * A category moved to another place in the tree: the root it was under and
+ * the root it went under, null for the level of the roots. It goes at the end
+ * of its new siblings; its kind and labels stay.
+ */
+export const CategoryMovedDetailsSchema = z.strictObject({
+  categoryId: CategoryIdSchema,
+  fromParentId: CategoryIdSchema.nullable(),
+  toParentId: CategoryIdSchema.nullable(),
+});
+
+/**
+ * A category merged into another: the category that went away and the one
+ * that took its rows, a snapshot of the name of the one that went away (the
+ * record is gone), the number of parts and old classification results moved
+ * over, how many of those parts got a label from the name of the category
+ * gone (a category without labels merged into one with labels) and how many
+ * took the spelling a label already has in the target, and the kind before
+ * and after when the parts took another kind from the target (null when both
+ * had the same). One entry for the whole merge, none for each transaction.
+ */
+export const CategoryMergedDetailsSchema = z.strictObject({
+  sourceId: CategoryIdSchema,
+  targetId: CategoryIdSchema,
+  removedName: z.string(),
+  parts: z.int().nonnegative(),
+  legacyResults: z.int().nonnegative(),
+  labelsAssigned: z.int().nonnegative(),
+  labelsUnified: z.int().nonnegative(),
+  kindChanged: z
+    .strictObject({
+      before: z.enum(categoryKind.enumValues),
+      after: z.enum(categoryKind.enumValues),
+    })
+    .nullable(),
+});
+export type CategoryMergedDetails = z.output<typeof CategoryMergedDetailsSchema>;
+
 /** The details schema of every kind; a kind without one does not compile. */
 export const historyDetailsSchemas = {
   classification_assigned: ClassificationChangeDetailsSchema,
@@ -362,6 +400,8 @@ export const historyDetailsSchemas = {
   category_labels_disabled: CategoryLabelsDetailsSchema,
   category_deleted: CategoryDeletedDetailsSchema,
   label_renamed: LabelRenamedDetailsSchema,
+  category_moved: CategoryMovedDetailsSchema,
+  category_merged: CategoryMergedDetailsSchema,
 } satisfies Record<HistoryEntryKind, z.ZodType>;
 
 /** The details of an entry of kind `K`, as code works with them. */

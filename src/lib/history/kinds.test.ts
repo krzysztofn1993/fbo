@@ -263,6 +263,31 @@ const ENTRIES: { [K in NewHistoryEntry["kind"]]: Extract<NewHistoryEntry, { kind
       references: [{ table: "table_1", updated: 2, merged: 1 }],
     },
   },
+  category_moved: {
+    kind: "category_moved",
+    source: "manual",
+    transactionId: null,
+    details: {
+      categoryId: CATEGORY,
+      fromParentId: OTHER_CATEGORY,
+      toParentId: null,
+    },
+  },
+  category_merged: {
+    kind: "category_merged",
+    source: "manual",
+    transactionId: null,
+    details: {
+      sourceId: CATEGORY,
+      targetId: OTHER_CATEGORY,
+      removedName: "Kategoria A",
+      parts: 3,
+      legacyResults: 1,
+      labelsAssigned: 2,
+      labelsUnified: 1,
+      kindChanged: { before: "expense", after: "income" },
+    },
+  },
 };
 
 /** The kinds whose entries are about one person, named in their details. */
@@ -281,6 +306,7 @@ const CATEGORY_KINDS = [
   "category_labels_disabled",
   "category_deleted",
   "label_renamed",
+  "category_moved",
 ] as const;
 
 /** The kinds that give subjects. */
@@ -293,6 +319,7 @@ const KINDS_WITH_SUBJECTS: readonly string[] = [
   "account_merged",
   "transaction_created",
   "transaction_deleted",
+  "category_merged",
 ];
 
 describe("historyKinds", () => {
@@ -341,6 +368,8 @@ describe("historyKinds", () => {
       category_labels_disabled: "catalog",
       category_deleted: "catalog",
       label_renamed: "catalog",
+      category_moved: "catalog",
+      category_merged: "catalog",
     });
   });
 });
@@ -442,6 +471,13 @@ describe("subjectsOf", () => {
     for (const kind of CATEGORY_KINDS) {
       expect(subjectsOf(ENTRIES[kind]), kind).toEqual([{ kind: "category", id: CATEGORY }]);
     }
+  });
+
+  it("gives the category merged away and the category it went into", () => {
+    expect(subjectsOf(ENTRIES.category_merged)).toEqual([
+      { kind: "category", id: CATEGORY },
+      { kind: "category", id: OTHER_CATEGORY },
+    ]);
   });
 
   it("gives an account named twice by a real kind once", () => {

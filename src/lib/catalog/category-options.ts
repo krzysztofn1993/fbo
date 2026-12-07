@@ -73,6 +73,46 @@ export function categoryApprovalOptions(
 }
 
 /**
+ * The roots the category `category` can move under, as options in the order
+ * of the tree: every root but itself and the root it is under now, leaving out
+ * a labeled root (a labeled category takes labels, not subcategories) and a
+ * root that holds parts (`rootsWithParts`: its parts could no longer be
+ * chosen). The level of the roots is no option here; the move page offers it
+ * apart, to a subcategory.
+ */
+export function categoryMoveParentOptions(
+  tree: readonly RootCategoryNode[],
+  category: { id: CategoryId; parentId: CategoryId | null },
+  rootsWithParts: ReadonlySet<CategoryId>,
+): CategoryOption[] {
+  return tree.flatMap((root) =>
+    root.id === category.id ||
+    root.id === category.parentId ||
+    root.type === "labeled" ||
+    rootsWithParts.has(root.id)
+      ? []
+      : [{ id: root.id, label: root.name }],
+  );
+}
+
+/**
+ * The categories the category `source` can merge into, in the order of the
+ * tree: those a part can be in (a subcategory, or a root without
+ * subcategories, `categoryApprovalOptions`) but itself, and for a labeled
+ * source only labeled ones, whose labels its parts keep.
+ */
+export function categoryMergeTargetOptions(
+  tree: readonly RootCategoryNode[],
+  source: { id: CategoryId; type: CategoryType },
+): CategoryOption[] {
+  return categoryApprovalOptions(tree).flatMap((option) =>
+    option.id === source.id || (source.type === "labeled" && option.type !== "labeled")
+      ? []
+      : [{ id: option.id, label: option.label }],
+  );
+}
+
+/**
  * The text without case and Polish diacritics: NFD drops the combining marks
  * (ó → o, ż → z), and ł, which has none, becomes l.
  */

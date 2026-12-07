@@ -183,6 +183,13 @@
       "when": 1796601794506,
       "tag": "0025_history_category_kinds",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1796604560923,
+      "tag": "0026_history_category_move_merge_kinds",
+      "breakpoints": true
     }
   ]
 }

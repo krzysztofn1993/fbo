@@ -1,12 +1,14 @@
 // Writes the category tree: adds a root or a subcategory, edits one (name,
-// kind, labels), moves one up or down among its siblings and deletes one
-// nothing points at. Each write runs in one database transaction and appends
-// its entries to the history of decisions in it (`category_created`,
-// `category_updated`, `category_labels_enabled`, `category_labels_disabled`,
-// `category_reordered`, `category_deleted`, each about the category), so a
-// change without its entry, or an entry without its change, cannot be
-// committed. A refused write returns its reason as a value and writes
-// nothing, and so does an edit that changes no field.
+// kind, labels), moves one up or down among its siblings, moves one to another
+// place in the tree and deletes one nothing points at. Each write runs in one
+// database transaction and appends its entries to the history of decisions in
+// it (`category_created`, `category_updated`, `category_labels_enabled`,
+// `category_labels_disabled`, `category_reordered`, `category_moved`,
+// `category_deleted`, each about the category), so a change without its
+// entry, or an entry without its change, cannot be committed. A merge of two
+// categories has its own module (`category-merge-write.ts`). A refused write
+// returns its reason as a value and writes nothing, and so does an edit that
+// changes no field.
 //
 // The rules of the tree: two levels, a subcategory only under a root that is
 // neither labeled (a labeled category takes labels instead of subcategories)
@@ -20,11 +22,15 @@
 // other label (any case), and takes that label away again; either way the
 // version of every transaction whose parts changed moves on.
 //
-// Positions of siblings are contiguous from 0: a new category goes at the end,
-// and a move or a delete renumbers the siblings (`renumberSiblings`) through
-// temporary positions, since the unique `(parent_id, position)` is not
-// deferred. The rows of the siblings are locked first, by ascending ID, so two
-// writes to one group of siblings wait for each other.
+// Positions of siblings are contiguous from 0: a new category, and a category
+// moved under another root or to the level of the roots, goes at the end, and
+// a change of the order, a move away or a delete renumbers the siblings
+// (`renumberSiblings`) through temporary positions, since the unique
+// `(parent_id, position)` is not deferred. The rows of the siblings are
+// locked first, by ascending ID, so two writes to one group of siblings wait
+// for each other. A move to another place checks the rules of the tree with
+// `categoryMoveProblem` (`category-move-queries.ts`), the same check the move
+// page previews.
 //
 // Locks follow the order of every write that touches transactions and a
 // catalog record: an edit that turns labels on or off locks the transactions
@@ -37,7 +43,19 @@
 // Takes the database handle as a parameter and is loaded by the database
 // tests, so it imports only packages and relative `.ts` paths.
 
-import { and, asc, count, eq, inArray, isNotNull, isNull, ne, type SQL, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  count,
+  eq,
+  inArray,
+  isNotNull,
+  isNull,
+  ne,
+  or,
+  type SQL,
+  sql,
+} from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 
 import { type categoryKind, categories, transactionParts, transactions } from "../db/schema.ts";
@@ -49,6 +67,7 @@ import { NEXT_VERSION } from "../transactions/transaction-version-write.ts";
 import { type CategoryNameProblem, checkCategoryName } from "./category-fields.ts";
 import { labelKeySql } from "./label-sql.ts";
 import { labelKey, UNLABELED_PART_LABEL } from "./labels.ts";
+import { type CategoryMoveProblem, categoryMoveProblem } from "./category-move-queries.ts";
 import { contiguousPositions, type MoveDirection, moveInOrder, withoutItem } from "./positions.ts";
 import { countReferences } from "./queries.ts";
 import { CATEGORY_REFERENCES } from "./references.ts";
@@ -105,6 +124,11 @@ export type UpdateCategoryResult =
 
 /** `changed: false` for a category already first (up) or last (down): nothing written. */
 export type MoveCategoryResult = { ok: true; changed: boolean } | { ok: false; reason: "not-found" };
+
+/** A category to move: under the root `newParentId`, or to the level of the roots (null). */
+export type CategoryMoveInput = { id: CategoryId; newParentId: CategoryId | null };
+
+export type CategoryMoveResult = { ok: true } | { ok: false; reason: CategoryMoveProblem };
 
 /** Why a category is not deleted. */
 export type DeleteCategoryProblem = "not-found" | "builtin" | "has-children" | "in-use";
@@ -444,7 +468,7 @@ export async function updateCategory(
 }
 
 /** Swaps the category `id` with its neighbour in `direction` among its siblings. */
-async function moveCategory(
+async function swapWithNeighbour(
   db: NodePgDatabase,
   id: CategoryId,
   direction: MoveDirection,
@@ -487,7 +511,7 @@ export async function moveCategoryUp(
   db: NodePgDatabase,
   input: { id: CategoryId },
 ): Promise<MoveCategoryResult> {
-  return moveCategory(db, input.id, "up");
+  return swapWithNeighbour(db, input.id, "up");
 }
 
 /** Moves the category `id` one place down among its siblings: after the one below it. */
@@ -495,7 +519,87 @@ export async function moveCategoryDown(
   db: NodePgDatabase,
   input: { id: CategoryId },
 ): Promise<MoveCategoryResult> {
-  return moveCategory(db, input.id, "down");
+  return swapWithNeighbour(db, input.id, "down");
+}
+
+/**
+ * Moves the category `id` under the root `newParentId`, or to the level of
+ * the roots for null, at the end of its new siblings, when the rules of the
+ * tree allow it (`categoryMoveProblem`); its old siblings close the gap. Its
+ * kind, labels and parts stay. Locks the category, its old and new siblings
+ * and the new root, by ascending ID, before it checks.
+ */
+export async function moveCategory(
+  db: NodePgDatabase,
+  input: CategoryMoveInput,
+): Promise<CategoryMoveResult> {
+  const { id, newParentId } = input;
+  return db.transaction(async (tx): Promise<CategoryMoveResult> => {
+    const [placed] = await tx
+      .select({ parentId: categories.parentId })
+      .from(categories)
+      .where(eq(categories.id, id));
+    if (placed === undefined) {
+      return { ok: false, reason: "not-found" };
+    }
+    const locked = await tx
+      .select({
+        id: categories.id,
+        parentId: categories.parentId,
+        position: categories.position,
+      })
+      .from(categories)
+      .where(
+        or(
+          eq(categories.id, id),
+          newParentId === null ? undefined : eq(categories.id, newParentId),
+          siblingsOf(placed.parentId),
+          siblingsOf(newParentId),
+        ),
+      )
+      .orderBy(asc(categories.id))
+      .for("update");
+    const oldSiblings = locked
+      .filter((row) => row.parentId === placed.parentId)
+      .sort((a, b) => a.position - b.position);
+    if (!oldSiblings.some((row) => row.id === id)) {
+      // Deleted, or moved elsewhere, before the lock.
+      return { ok: false, reason: "not-found" };
+    }
+    const category = await readCategory(tx, id, false);
+    if (category === undefined) {
+      return { ok: false, reason: "not-found" };
+    }
+    const problem = await categoryMoveProblem(tx, { id, ...category }, newParentId);
+    if (problem !== null) {
+      return { ok: false, reason: problem };
+    }
+
+    const newSiblings = locked.filter((row) => row.parentId === newParentId);
+    const position = newSiblings.reduce((last, row) => Math.max(last, row.position + 1), 0);
+    await tx
+      .update(categories)
+      .set({ parentId: newParentId, position, updatedAt: sql`now()` })
+      .where(eq(categories.id, id));
+    await renumberSiblings(
+      tx,
+      withoutItem(
+        oldSiblings.map((row) => row.id),
+        id,
+      ),
+    );
+    await appendHistoryEntry(tx, {
+      kind: "category_moved",
+      source: "manual",
+      transactionId: null,
+      details: {
+        categoryId: id,
+        fromParentId: placed.parentId,
+        toParentId: newParentId,
+      },
+    });
+    return { ok: true };
+  });
 }
 
 /**

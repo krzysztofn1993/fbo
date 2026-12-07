@@ -45,7 +45,7 @@ function isRecord(item: HistorySubjectItem, id: string): boolean {
     return true;
   }
   const mergedIds: readonly string[] =
-    item.kind === "account" ? (item.mergedIds ?? []) : [];
+    item.kind === "account" || item.kind === "category" ? (item.mergedIds ?? []) : [];
   return mergedIds.includes(id);
 }
 
@@ -445,6 +445,43 @@ function labelRenamedLines(
   ];
 }
 
+/** Where a category stands in the tree: under a root by its current name, or among the roots. */
+function placeName(context: ChangeContext, parentId: CategoryId | null): string {
+  return parentId === null
+    ? "poziom główny"
+    : `pod „${categoryName(context.categoryPaths, parentId)}”`;
+}
+
+/**
+ * A category merged into another: the name the source had → the target by its
+ * name now, the parts and old results moved, the labels the parts got and the
+ * kind they took, each when there is any.
+ */
+function categoryMergedLines(
+  details: HistoryDetails<"category_merged">,
+  context: ChangeContext,
+): string[] {
+  const { kindChanged } = details;
+  return [
+    `Kategoria: ${details.removedName} → ${categoryName(context.categoryPaths, details.targetId)}`,
+    `Przeniesione części: ${details.parts}`,
+    ...(details.legacyResults > 0
+      ? [`Podpowiedzi ze starej wersji: ${details.legacyResults}`]
+      : []),
+    ...(details.labelsAssigned > 0
+      ? [`Etykieta z nazwy kategorii nadana: ${partCount(details.labelsAssigned)}`]
+      : []),
+    ...(details.labelsUnified > 0
+      ? [`Pisownia etykiety kategorii docelowej: ${partCount(details.labelsUnified)}`]
+      : []),
+    ...(kindChanged === null
+      ? []
+      : [
+          `Rodzaj: ${categoryKindNames[kindChanged.before]} → ${categoryKindNames[kindChanged.after]}`,
+        ]),
+  ];
+}
+
 /** How the details of every kind are shown; a kind missing here is a type error. */
 const entryChangeRenderers: {
   [K in HistoryEntryKind]: (details: HistoryDetails<K>, context: ChangeContext) => ReactNode;
@@ -593,6 +630,18 @@ const entryChangeRenderers: {
   // The category is gone, so its entry keeps the name it had.
   category_deleted: (details) => <span className="fbo-label">Nazwa: {details.removedName}</span>,
   label_renamed: (details, context) => <Lines lines={labelRenamedLines(details, context)} />,
+  // The category and both places by the names they have now.
+  category_moved: (details, context) => (
+    <Lines
+      lines={[
+        categoryLine(context, details.categoryId),
+        `Miejsce: ${placeName(context, details.fromParentId)} → ${placeName(context, details.toParentId)}`,
+      ]}
+    />
+  ),
+  // The source is gone, so its entry keeps the name it had; the target by the
+  // name it has now.
+  category_merged: (details, context) => <Lines lines={categoryMergedLines(details, context)} />,
 };
 
 /** The change recorded by an entry, by the renderer of its kind. */

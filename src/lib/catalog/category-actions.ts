@@ -2,9 +2,10 @@
 
 // The category tree as Server Actions, for the forms of the categories pages:
 // adding a root or a subcategory, editing one, moving one up or down among
-// its siblings, deleting one nothing points at, and renaming a label of a
-// labeled category. Each takes the session first, then the database, the
-// form parsed, the write of `category-write.ts` or `label-write.ts` and a
+// its siblings, moving one to another place, merging one into another,
+// deleting one nothing points at, and renaming a label of a labeled category.
+// Each takes the session first, then the database, the form parsed, the write
+// of `category-write.ts`, `category-merge-write.ts` or `label-write.ts` and a
 // Polish message. A write that changed something refreshes every page, since
 // a category shows in the month overview, the transactions and the history.
 //
@@ -25,17 +26,22 @@ import { z } from "zod";
 import { verifySession } from "@/lib/auth/dal";
 import {
   type CategoryActionState,
+  type CategoryPlaceActionState,
   type CategoryTypedValues,
   categoryErrorState,
+  categoryMergeErrorState,
+  categoryMoveErrorState,
   type MoveCategoryActionState,
   moveErrorState,
   type RenameLabelActionState,
   renameLabelErrorState,
 } from "@/lib/catalog/category-action-state";
+import { mergeCategories } from "@/lib/catalog/category-merge-write";
 import {
   type CategoryKind,
   createCategory,
   deleteCategory,
+  moveCategory,
   moveCategoryDown,
   moveCategoryUp,
   updateCategory,
@@ -250,6 +256,59 @@ export async function moveCategoryAction(
   return { status: "moved", direction, at: Date.now() };
 }
 
+/**
+ * The place a category moves to as the form sends it: the ID of a root, or ""
+ * for the level of the roots; null for anything else.
+ */
+const PlaceSchema = z
+  .union([z.literal(""), CategoryIdSchema])
+  .nullable()
+  .catch(null);
+
+/**
+ * Moves the category `categoryId` to the place the form names and goes back to
+ * the tree. Field: `parentId`, the root it goes under, or "" for the level of
+ * the roots.
+ */
+export async function moveCategoryToParentAction(
+  categoryId: string,
+  _prev: CategoryPlaceActionState,
+  formData: FormData,
+): Promise<CategoryPlaceActionState> {
+  await verifySession();
+
+  const place = PlaceSchema.parse(formData.get("parentId"));
+  if (place === null) {
+    return categoryMoveErrorState("place-missing");
+  }
+  const id = CategoryIdSchema.safeParse(categoryId);
+  if (!id.success) {
+    return categoryMoveErrorState("not-found");
+  }
+  const db = getDb();
+  if (!db.ok) {
+    return categoryMoveErrorState("database-not-configured");
+  }
+  const result = await tryWrite(
+    () =>
+      moveCategory(db.db, {
+        id: id.data,
+        newParentId: place === "" ? null : place,
+      }),
+    CATEGORY_WRITE_FAILED,
+  );
+  if (result === null) {
+    return categoryMoveErrorState("write-failed");
+  }
+  if (!result.ok) {
+    // The page checks again, so the preview shows what holds now.
+    refreshPages();
+    return categoryMoveErrorState(result.reason);
+  }
+  refreshPages();
+  redirect("/categories");
+}
+
 /** A number of the preview as the form sends it; null for anything else. */
 const CountSchema = z
   .string()
@@ -329,4 +388,84 @@ export async function renameLabelAction(
 /** The page of the labels of a category. */
 function categoryLabelsHref(id: string): string {
   return `/categories/${id}/labels`;
+}
+
+// A missing field, a file in place of a text field, or a malformed value is
+// null, and the action answers with its message.
+const MergeFormSchema = z.object({
+  targetId: CategoryIdSchema.nullable().catch(null),
+  parts: CountSchema,
+  approvedTransactions: CountSchema,
+  labelsAssigned: CountSchema,
+  labelsUnified: CountSchema,
+  legacyResults: CountSchema,
+});
+
+/**
+ * Merges the category `categoryId` into the category the form names and goes
+ * to the tree, where it is gone. Fields: `targetId` and the numbers of the
+ * preview the page showed (`parts`, `approvedTransactions`, `labelsAssigned`,
+ * `labelsUnified`, `legacyResults`); the write refuses when they no longer
+ * hold.
+ */
+export async function mergeCategoriesAction(
+  categoryId: string,
+  _prev: CategoryPlaceActionState,
+  formData: FormData,
+): Promise<CategoryPlaceActionState> {
+  await verifySession();
+
+  const form = MergeFormSchema.parse({
+    targetId: formData.get("targetId"),
+    parts: formData.get("parts"),
+    approvedTransactions: formData.get("approvedTransactions"),
+    labelsAssigned: formData.get("labelsAssigned"),
+    labelsUnified: formData.get("labelsUnified"),
+    legacyResults: formData.get("legacyResults"),
+  });
+  const sourceId = CategoryIdSchema.safeParse(categoryId);
+  if (!sourceId.success) {
+    return categoryMergeErrorState("not-found");
+  }
+  const { targetId, parts, approvedTransactions, labelsAssigned, labelsUnified, legacyResults } =
+    form;
+  if (targetId === null) {
+    return categoryMergeErrorState("target-missing");
+  }
+  if (
+    parts === null ||
+    approvedTransactions === null ||
+    labelsAssigned === null ||
+    labelsUnified === null ||
+    legacyResults === null
+  ) {
+    return categoryMergeErrorState("count-changed");
+  }
+  const db = getDb();
+  if (!db.ok) {
+    return categoryMergeErrorState("database-not-configured");
+  }
+  const expected = {
+    parts,
+    approvedTransactions,
+    labelsAssigned,
+    labelsUnified,
+    legacyResults,
+  };
+  const result = await tryWrite(
+    () => mergeCategories(db.db, { sourceId: sourceId.data, targetId, expected }),
+    "Merging categories failed:",
+  );
+  if (result === null) {
+    return categoryMergeErrorState("write-failed");
+  }
+  if (!result.ok) {
+    if (result.reason === "count-changed") {
+      // The page counts again, so the preview shows the new numbers.
+      refreshPages();
+    }
+    return categoryMergeErrorState(result.reason);
+  }
+  refreshPages();
+  redirect("/categories");
 }

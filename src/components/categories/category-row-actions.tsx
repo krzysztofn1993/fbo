@@ -3,7 +3,8 @@
 // The actions of a row of the category tree: the order buttons, which move the
 // category one place up or down among its siblings, and the menu with the
 // pages of the category (its edit page, a new subcategory under a root, the
-// labels of a labeled one).
+// labels of a labeled one, the move to another place and the merge into
+// another category, when the category can take them).
 //
 // The order buttons are one form with two submit buttons, so they work before
 // the page's script has loaded too; the tree is shown again in the new order,
@@ -11,7 +12,16 @@
 // when it now stands at the edge). The kitchen sink shows them with a form
 // that never submits.
 
-import { ArrowDown, ArrowUp, Ellipsis, Pencil, Plus, Tags } from "lucide-react";
+import {
+  ArrowDown,
+  ArrowRightLeft,
+  ArrowUp,
+  Ellipsis,
+  Merge,
+  Pencil,
+  Plus,
+  Tags,
+} from "lucide-react";
 import Link from "next/link";
 import { type FormEvent, useActionState, useEffect, useRef } from "react";
 
@@ -24,7 +34,13 @@ import {
 import { moveCategoryAction } from "@/lib/catalog/category-actions";
 import type { CategoryId } from "@/lib/ids";
 
-import { categoryEditHref, categoryLabelsHref, newCategoryHref } from "./category-hrefs";
+import {
+  categoryEditHref,
+  categoryLabelsHref,
+  categoryMergeHref,
+  categoryMoveHref,
+  newCategoryHref,
+} from "./category-hrefs";
 
 type OrderButtonsProps = {
   id: CategoryId;
@@ -144,10 +160,24 @@ type ActionsMenuProps = {
   takesSubcategories: boolean;
   /** A labeled category, whose labels have a page. */
   labeled: boolean;
+  /**
+   * A category that may move to another place: not built in, and neither a
+   * root with subcategories nor a labeled root, which stay roots.
+   */
+  movable: boolean;
+  /** A category that may merge into another: not built in, without subcategories. */
+  mergeable: boolean;
 };
 
 /** The menu of the pages of a category. */
-export function CategoryActionsMenu({ id, name, takesSubcategories, labeled }: ActionsMenuProps) {
+export function CategoryActionsMenu({
+  id,
+  name,
+  takesSubcategories,
+  labeled,
+  movable,
+  mergeable,
+}: ActionsMenuProps) {
   return (
     <Popover>
       <PopoverTrigger asChild>
@@ -181,6 +211,26 @@ export function CategoryActionsMenu({ id, name, takesSubcategories, labeled }: A
                 <Link href={categoryLabelsHref(id)}>
                   <Tags aria-hidden="true" data-icon="inline-start" />
                   Etykiety
+                </Link>
+              </Button>
+            </li>
+          )}
+          {movable && (
+            <li>
+              <Button asChild variant="ghost" className="w-full justify-start">
+                <Link href={categoryMoveHref(id)}>
+                  <ArrowRightLeft aria-hidden="true" data-icon="inline-start" />
+                  Przenieś…
+                </Link>
+              </Button>
+            </li>
+          )}
+          {mergeable && (
+            <li>
+              <Button asChild variant="ghost" className="w-full justify-start">
+                <Link href={categoryMergeHref(id)}>
+                  <Merge aria-hidden="true" data-icon="inline-start" />
+                  Scal z…
                 </Link>
               </Button>
             </li>

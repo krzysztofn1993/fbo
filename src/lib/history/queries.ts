@@ -96,7 +96,7 @@ type ResolvedSubjectNames = {
  * The kinds of subject whose records can be merged into another record of the
  * kind, each with its map in `MergeRedirects`.
  */
-type MergedSubjectKind = "account";
+type MergedSubjectKind = "account" | "category";
 
 /**
  * A subject of an entry of the list: `{ kind, id }`, and its current `name`
@@ -114,12 +114,19 @@ export type HistorySubjectItem = {
 }[HistorySubjectKind];
 
 /**
- * Where each merged record went: for an account merged into another, the
- * account it is now part of, at the end of the chain when that account was
- * merged in turn (A into B, then B into C: A and B both to C).
+ * Where each merged record went: for an account or a category merged into
+ * another, the record it is now part of, at the end of the chain when that
+ * record was merged in turn (A into B, then B into C: A and B both to C).
  */
 export type MergeRedirects = {
   accounts: ReadonlyMap<AccountId, AccountId>;
+  categories: ReadonlyMap<CategoryId, CategoryId>;
+};
+
+/** Merged into nothing: the redirects of a history without merges. */
+export const NO_MERGE_REDIRECTS: MergeRedirects = {
+  accounts: new Map(),
+  categories: new Map(),
 };
 
 /** The batch of an entry, with the number of entries in it. */
@@ -387,14 +394,23 @@ function namedSubject(subject: HistorySubject, names: SubjectNames): HistorySubj
 function redirectedSubject(
   subject: HistorySubject,
   redirects: MergeRedirects,
-): { subject: HistorySubject; mergedId: AccountId | null } {
-  if (subject.kind === "account") {
-    const target = redirects.accounts.get(subject.id);
-    if (target !== undefined) {
-      return { subject: { kind: "account", id: target }, mergedId: subject.id };
+): { subject: HistorySubject; mergedId: string | null } {
+  switch (subject.kind) {
+    case "account": {
+      const target = redirects.accounts.get(subject.id);
+      return target === undefined
+        ? { subject, mergedId: null }
+        : { subject: { kind: "account", id: target }, mergedId: subject.id };
     }
+    case "category": {
+      const target = redirects.categories.get(subject.id);
+      return target === undefined
+        ? { subject, mergedId: null }
+        : { subject: { kind: "category", id: target }, mergedId: subject.id };
+    }
+    case "person":
+      return { subject, mergedId: null };
   }
-  return { subject, mergedId: null };
 }
 
 /**
@@ -405,8 +421,8 @@ function redirectedSubject(
 function redirectedSubjects(
   subjects: readonly HistorySubject[],
   redirects: MergeRedirects,
-): { subject: HistorySubject; mergedIds: AccountId[] }[] {
-  const shown = new Map<string, { subject: HistorySubject; mergedIds: AccountId[] }>();
+): { subject: HistorySubject; mergedIds: string[] }[] {
+  const shown = new Map<string, { subject: HistorySubject; mergedIds: string[] }>();
   for (const recorded of subjects) {
     const { subject, mergedId } = redirectedSubject(recorded, redirects);
     const key = `${subject.kind}:${subject.id}`;
@@ -422,7 +438,8 @@ function redirectedSubjects(
 /**
  * The subjects with the names the query resolves: the current names of the
  * accounts and of the people, in one query for each kind; null for a record
- * that is gone. A merged account is listed as the account it went into.
+ * that is gone. A merged account or category is listed as the record it went
+ * into.
  */
 async function resolveSubjectNames(
   db: NodePgDatabase,
@@ -463,14 +480,28 @@ async function resolveSubjectNames(
   return new Map(
     [...shown].map(([entryId, items]) => [
       entryId,
-      items.map(({ subject, mergedIds }) => {
-        const item = namedSubject(subject, names);
-        return item.kind === "account" && mergedIds.length > 0
-          ? { ...item, mergedIds }
-          : item;
-      }),
+      items.map(({ subject, mergedIds }) => withMergedIds(namedSubject(subject, names), mergedIds)),
     ]),
   );
+}
+
+/**
+ * The subject with the IDs of the merged records the entry named for it, when
+ * there are any. The IDs are those of records of its own kind, which the
+ * redirects of that kind gave.
+ */
+function withMergedIds(item: HistorySubjectItem, mergedIds: readonly string[]): HistorySubjectItem {
+  if (mergedIds.length === 0) {
+    return item;
+  }
+  switch (item.kind) {
+    case "account":
+      return { ...item, mergedIds: mergedIds as AccountId[] };
+    case "category":
+      return { ...item, mergedIds: mergedIds as CategoryId[] };
+    case "person":
+      return item;
+  }
 }
 
 /** The subjects of the entries, with their names, by entry. */
@@ -557,16 +588,26 @@ export async function getHistoryTransaction(
 
 /**
  * The current name of every category of the tree, as "Root" or "Root /
- * Subcategory" by `categoryFilterOptions`, by ID. This is the one place where
- * the history turns the category IDs of its entries into names: entries never
- * change, so they show the name a category has now, and a category missing
- * from the map was deleted. When categories can be merged, the mapping of a
- * merged category to the one it went into belongs here, before the lookup.
+ * Subcategory" by `categoryFilterOptions`, by ID, and of every category merged
+ * into another (`redirects`) the name of the category it went into, at the
+ * end of its chain. This is the one place where the history turns the
+ * category IDs of its entries into names: entries never change, so they show
+ * the name a category has now, and a category missing from the map was
+ * deleted without a merge.
  */
 export function historyCategoryPaths(
   tree: readonly RootCategoryNode[],
+  redirects: MergeRedirects,
 ): ReadonlyMap<CategoryId, string> {
-  return new Map(categoryFilterOptions(tree).map((option) => [option.id, option.label]));
+  const paths = new Map(categoryFilterOptions(tree).map((option) => [option.id, option.label]));
+  for (const [source, target] of redirects.categories) {
+    const path = paths.get(target);
+    // A target deleted since (without a merge) names its merged categories deleted too.
+    if (path !== undefined && !paths.has(source)) {
+      paths.set(source, path);
+    }
+  }
+  return paths;
 }
 
 /**
@@ -593,21 +634,34 @@ export type HistorySubjectLookup = {
  */
 export async function listMergeRedirects(db: NodePgDatabase): Promise<MergeRedirects> {
   const rows = await db
-    .select({ id: historyEntries.id, kind: historyEntries.kind, details: historyEntries.details })
+    .select({
+      id: historyEntries.id,
+      kind: historyEntries.kind,
+      details: historyEntries.details,
+    })
     .from(historyEntries)
     // In no order: a record is merged once, as it is gone after it.
-    .where(eq(historyEntries.kind, "account_merged"));
-  const direct = new Map<AccountId, AccountId>();
+    .where(inArray(historyEntries.kind, ["account_merged", "category_merged"]));
+  const accountsMerged = new Map<AccountId, AccountId>();
+  const categoriesMerged = new Map<CategoryId, CategoryId>();
   for (const row of rows) {
     try {
-      const { sourceId, targetId } = parseHistoryDetails("account_merged", row.details);
-      direct.set(sourceId, targetId);
+      if (row.kind === "category_merged") {
+        const { sourceId, targetId } = parseHistoryDetails("category_merged", row.details);
+        categoriesMerged.set(sourceId, targetId);
+      } else {
+        const { sourceId, targetId } = parseHistoryDetails("account_merged", row.details);
+        accountsMerged.set(sourceId, targetId);
+      }
     } catch (error) {
       const problem = error instanceof Error ? error.message : "unknown problem";
       console.error(`History entry ${row.id} cannot be read: ${problem}`);
     }
   }
-  return { accounts: lastRecords(direct) };
+  return {
+    accounts: lastRecords(accountsMerged),
+    categories: lastRecords(categoriesMerged),
+  };
 }
 
 /**
@@ -637,13 +691,17 @@ function lastRecords<Id extends string>(direct: ReadonlyMap<Id, Id>): Map<Id, Id
  * merged into it, from before the merge too.
  */
 function subjectRecordIds(subject: HistorySubject, redirects: MergeRedirects): string[] {
-  if (subject.kind !== "account") {
-    return [subject.id];
+  const shown = redirectedSubject(subject, redirects).subject.id;
+  const ofKind: ReadonlyMap<string, string> | null =
+    subject.kind === "account"
+      ? redirects.accounts
+      : subject.kind === "category"
+        ? redirects.categories
+        : null;
+  if (ofKind === null) {
+    return [shown];
   }
-  const shown = redirects.accounts.get(subject.id) ?? subject.id;
-  const merged = [...redirects.accounts].flatMap(([source, target]) =>
-    target === shown ? [source] : [],
-  );
+  const merged = [...ofKind].flatMap(([source, target]) => (target === shown ? [source] : []));
   return [shown, ...merged];
 }
 

@@ -36,6 +36,12 @@ import {
   CategoryLabelsSkeleton,
   CategoryWithoutLabels,
 } from "@/components/categories/category-labels";
+import {
+  CategoryMergeFormPreview,
+  CategoryNotMergeable,
+  CategoryPlaceSkeleton,
+} from "@/components/categories/category-merge";
+import { CategoryMoveFormPreview, CategoryNotMovable } from "@/components/categories/category-move";
 import { CategoryOrderButtonsPreview } from "@/components/categories/category-row-actions";
 import { DatabaseNotConfigured } from "@/components/database-not-configured";
 import {
@@ -92,10 +98,12 @@ import {
   CATEGORY_NOT_FOUND_MESSAGE,
   CATEGORY_PARENT_HAS_PARTS_MESSAGE,
   categoryErrorState,
+  categoryMergeErrorState,
+  categoryMoveErrorState,
   renameLabelErrorState,
 } from "@/lib/catalog/category-action-state";
 import { mergeErrorState } from "@/lib/catalog/merge-action-state";
-import type { AccountMergePreview } from "@/lib/catalog/merge-queries";
+import type { AccountMergePreview, CategoryMergePreview } from "@/lib/catalog/merge-queries";
 import {
   initialPersonActionState,
   personCreatedState,
@@ -151,6 +159,7 @@ import {
   sampleTransactionHistoryItems,
   sampleLabelSpellingsHistoryItems,
   sampleCategoryHistoryItems,
+  sampleCategoryPlaceHistoryItems,
   sampleManualTransactionHistoryItems,
   sampleTransactionSettingsHistoryItems,
 } from "./history-samples";
@@ -548,6 +557,85 @@ const sampleLabelGroups: CategoryLabelGroup[] = [
     parts: 12,
   },
 ];
+
+// Made-up moves of "Podkategoria 1": under "Kategoria C", the only root that
+// takes subcategories, and to the level of the roots.
+const sampleMoveCategory = {
+  id: categoryId(2),
+  name: "Podkategoria 1",
+  parentId: categoryId(1),
+  path: "Kategoria A / Podkategoria 1",
+};
+const sampleMoveParents = [{ id: categoryId(5), label: "Kategoria C" }];
+const sampleMoveCategoryDetails = {
+  id: categoryId(2),
+  name: "Podkategoria 1",
+  kind: "expense",
+  type: "standard",
+} as const;
+
+// Made-up merges: "Podkategoria 1" into the labeled "Kategoria B", which
+// changes nothing of the kind but gives labels, and into "Podkategoria 2",
+// an income category, which changes the totals.
+const sampleCategoryMergeSource = {
+  id: categoryId(2),
+  name: "Podkategoria 1",
+  type: "standard",
+  path: "Kategoria A / Podkategoria 1",
+} as const;
+const sampleCategoryMergeTargets = [
+  {
+    id: categoryId(3),
+    label:
+      "Kategoria A / Podkategoria z bardzo długą nazwą, która musi się zawinąć w wąskiej kolumnie",
+  },
+  { id: categoryId(4), label: "Kategoria B" },
+  { id: categoryId(6), label: "Kategoria C / Podkategoria 2" },
+];
+const sampleCategoryMergeSide = {
+  ...sampleCategoryMergeSource,
+  kind: "expense",
+} as const;
+const sampleCategoryMergeIntoLabeled: CategoryMergePreview = {
+  ok: true,
+  source: sampleCategoryMergeSide,
+  target: {
+    id: categoryId(4),
+    name: "Kategoria B",
+    kind: "expense",
+    type: "labeled",
+    path: "Kategoria B",
+  },
+  counts: {
+    parts: 14,
+    approvedTransactions: 9,
+    labelsAssigned: 12,
+    labelsUnified: 0,
+    legacyResults: 3,
+  },
+  kindChange: null,
+  labels: [{ from: null, to: "Podkategoria 1", parts: 12 }],
+};
+const sampleCategoryMergeKindChange: CategoryMergePreview = {
+  ok: true,
+  source: sampleCategoryMergeSide,
+  target: {
+    id: categoryId(6),
+    name: "Podkategoria 2",
+    kind: "income",
+    type: "standard",
+    path: "Kategoria C / Podkategoria 2",
+  },
+  counts: {
+    parts: 14,
+    approvedTransactions: 9,
+    labelsAssigned: 0,
+    labelsUnified: 0,
+    legacyResults: 0,
+  },
+  kindChange: { before: "expense", after: "income" },
+  labels: [],
+};
 
 // Made-up filters: several set, one of them behind "more filters", and the
 // "needs review" state.
@@ -1469,6 +1557,19 @@ export default function KitchenSinkPage() {
         </FilteredHistory>
       </Section>
 
+      <Section title="Historia zmian — przeniesienie i scalenie kategorii">
+        <FilteredHistory filters={{}}>
+          <HistoryList
+            items={sampleCategoryPlaceHistoryItems}
+            total={sampleCategoryPlaceHistoryItems.length}
+            page={1}
+            pageCount={1}
+            filters={{}}
+            categoryPaths={sampleHistoryCategoryPaths}
+          />
+        </FilteredHistory>
+      </Section>
+
       <Section title="Historia zmian — filtr partii">
         <FilteredHistory
           filters={sampleHistoryBatchFilters}
@@ -1935,6 +2036,112 @@ export default function KitchenSinkPage() {
 
       <Section title="Ładowanie etykiet">
         <CategoryLabelsSkeleton />
+      </Section>
+
+      <Section title="Przenoszenie kategorii — wybór miejsca">
+        <CategoryMoveFormPreview
+          source={sampleMoveCategory}
+          parents={sampleMoveParents}
+          chosen={null}
+          preview={null}
+        />
+      </Section>
+
+      <Section title="Przenoszenie kategorii — podgląd na poziom główny">
+        <CategoryMoveFormPreview
+          source={sampleMoveCategory}
+          parents={sampleMoveParents}
+          chosen=""
+          preview={{
+            ok: true,
+            category: sampleMoveCategoryDetails,
+            from: { id: categoryId(1), name: "Kategoria A" },
+            to: null,
+          }}
+        />
+      </Section>
+
+      <Section title="Przenoszenie kategorii — podgląd pod kategorię, nazwa zajęta">
+        <CategoryMoveFormPreview
+          source={sampleMoveCategory}
+          parents={sampleMoveParents}
+          chosen={categoryId(5)}
+          preview={{
+            ok: true,
+            category: sampleMoveCategoryDetails,
+            from: { id: categoryId(1), name: "Kategoria A" },
+            to: { id: categoryId(5), name: "Kategoria C" },
+          }}
+          state={categoryMoveErrorState("name-taken")}
+        />
+      </Section>
+
+      <Section title="Przenoszenie kategorii — odmowa podglądu">
+        <CategoryMoveFormPreview
+          source={sampleMoveCategory}
+          parents={sampleMoveParents}
+          chosen={categoryId(5)}
+          preview={{ ok: false, reason: "parent-has-parts" }}
+        />
+      </Section>
+
+      <Section title="Przenoszenie kategorii — nie można przenieść">
+        <div className="flex flex-col gap-4">
+          <CategoryNotMovable reason="builtin" />
+          <CategoryNotMovable reason="has-children" />
+        </div>
+      </Section>
+
+      <Section title="Przenoszenie kategorii — ładowanie">
+        <CategoryPlaceSkeleton label="Ładowanie przenoszenia" />
+      </Section>
+
+      <Section title="Scalanie kategorii — wybór kategorii">
+        <CategoryMergeFormPreview
+          source={sampleCategoryMergeSource}
+          targets={sampleCategoryMergeTargets}
+          chosenId={null}
+          preview={null}
+        />
+      </Section>
+
+      <Section title="Scalanie kategorii — podgląd, etykiety z nazwy">
+        <CategoryMergeFormPreview
+          source={sampleCategoryMergeSource}
+          targets={sampleCategoryMergeTargets}
+          chosenId={categoryId(4)}
+          preview={sampleCategoryMergeIntoLabeled}
+        />
+      </Section>
+
+      <Section title="Scalanie kategorii — zmiana rodzaju, liczby zmieniły się od podglądu">
+        <CategoryMergeFormPreview
+          source={sampleCategoryMergeSource}
+          targets={sampleCategoryMergeTargets}
+          chosenId={categoryId(6)}
+          preview={sampleCategoryMergeKindChange}
+          state={categoryMergeErrorState("count-changed")}
+        />
+      </Section>
+
+      <Section title="Scalanie kategorii — odmowa podglądu">
+        <CategoryMergeFormPreview
+          source={{ ...sampleCategoryMergeSource, type: "labeled" }}
+          targets={sampleCategoryMergeTargets}
+          chosenId={categoryId(6)}
+          preview={{ ok: false, reason: "labeled-into-standard" }}
+        />
+      </Section>
+
+      <Section title="Scalanie kategorii — nie można scalić">
+        <div className="flex flex-col gap-4">
+          <CategoryNotMergeable reason="has-children" />
+          <CategoryNotMergeable reason="no-targets" />
+        </div>
+      </Section>
+
+      <Section title="Scalanie kategorii — ładowanie">
+        <CategoryPlaceSkeleton label="Ładowanie scalania" />
       </Section>
     </>
   );

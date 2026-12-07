@@ -3,6 +3,8 @@ import { describe, expect, it } from "vitest";
 import {
   categoryApprovalOptions,
   categoryFilterOptions,
+  categoryMergeTargetOptions,
+  categoryMoveParentOptions,
   foldForSearch,
   matchesSearch,
 } from "@/lib/catalog/category-options";
@@ -131,6 +133,70 @@ describe("categoryApprovalOptions", () => {
 
   it("gives no options for an empty tree", () => {
     expect(categoryApprovalOptions([])).toEqual([]);
+  });
+});
+
+describe("categoryMoveParentOptions", () => {
+  it("offers the other roots without labels or parts to a subcategory", () => {
+    expect(
+      categoryMoveParentOptions(tree, { id: categoryId(2), parentId: categoryId(1) }, new Set()),
+    ).toEqual([{ id: categoryId(5), label: "Kategoria C" }]);
+    expect(
+      categoryMoveParentOptions(
+        tree,
+        { id: categoryId(2), parentId: categoryId(1) },
+        new Set([categoryId(5)]),
+      ),
+    ).toEqual([]);
+  });
+
+  it("offers a root every other root that takes subcategories, never itself", () => {
+    const roots: RootCategoryNode[] = [
+      ...tree,
+      {
+        id: categoryId(7),
+        name: "Kategoria D",
+        kind: "expense",
+        type: "standard",
+        children: [],
+      },
+    ];
+    expect(
+      categoryMoveParentOptions(roots, { id: categoryId(7), parentId: null }, new Set()),
+    ).toEqual([
+      { id: categoryId(1), label: "Kategoria B" },
+      { id: categoryId(5), label: "Kategoria C" },
+    ]);
+  });
+});
+
+describe("categoryMergeTargetOptions", () => {
+  it("offers the categories a part can be in, but the source", () => {
+    expect(categoryMergeTargetOptions(tree, { id: categoryId(2), type: "standard" })).toEqual([
+      { id: categoryId(3), label: "Kategoria B / Podkategoria 1" },
+      { id: categoryId(4), label: "Kategoria A" },
+      { id: categoryId(6), label: "Kategoria C / Podkategoria 3" },
+    ]);
+  });
+
+  it("offers a labeled source only labeled categories", () => {
+    const labeled: RootCategoryNode[] = [
+      ...tree,
+      {
+        id: categoryId(7),
+        name: "Kategoria D",
+        kind: "expense",
+        type: "labeled",
+        children: [],
+      },
+    ];
+    expect(
+      categoryMergeTargetOptions(labeled, {
+        id: categoryId(4),
+        type: "labeled",
+      }),
+    ).toEqual([{ id: categoryId(7), label: "Kategoria D" }]);
+    expect(categoryMergeTargetOptions(tree, { id: categoryId(4), type: "labeled" })).toEqual([]);
   });
 });
 

@@ -165,6 +165,8 @@ export const historyEntryKindNames: Record<EnumValue<typeof historyEntryKind>, s
   category_labels_disabled: "Wyłączono etykiety kategorii",
   category_deleted: "Usunięto kategorię",
   label_renamed: "Zmieniono nazwę etykiety",
+  category_moved: "Przeniesiono kategorię",
+  category_merged: "Scalono kategorie",
 };
 
 /** What happened to the comment of a transaction, as the history says it. */

@@ -19,6 +19,7 @@ import type {
 import type { HistoryArea } from "@/lib/history/areas";
 import type { AccountUpdatedDetails, CommentChange } from "@/lib/history/entries";
 import type { AnnualAmounts } from "@/lib/reporting/annual";
+import type { MatrixSide } from "@/lib/reporting/category-totals";
 import type { MonthTotals, ReportingView } from "@/lib/reporting/month-totals";
 import type { ClassificationState } from "@/lib/transactions/classification-state";
 import type { AttentionFilter, Direction } from "@/lib/transactions/filters";
@@ -279,6 +280,21 @@ export const annualMetricNames: Record<keyof AnnualAmounts, string> = {
   incomeAfterBusinessTax: "Przychody po podatkach firmowych",
   net: "Wynik",
 };
+
+/** The category matrices of the annual report: the title, and what an empty one says. */
+export const categoryMatrixTexts: Record<MatrixSide, { title: string; empty: string }> = {
+  expense: {
+    title: "Wydatki według kategorii",
+    empty: "Brak zatwierdzonych wydatków w tym roku.",
+  },
+  income: {
+    title: "Wpływy według kategorii",
+    empty: "Brak zatwierdzonych wpływów w tym roku.",
+  },
+};
+
+/** The row of a category matrix with the parts booked on a root that has subcategories. */
+export const categoryMatrixDirectRowName = "Bezpośrednio w kategorii";
 
 const polishPlural = new Intl.PluralRules("pl");
 

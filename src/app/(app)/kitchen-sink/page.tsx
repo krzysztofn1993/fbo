@@ -62,6 +62,7 @@ import {
   UnknownTransactionHistory,
 } from "@/components/history/history-list";
 import { AnnualReportSkeleton, AnnualReportView } from "@/components/annual-report/annual-report";
+import { CategoryMatrixView } from "@/components/annual-report/category-matrix";
 import { MonthOverviewSkeleton, MonthOverviewView } from "@/components/month-overview/month-overview";
 import { NoAccounts } from "@/components/no-accounts";
 import { PageError } from "@/components/page-error";
@@ -95,6 +96,7 @@ import {
 } from "@/components/transactions/transaction-list";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { categoryMatrixTexts } from "@/i18n/pl";
 import { accountErrorState } from "@/lib/catalog/account-action-state";
 import {
   CATEGORY_NOT_FOUND_MESSAGE,
@@ -167,6 +169,7 @@ import {
   sampleManualTransactionHistoryItems,
   sampleTransactionSettingsHistoryItems,
 } from "./history-samples";
+import { sampleMatrices } from "./annual-matrix-samples";
 import {
   sampleAddedByHandTransactionDetails,
   sampleApprovalOptions,
@@ -350,26 +353,33 @@ const sampleAnnualPast = buildAnnualReport({
 });
 
 // The current year in March: April to December are still to come.
+const sampleAnnualCurrentRows: MonthTotals[] = [
+  sampleAnnualRow("2026-01", 840000n, 530100n, 55000n, 100000n, { transactions: 40, approved: 40 }),
+  sampleAnnualRow("2026-02", 840000n, 497300n, 55000n, 100000n, {
+    transactions: 36,
+    approved: 35,
+    needsReview: 1,
+  }),
+  sampleAnnualRow("2026-03", 480000n, 212345n, 0n, 0n, {
+    transactions: 13,
+    approved: 8,
+    needsReview: 3,
+    unclassified: 2,
+  }),
+];
+
 const sampleAnnualCurrent = buildAnnualReport({
   year: "2026",
   currency: "PLN",
   view: "all",
-  rows: [
-    sampleAnnualRow("2026-01", 840000n, 530100n, 55000n, 100000n, { transactions: 40, approved: 40 }),
-    sampleAnnualRow("2026-02", 840000n, 497300n, 55000n, 100000n, {
-      transactions: 36,
-      approved: 35,
-      needsReview: 1,
-    }),
-    sampleAnnualRow("2026-03", 480000n, 212345n, 0n, 0n, {
-      transactions: 13,
-      approved: 8,
-      needsReview: 3,
-      unclassified: 2,
-    }),
-  ],
+  rows: sampleAnnualCurrentRows,
   now: "2026-03",
 });
+
+const sampleMatricesPast = sampleMatrices("2025", sampleAnnualPastRows);
+const sampleMatricesCurrent = sampleMatrices("2026", sampleAnnualCurrentRows);
+const sampleMatricesFuture = sampleMatrices("2027", []);
+const sampleMatricesEmpty = sampleMatrices("2024", []);
 
 const sampleAnnualFuture = buildAnnualReport({
   year: "2027",
@@ -956,19 +966,52 @@ export default function KitchenSinkPage() {
       </Section>
 
       <Section title="Raport roczny — rok miniony">
-        <AnnualReportView report={sampleAnnualPast} currencies={sampleCurrencies} />
+        <AnnualReportView
+          report={sampleAnnualPast}
+          currencies={sampleCurrencies}
+          matrices={sampleMatricesPast}
+        />
+      </Section>
+
+      <Section title="Raport roczny — macierze kategorii rozwinięte">
+        <div className="flex flex-col gap-6">
+          <CategoryMatrixView
+            matrix={sampleMatricesPast.expense}
+            title={categoryMatrixTexts.expense.title}
+            linkBase={{ year: "2025", currency: "PLN", view: "all" }}
+            defaultExpanded
+          />
+          <CategoryMatrixView
+            matrix={sampleMatricesPast.income}
+            title={categoryMatrixTexts.income.title}
+            linkBase={{ year: "2025", currency: "PLN", view: "all" }}
+            defaultExpanded
+          />
+        </div>
       </Section>
 
       <Section title="Raport roczny — rok bieżący z miesiącami przyszłymi">
-        <AnnualReportView report={sampleAnnualCurrent} currencies={sampleCurrencies} />
+        <AnnualReportView
+          report={sampleAnnualCurrent}
+          currencies={sampleCurrencies}
+          matrices={sampleMatricesCurrent}
+        />
       </Section>
 
       <Section title="Raport roczny — rok przyszły">
-        <AnnualReportView report={sampleAnnualFuture} currencies={sampleCurrencies} />
+        <AnnualReportView
+          report={sampleAnnualFuture}
+          currencies={sampleCurrencies}
+          matrices={sampleMatricesFuture}
+        />
       </Section>
 
       <Section title="Raport roczny — rok bez transakcji">
-        <AnnualReportView report={sampleAnnualEmpty} currencies={sampleCurrencies} />
+        <AnnualReportView
+          report={sampleAnnualEmpty}
+          currencies={sampleCurrencies}
+          matrices={sampleMatricesEmpty}
+        />
       </Section>
 
       <Section title="Raport roczny — ładowanie">

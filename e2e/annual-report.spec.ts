@@ -7,8 +7,10 @@ import { password, username } from "./fixtures/test-account";
 // written by the global setup; the fixtures are booked in 2026-01…2026-04.
 // Each month row of the report is checked against the month overview of that
 // month, which counts with the same query; March is also checked against the
-// amounts worked out by hand in month-overview.spec.ts. Only correct sign-ins
-// here: the sign-in throttle is shared by the server.
+// amounts worked out by hand in month-overview.spec.ts. The category matrices
+// below the table are checked against its expense and against the list their
+// cells lead to. Only correct sign-ins here: the sign-in throttle is shared by
+// the server.
 
 
 /** The columns of the report that the month overview shows as cards. */
@@ -74,7 +76,8 @@ function sameSpaces(text: string): string {
 
 /** The text of each column of a row, by the column headers of the table. */
 async function rowValues(page: Page, row: Locator): Promise<Record<Column, string>> {
-  await expect(report(page).getByRole("columnheader")).toHaveText([...COLUMNS]);
+  const table = report(page).getByRole("table", { name: /^Wykonanie miesiąc po miesiącu/ });
+  await expect(table.getByRole("columnheader")).toHaveText([...COLUMNS]);
   const cells = await row.locator("th, td").allInnerTexts();
   expect(cells).toHaveLength(COLUMNS.length);
   return Object.fromEntries(
@@ -246,3 +249,127 @@ for (const { link, filter, count } of [
     await expect(page.getByText(`Liczba transakcji: ${counted}`)).toBeVisible();
   });
 }
+
+// The category matrices: the expense of every month comes from the parts of
+// the fixtures by category, Kategoria A is the labeled root with "etykieta 1"
+// on one transaction in March, and Kategoria B has its subcategories.
+
+/** A category matrix of the report, by its title. */
+function matrix(page: Page, title: string): Locator {
+  return report(page).getByRole("region", { name: title, exact: true });
+}
+
+function matrixRow(page: Page, title: string, name: string): Locator {
+  return matrix(page, title)
+    .getByRole("row")
+    .filter({ has: page.getByRole("rowheader", { name, exact: true }) });
+}
+
+/** "-1 234,56 zł" → -123456n: an amount of two decimal places in minor units. */
+function minorUnits(text: string): bigint {
+  const digits = text.replace(/[^\d,\-−]/g, "").replace("−", "-").replace(",", "");
+  return BigInt(digits);
+}
+
+const MATRIX_COLUMNS = [
+  "Kategoria",
+  "styczeń",
+  "luty",
+  "marzec",
+  "kwiecień",
+  "maj",
+  "czerwiec",
+  "lipiec",
+  "sierpień",
+  "wrzesień",
+  "październik",
+  "listopad",
+  "grudzień",
+  "Suma",
+] as const;
+
+test("each column of the expense matrix adds up to the expense of its month", async ({ page }) => {
+  await signIn(page);
+  await page.goto("/annual-report?year=2026&currency=PLN&scope=all");
+
+  const expense = matrix(page, "Wydatki według kategorii");
+  await expect(expense.getByRole("columnheader")).toHaveText([...MATRIX_COLUMNS]);
+  // Folded: the rows of the roots and the row of the totals.
+  const rows = expense.getByRole("row").filter({ has: page.getByRole("cell") });
+  await expect(rows).toHaveCount(3);
+  const roots = await rows.evaluateAll((elements) =>
+    elements.map((row) =>
+      [...row.querySelectorAll("th, td")].map((cell) => (cell as HTMLElement).innerText),
+    ),
+  );
+  const totals = roots.pop();
+  expect(totals?.[0]).toBe("Razem");
+
+  for (const [index, name] of [
+    [1, "styczeń 2026"],
+    [2, "luty 2026"],
+    [3, "marzec 2026"],
+    [4, "kwiecień 2026"],
+  ] as const) {
+    const table = minorUnits((await rowValues(page, monthRow(page, name))).Wydatki);
+    expect(table, name).toBeGreaterThan(0n);
+    const sum = roots.reduce((total, cells) => total + minorUnits(cells[index]), 0n);
+    expect(sum, name).toBe(table);
+    expect(minorUnits(totals?.[index] ?? ""), name).toBe(table);
+  }
+});
+
+test("a root of the matrix unfolds and folds from the keyboard", async ({ page }) => {
+  await signIn(page);
+  await page.goto("/annual-report?year=2026&currency=PLN&scope=all");
+
+  const expense = matrix(page, "Wydatki według kategorii");
+  const toggle = expense.getByRole("button", { name: "Kategoria A", exact: true });
+  const label = matrixRow(page, "Wydatki według kategorii", "etykieta 1");
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await expect(label).toHaveCount(0);
+
+  await toggle.focus();
+  await page.keyboard.press("Enter");
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  await expect(label).toBeVisible();
+  const controls = await toggle.getAttribute("aria-controls");
+  expect(controls).toBe(await label.getAttribute("id"));
+
+  await page.keyboard.press("Space");
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await expect(label).toHaveCount(0);
+
+  await expense.getByRole("button", { name: "Rozwiń wszystkie" }).click();
+  await expect(label).toBeVisible();
+  await expect(matrixRow(page, "Wydatki według kategorii", "Podkategoria 1")).toBeVisible();
+  await expense.getByRole("button", { name: "Zwiń wszystkie" }).click();
+  await expect(label).toHaveCount(0);
+});
+
+test("a label cell of the matrix lists the transactions behind it", async ({ page }) => {
+  await signIn(page);
+  await page.goto("/annual-report?year=2026&currency=PLN&scope=all");
+
+  await matrix(page, "Wydatki według kategorii")
+    .getByRole("button", { name: "Kategoria A", exact: true })
+    .click();
+  const label = matrixRow(page, "Wydatki według kategorii", "etykieta 1");
+  const cells = label.locator("th, td");
+  // The year cell: the whole year, with the same filters.
+  await expect(cells.nth(MATRIX_COLUMNS.indexOf("Suma")).getByRole("link")).toHaveAttribute(
+    "href",
+    /^\/transactions\?from=2026-01-01&to=2026-12-31&category=[0-9a-f-]+&label=etykieta\+1&currency=PLN&scope=all&state=approved$/,
+  );
+
+  const march = cells.nth(MATRIX_COLUMNS.indexOf("marzec"));
+  await expect(march).toHaveText(zl("1 234,56"));
+  await march.getByRole("link").click();
+  await expect(page).toHaveURL(
+    /\/transactions\?from=2026-03-01&to=2026-03-31&category=[0-9a-f-]+&label=etykieta\+1&currency=PLN&scope=all&state=approved$/,
+  );
+  await expect(page.getByRole("heading", { level: 1, name: "Transakcje" })).toBeVisible();
+  // The one transaction of the fixtures with this label.
+  await expect(page.getByText("Liczba transakcji: 1")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Wypłata z etykietą" }).first()).toBeVisible();
+});

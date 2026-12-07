@@ -2,7 +2,8 @@
 // reporting view a table of the twelve months by the month totals, with the
 // sums and averages of the year and how complete each month's classification
 // is, plus a warning with links to the list when transactions are waiting.
-// Each month links to the month overview of the same selection. Takes the
+// Each month links to the month overview of the same selection. Below it the
+// category matrices of expense and of income (`category-matrix.tsx`). Takes the
 // data as props and reads nothing, so the kitchen sink can show it with
 // made-up numbers.
 
@@ -38,7 +39,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { annualMetricNames, reportingViewNames } from "@/i18n/pl";
+import { annualMetricNames, categoryMatrixTexts, reportingViewNames } from "@/i18n/pl";
 import { formatMonthName } from "@/lib/dates/format";
 import type {
   AnnualAmounts,
@@ -46,14 +47,21 @@ import type {
   AnnualMonth,
   AnnualReport,
 } from "@/lib/reporting/annual";
+import type { CategoryMatrix } from "@/lib/reporting/category-matrix";
+import type { MatrixSide } from "@/lib/reporting/category-totals";
 import type { Month, Year } from "@/lib/reporting/month";
 import { REPORTING_VIEWS, type ReportingView } from "@/lib/reporting/month-totals";
 import type { ClassificationState } from "@/lib/transactions/classification-state";
 import { transactionsHref } from "@/lib/transactions/filters";
 
+import { CategoryMatrixView } from "./category-matrix";
+
 type Metric = keyof typeof annualMetricNames;
 
 const METRICS = Object.keys(annualMetricNames) as Metric[];
+
+/** The matrices in the order the report shows them. */
+const MATRIX_SIDES: readonly MatrixSide[] = ["expense", "income"];
 
 /** What a cell without a value shows: a month still to come, the completeness of the average. */
 const NO_VALUE = "—";
@@ -318,11 +326,14 @@ export type AnnualReportViewProps = {
   report: AnnualReport;
   /** The currencies of the accounts, offered in the form; the report's currency is one of them. */
   currencies: readonly string[];
+  /** The category matrices of the same year, currency and view; empty in a future year. */
+  matrices: Record<MatrixSide, CategoryMatrix>;
 };
 
-export function AnnualReportView({ report, currencies }: AnnualReportViewProps) {
+export function AnnualReportView({ report, currencies, matrices }: AnnualReportViewProps) {
   const { year, currency, view, yearKind, monthsInAverage } = report;
-  const hasFutureMonths = report.months.some((month) => month.future);
+  const futureMonths = report.months.filter((month) => month.future).map((month) => month.month);
+  const hasFutureMonths = futureMonths.length > 0;
   return (
     <div className="flex flex-col gap-6">
       <SelectionForm report={report} currencies={currencies} />
@@ -358,6 +369,17 @@ export function AnnualReportView({ report, currencies }: AnnualReportViewProps) 
             {hasFutureMonths && ", do bieżącego włącznie; miesiące przyszłe nie wchodzą do sumy"}.
           </p>
         )}
+
+        {MATRIX_SIDES.map((side) => (
+          <CategoryMatrixView
+            // A new selection starts folded.
+            key={`${side}-${selectionQuery(year, currency, view)}`}
+            matrix={matrices[side]}
+            title={categoryMatrixTexts[side].title}
+            linkBase={{ year, currency, view }}
+            futureMonths={futureMonths}
+          />
+        ))}
       </div>
     </div>
   );

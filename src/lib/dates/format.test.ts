@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { formatDate, formatDateTime, formatMonthName } from "@/lib/dates/format";
+import {
+  formatDate,
+  formatDateTime,
+  formatMonthName,
+  formatMonthOnlyName,
+} from "@/lib/dates/format";
 
 describe("formatDate", () => {
   it("writes an ISO date in the Polish order with dots", () => {
@@ -77,4 +82,16 @@ describe("formatMonthName", () => {
       expect(() => formatMonthName(value)).toThrow(/expected a month/);
     },
   );
+});
+
+describe("formatMonthOnlyName", () => {
+  it("names a month in Polish without its year", () => {
+    expect(formatMonthOnlyName("2026-01")).toBe("styczeń");
+    expect(formatMonthOnlyName("2026-10")).toBe("październik");
+    expect(formatMonthOnlyName("2025-12")).toBe("grudzień");
+  });
+
+  it.each(["", "2026-13", "2026-03-01"])("refuses %j, which is not a YYYY-MM month", (value) => {
+    expect(() => formatMonthOnlyName(value)).toThrow(/expected a month/);
+  });
 });

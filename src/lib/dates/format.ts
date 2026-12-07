@@ -1,6 +1,6 @@
 // Formats a calendar date, and a moment as its day and time in Poland, for
 // display in the Polish order: DD.MM.YYYY and DD.MM.YYYY HH:mm; and a month
-// by its Polish name with the year.
+// by its Polish name, with the year or without it.
 //
 // Dates stay ISO 8601 (`YYYY-MM-DD`, as PostgreSQL returns a `date` in string
 // mode) wherever they are values: URLs, query parameters, form values,
@@ -59,10 +59,24 @@ const polishMonthName = new Intl.DateTimeFormat("pl-PL", {
   timeZone: "UTC",
 });
 
+const polishMonthOnlyName = new Intl.DateTimeFormat("pl-PL", { month: "long", timeZone: "UTC" });
+
+function monthStart(month: string, caller: string): Date {
+  if (!ISO_MONTH.test(month)) {
+    throw new Error(`${caller}: expected a month (YYYY-MM), got "${month}"`);
+  }
+  return new Date(`${month}-01T00:00:00Z`);
+}
+
 /** `2026-03` → "marzec 2026". Throws on anything that is not `YYYY-MM`. */
 export function formatMonthName(month: string): string {
-  if (!ISO_MONTH.test(month)) {
-    throw new Error(`formatMonthName: expected a month (YYYY-MM), got "${month}"`);
-  }
-  return polishMonthName.format(new Date(`${month}-01T00:00:00Z`));
+  return polishMonthName.format(monthStart(month, "formatMonthName"));
+}
+
+/**
+ * `2026-03` → "marzec", for a column of a table whose year is said elsewhere.
+ * Throws on anything that is not `YYYY-MM`.
+ */
+export function formatMonthOnlyName(month: string): string {
+  return polishMonthOnlyName.format(monthStart(month, "formatMonthOnlyName"));
 }

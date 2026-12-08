@@ -13,6 +13,8 @@ import {
   accountTypeNames,
   asAccountName,
   bankAccountMappingNames,
+  bankHeldDecisionPhrases,
+  bankHeldReasonNames,
   bankSyncChangeText,
   categoryKindNames,
   categoryTypeNames,
@@ -601,6 +603,65 @@ function BankAccountsAssigned({
   );
 }
 
+/**
+ * A decision about a transaction of a bank that waited for one: why it waited
+ * and what was decided ("Zmieniona przez bank — przyjęto zmianę"), with what
+ * the change of the bank changed (the booking date and the amount before →
+ * after, the amounts only while the transaction is there to give their
+ * currency, and a changed description or name of the other party without
+ * their text), and for a transaction added by hand replaced, the parts the
+ * transaction of the bank took from it. Never a description or a name.
+ */
+function BankRecordResolved({
+  details,
+  context,
+}: {
+  details: HistoryDetails<"bank_record_resolved">;
+  context: ChangeContext;
+}) {
+  const { change, parts } = details;
+  const { currency } = context;
+  const taken = parts?.after ?? [];
+  return (
+    <ul className="flex flex-col gap-1">
+      <li className="fbo-label">
+        {bankHeldReasonNames[details.reason]} — {bankHeldDecisionPhrases[details.decision]}
+      </li>
+      {change?.before.bookingDate !== undefined && change.after.bookingDate !== undefined && (
+        <li>
+          Data księgowania: <DateText value={change.before.bookingDate} /> →{" "}
+          <DateText value={change.after.bookingDate} />
+        </li>
+      )}
+      {change?.before.amountMinor !== undefined && change.after.amountMinor !== undefined && (
+        <li>
+          {currency === null ? (
+            "Zmieniono kwotę"
+          ) : (
+            <>
+              Kwota: <Amount amountMinor={change.before.amountMinor} currency={currency} /> →{" "}
+              <Amount amountMinor={change.after.amountMinor} currency={currency} />
+            </>
+          )}
+        </li>
+      )}
+      {change?.descriptionChanged === true && <li>Zmieniono opis</li>}
+      {change?.counterpartyChanged === true && <li>Zmieniono kontrahenta</li>}
+      {taken.length === 1 && (
+        <li className="fbo-label">
+          Kategoria z ręcznej:{" "}
+          <PartText part={taken[0]} context={context} showAmount={false} markSuggestion={false} />
+        </li>
+      )}
+      {taken.length > 1 && (
+        <li>
+          <PartList title="Części z ręcznej" parts={taken} context={context} markSuggestion={false} />
+        </li>
+      )}
+    </ul>
+  );
+}
+
 /** How the details of every kind are shown; a kind missing here is a type error. */
 const entryChangeRenderers: {
   [K in HistoryEntryKind]: (details: HistoryDetails<K>, context: ChangeContext) => ReactNode;
@@ -806,6 +867,9 @@ const entryChangeRenderers: {
   // Numbers only: the accounts are the subjects of the entry, and neither a
   // description nor an amount of a transaction of the bank is kept.
   bank_sync_completed: (details) => bankSyncChangeText(details),
+  bank_record_resolved: (details, context) => (
+    <BankRecordResolved details={details} context={context} />
+  ),
 };
 
 /** The change recorded by an entry, by the renderer of its kind. */

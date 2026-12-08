@@ -17,6 +17,7 @@ import { z } from "zod";
 import {
   accountType,
   bankAccountMapping,
+  bankHeldReason,
   bankSyncTrigger,
   categoryKind,
   categoryType,
@@ -31,11 +32,13 @@ import {
   AccountIdSchema,
   BankConnectionAccountIdSchema,
   BankConnectionIdSchema,
+  BankHeldRecordIdSchema,
   BankSyncRunIdSchema,
   CategoryIdSchema,
   type HistoryBatchId,
   PersonIdSchema,
   type TransactionId,
+  TransactionIdSchema,
 } from "../ids.ts";
 
 export type HistoryEntryKind = (typeof historyEntryKind.enumValues)[number];
@@ -483,6 +486,52 @@ export const BankSyncCompletedDetailsSchema = z.strictObject({
 });
 export type BankSyncCompletedDetails = z.output<typeof BankSyncCompletedDetailsSchema>;
 
+/**
+ * What can be decided about a transaction of a bank that waits for a
+ * decision: take it in as a new transaction (`add`), turn it down as a
+ * duplicate (`skip`), take it in in place of the transaction added by hand it
+ * looks like (`replace`), take the change of the bank into the known
+ * transaction (`apply`), or keep the transaction as it is (`keep`).
+ */
+export const BANK_HELD_DECISIONS = ["add", "skip", "replace", "apply", "keep"] as const;
+export type BankHeldDecision = (typeof BANK_HELD_DECISIONS)[number];
+
+/** The fields of a transaction a change of the bank changed, on one side of it. */
+const BankRecordFieldChangesSchema = z.strictObject({
+  bookingDate: IsoDateSchema.optional(),
+  amountMinor: AmountMinorSchema.optional(),
+});
+
+/**
+ * A transaction of a bank that waited for a decision, decided: the row that
+ * waited, why it waited, what was decided and the account of the app it is
+ * on. A change of the bank taken in (`apply`) adds the booking date and the
+ * amount before and after, with the same fields on both sides and only those
+ * that changed, and whether the description and the name of the other party
+ * changed (never their text). A transaction added by hand replaced
+ * (`replace`) adds the replaced transaction, which has its own entry
+ * (`transaction_deleted`) in the same batch, and the parts the transaction of
+ * the bank took from it (`before` empty, `after` the parts). Never a
+ * description, a name of the other party or the name of the bank.
+ */
+export const BankRecordResolvedDetailsSchema = z.strictObject({
+  heldRecordId: BankHeldRecordIdSchema,
+  reason: z.enum(bankHeldReason.enumValues),
+  decision: z.enum(BANK_HELD_DECISIONS),
+  accountId: AccountIdSchema,
+  change: z
+    .strictObject({
+      before: BankRecordFieldChangesSchema,
+      after: BankRecordFieldChangesSchema,
+      descriptionChanged: z.boolean(),
+      counterpartyChanged: z.boolean(),
+    })
+    .optional(),
+  replacedTransactionId: TransactionIdSchema.optional(),
+  parts: ClassificationChangeDetailsSchema.optional(),
+});
+export type BankRecordResolvedDetails = z.output<typeof BankRecordResolvedDetailsSchema>;
+
 /** The details schema of every kind; a kind without one does not compile. */
 export const historyDetailsSchemas = {
   classification_assigned: ClassificationChangeDetailsSchema,
@@ -528,6 +577,7 @@ export const historyDetailsSchemas = {
   bank_connected: BankConnectedDetailsSchema,
   bank_accounts_assigned: BankAccountsAssignedDetailsSchema,
   bank_sync_completed: BankSyncCompletedDetailsSchema,
+  bank_record_resolved: BankRecordResolvedDetailsSchema,
 } satisfies Record<HistoryEntryKind, z.ZodType>;
 
 /** The details of an entry of kind `K`, as code works with them. */

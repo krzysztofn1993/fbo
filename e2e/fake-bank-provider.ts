@@ -6,7 +6,11 @@
 // the page the user is sent to redirects at once to the address the app gave,
 // with the code and the state (with `?deny=1`, with an error instead).
 // `GET /fake-bank/calls` lists the calls received, with the headers about the
-// user present, for a test to check.
+// user present, for a test to check. A test changes the data while the fake
+// runs: `POST /fake-bank/transactions` gives an account other transactions
+// (`{ identificationHash, transactions, wholeHistory }`, `wholeHistory` for
+// every transaction whatever dates are asked), and `POST /fake-bank/reset`
+// takes back those of the scenario. The server listens on 127.0.0.1 only.
 //
 // Run with plain `node e2e/fake-bank-provider.ts`: the port comes from
 // `FAKE_BANK_PORT` and the scenario of made-up data from `FAKE_BANK_SCENARIO`
@@ -15,6 +19,8 @@
 
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
+
+import { z } from "zod";
 
 import type {
   ApiAccount,
@@ -36,6 +42,28 @@ import type {
   PsuHeaders,
 } from "../src/lib/banking/provider.ts";
 import { BankProviderError } from "../src/lib/banking/provider-errors.ts";
+
+/** Transactions a test gives an account of the fake, in the shape of the fake. */
+const ReplaceTransactionsSchema = z.strictObject({
+  identificationHash: z.string().min(1),
+  wholeHistory: z.boolean(),
+  transactions: z.array(
+    z.strictObject({
+      entryReference: z.string().nullable(),
+      amount: z.strictObject({ currency: z.string(), amount: z.string() }),
+      creditDebit: z.enum(["CRDT", "DBIT"]),
+      status: z.string(),
+      bookingDate: z.iso.date().nullable(),
+      valueDate: z.iso.date().nullable(),
+      transactionDate: z.iso.date().nullable(),
+      remittanceInformation: z.array(z.string()),
+      creditorName: z.string().nullable(),
+      debtorName: z.string().nullable(),
+      referenceNumber: z.string().nullable(),
+      merchantCategoryCode: z.string().nullable(),
+    }),
+  ),
+});
 
 /** Where the user is sent to sign in at a fake bank. */
 const AUTHORIZE_PATH = "/fake-bank/authorize";
@@ -150,8 +178,16 @@ function send(response: ServerResponse, status: number, body: unknown): void {
   response.end(JSON.stringify(body));
 }
 
-/** Answers one request of the API, or of the sign-in page, from `fake`. */
-async function handle(fake: FakeBankProvider, request: IncomingMessage, response: ServerResponse) {
+/**
+ * Answers one request of the API, of the sign-in page or of a test, from
+ * `fake`; `reset` gives it back the data of its scenario.
+ */
+async function handle(
+  fake: FakeBankProvider,
+  reset: () => void,
+  request: IncomingMessage,
+  response: ServerResponse,
+) {
   const url = new URL(request.url ?? "/", "http://127.0.0.1");
   const method = request.method ?? "GET";
   const path = url.pathname;
@@ -170,6 +206,23 @@ async function handle(fake: FakeBankProvider, request: IncomingMessage, response
   }
   if (method === "GET" && path === "/fake-bank/calls") {
     send(response, 200, { calls: fake.calls });
+    return;
+  }
+  if (method === "POST" && path === "/fake-bank/transactions") {
+    const body = ReplaceTransactionsSchema.safeParse(await readJson(request));
+    if (!body.success) {
+      throw new HttpError(422, "WRONG_REQUEST_PARAMETERS");
+    }
+    const { identificationHash, transactions, wholeHistory } = body.data;
+    if (!fake.replaceTransactions(identificationHash, transactions, wholeHistory)) {
+      throw new HttpError(404, "NOT_FOUND");
+    }
+    send(response, 200, { message: "OK" });
+    return;
+  }
+  if (method === "POST" && path === "/fake-bank/reset") {
+    reset();
+    send(response, 200, { message: "OK" });
     return;
   }
   if (!wellFormedToken(request.headers.authorization)) {
@@ -280,9 +333,11 @@ export function startFakeBankServer(options: {
   port: number;
   scenario?: FakeBankScenarioName;
 }): Promise<FakeBankServer> {
-  const fake = new FakeBankProvider(FAKE_BANK_SCENARIOS[options.scenario ?? "default"]());
+  const scenario = FAKE_BANK_SCENARIOS[options.scenario ?? "default"];
+  const fake = new FakeBankProvider(scenario());
+  const reset = () => fake.resetTransactions(scenario());
   const server = createServer((request, response) => {
-    handle(fake, request, response).catch((error: unknown) => {
+    handle(fake, reset, request, response).catch((error: unknown) => {
       if (error instanceof HttpError) {
         send(response, error.status, { error: error.code });
       } else if (error instanceof BankProviderError && error.status !== null) {

@@ -1,6 +1,6 @@
 // Reads of the connections to banks for their pages and for the assignment of
 // their accounts: the list of connections, one connection with the accounts of
-// its bank, what each account of the app already holds from that bank (the
+// its bank, the transactions of its bank that wait for a decision, what each account of the app already holds from that bank (the
 // rule of "Pobieraj od" and the suggestion of the form), and the suggested
 // account of the app for each account of a bank.
 //
@@ -18,13 +18,20 @@ import {
   accounts,
   bankConnectionAccounts,
   bankConnections,
+  bankHeldRecords,
   bankSyncRuns,
   legacyTransactionSources,
   transactionBankSources,
   transactions,
 } from "../db/schema.ts";
 import type { DbTransaction } from "../db/transaction.ts";
-import type { AccountId, BankConnectionAccountId, BankConnectionId } from "../ids.ts";
+import type {
+  AccountId,
+  BankConnectionAccountId,
+  BankConnectionId,
+  TransactionId,
+} from "../ids.ts";
+import { transactionVersion } from "../transactions/approval-sql.ts";
 import type { BankRef } from "./provider.ts";
 
 type Handle = NodePgDatabase | DbTransaction;
@@ -492,4 +499,105 @@ export async function connectionRequiredPsuHeaders(
 export async function accountName(db: NodePgDatabase, id: AccountId): Promise<string | null> {
   const [row] = await db.select({ name: accounts.name }).from(accounts).where(eq(accounts.id, id));
   return row?.name ?? null;
+}
+
+type BankHeldRecordRow = typeof bankHeldRecords.$inferSelect;
+type TransactionRow = typeof transactions.$inferSelect;
+
+/** A transaction of a bank that waits for a decision, as the page of its connection shows it. */
+export type HeldRecordItem = Pick<BankHeldRecordRow, "id" | "reason"> & {
+  /** The account of the app it is on. */
+  account: { id: AccountId; name: string; currency: string };
+  /** What the bank gives. */
+  bank: Pick<
+    BankHeldRecordRow,
+    "bookingDate" | "operationDate" | "amountMinor" | "description" | "counterpartyName"
+  >;
+  /**
+   * The transaction it is compared with, as it is now: the known one the bank
+   * changed, or the one added by hand it looks like; null for an uncertain
+   * one, and when that transaction is gone.
+   */
+  existing:
+    | (Pick<
+        TransactionRow,
+        "bookingDate" | "amountMinor" | "description" | "counterpartyName" | "origin"
+      > & {
+        id: TransactionId;
+        /** The version the decision `replace` sends back. */
+        version: string;
+      })
+    | null;
+};
+
+/**
+ * The transactions of the bank of the connection `connectionId` that wait for
+ * a decision, by booking date, then the older row first.
+ */
+export async function listHeldRecords(
+  db: NodePgDatabase,
+  connectionId: BankConnectionId,
+): Promise<HeldRecordItem[]> {
+  const rows = await db
+    .select({
+      id: bankHeldRecords.id,
+      reason: bankHeldRecords.reason,
+      accountId: accounts.id,
+      accountName: accounts.name,
+      currency: accounts.currency,
+      bookingDate: bankHeldRecords.bookingDate,
+      operationDate: bankHeldRecords.operationDate,
+      amountMinor: bankHeldRecords.amountMinor,
+      description: bankHeldRecords.description,
+      counterpartyName: bankHeldRecords.counterpartyName,
+      existingId: transactions.id,
+      existingBookingDate: transactions.bookingDate,
+      existingAmountMinor: transactions.amountMinor,
+      existingDescription: transactions.description,
+      existingCounterpartyName: transactions.counterpartyName,
+      existingOrigin: transactions.origin,
+      existingVersion: sql<string | null>`${transactionVersion}`,
+    })
+    .from(bankHeldRecords)
+    .innerJoin(
+      bankConnectionAccounts,
+      eq(bankConnectionAccounts.id, bankHeldRecords.connectionAccountId),
+    )
+    .innerJoin(accounts, eq(accounts.id, bankHeldRecords.accountId))
+    .leftJoin(transactions, eq(transactions.id, bankHeldRecords.existingTransactionId))
+    .where(
+      and(
+        eq(bankConnectionAccounts.connectionId, connectionId),
+        eq(bankHeldRecords.status, "open"),
+      ),
+    )
+    .orderBy(asc(bankHeldRecords.bookingDate), asc(bankHeldRecords.id));
+  return rows.map((row): HeldRecordItem => ({
+    id: row.id,
+    reason: row.reason,
+    account: { id: row.accountId, name: row.accountName, currency: row.currency },
+    bank: {
+      bookingDate: row.bookingDate,
+      operationDate: row.operationDate,
+      amountMinor: row.amountMinor,
+      description: row.description,
+      counterpartyName: row.counterpartyName,
+    },
+    existing:
+      row.existingId === null ||
+      row.existingBookingDate === null ||
+      row.existingAmountMinor === null ||
+      row.existingOrigin === null ||
+      row.existingVersion === null
+        ? null
+        : {
+            id: row.existingId,
+            bookingDate: row.existingBookingDate,
+            amountMinor: row.existingAmountMinor,
+            description: row.existingDescription,
+            counterpartyName: row.existingCounterpartyName,
+            origin: row.existingOrigin,
+            version: row.existingVersion,
+          },
+  }));
 }

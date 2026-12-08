@@ -18,8 +18,8 @@
 // parts, its possible duplicate pairs and the other rows that belong to it go
 // with it (`ON DELETE CASCADE`). Its entry (`transaction_deleted`) keeps a
 // snapshot of what it was, its account, date, amount, currency and parts, but
-// never its description or comment; the entries about it stay, since the
-// history outlives the transaction.
+// never its description or comment (`deletedTransactionSnapshot`); the entries
+// about it stay, since the history outlives the transaction.
 //
 // Each write runs in one database transaction and gives a refusal as a value,
 // having written nothing.
@@ -27,7 +27,7 @@
 // Takes the database handle as a parameter and is loaded by the database
 // tests, so it imports only packages and relative `.ts` paths.
 
-import { asc, eq } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 
 import { accounts, transactionParts, transactions } from "../db/schema.ts";
@@ -42,6 +42,7 @@ import {
   readManualFields,
 } from "./manual-fields.ts";
 import { type PartCategoryProblem, partCategoryLabel } from "./part-category.ts";
+import { deletedTransactionSnapshot } from "./transaction-snapshot.ts";
 import { lockTransaction } from "./transaction-version-write.ts";
 
 /** The category the whole amount goes into, approved. */
@@ -177,44 +178,21 @@ export async function deleteManualTransaction(
     if ("reason" in locked) {
       return { ok: false, reason: locked.reason };
     }
-    const [transaction] = await tx
-      .select({
-        origin: transactions.origin,
-        accountId: transactions.accountId,
-        bookingDate: transactions.bookingDate,
-        amountMinor: transactions.amountMinor,
-        currency: accounts.currency,
-      })
-      .from(transactions)
-      .innerJoin(accounts, eq(accounts.id, transactions.accountId))
-      .where(eq(transactions.id, input.transactionId));
-    if (transaction.origin !== "manual") {
+    // Locked above, so it is there: null only narrows the type.
+    const snapshot = await deletedTransactionSnapshot(tx, input.transactionId);
+    if (snapshot === null) {
+      return { ok: false, reason: "not-found" };
+    }
+    if (snapshot.origin !== "manual") {
       return { ok: false, reason: "not-manual" };
     }
-    const parts: PartSnapshot[] = await tx
-      .select({
-        categoryId: transactionParts.categoryId,
-        amountMinor: transactionParts.amountMinor,
-        label: transactionParts.label,
-        reportingClass: transactionParts.reportingClass,
-        approved: transactionParts.approved,
-      })
-      .from(transactionParts)
-      .where(eq(transactionParts.transactionId, input.transactionId))
-      .orderBy(asc(transactionParts.id));
 
     await tx.delete(transactions).where(eq(transactions.id, input.transactionId));
     await appendHistoryEntry(tx, {
       kind: "transaction_deleted",
       source: "manual",
       transactionId: input.transactionId,
-      details: {
-        accountId: transaction.accountId,
-        bookingDate: transaction.bookingDate,
-        amountMinor: transaction.amountMinor,
-        currency: transaction.currency,
-        parts,
-      },
+      details: snapshot.details,
     });
     return { ok: true };
   });

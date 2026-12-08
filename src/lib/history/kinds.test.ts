@@ -15,6 +15,7 @@ import {
   AccountIdSchema,
   BankConnectionAccountIdSchema,
   BankConnectionIdSchema,
+  BankHeldRecordIdSchema,
   BankSyncRunIdSchema,
   type CategoryId,
   CategoryIdSchema,
@@ -37,6 +38,7 @@ const OTHER_BANK_ACCOUNT = BankConnectionAccountIdSchema.parse(
   "019a1b2c-3d4e-7f00-8a00-0000000000b3",
 );
 const SYNC_RUN = BankSyncRunIdSchema.parse("019a1b2c-3d4e-7f00-8a00-0000000000b4");
+const HELD_RECORD = BankHeldRecordIdSchema.parse("019a1b2c-3d4e-7f00-8a00-0000000000b5");
 const CATEGORY = CategoryIdSchema.parse(CATEGORY_ID);
 const OTHER_CATEGORY = CategoryIdSchema.parse("019a1b2c-3d4e-7f00-8a00-0000000000c2");
 
@@ -385,6 +387,23 @@ const ENTRIES: { [K in NewHistoryEntry["kind"]]: Extract<NewHistoryEntry, { kind
       accountIds: [ACCOUNT, OTHER_ACCOUNT],
     },
   },
+  bank_record_resolved: {
+    kind: "bank_record_resolved",
+    source: "manual",
+    transactionId: TRANSACTION_ID,
+    details: {
+      heldRecordId: HELD_RECORD,
+      reason: "changed",
+      decision: "apply",
+      accountId: ACCOUNT,
+      change: {
+        before: { amountMinor: -12000n },
+        after: { amountMinor: -12500n },
+        descriptionChanged: false,
+        counterpartyChanged: false,
+      },
+    },
+  },
 };
 
 /** The kinds whose entries are about one person, named in their details. */
@@ -428,6 +447,7 @@ const KINDS_WITH_SUBJECTS: readonly string[] = [
   "category_merged",
   "bank_accounts_assigned",
   "bank_sync_completed",
+  "bank_record_resolved",
 ];
 
 describe("historyKinds", () => {
@@ -485,6 +505,7 @@ describe("historyKinds", () => {
       bank_connected: "bank",
       bank_accounts_assigned: "bank",
       bank_sync_completed: "bank",
+      bank_record_resolved: "bank",
     });
   });
 });
@@ -620,6 +641,10 @@ describe("subjectsOf", () => {
       { kind: "account", id: ACCOUNT },
       { kind: "account", id: OTHER_ACCOUNT },
     ]);
+  });
+
+  it("gives the account of the app a decision about a transaction of a bank is on", () => {
+    expect(subjectsOf(ENTRIES.bank_record_resolved)).toEqual([{ kind: "account", id: ACCOUNT }]);
   });
 
   it("gives no subject for a new connection to a bank", () => {

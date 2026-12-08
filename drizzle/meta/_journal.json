@@ -232,6 +232,13 @@
       "when": 1796747635354,
       "tag": "0032_bank_sync",
       "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1796750366680,
+      "tag": "0033_bank_record_resolved",
+      "breakpoints": true
     }
   ]
 }

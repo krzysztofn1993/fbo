@@ -44,6 +44,8 @@ const AUTHORIZATION_WRITE = "src/lib/banking/authorization-write.ts";
 const ACCOUNT_MAPPING_WRITE = "src/lib/banking/account-mapping-write.ts";
 const SYNC_RUN_WRITE = "src/lib/banking/sync-run-write.ts";
 const SYNC_WRITE = "src/lib/banking/sync-write.ts";
+const BANK_TRANSACTION_WRITE = "src/lib/banking/bank-transaction-write.ts";
+const HELD_RECORD_WRITE = "src/lib/banking/held-record-write.ts";
 
 export const historyCoverage: readonly HistoryCoverage[] = [
   {
@@ -169,6 +171,14 @@ export const historyCoverage: readonly HistoryCoverage[] = [
   // One entry for a download that inserted, completed or put aside a
   // transaction; a download that changes nothing writes no entry.
   { module: SYNC_WRITE, fn: "writeSyncResult", kinds: ["bank_sync_completed"] },
+  // One entry for a decision about a transaction of a bank that waited; a
+  // transaction added by hand replaced by it also gets its deletion entry, in
+  // the same batch.
+  {
+    module: HELD_RECORD_WRITE,
+    fn: "resolveHeldRecord",
+    kinds: ["bank_record_resolved", "transaction_deleted"],
+  },
   {
     module: "src/lib/legacy/write.ts",
     fn: "writeMigrationPlan",
@@ -218,5 +228,13 @@ export const historyExempt: readonly HistoryExemption[] = [
     module: SYNC_RUN_WRITE,
     fn: "finishSyncRun",
     reason: "Records how a download ended and releases its lock, not a decision about the data.",
+  },
+  // A part of the writes of a download and of a decision about a transaction
+  // of a bank, each of which appends its own entry.
+  {
+    module: BANK_TRANSACTION_WRITE,
+    fn: "insertBankTransactions",
+    reason:
+      "Inserts transactions of a bank with their sources inside a write that appends its own entry.",
   },
 ];

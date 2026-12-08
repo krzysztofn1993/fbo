@@ -201,8 +201,39 @@ describe("the fake intermediary in memory", () => {
     ]);
   });
 
+  it("gives an account other transactions, for any dates when asked, and those of the start back", async () => {
+    const fake = new FakeBankProvider(FAKE_BANK_SCENARIOS.default());
+    const session = await connect(fake, async (url) => fake.authorize(url), "bank 2");
+    const uid = session.accounts[0].uid ?? "";
+    const old = fakeTransaction({ entryReference: "fake-old-entry", bookingDate: "2025-03-10" });
+
+    expect(fake.replaceTransactions("fake-bank-2-account-1", [old], false)).toBe(true);
+    expect(await fake.listTransactions(uid, { dateFrom: "2026-01-01" })).toEqual([]);
+    expect(fake.replaceTransactions("fake-bank-2-account-1", [old], true)).toBe(true);
+    expect(await fake.listTransactions(uid, { dateFrom: "2026-01-01" })).toEqual([old]);
+    expect(fake.replaceTransactions("no-such-account", [old], true)).toBe(false);
+
+    fake.resetTransactions(FAKE_BANK_SCENARIOS.default());
+    expect(await fake.listTransactions(uid)).toEqual(
+      FAKE_BANK_SCENARIOS.default().banks[1].accounts[0].transactions,
+    );
+    expect(await fake.listTransactions(uid, { dateFrom: "2026-01-01" })).toEqual([]);
+  });
+
+  it("puts one operation of each reason aside in the scenario of the operations to decide on", () => {
+    const account = FAKE_BANK_SCENARIOS.held().banks[0].accounts[0];
+    expect(account.wholeHistory).toBe(true);
+    expect(account.transactions.map((tx) => tx.entryReference)).toEqual([
+      "fake-migrated-entry-1",
+      "fake-migrated-entry-2",
+      "fake-held-entry-1",
+      "fake-held-entry-2",
+    ]);
+  });
+
   it("knows its scenarios by name", () => {
     expect(isFakeBankScenarioName("default")).toBe(true);
+    expect(isFakeBankScenarioName("held")).toBe(true);
     expect(isFakeBankScenarioName("toString")).toBe(false);
     // Each call gives a fresh copy, so one fake cannot change another's data.
     expect(FAKE_BANK_SCENARIOS.default()).not.toBe(FAKE_BANK_SCENARIOS.default());
@@ -266,6 +297,47 @@ describe("the fake HTTP intermediary of the browser tests", () => {
 
     await client.deleteSession(session.sessionId);
     expect(await rejection(client.listTransactions(uid))).toMatchObject({ kind: "reconnect" });
+  });
+
+  it("lets a test give an account other transactions and take those of the scenario back", async () => {
+    const control = (path: string, body: unknown) =>
+      fetch(`${server.url}/fake-bank/${path}`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+      });
+    const changed = fakeTransaction({
+      entryReference: "fake-bank-2-entry-1",
+      bookingDate: "2025-03-10",
+    });
+    const replaced = await control("transactions", {
+      identificationHash: "fake-bank-2-account-1",
+      transactions: [changed],
+      wholeHistory: true,
+    });
+    expect(replaced.status).toBe(200);
+    expect(server.fake.data.banks[1].accounts[0]).toMatchObject({
+      transactions: [changed],
+      wholeHistory: true,
+    });
+    const wrong = await control("transactions", {
+      identificationHash: "fake-bank-2-account-1",
+      transactions: "x",
+      wholeHistory: true,
+    });
+    expect(wrong.status).toBe(422);
+    const unknown = await control("transactions", {
+      identificationHash: "no-such-account",
+      transactions: [],
+      wholeHistory: false,
+    });
+    expect(unknown.status).toBe(404);
+
+    expect((await control("reset", {})).status).toBe(200);
+    expect(server.fake.data.banks[1].accounts[0]).toMatchObject({
+      transactions: FAKE_BANK_SCENARIOS.default().banks[1].accounts[0].transactions,
+      wholeHistory: false,
+    });
   });
 
   it("refuses a request without a well-formed token of an application", async () => {

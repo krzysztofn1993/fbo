@@ -19,7 +19,11 @@
 // stored one kept and one deleted, a negative balance among them. Then the
 // connections to banks: a bank connected, the accounts of its bank assigned
 // (to an account, from a first day, not downloaded, moved to another account)
-// and a merge of accounts that moved the assignment of a bank.
+// and a merge of accounts that moved the assignment of a bank. Last, the
+// decisions about transactions of banks that waited for one: each reason with
+// each of its decisions, a transaction added by hand replaced (with the
+// deletion of it in the same batch) and a change taken in for a transaction
+// that is gone since.
 
 import type { CategoryPaths } from "@/components/history/entry-change";
 import type { PartSnapshot } from "@/lib/history/entries";
@@ -29,6 +33,7 @@ import {
   AccountIdSchema,
   BankConnectionAccountIdSchema,
   BankConnectionIdSchema,
+  BankHeldRecordIdSchema,
   BankSyncRunIdSchema,
   CategoryIdSchema,
   HistoryBatchIdSchema,
@@ -1211,6 +1216,192 @@ export const sampleBankHistoryItems: HistoryListItem[] = [
     source: "manual",
     details: { connectionId: SAMPLE_CONNECTION, accounts: 3, businessAccounts: 1 },
     transactionId: null,
+    transaction: null,
+  },
+];
+
+const heldRecordId = (n: number) =>
+  BankHeldRecordIdSchema.parse(`01900000-0000-7000-8000-0000000007${String(40 + n)}`);
+
+/** The batch of a transaction added by hand replaced by one of a bank: two entries. */
+const REPLACE_BATCH: HistoryBatch = { id: batchId(4), size: 2 };
+
+/** The part the transaction of a bank took from the one added by hand it replaced. */
+const REPLACED_PART: PartSnapshot = {
+  categoryId: SUBCATEGORY_1,
+  amountMinor: -4250n,
+  label: null,
+  reportingClass: "standard",
+  approved: true,
+};
+
+/** A transaction of "bank 1", which the decisions point at. */
+function bankTransaction(n: number, bookingDate: string, amountMinor: bigint) {
+  return {
+    id: transactionId(n),
+    bookingDate,
+    amountMinor,
+    accountName: "bank 1",
+    currency: "PLN",
+  };
+}
+
+const BANK_1_SUBJECT: HistorySubject & { name: string } = {
+  kind: "account",
+  id: SAMPLE_ACCOUNT,
+  name: "bank 1",
+};
+
+/**
+ * The decisions about transactions of banks that waited for one, newest first:
+ * a transaction added by hand replaced (and its deletion, in the same batch),
+ * a change of the bank taken in (a new date and amount, another description),
+ * a transaction kept, an uncertain one added and one skipped, one like a
+ * transaction added by hand skipped, and a change taken in for a transaction
+ * that is gone since, whose amounts cannot be shown.
+ */
+export const sampleBankResolvedHistoryItems: HistoryListItem[] = [
+  {
+    id: entryId(32),
+    batch: REPLACE_BATCH,
+    subjects: [BANK_1_SUBJECT],
+    recordedAt: new Date("2026-03-16T09:00:00Z"),
+    kind: "bank_record_resolved",
+    source: "manual",
+    details: {
+      heldRecordId: heldRecordId(1),
+      reason: "manual_match",
+      decision: "replace",
+      accountId: SAMPLE_ACCOUNT,
+      replacedTransactionId: transactionId(42),
+      parts: { before: [], after: [REPLACED_PART] },
+    },
+    transactionId: transactionId(41),
+    transaction: bankTransaction(41, "2026-03-11", -4250n),
+  },
+  {
+    id: entryId(31),
+    batch: REPLACE_BATCH,
+    subjects: [BANK_1_SUBJECT],
+    recordedAt: new Date("2026-03-16T09:00:00Z"),
+    kind: "transaction_deleted",
+    source: "manual",
+    details: {
+      accountId: SAMPLE_ACCOUNT,
+      bookingDate: "2026-03-10",
+      amountMinor: -4250n,
+      currency: "PLN",
+      parts: [REPLACED_PART],
+    },
+    transactionId: transactionId(42),
+    transaction: null,
+  },
+  {
+    id: entryId(30),
+    batch: null,
+    subjects: [BANK_1_SUBJECT],
+    recordedAt: new Date("2026-03-16T08:50:00Z"),
+    kind: "bank_record_resolved",
+    source: "manual",
+    details: {
+      heldRecordId: heldRecordId(2),
+      reason: "changed",
+      decision: "apply",
+      accountId: SAMPLE_ACCOUNT,
+      change: {
+        before: { bookingDate: "2026-02-27", amountMinor: -12000n },
+        after: { bookingDate: "2026-03-02", amountMinor: -12500n },
+        descriptionChanged: true,
+        counterpartyChanged: false,
+      },
+    },
+    transactionId: transactionId(43),
+    transaction: bankTransaction(43, "2026-03-02", -12500n),
+  },
+  {
+    id: entryId(29),
+    batch: null,
+    subjects: [BANK_1_SUBJECT],
+    recordedAt: new Date("2026-03-16T08:45:00Z"),
+    kind: "bank_record_resolved",
+    source: "manual",
+    details: {
+      heldRecordId: heldRecordId(3),
+      reason: "changed",
+      decision: "keep",
+      accountId: SAMPLE_ACCOUNT,
+    },
+    transactionId: transactionId(44),
+    transaction: bankTransaction(44, "2026-03-04", -3999n),
+  },
+  {
+    id: entryId(28),
+    batch: null,
+    subjects: [BANK_1_SUBJECT],
+    recordedAt: new Date("2026-03-16T08:40:00Z"),
+    kind: "bank_record_resolved",
+    source: "manual",
+    details: {
+      heldRecordId: heldRecordId(4),
+      reason: "uncertain",
+      decision: "add",
+      accountId: SAMPLE_ACCOUNT,
+    },
+    transactionId: transactionId(45),
+    transaction: bankTransaction(45, "2026-02-20", -1500n),
+  },
+  {
+    id: entryId(27),
+    batch: null,
+    subjects: [BANK_1_SUBJECT],
+    recordedAt: new Date("2026-03-16T08:35:00Z"),
+    kind: "bank_record_resolved",
+    source: "manual",
+    details: {
+      heldRecordId: heldRecordId(5),
+      reason: "uncertain",
+      decision: "skip",
+      accountId: SAMPLE_ACCOUNT,
+    },
+    transactionId: null,
+    transaction: null,
+  },
+  {
+    id: entryId(26),
+    batch: null,
+    subjects: [BANK_1_SUBJECT],
+    recordedAt: new Date("2026-03-16T08:30:00Z"),
+    kind: "bank_record_resolved",
+    source: "manual",
+    details: {
+      heldRecordId: heldRecordId(6),
+      reason: "manual_match",
+      decision: "skip",
+      accountId: SAMPLE_ACCOUNT,
+    },
+    transactionId: transactionId(46),
+    transaction: bankTransaction(46, "2026-03-08", -2000n),
+  },
+  {
+    id: entryId(25),
+    batch: null,
+    subjects: [BANK_1_SUBJECT],
+    recordedAt: new Date("2026-03-16T08:25:00Z"),
+    kind: "bank_record_resolved",
+    source: "manual",
+    details: {
+      heldRecordId: heldRecordId(7),
+      reason: "changed",
+      decision: "apply",
+      accountId: SAMPLE_ACCOUNT,
+      change: {
+        before: { amountMinor: -800n },
+        after: { amountMinor: -850n },
+        descriptionChanged: false,
+        counterpartyChanged: true,
+      },
+    },
+    transactionId: transactionId(47),
     transaction: null,
   },
 ];

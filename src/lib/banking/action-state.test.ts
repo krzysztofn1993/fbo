@@ -5,6 +5,8 @@ import {
   authorizationErrorMessages,
   BANK_DENIED_MESSAGE,
   connectErrorState,
+  heldDecidedState,
+  heldDecisionErrorState,
   type MappingActionProblem,
   mappingErrorState,
   mappingSavedState,
@@ -157,5 +159,29 @@ describe("the result of a download", () => {
     expect(syncResultState({ outcome: "failed", counts, errorCode: "not_active" }, context)).toEqual(
       { status: "not_active" },
     );
+  });
+});
+
+describe("a decision about a transaction of a bank", () => {
+  it("says what was decided, a return to review and the month the transaction went to", () => {
+    expect(heldDecidedState("keep", {})).toEqual({
+      status: "decided",
+      message: "Zostawiono zapisaną transakcję.",
+    });
+    expect(heldDecidedState("apply", { backToReview: true })).toEqual({
+      status: "decided",
+      message: "Kwota się zmieniła — transakcja wróciła do przeglądu.",
+    });
+    expect(
+      heldDecidedState("replace", { monthChange: { from: "2026-03", to: "2026-04" } }).message,
+    ).toBe(
+      "Ręczna transakcja została zastąpiona operacją z banku. Transakcja przeszła z 03.2026 do 04.2026.",
+    );
+  });
+
+  it("asks to choose again when the transaction added by hand changed or is gone", () => {
+    expect(heldDecisionErrorState("stale").message).toMatch(/wybierz jeszcze raz/);
+    expect(heldDecisionErrorState("manual-gone").message).toMatch(/Wybierz jeszcze raz/);
+    expect(heldDecisionErrorState("already-decided").status).toBe("error");
   });
 });

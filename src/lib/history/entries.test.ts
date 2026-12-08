@@ -830,4 +830,52 @@ describe("the entries of the connections to banks", () => {
       parseHistoryDetails("bank_sync_completed", { ...completed, accountIds: [] }),
     ).toThrow("accountIds: too_small");
   });
+
+  it("reads a decision about a transaction of a bank, never a description or a name", () => {
+    const applied = {
+      heldRecordId: "019a1b2c-3d4e-7f00-8a00-0000000000b5",
+      reason: "changed",
+      decision: "apply",
+      accountId: ACCOUNT_ID,
+      change: {
+        before: { bookingDate: "2026-03-10", amountMinor: "-12000" },
+        after: { bookingDate: "2026-04-01", amountMinor: "-12500" },
+        descriptionChanged: true,
+        counterpartyChanged: false,
+      },
+    };
+    expect(parseHistoryDetails("bank_record_resolved", applied)).toEqual({
+      ...applied,
+      change: {
+        ...applied.change,
+        before: { bookingDate: "2026-03-10", amountMinor: -12000n },
+        after: { bookingDate: "2026-04-01", amountMinor: -12500n },
+      },
+    });
+    const skipped = {
+      heldRecordId: "019a1b2c-3d4e-7f00-8a00-0000000000b5",
+      reason: "uncertain",
+      decision: "skip",
+      accountId: ACCOUNT_ID,
+    };
+    expect(parseHistoryDetails("bank_record_resolved", skipped)).toEqual(skipped);
+    expect(() =>
+      parseHistoryDetails("bank_record_resolved", { ...skipped, description: "opis 1" }),
+    ).toThrow("(root): unrecognized_keys");
+    expect(() =>
+      parseHistoryDetails("bank_record_resolved", { ...skipped, decision: "ignore" }),
+    ).toThrow("decision: invalid_value");
+    expect(() =>
+      parseHistoryDetails("bank_record_resolved", {
+        ...applied,
+        change: { ...applied.change, counterpartyName: "sklep 1" },
+      }),
+    ).toThrow("change: unrecognized_keys");
+    expect(() =>
+      parseHistoryDetails("bank_record_resolved", {
+        ...applied,
+        change: { ...applied.change, before: { amountMinor: -12000 } },
+      }),
+    ).toThrow("change.before.amountMinor: invalid_type");
+  });
 });

@@ -26,6 +26,7 @@ import {
   ProviderNotConfigured,
 } from "@/components/banking/bank-connection-list";
 import { ConnectBankFormPreview } from "@/components/banking/connect-bank-form";
+import { HeldRecordsPreview } from "@/components/banking/held-records";
 import { SyncNowFormPreview } from "@/components/banking/sync-now-form";
 import { SyncRunList } from "@/components/banking/sync-run-list";
 import {
@@ -119,12 +120,16 @@ import type { OpeningBalancesSummary } from "@/lib/balances/opening-balances";
 import {
   type BankSyncResultCounts,
   connectErrorState,
+  heldDecidedState,
+  heldDecisionErrorState,
   mappingErrorState,
 } from "@/lib/banking/action-state";
+import type { BankAttention } from "@/lib/banking/attention";
 import type {
   BankConnectionDetails,
   BankConnectionListItem,
   BankSyncRunItem,
+  HeldRecordItem,
   MappingTarget,
 } from "@/lib/banking/queries";
 import { accountErrorState } from "@/lib/catalog/account-action-state";
@@ -158,6 +163,7 @@ import {
   AccountIdSchema,
   BankConnectionAccountIdSchema,
   BankConnectionIdSchema,
+  BankHeldRecordIdSchema,
   BankSyncRunIdSchema,
   CategoryIdSchema,
   PersonIdSchema,
@@ -186,6 +192,7 @@ import {
   sampleAccountEntryHistoryItems,
   sampleAccountHistoryItem,
   sampleBankHistoryItems,
+  sampleBankResolvedHistoryItems,
   sampleBatchHistoryItems,
   sampleHistoryAccount,
   sampleHistoryBatch,
@@ -1076,6 +1083,7 @@ export default function KitchenSinkPage() {
           duplicateTransactions={2}
           refundCandidates={3}
           openingBalances={sampleOpeningBalances}
+          bank={NO_BANK_ATTENTION}
           balancePreviews={sampleBalancePreviews}
         />
       </Section>
@@ -1090,6 +1098,7 @@ export default function KitchenSinkPage() {
           duplicateTransactions={0}
           refundCandidates={0}
           openingBalances={emptyOpeningBalances}
+          bank={NO_BANK_ATTENTION}
           balancePreviews={{}}
         />
       </Section>
@@ -2654,6 +2663,68 @@ export default function KitchenSinkPage() {
           }
         />
       </Section>
+
+      <Section title="Połączenie z bankiem — operacje do decyzji">
+        <div className="flex flex-col gap-6">
+          <HeldRecordsPreview records={sampleHeldRecords} />
+        </div>
+      </Section>
+
+      <Section title="Połączenie z bankiem — po decyzji i odmowy">
+        <div className="flex flex-col gap-6">
+          <HeldRecordsPreview
+            records={[]}
+            message={heldDecidedState("apply", { backToReview: true }).message}
+          />
+          <HeldRecordsPreview
+            records={[]}
+            message={
+              heldDecidedState("apply", { monthChange: { from: "2026-02", to: "2026-03" } }).message
+            }
+          />
+          <HeldRecordsPreview
+            records={sampleHeldRecords.slice(1)}
+            message={heldDecidedState("replace", {}).message}
+            states={{
+              [sampleHeldRecords[2].id]: heldDecisionErrorState("stale"),
+            }}
+          />
+          <HeldRecordsPreview
+            records={[{ ...sampleHeldRecords[2], existing: null }]}
+            states={{
+              [sampleHeldRecords[2].id]: heldDecisionErrorState("manual-gone"),
+            }}
+          />
+        </div>
+      </Section>
+
+      <Section title="Pulpit miesiąca — operacje z banku do decyzji">
+        <MonthOverviewView
+          month="2026-04"
+          currency="PLN"
+          view="all"
+          currencies={sampleCurrencies}
+          totals={emptyMonthTotals("all", "2026-04", "PLN")}
+          duplicateTransactions={0}
+          refundCandidates={0}
+          openingBalances={emptyOpeningBalances}
+          bank={{ heldRecords: 3, expiringConsents: 0, reconnectRequired: 0 }}
+          balancePreviews={{}}
+        />
+      </Section>
+
+      <Section title="Historia zmian — rozstrzygnięte operacje z banku">
+        <FilteredHistory filters={{}}>
+          <HistoryList
+            items={sampleBankResolvedHistoryItems}
+            total={sampleBankResolvedHistoryItems.length}
+            page={1}
+            pageCount={1}
+            filters={{}}
+            categoryPaths={sampleHistoryCategoryPaths}
+          />
+        </FilteredHistory>
+      </Section>
     </>
   );
 }
@@ -2878,5 +2949,83 @@ const sampleSyncRuns: BankSyncRunItem[] = [
     counterpartiesFilled: 0,
     errorCode: null,
     skipped: 0,
+  },
+];
+
+/** Nothing of the connections to banks needs attention. */
+const NO_BANK_ATTENTION: BankAttention = {
+  heldRecords: 0,
+  expiringConsents: 0,
+  reconnectRequired: 0,
+};
+
+const sampleHeldRecordId = (n: number) =>
+  BankHeldRecordIdSchema.parse(`01900000-0000-7000-8000-00000000094${n}`);
+const sampleHeldTransactionId = (n: number) =>
+  TransactionIdSchema.parse(`01900000-0000-7000-8000-00000000095${n}`);
+
+const HELD_ACCOUNT = { id: MAPPING_BANK_1, name: "bank 1", currency: "PLN" };
+
+/**
+ * The transactions of a bank that wait for a decision, one of each reason: a
+ * migrated one the bank now gives with another date and amount, an uncertain
+ * one without a transaction to compare, and one like a transaction added by
+ * hand.
+ */
+const sampleHeldRecords: HeldRecordItem[] = [
+  {
+    id: sampleHeldRecordId(1),
+    reason: "changed",
+    account: HELD_ACCOUNT,
+    bank: {
+      bookingDate: "2026-03-02",
+      operationDate: "2026-03-01",
+      amountMinor: -12500n,
+      description: "zakupy 1 · sklep 1",
+      counterpartyName: "sklep 1",
+    },
+    existing: {
+      id: sampleHeldTransactionId(1),
+      bookingDate: "2026-02-27",
+      amountMinor: -12000n,
+      description: "zakupy 1",
+      counterpartyName: null,
+      origin: "legacy_migration",
+      version: "1772200000000000",
+    },
+  },
+  {
+    id: sampleHeldRecordId(2),
+    reason: "uncertain",
+    account: HELD_ACCOUNT,
+    bank: {
+      bookingDate: "2026-02-20",
+      operationDate: null,
+      amountMinor: -1500n,
+      description: "Operacja bankowa",
+      counterpartyName: null,
+    },
+    existing: null,
+  },
+  {
+    id: sampleHeldRecordId(3),
+    reason: "manual_match",
+    account: HELD_ACCOUNT,
+    bank: {
+      bookingDate: "2026-03-11",
+      operationDate: "2026-03-10",
+      amountMinor: -4250n,
+      description: "zakupy 2 · sklep 2",
+      counterpartyName: "sklep 2",
+    },
+    existing: {
+      id: sampleHeldTransactionId(2),
+      bookingDate: "2026-03-10",
+      amountMinor: -4250n,
+      description: "Zakupy na targu",
+      counterpartyName: null,
+      origin: "manual",
+      version: "1773100000000000",
+    },
   },
 ];

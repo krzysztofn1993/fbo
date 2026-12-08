@@ -1,6 +1,6 @@
 // Writes the result of one download from a bank, decided by `syncConnection`
 // (`sync.ts`) after every page was fetched: the new transactions with their
-// sources, the names of the other party that known transactions lacked, the
+// sources (`insertBankTransactions`), the names of the other party that known transactions lacked, the
 // transactions put aside for a decision, the older versions they supersede,
 // the runs that saw the held ones again, how far each account was fetched in
 // full, the counts of the run and the last successful download of the
@@ -31,7 +31,6 @@ import {
   bankConnections,
   bankHeldRecords,
   bankSyncRuns,
-  transactionBankSources,
   transactions,
 } from "../db/schema.ts";
 import { uuidIn } from "../db/uuid-any.ts";
@@ -45,6 +44,7 @@ import type {
   TransactionId,
 } from "../ids.ts";
 import { NEXT_VERSION } from "../transactions/transaction-version-write.ts";
+import { insertBankTransactions } from "./bank-transaction-write.ts";
 import type { BankEntry, SkipReason } from "./entries.ts";
 
 type HeldReason = (typeof bankHeldRecords.$inferSelect)["reason"];
@@ -127,7 +127,7 @@ export type WriteSyncResult =
       reason: "lock_lost" | "assignment_changed";
     };
 
-/** Rows in one insert of transactions: eight parameters each. */
+/** Rows in one insert of held transactions. */
 const INSERT_BATCH_SIZE = 1000;
 
 function batches<T>(rows: readonly T[], size: number): T[][] {
@@ -234,38 +234,16 @@ export async function writeSyncResult(
               : 0) || a.index - b.index,
       )
       .map(({ insert }) => insert);
-    const insertedTransactionIds: TransactionId[] = [];
-    for (const batch of batches(inserts, INSERT_BATCH_SIZE)) {
-      const ids = await tx
-        .insert(transactions)
-        .values(
-          batch.map(({ accountId, entry }) => ({
-            accountId,
-            bookingDate: entry.bookingDate,
-            operationDate: entry.operationDate,
-            amountMinor: entry.amountMinor,
-            description: entry.description,
-            counterpartyName: entry.counterpartyName,
-            origin: "bank" as const,
-          })),
-        )
-        .returning({ id: transactions.id });
-      if (ids.length !== batch.length) {
-        throw new Error("The database returned another number of transactions than inserted.");
-      }
-      await tx.insert(transactionBankSources).values(
-        batch.map(({ accountId, connectionAccountId, entry }, index) => ({
-          transactionId: ids[index].id,
-          dedupeAccountId: accountId,
-          connectionId: plan.connectionId,
-          connectionAccountId,
-          firstSyncRunId: plan.runId,
-          entryHash: entry.entryHash,
-          metadata: entry.metadata,
-        })),
-      );
-      insertedTransactionIds.push(...ids.map((row) => row.id));
-    }
+    const insertedTransactionIds = await insertBankTransactions(
+      tx,
+      inserts.map(({ accountId, connectionAccountId, entry }) => ({
+        accountId,
+        connectionId: plan.connectionId,
+        connectionAccountId,
+        firstSyncRunId: plan.runId,
+        entry,
+      })),
+    );
 
     // Older open versions first: at most one version of an entry is open.
     if (plan.superseded.length > 0) {

@@ -6,7 +6,10 @@
 // (`e2e/fake-bank-provider.ts`) serves the same fake, so both behave alike.
 //
 // Named scenarios of made-up data (`FAKE_BANK_SCENARIOS`) serve the browser
-// tests and the manual checks; a later change adds its own scenario there.
+// tests and the manual checks; a later change adds its own scenario there. A
+// test may give an account other transactions while the fake runs
+// (`replaceTransactions`) and take the data of the start back
+// (`resetTransactions`).
 // Only made-up names, numbers and amounts: "bank 1", "konto 1".
 //
 // Loaded by plain `node` (the fake HTTP intermediary), so it imports only
@@ -42,6 +45,11 @@ export type FakeBankAccount = {
   usage: ProviderAccount["usage"];
   transactions: BankTransaction[];
   balances: BankBalance[];
+  /**
+   * Gives every transaction whatever dates are asked, as some banks do: a
+   * later download then sees again an old operation the bank changed.
+   */
+  wholeHistory?: boolean;
 };
 
 export type FakeBank = BankListing & { accounts: FakeBankAccount[] };
@@ -335,10 +343,12 @@ export class FakeBankProvider implements BankProvider {
     accountUid: string,
     options: { dateFrom?: string; dateTo?: string; continuationKey?: string },
   ): FakeTransactionsPage {
-    const all = this.account(accountUid).transactions.filter((tx) => {
+    const account = this.account(accountUid);
+    const all = account.transactions.filter((tx) => {
       const date = bookingDate(tx);
       return (
         date === null ||
+        account.wholeHistory === true ||
         ((options.dateFrom === undefined || date >= options.dateFrom) &&
           (options.dateTo === undefined || date <= options.dateTo))
       );
@@ -353,6 +363,42 @@ export class FakeBankProvider implements BankProvider {
       transactions: all.slice(start, end),
       continuationKey: end < all.length ? `${CONTINUATION_PREFIX}${end}` : null,
     };
+  }
+
+  /**
+   * Gives the account `identificationHash` of every bank other transactions
+   * from now on, for every session that has it, and whether it gives them
+   * whatever dates are asked; false when no bank has the account.
+   */
+  replaceTransactions(
+    identificationHash: string,
+    transactions: BankTransaction[],
+    wholeHistory: boolean,
+  ): boolean {
+    const accounts = this.data.banks.flatMap((bank) =>
+      bank.accounts.filter((account) => account.identificationHash === identificationHash),
+    );
+    for (const account of accounts) {
+      account.transactions = transactions;
+      account.wholeHistory = wholeHistory;
+    }
+    return accounts.length > 0;
+  }
+
+  /**
+   * Gives every account the transactions of `data` again, as when the fake
+   * started: the data of another fake of the same scenario.
+   */
+  resetTransactions(data: FakeBankData): void {
+    for (const bank of data.banks) {
+      for (const account of bank.accounts) {
+        this.replaceTransactions(
+          account.identificationHash,
+          account.transactions,
+          account.wholeHistory === true,
+        );
+      }
+    }
   }
 
   /** Records a call of `listTransactions` that the fake HTTP intermediary received for one page. */
@@ -625,6 +671,63 @@ function migratedScenario(): FakeBankData {
 }
 
 /**
+ * For the manual check of the operations to decide on: "bank 1" gives, for
+ * the private account of the connection of the fixtures (assigned to the
+ * account "bank 1"), three operations the download puts aside for a decision,
+ * one of each reason, and gives every operation whatever dates are asked, so
+ * a later download sees them again:
+ *
+ * - changed: "Duplikat z banku" (`fake-migrated-entry-1`), moved over from the
+ *   old version at 77,00 zł, now 79,00 zł;
+ * - uncertain: "zakupy 5" (`fake-held-entry-1`), 15,00 zł booked on
+ *   05.03.2026, unknown, and not later than the last operation the old
+ *   version downloaded from "bank 1" (08.03.2026);
+ * - like one added by hand: "zakupy 6" (`fake-held-entry-2`), 64,30 zł booked
+ *   on 15.04.2026, which waits only once the tester has added by hand, before
+ *   the download, an expense of 64,30 zł booked on 14.04.2026 on the account
+ *   "bank 1"; without it the download adds it as new.
+ *
+ * "Faktura firmowa" (`fake-migrated-entry-2`) comes as moved over, so it is
+ * already there. The first download gives 4 transactions: 0 new, 1 already
+ * there, 3 to decide (2 without the transaction added by hand: 1 new).
+ */
+function heldScenario(): FakeBankData {
+  const data = migratedScenario();
+  const account = data.banks[0].accounts[0];
+  account.wholeHistory = true;
+  account.transactions = [
+    fakeTransaction({
+      entryReference: "fake-migrated-entry-1",
+      amount: { currency: "PLN", amount: "79.00" },
+      bookingDate: "2026-03-03",
+      remittanceInformation: ["Duplikat z banku"],
+    }),
+    fakeTransaction({
+      entryReference: "fake-migrated-entry-2",
+      amount: { currency: "PLN", amount: "500.00" },
+      bookingDate: "2026-03-08",
+      transactionDate: "2026-03-07",
+      remittanceInformation: ["Faktura firmowa"],
+    }),
+    fakeTransaction({
+      entryReference: "fake-held-entry-1",
+      amount: { currency: "PLN", amount: "15.00" },
+      bookingDate: "2026-03-05",
+      remittanceInformation: ["zakupy 5"],
+    }),
+    fakeTransaction({
+      entryReference: "fake-held-entry-2",
+      amount: { currency: "PLN", amount: "64.30" },
+      bookingDate: "2026-04-15",
+      transactionDate: "2026-04-14",
+      remittanceInformation: ["zakupy 6"],
+      creditorName: "sklep 6",
+    }),
+  ];
+  return data;
+}
+
+/**
  * The scenarios of made-up data by name, each a function so every fake starts
  * from its own copy. `FAKE_BANK_SCENARIO` of the fake HTTP intermediary picks
  * one; `default` without it.
@@ -632,6 +735,7 @@ function migratedScenario(): FakeBankData {
 export const FAKE_BANK_SCENARIOS = {
   default: defaultScenario,
   migrated: migratedScenario,
+  held: heldScenario,
 } satisfies Record<string, () => FakeBankData>;
 
 export type FakeBankScenarioName = keyof typeof FAKE_BANK_SCENARIOS;

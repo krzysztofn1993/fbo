@@ -1,8 +1,9 @@
 // Reads the category layout file: the order of the root categories and of the
 // subcategories under each, which root categories take labels instead of
 // subcategories, where the built-in refunds go and which old subcategories
-// they gather as labels, the accounts to rename or merge, and the people the
-// accounts belong to. The file is prepared
+// they gather as labels, the accounts to rename or merge, the people the
+// accounts belong to, and which old expense subcategories plan refunds in the
+// budgets. The file is prepared
 // once, outside the repository, from the budget spreadsheet, and is a second
 // input of the one-time migration.
 //
@@ -13,7 +14,9 @@
 //                  "fromSubcategories": { "legacyRoot": string,
 //                    "entries": (string | { "legacyName": string, "label": string })[] } } ],
 //     "accounts"?: [ { "name": string, "legacyNames": string[], "person"?: string } ],
-//     "people"?: string[] }
+//     "people"?: string[],
+//     "budget"?: { "plannedRefunds": [ { "legacyRoot": string, "legacyName": string,
+//                                        "label": string } ] } }
 //
 // A root entry with "legacyName" matches the old root category of that name
 // and gives it "name" instead, which renames it during the migration. The one
@@ -32,6 +35,11 @@
 // person the database already has (such as the starter person). An account
 // without a person gets the oldest person of the database. People are compared
 // like the other names: regardless of case and surrounding whitespace.
+// "budget.plannedRefunds" names old subcategories of expense (by the old name
+// of their root and their own old name, matched like the names of
+// categories) whose negative budget items are refunds the old budget planned:
+// each becomes planned income in the built-in refunds with "label", with a
+// capital first letter.
 //
 // Each field is checked by its own Zod schema, so one bad field does not hide
 // the problems of the others and every problem is reported at once.
@@ -44,7 +52,7 @@ import { readFile } from "node:fs/promises";
 import { z } from "zod";
 
 import { labelKey } from "../catalog/labels.ts";
-import { LABEL_MAX_LENGTH } from "../transactions/classification-approval.ts";
+import { LABEL_MAX_LENGTH, normalizeLabel } from "../transactions/classification-approval.ts";
 
 /** A name after `normalizeCategoryName`; only such names are compared. */
 const NormalizedNameSchema = z
@@ -96,6 +104,22 @@ export type LayoutAccount = {
   person?: string;
 };
 
+/** An old expense subcategory whose negative budget items are planned refunds. */
+export type LayoutPlannedRefund = {
+  /** Old name of its root category. */
+  legacyRoot: string;
+  /** Its own old name. */
+  legacyName: string;
+  /** The label in the built-in refunds, trimmed, with a capital first letter. */
+  label: string;
+};
+
+/** What the "budget" field of the file says about the old budgets. */
+export type LayoutBudget = {
+  /** In file order. */
+  plannedRefunds: LayoutPlannedRefund[];
+};
+
 export type CategoryLayout = {
   /** The root entries but the "builtin" one, in file order. */
   roots: LayoutRoot[];
@@ -105,6 +129,8 @@ export type CategoryLayout = {
   accounts?: LayoutAccount[];
   /** The people to create; present only when the file has a "people" array. */
   people?: string[];
+  /** Present only when the file has a "budget" object. */
+  budget?: LayoutBudget;
 };
 
 export type CategoryLayoutResult =
@@ -121,6 +147,17 @@ const LAYOUT_FIELDS = {
   roots: z.array(z.unknown()),
   accounts: z.array(z.unknown()).optional(),
   people: z.array(z.unknown()).optional(),
+  budget: z.record(z.string(), z.unknown()).optional(),
+};
+
+const BUDGET_FIELDS = {
+  plannedRefunds: z.array(z.unknown()),
+};
+
+const PLANNED_REFUND_FIELDS = {
+  legacyRoot: NameSchema,
+  legacyName: NameSchema,
+  label: NameSchema,
 };
 
 const ROOT_FIELDS = {
@@ -300,6 +337,8 @@ export function parseCategoryLayout(text: string): CategoryLayoutResult {
     file.data.accounts === undefined ? undefined : parseAccounts(file.data.accounts, problems);
   const people =
     file.data.people === undefined ? undefined : parsePeople(file.data.people, problems);
+  const budget =
+    file.data.budget === undefined ? undefined : parseBudget(file.data.budget, problems);
 
   if (problems.length > 0) {
     return { ok: false, problems };
@@ -311,8 +350,77 @@ export function parseCategoryLayout(text: string): CategoryLayoutResult {
       ...(builtin === undefined ? {} : { builtin }),
       ...(accounts === undefined ? {} : { accounts }),
       ...(people === undefined ? {} : { people }),
+      ...(budget === undefined ? {} : { budget }),
     },
   };
+}
+
+/** Checks the "budget" object; problems go to `problems`. */
+function parseBudget(value: unknown, problems: string[]): LayoutBudget {
+  const entry = LAYOUT_FIELDS.budget.safeParse(value);
+  if (!entry.success || entry.data === undefined) {
+    problems.push('"budget" must be an object.');
+    return { plannedRefunds: [] };
+  }
+  for (const key of unknownFields(entry.data, BUDGET_FIELDS)) {
+    problems.push(`"budget" has an unknown field "${key}".`);
+  }
+  const entries = BUDGET_FIELDS.plannedRefunds.safeParse(entry.data.plannedRefunds);
+  if (!entries.success) {
+    problems.push('"budget.plannedRefunds" must be an array.');
+    return { plannedRefunds: [] };
+  }
+
+  const plannedRefunds: LayoutPlannedRefund[] = [];
+  // Normalized old root and subcategory names → index of the first entry.
+  const seen = new Map<string, number>();
+  entries.data.forEach((value, index) => {
+    const where = `budget.plannedRefunds[${index}]`;
+    const item = EntrySchema.safeParse(value);
+    if (!item.success) {
+      problems.push(`${where} must be an object.`);
+      return;
+    }
+    for (const key of unknownFields(item.data, PLANNED_REFUND_FIELDS)) {
+      problems.push(`${where} has an unknown field "${key}".`);
+    }
+    const legacyRoot = PLANNED_REFUND_FIELDS.legacyRoot.safeParse(item.data.legacyRoot);
+    const legacyName = PLANNED_REFUND_FIELDS.legacyName.safeParse(item.data.legacyName);
+    const label = PLANNED_REFUND_FIELDS.label.safeParse(item.data.label);
+    if (!legacyRoot.success) {
+      problems.push(`${where}.legacyRoot must be a non-empty string.`);
+    }
+    if (!legacyName.success) {
+      problems.push(`${where}.legacyName must be a non-empty string.`);
+    }
+    if (!label.success) {
+      problems.push(`${where}.label must be a non-empty string.`);
+    }
+    if (!legacyRoot.success || !legacyName.success || !label.success) {
+      return;
+    }
+    const normalized = normalizeLabel("labeled", label.data);
+    if (!normalized.ok) {
+      problems.push(`${where} gives a label longer than ${LABEL_MAX_LENGTH} characters.`);
+      return;
+    }
+    const key = `${normalizeCategoryName(legacyRoot.data)}\u0000${normalizeCategoryName(legacyName.data)}`;
+    const first = seen.get(key);
+    if (first !== undefined) {
+      problems.push(
+        `${where} "${legacyRoot.data} / ${legacyName.data}" repeats the old subcategory of ` +
+          `budget.plannedRefunds[${first}].`,
+      );
+      return;
+    }
+    seen.set(key, index);
+    plannedRefunds.push({
+      legacyRoot: legacyRoot.data,
+      legacyName: legacyName.data,
+      label: normalized.label ?? label.data.trim(),
+    });
+  });
+  return { plannedRefunds };
 }
 
 /**

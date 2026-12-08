@@ -174,8 +174,9 @@ or `_e2e`, so it cannot empty the development database by mistake.
 
 ## Moving data from the old version
 
-`npm run legacy:migrate` moves the accounts, categories, transactions and the
-balances of the accounts of the old version into the new database, once. It copies the active accounts with their type,
+`npm run legacy:migrate` moves the accounts, categories, transactions, the
+balances of the accounts and the budgets of the old version into the new
+database, once. It copies the active accounts with their type,
 currency and reporting scope and skips the inactive ones. It copies every
 category with its kind (income, expense or transfer; an old category of the
 kind "mixed" stops the run), merges categories of one parent, and root categories
@@ -189,7 +190,7 @@ gather chosen old subcategories into it as labels. A root category of the
 layout file with its name (the one the layout file gives it, if any), in any
 case, stops the run until the file gives the root another name.
 Transactions are described [below](#transactions), balances
-[after them](#opening-balances).
+[after them](#opening-balances), budgets [last](#budgets).
 
 1. Restore the dump of the old database into a database of its own, for
    example `fbo_legacy` on the local server. The command only reads it.
@@ -252,8 +253,18 @@ Transactions are described [below](#transactions), balances
    person in the file gets the oldest person of the database, and the summary
    warns about it, as it does about a person of `"people"` with no account;
    with no person in the database such an account is an error. The summary
-   lists the people created and the person of each account. A made-up
-   example:
+   lists the people created and the person of each account.
+
+   The optional `"budget"` object holds `"plannedRefunds"`: entries `{
+   "legacyRoot": …, "legacyName": …, "label": … }`, each naming an old
+   subcategory of expense by the old name of its root category and its own
+   old name (matched regardless of case and spacing). The old budget planned
+   a refund expected in such a subcategory as a negative expense item; the
+   command moves each one as planned income in the built-in refunds with
+   `"label"` (with a capital first letter) and the amount without its sign,
+   so the file needs the `"builtin"` entry of the refunds too. An empty
+   label, the same old subcategory twice, an unknown field and an old
+   subcategory the old database lacks are errors. A made-up example:
 
    ```json
    {
@@ -279,7 +290,12 @@ Transactions are described [below](#transactions), balances
        { "name": "Shared account", "legacyNames": ["bank 1", "bank 2"], "person": "person A" },
        { "name": "bank 3", "legacyNames": ["bank 3"], "person": "person B" },
        { "name": "Cash", "legacyNames": ["cash 1"], "person": "Wspólne" }
-     ]
+     ],
+     "budget": {
+       "plannedRefunds": [
+         { "legacyRoot": "root A", "legacyName": "subcategory 1", "label": "subscription 1" }
+       ]
+     }
    }
    ```
 
@@ -300,8 +316,8 @@ still refer to, a third category level, an unknown value), it lists every
 problem and writes nothing. The transactions are checked once the accounts and
 categories pass, so fixing those can bring up a second round of problems. The
 write is one transaction into tables that must all be empty, accounts,
-categories, transactions, opening balances, the tables that hang off them and
-the history alike
+categories, transactions, opening balances, budgets, the tables that hang off
+them and the history alike
 (the people may already hold the starter person, and the categories the
 built-in refunds),
 so a second run refuses and changes nothing. For the same reason it refuses
@@ -311,8 +327,8 @@ the starter person "Wspólne" or adding a person, blocks it, so move the data
 before changing anything in the app. Its last write, in the same
 transaction, is one entry in the history of decisions (`/history`) with the
 numbers of accounts, categories (root categories and subcategories),
-transactions and opening balances it moved, and of the labels it gave one
-spelling. To try again, start from a fresh new database:
+transactions, opening balances, budgets, budget items and planned refunds it
+moved, and of the labels it gave one spelling. To try again, start from a fresh new database:
 recreate it, run `npm run db:migrate`, then `npm run legacy:migrate`; a
 database that already holds accounts and categories from an earlier version of
 the command has to be recreated too.
@@ -402,6 +418,37 @@ a table of its own.
   balance changes, for example after an older transaction is corrected. The
   first balance of an account has no computed one.
 
+### Budgets
+
+Every budget of the old version, one per month and currency, moves with its
+items, after the transactions. The old ID of each budget maps to the new one,
+and each item keeps its old ID, the name of its source file, its sheet and
+cell, and whether it is a planned refund, in tables of their own.
+
+- An item moves to the category its old category maps to, the same as a part
+  of a transaction (merged categories included). That category must be of
+  income or expense (a transfer is not planned) and take parts: a
+  subcategory, or a root category without subcategories.
+- In a category that takes labels an item needs a label, which gets a
+  capital first letter and the spelling its category already uses for it
+  (the one of the parts, given one spelling before the budgets go in); an
+  item of an old subcategory gathered into the refunds takes the label of
+  the layout file. A label anywhere else is dropped.
+- The amount of an item is never negative. A negative item of expense in an
+  old subcategory listed in `"budget.plannedRefunds"` of the layout file is a
+  planned refund: it moves as planned income in the refunds, with the label
+  of the file and the amount without its sign, and keeps its note, reporting
+  class, planning method and trace. Any other negative item stops the run.
+- Two items of one budget that land on the same category and label stop the
+  run: the command never adds them up. The same holds for a planned refund on
+  a label the refunds already plan in that budget.
+- The planning method (by hand, or an average or median of past months) and
+  the number of months move as they are; a note of nothing but spaces gives
+  none, and one longer than 1000 characters stops the run, as do a month that
+  is not the first day of a month and an unknown value. A problem names the
+  budget or item by its old ID and the field, never by its amount, label or
+  note.
+
 Besides the accounts and categories, with the built-in categories, their
 positions among the migrated roots and any new name, the summary counts the
 old subcategories gathered into the refunds, the labels they became, their
@@ -414,7 +461,10 @@ apart with no competing candidate, 1 to 3 days apart with no competing
 candidate, and those where either row had another candidate), and by month of
 the bank row's booking date. For the opening balances it gives their number,
 the number of accounts and the first and last month, and the merged accounts
-whose balance of a month was skipped, with those months. It prints counts
+whose balance of a month was skipped, with those months. For the budgets it
+gives their number, the number of items, the items of gathered subcategories,
+the labels dropped and the planned refunds with the number of budgets that
+have them. It prints counts
 only, no descriptions, notes or amounts, and its last line says that the migration was recorded as one entry in the
 history of decisions.
 
@@ -432,7 +482,7 @@ history of decisions.
 | `npm run verify`               | Run lint, build, unit, database and browser tests in order            |
 | `npm run db:migrate`           | Apply pending migrations to `DATABASE_URL`                            |
 | `npm run db:generate`          | Write a migration for changes in the schema                           |
-| `npm run legacy:migrate`       | Move accounts, categories, transactions, balances of the old version  |
+| `npm run legacy:migrate`       | Move the data of the old version, budgets included                    |
 | `npm run report:months`        | Print the month totals of `DATABASE_URL` as CSV                       |
 | `npm run catalog:unify-labels` | Give each label of a category one spelling, once after an update      |
 | `npm run bank:scheduler`       | Download from the banks at 8:00, 15:30 and 23:00 until stopped        |

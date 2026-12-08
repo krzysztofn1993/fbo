@@ -14,6 +14,10 @@ import {
   LegacyBankConnectionIdSchema,
   type LegacyBankSyncRunId,
   LegacyBankSyncRunIdSchema,
+  type LegacyBudgetAllocationId,
+  LegacyBudgetAllocationIdSchema,
+  type LegacyBudgetId,
+  LegacyBudgetIdSchema,
   type LegacyCategoryId,
   LegacyCategoryIdSchema,
   type LegacyClassificationResultId,
@@ -33,6 +37,7 @@ import {
 } from "../ids.ts";
 import type { LegacyAccountRow, LegacyCategoryRow } from "./accounts-categories.ts";
 import type { LegacyBalanceSnapshotRow } from "./balances.ts";
+import type { LegacyBudgetAllocationRow, LegacyBudgetRow } from "./budgets.ts";
 import { ACCOUNT_REFERENCE_TABLES } from "./read.ts";
 
 /** A pool, a client or a pool client. */
@@ -51,11 +56,12 @@ export async function createLegacySchema(client: Queryable): Promise<void> {
     (table) => `CREATE TABLE ${table} (account_id uuid REFERENCES accounts (id));`,
   ).join("\n");
   await client.query(`
-    DROP TABLE IF EXISTS classification_results, transaction_splits, transactions,
-      account_balance_snapshots, bank_sync_runs, bank_connections, import_runs, source_files,
+    DROP TABLE IF EXISTS budget_allocations, budgets, classification_results,
+      transaction_splits, transactions, account_balance_snapshots, bank_sync_runs, bank_connections, import_runs, source_files,
       ${ACCOUNT_STUB_TABLES.join(", ")}, categories, accounts CASCADE;
     DROP TYPE IF EXISTS account_type, reporting_scope, category_kind, transaction_source_kind,
-      reporting_class, classification_result_classifier_type, classification_result_status;
+      reporting_class, classification_result_classifier_type, classification_result_status,
+      budget_planning_method;
     CREATE TYPE account_type AS ENUM ('bank', 'cash', 'investment', 'liability', 'other');
     CREATE TYPE reporting_scope AS ENUM ('personal', 'business', 'excluded');
     CREATE TYPE category_kind AS ENUM ('income', 'expense', 'transfer', 'mixed');
@@ -66,6 +72,8 @@ export async function createLegacySchema(client: Queryable): Promise<void> {
       'historical_seed', 'similar_history', 'local_classifier', 'ollama');
     CREATE TYPE classification_result_status AS ENUM
       ('suggested', 'approved', 'rejected', 'conflict', 'superseded');
+    CREATE TYPE budget_planning_method AS ENUM
+      ('manual', 'historical_average', 'historical_median');
     CREATE TABLE accounts (
       id uuid PRIMARY KEY,
       name text NOT NULL,
@@ -160,6 +168,30 @@ export async function createLegacySchema(client: Queryable): Promise<void> {
       label text,
       reporting_class reporting_class NOT NULL DEFAULT 'standard',
       manually_approved boolean NOT NULL DEFAULT false,
+      created_at timestamptz NOT NULL,
+      updated_at timestamptz NOT NULL
+    );
+    CREATE TABLE budgets (
+      id uuid PRIMARY KEY,
+      month date NOT NULL,
+      currency varchar(3) NOT NULL,
+      created_at timestamptz NOT NULL,
+      updated_at timestamptz NOT NULL,
+      UNIQUE (month, currency)
+    );
+    CREATE TABLE budget_allocations (
+      id uuid PRIMARY KEY,
+      budget_id uuid NOT NULL REFERENCES budgets (id) ON DELETE CASCADE,
+      category_id uuid NOT NULL REFERENCES categories (id),
+      label text,
+      planned_amount_minor bigint NOT NULL,
+      reporting_class reporting_class NOT NULL DEFAULT 'standard',
+      planning_method budget_planning_method NOT NULL,
+      lookback_months integer,
+      note text,
+      source_file_id uuid REFERENCES source_files (id) ON DELETE SET NULL,
+      source_sheet text,
+      source_cell text,
       created_at timestamptz NOT NULL,
       updated_at timestamptz NOT NULL
     );
@@ -1136,4 +1168,162 @@ export async function seedLegacyRefunds(client: Queryable): Promise<void> {
   await insertLegacyTransactions(client, LEGACY_REFUND_TRANSACTIONS);
   await insertLegacyParts(client, LEGACY_REFUND_PARTS);
   await insertLegacyClassificationResults(client, LEGACY_REFUND_CLASSIFICATION_RESULTS);
+}
+
+// Budgets: a separate set, added on top of the rows above and the refunds, in
+// March and April 2024 in PLN and an empty one in March in EUR. The items
+// cover a subcategory, the labeled root (one label its parts use, in other
+// letters, one new), the merged income subcategory with a label it drops, a
+// subcategory gathered into the refunds, and a negative item in the expense
+// subcategory "Podkategoria 3" that `BUDGET_LAYOUT` makes a planned refund.
+// Amounts are made up.
+
+export const budgetId = (n: number): LegacyBudgetId =>
+  LegacyBudgetIdSchema.parse(`9a000000-0000-4000-8000-${String(n).padStart(12, "0")}`);
+export const budgetItemId = (n: number): LegacyBudgetAllocationId =>
+  LegacyBudgetAllocationIdSchema.parse(`9b000000-0000-4000-8000-${String(n).padStart(12, "0")}`);
+
+export const BUDGET_MARCH = budgetId(1);
+export const BUDGET_APRIL = budgetId(2);
+export const BUDGET_MARCH_EUR = budgetId(3);
+
+export const LEGACY_BUDGETS: LegacyBudgetRow[] = [
+  { id: BUDGET_MARCH, month: "2024-03-01", currency: "PLN", createdAt: at(15), updatedAt: at(16) },
+  { id: BUDGET_APRIL, month: "2024-04-01", currency: "PLN", createdAt: at(15), updatedAt: at(17) },
+  { id: BUDGET_MARCH_EUR, month: "2024-03-01", currency: "EUR", createdAt: at(15), updatedAt: at(15) },
+];
+
+/** An old item as it is inserted; the name of its file comes from `source_files`. */
+export type LegacyBudgetAllocationSeed = Omit<LegacyBudgetAllocationRow, "sourceFileName">;
+
+function budgetItem(
+  n: number,
+  budget: LegacyBudgetId,
+  categoryId: LegacyCategoryId,
+  plannedAmountMinor: bigint,
+  values: Partial<LegacyBudgetAllocationSeed> = {},
+): LegacyBudgetAllocationSeed {
+  return {
+    id: budgetItemId(n),
+    budgetId: budget,
+    categoryId,
+    label: null,
+    plannedAmountMinor,
+    reportingClass: "standard",
+    planningMethod: "manual",
+    lookbackMonths: null,
+    note: null,
+    sourceFileId: SOURCE_FILE_1,
+    sourceSheet: "Budżet",
+    sourceCell: `C${n + 1}`,
+    createdAt: at(15),
+    updatedAt: at(15),
+    ...values,
+  };
+}
+
+/** A subcategory, with a note of nothing but spaces. */
+export const ITEM_SUBCATEGORY = budgetItemId(1);
+/** The label of the labeled root its parts spell "Etykieta 1", in capitals. */
+export const ITEM_LABELED_PARTS = budgetItemId(2);
+/** A label of the labeled root no part uses, in small letters. */
+export const ITEM_LABELED_NEW = budgetItemId(3);
+/** The merged income subcategory, with a label it drops and a median of 12 months. */
+export const ITEM_MERGED = budgetItemId(4);
+/** A subcategory gathered into the refunds as "Podatek". */
+export const ITEM_GATHERED = budgetItemId(5);
+/** Negative, in "Podkategoria 3": a planned refund. */
+export const ITEM_REFUND_MARCH = budgetItemId(6);
+/** An average of 3 months, with a note and no source file. */
+export const ITEM_APRIL = budgetItemId(7);
+/** Negative, in "Podkategoria 3": a planned refund. */
+export const ITEM_REFUND_APRIL = budgetItemId(8);
+
+export const LEGACY_BUDGET_ITEMS: LegacyBudgetAllocationSeed[] = [
+  budgetItem(1, BUDGET_MARCH, SUB_A1, 30_000n, { note: "   " }),
+  budgetItem(2, BUDGET_MARCH, ROOT_C, 20_000n, {
+    label: "ETYKIETA 1",
+    reportingClass: "business_expense",
+    createdAt: at(16),
+  }),
+  budgetItem(3, BUDGET_MARCH, ROOT_C, 5_000n, { label: " etykieta 5 ", createdAt: at(16) }),
+  budgetItem(4, BUDGET_MARCH, SUB_B_BONUS_OLD, 50_000n, {
+    label: "premia",
+    planningMethod: "historical_median",
+    lookbackMonths: 12,
+    createdAt: at(17),
+  }),
+  budgetItem(5, BUDGET_MARCH, SUB_B_TAX_REFUND_1, 4_000n, { createdAt: at(17) }),
+  budgetItem(6, BUDGET_MARCH, SUB_A3, -1_500n, { note: "notatka 1", createdAt: at(18) }),
+  budgetItem(7, BUDGET_APRIL, SUB_A2, 10_000n, {
+    planningMethod: "historical_average",
+    lookbackMonths: 3,
+    note: "notatka 2",
+    sourceFileId: null,
+    sourceSheet: null,
+    sourceCell: null,
+  }),
+  budgetItem(8, BUDGET_APRIL, SUB_A3, -900n),
+];
+
+/** The refunds layout with the negative items of "Podkategoria 3" as planned refunds. */
+export const BUDGET_LAYOUT = {
+  ...REFUNDS_LAYOUT,
+  budget: {
+    plannedRefunds: [
+      { legacyRoot: "Kategoria A", legacyName: "Podkategoria 3", label: "subskrypcja 1" },
+    ],
+  },
+};
+
+export async function insertLegacyBudgets(
+  client: Queryable,
+  rows: readonly LegacyBudgetRow[],
+): Promise<void> {
+  for (const row of rows) {
+    await client.query(
+      "INSERT INTO budgets (id, month, currency, created_at, updated_at) VALUES ($1, $2, $3, $4, $5)",
+      [row.id, row.month, row.currency, row.createdAt, row.updatedAt],
+    );
+  }
+}
+
+export async function insertLegacyBudgetItems(
+  client: Queryable,
+  rows: readonly LegacyBudgetAllocationSeed[],
+): Promise<void> {
+  for (const row of rows) {
+    await client.query(
+      "INSERT INTO budget_allocations (id, budget_id, category_id, label, planned_amount_minor," +
+        " reporting_class, planning_method, lookback_months, note, source_file_id, source_sheet," +
+        " source_cell, created_at, updated_at)" +
+        " VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)",
+      [
+        row.id,
+        row.budgetId,
+        row.categoryId,
+        row.label,
+        row.plannedAmountMinor.toString(),
+        row.reportingClass,
+        row.planningMethod,
+        row.lookbackMonths,
+        row.note,
+        row.sourceFileId,
+        row.sourceSheet,
+        row.sourceCell,
+        row.createdAt,
+        row.updatedAt,
+      ],
+    );
+  }
+}
+
+/**
+ * Adds the refund subcategories and the budgets to a database filled by
+ * `seedLegacyDatabase`; run the migration with `BUDGET_LAYOUT`.
+ */
+export async function seedLegacyBudgets(client: Queryable): Promise<void> {
+  await seedLegacyRefunds(client);
+  await insertLegacyBudgets(client, LEGACY_BUDGETS);
+  await insertLegacyBudgetItems(client, LEGACY_BUDGET_ITEMS);
 }

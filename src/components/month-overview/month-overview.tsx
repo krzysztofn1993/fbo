@@ -9,8 +9,6 @@
 
 import {
   CalendarClock,
-  ChevronLeft,
-  ChevronRight,
   CircleCheck,
   CircleDashed,
   CircleHelp,
@@ -23,19 +21,16 @@ import {
   Undo2,
   Unplug,
 } from "lucide-react";
-import Form from "next/form";
 import Link from "next/link";
 import type { ReactNode } from "react";
 
 import { cn } from "@/lib/utils";
 
 import { Amount } from "@/components/amount";
-import { SelectionField } from "@/components/selection-field";
+import { SelectionForm } from "@/components/selection-form";
 import { Alert, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
-import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Progress } from "@/components/ui/progress";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
@@ -48,12 +43,8 @@ import {
 import { isUnresolved, type OpeningBalancesSummary } from "@/lib/balances/opening-balances";
 import { type BankAttention, CONSENT_WARNING_DAYS } from "@/lib/banking/attention";
 import { formatMonthName } from "@/lib/dates/format";
-import { addMonths, type Month, monthBounds, monthLastDay } from "@/lib/reporting/month";
-import {
-  type MonthTotals,
-  REPORTING_VIEWS,
-  type ReportingView,
-} from "@/lib/reporting/month-totals";
+import { type Month, monthBounds, monthLastDay } from "@/lib/reporting/month";
+import type { MonthTotals, ReportingView } from "@/lib/reporting/month-totals";
 import { type TransactionFilters, transactionsHref } from "@/lib/transactions/filters";
 
 import {
@@ -80,11 +71,6 @@ const DETAIL_METRICS = (Object.keys(monthMetricNames) as Metric[]).filter(
   (metric) => !(LEAD_METRICS as readonly Metric[]).includes(metric),
 );
 
-/** The query of a selection, in the order of the form fields. */
-function selectionQuery(month: Month, currency: string, view: ReportingView): string {
-  return new URLSearchParams({ month, currency, scope: view }).toString();
-}
-
 /** Basis points as a Polish percentage with two decimals, e.g. 8571 → "85,71%". */
 export function formatBps(bps: number): string {
   return `${Math.floor(bps / 100)},${String(bps % 100).padStart(2, "0")}%`;
@@ -107,61 +93,6 @@ export type MonthOverviewData = {
   /** Made-up states of the balance forms in the kitchen sink, which then never submit. */
   balancePreviews?: OpeningBalancePreviews;
 };
-
-function SelectionForm({ month, currency, view, currencies }: MonthOverviewData) {
-  return (
-    <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
-      {/* Keyed by the selection: a page kept hidden after navigation must not keep stale values. */}
-      <Form
-        key={selectionQuery(month, currency, view)}
-        action="/"
-        className="grid grid-cols-2 gap-3 sm:flex sm:flex-wrap sm:items-end"
-      >
-        <div className="col-span-2 sm:w-48">
-          <SelectionField label="Miesiąc">
-            <Input type="month" name="month" defaultValue={month} required />
-          </SelectionField>
-        </div>
-        <SelectionField label="Waluta">
-          <NativeSelect name="currency" defaultValue={currency} className="w-full sm:w-28">
-            {currencies.map((code) => (
-              <NativeSelectOption key={code} value={code}>
-                {code}
-              </NativeSelectOption>
-            ))}
-          </NativeSelect>
-        </SelectionField>
-        <SelectionField label="Ujęcie">
-          <NativeSelect name="scope" defaultValue={view} className="w-full sm:w-36">
-            {REPORTING_VIEWS.map((option) => (
-              <NativeSelectOption key={option} value={option}>
-                {reportingViewNames[option]}
-              </NativeSelectOption>
-            ))}
-          </NativeSelect>
-        </SelectionField>
-        <Button type="submit" className="col-span-2">
-          Pokaż
-        </Button>
-      </Form>
-
-      <nav aria-label="Miesiące" className="grid grid-cols-2 gap-3 sm:flex">
-        <Button variant="outline" asChild>
-          <Link href={`/?${selectionQuery(addMonths(month, -1), currency, view)}`}>
-            <ChevronLeft aria-hidden="true" data-icon="inline-start" />
-            Poprzedni miesiąc
-          </Link>
-        </Button>
-        <Button variant="outline" asChild>
-          <Link href={`/?${selectionQuery(addMonths(month, 1), currency, view)}`}>
-            Następny miesiąc
-            <ChevronRight aria-hidden="true" data-icon="inline-end" />
-          </Link>
-        </Button>
-      </nav>
-    </div>
-  );
-}
 
 /**
  * One amount as a flat card: the label at the top, the amount under it. A
@@ -460,7 +391,13 @@ export function MonthOverviewView(data: MonthOverviewData) {
   const { month, currency, view, totals, openingBalances, balancePreviews } = data;
   return (
     <div className="flex flex-col gap-6">
-      <SelectionForm {...data} />
+      <SelectionForm
+        action="/"
+        month={month}
+        currency={currency}
+        currencies={data.currencies}
+        view={view}
+      />
 
       <div className="flex flex-col gap-4">
         <h2 className="font-heading text-lg font-medium first-letter:uppercase">

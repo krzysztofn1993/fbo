@@ -82,6 +82,7 @@ import {
   UnknownTransactionHistory,
 } from "@/components/history/history-list";
 import { AnnualReportSkeleton, AnnualReportView } from "@/components/annual-report/annual-report";
+import { BudgetSkeleton, BudgetView } from "@/components/budget/budget-view";
 import { CategoryMatrixView } from "@/components/annual-report/category-matrix";
 import { MonthOverviewSkeleton, MonthOverviewView } from "@/components/month-overview/month-overview";
 import type { OpeningBalancePreviews } from "@/components/month-overview/opening-balances";
@@ -222,6 +223,14 @@ import {
   sampleTransactionSettingsHistoryItems,
 } from "./history-samples";
 import { sampleMatrices, sampleRefund } from "./annual-matrix-samples";
+import {
+  sampleBudget,
+  sampleBudgetEmpty,
+  sampleBudgetNothingPending,
+  sampleBudgetPending,
+  sampleBudgetUnclassified,
+  sampleBudgetWithoutPlan,
+} from "./budget-samples";
 import {
   sampleAddedByHandTransactionDetails,
   sampleApprovalOptions,
@@ -2946,6 +2955,43 @@ export default function KitchenSinkPage() {
             targets={sampleMappingTargets}
           />
         </div>
+      </Section>
+
+      <Section title="Budżet — plan z wykonaniem, przekroczenie, poza planem i do poprawy">
+        <BudgetView
+          month="2026-03"
+          currency="PLN"
+          currencies={sampleCurrencies}
+          budget={sampleBudget}
+          tree={sampleTree}
+          pending={sampleBudgetPending}
+        />
+      </Section>
+
+      <Section title="Budżet — miesiąc bez planu z wykonaniem">
+        <BudgetView
+          month="2026-04"
+          currency="PLN"
+          currencies={sampleCurrencies}
+          budget={sampleBudgetWithoutPlan}
+          tree={sampleTree}
+          pending={sampleBudgetNothingPending}
+        />
+      </Section>
+
+      <Section title="Budżet — miesiąc bez planu i bez wykonania">
+        <BudgetView
+          month="2026-05"
+          currency="EUR"
+          currencies={sampleCurrencies}
+          budget={sampleBudgetEmpty}
+          tree={sampleTree}
+          pending={sampleBudgetUnclassified}
+        />
+      </Section>
+
+      <Section title="Budżet — ładowanie">
+        <BudgetSkeleton />
       </Section>
     </>
   );

@@ -15,7 +15,7 @@ import { e2eDatabaseUrl } from "./global-setup";
 // The visual gate of the UI contract: the kitchen sink (every component and
 // state of the views on the theme, made-up data), the transaction list (also
 // filtered), the history (also of one transaction and of one batch), the month overview, the
-// annual report (with its category matrices unfolded), the accounts (also the forms of a new and of an edited account, and the preview of a merge), the 404 of a transaction, an account, a category and a person, the people and the category tree (also the forms of a new and of an edited category, the labels of one with the preview of a rename, and the previews of a move and of a merge of a category) with the E2E data, on a desktop and on a phone, plus hover and keyboard focus (on the
+// budget of a month, the annual report (with its category matrices unfolded), the accounts (also the forms of a new and of an edited account, and the preview of a merge), the 404 of a transaction, an account, a category and a person, the people and the category tree (also the forms of a new and of an edited category, the labels of one with the preview of a rename, and the previews of a move and of a merge of a category) with the E2E data, on a desktop and on a phone, plus hover and keyboard focus (on the
 // category tree with a folded group), and at the narrowest tablet width (next
 // to the sidebar) the month overview and the parts table of the details; also
 // the form of a new transaction and the details of one added by hand, which
@@ -393,6 +393,15 @@ for (const [name, viewport] of [
       // Away from the buttons just clicked, so nothing under the pointer shows a hover state.
       await page.mouse.move(0, 0);
       await expect(page).toHaveScreenshot(`annual-report-${name}.png`, { fullPage: true });
+    });
+
+    test("the budget", async ({ page }) => {
+      await signIn(page);
+      // A fixed month: the default one follows the clock.
+      await page.goto("/budget?month=2026-03&currency=PLN");
+      await settled(page, "Budżet", "Budżet");
+      await expect(page.getByText("Przekroczenie").filter({ visible: true }).first()).toBeVisible();
+      await expect(page).toHaveScreenshot(`budget-${name}.png`, { fullPage: true });
     });
 
     test("the accounts", async ({ page }) => {

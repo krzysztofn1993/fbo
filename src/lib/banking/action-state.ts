@@ -22,6 +22,7 @@ import type { AssignBankAccountsRefusal } from "./account-mapping-write.ts";
 import type { StartAuthorizationResult } from "./authorization.ts";
 import type { SkipReason } from "./entries.ts";
 import type { MonthChange, ResolveHeldRecordRefusal } from "./held-record-write.ts";
+import type { BalanceWarning } from "./sync.ts";
 
 /** The code of a download stopped by one entry of the bank held twice on an account. */
 const ENTRY_IDENTITY_CONFLICT_CODE = "entry_identity_conflict";
@@ -210,6 +211,15 @@ export function mappingSavedState(changed: boolean): MappingActionState {
 // "Pobierz teraz". The state carries the outcome and its numbers; the form
 // says it in Polish with the texts of the translation file.
 
+/**
+ * A balance of an account of the bank the download did not keep, as the form
+ * names it: by the name of the account of the bank, without IDs or codes.
+ */
+export type BankBalanceWarningItem = { accountName: string | null } & (
+  | { reason: "other_currency"; accountCurrency: string; currencies: string[] }
+  | { reason: "read_failed" }
+);
+
 /** How a download started with "Pobierz teraz" ended, as its form shows it. */
 export type SyncActionState =
   | { status: "idle" }
@@ -218,6 +228,8 @@ export type SyncActionState =
       counts: BankSyncResultCounts;
       /** The bank requires headers about the user present, and they could not all be sent. */
       psuHeadersMissing: boolean;
+      /** The balances not kept; left out when every balance read was kept. */
+      balanceWarnings?: BankBalanceWarningItem[];
     }
   | {
       status: "rate_limited";
@@ -242,6 +254,7 @@ export type SyncOutcomeForState = {
   outcome: "succeeded" | "skipped-running" | "rate_limited" | "reconnect_required" | "failed";
   counts: BankSyncResultCounts;
   errorCode?: string;
+  balanceWarnings?: readonly BalanceWarning[];
 };
 
 /**
@@ -271,6 +284,9 @@ export function syncResultState(
           skipped: { ...result.counts.skipped },
         },
         psuHeadersMissing: context.psuHeadersMissing,
+        ...(result.balanceWarnings !== undefined && result.balanceWarnings.length > 0
+          ? { balanceWarnings: result.balanceWarnings.map(balanceWarningItem) }
+          : {}),
       };
     case "skipped-running":
       return { status: "running" };
@@ -290,6 +306,18 @@ export function syncResultState(
       }
       return { status: "failed", errorCode: result.errorCode ?? null };
   }
+}
+
+/** A warning about a balance as the form names it: without the IDs and the code. */
+function balanceWarningItem(warning: BalanceWarning): BankBalanceWarningItem {
+  return warning.reason === "other_currency"
+    ? {
+        accountName: warning.accountName,
+        reason: "other_currency",
+        accountCurrency: warning.accountCurrency,
+        currencies: [...warning.currencies],
+      }
+    : { accountName: warning.accountName, reason: "read_failed" };
 }
 
 /** A refusal before the download started. */

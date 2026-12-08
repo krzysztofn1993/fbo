@@ -70,6 +70,7 @@ export async function runScheduledSync(
           insertedTransactionIds: [],
           errorCode: UNEXPECTED_ERROR_CODE,
           psuHeadersSent: false,
+          balanceWarnings: [],
         },
         error,
       });

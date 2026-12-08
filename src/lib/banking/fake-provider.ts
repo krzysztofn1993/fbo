@@ -479,13 +479,25 @@ const CONSENT_180_DAYS = 180 * 24 * 60 * 60;
 const CONSENT_90_DAYS = 90 * 24 * 60 * 60;
 
 /**
+ * The session of the connection to "bank 1" that the fixtures of the browser
+ * tests write (`e2e/fixtures/banking.ts`), with the IDs of its accounts in
+ * that session: a scenario that downloads from that connection knows them.
+ */
+export const FIXTURE_BANK_1_SESSION_ID = "00000000-0000-4000-8000-00000000f001";
+export const FIXTURE_BANK_1_ACCOUNT_UID = "00000000-0000-4000-8000-00000000f101";
+/** The ID in that session of the business account of "bank 1", which is never downloaded. */
+export const FIXTURE_BANK_1_BUSINESS_ACCOUNT_UID = "00000000-0000-4000-8000-00000000f102";
+
+/**
  * Bank 1 asks for the headers about the user present and has a private and a
  * business account; bank 2 asks for none and has accounts in PLN and EUR. The
  * transactions are booked in March 2025, a month no other browser test books
- * in.
+ * in. Each account gives a made-up closing booked balance. The connection of
+ * the fixtures to "bank 1" is known to the fake from the start, so "Pobierz
+ * teraz" on it downloads the two operations of "konto 1" and its balance.
  */
 function defaultScenario(): FakeBankData {
-  return {
+  const data: FakeBankData = {
     banks: [
       {
         name: "bank 1",
@@ -588,17 +600,21 @@ function defaultScenario(): FakeBankData {
       },
     ],
   };
+  const bank1 = data.banks[0];
+  data.sessions = [
+    {
+      sessionId: FIXTURE_BANK_1_SESSION_ID,
+      bank: bank1.name,
+      country: bank1.country,
+      validUntil: new Date(Date.now() + CONSENT_180_DAYS * 1000).toISOString(),
+      accountUids: {
+        [bank1.accounts[0].identificationHash]: FIXTURE_BANK_1_ACCOUNT_UID,
+        [bank1.accounts[1].identificationHash]: FIXTURE_BANK_1_BUSINESS_ACCOUNT_UID,
+      },
+    },
+  ];
+  return data;
 }
-
-/**
- * The session of the connection to "bank 1" that the fixtures of the browser
- * tests write (`e2e/fixtures/banking.ts`), with the IDs of its accounts in
- * that session: a scenario that downloads from that connection knows them.
- */
-export const FIXTURE_BANK_1_SESSION_ID = "00000000-0000-4000-8000-00000000f001";
-export const FIXTURE_BANK_1_ACCOUNT_UID = "00000000-0000-4000-8000-00000000f101";
-/** The ID in that session of the business account of "bank 1", which is never downloaded. */
-export const FIXTURE_BANK_1_BUSINESS_ACCOUNT_UID = "00000000-0000-4000-8000-00000000f102";
 
 /**
  * For the manual check of the migrated history: "bank 1" gives, for its
@@ -607,8 +623,9 @@ export const FIXTURE_BANK_1_BUSINESS_ACCOUNT_UID = "00000000-0000-4000-8000-0000
  * "bank 1" ("Duplikat z banku" and "Faktura firmowa"), with the same IDs of
  * the entry, data and description, three new ones booked after them, one not
  * booked yet and one without an ID. The connection of the fixtures is known
- * to the fake from the start. The first download gives 7 transactions: 3
- * new, 2 already there, 0 to decide, 2 skipped (1 pending, 1 without an ID).
+ * to the fake from the start, as in the default scenario. The first
+ * download gives 7 transactions: 3 new, 2 already there, 0 to decide, 2
+ * skipped (1 pending, 1 without an ID).
  * A second one asks only from two weeks before the day the first one ended,
  * so on any day after early May 2026 it gets none: 0 new.
  */
@@ -664,18 +681,6 @@ function migratedScenario(): FakeBankData {
       amount: { currency: "PLN", amount: "5.00" },
       bookingDate: "2026-05-01",
     }),
-  ];
-  data.sessions = [
-    {
-      sessionId: FIXTURE_BANK_1_SESSION_ID,
-      bank: bank1.name,
-      country: bank1.country,
-      validUntil: new Date(Date.now() + CONSENT_180_DAYS * 1000).toISOString(),
-      accountUids: {
-        [bank1.accounts[0].identificationHash]: FIXTURE_BANK_1_ACCOUNT_UID,
-        [bank1.accounts[1].identificationHash]: FIXTURE_BANK_1_BUSINESS_ACCOUNT_UID,
-      },
-    },
   ];
   return data;
 }

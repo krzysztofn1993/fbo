@@ -3,13 +3,15 @@
 // sources (`insertBankTransactions`), the names of the other party that known transactions lacked, the
 // transactions put aside for a decision, the older versions they supersede,
 // the runs that saw the held ones again, how far each account was fetched in
-// full, the counts of the run and the last successful download of the
-// connection. All in one database transaction, and only while the run still
-// holds the lock of the connection; when it changed the data (a transaction
-// inserted, a name of the other party filled in, a transaction put aside for
-// the first time), with one history entry (`bank_sync_completed`, source
-// `bank`) about the accounts of the app it changed. A download that changed
-// nothing appends no entry.
+// full, the balances the bank gave for a download started by the user, the
+// counts of the run and the last successful download of the connection. All
+// in one database transaction, and only while the run still holds the lock of
+// the connection; when it changed the data (a transaction inserted, a name of
+// the other party filled in, a transaction put aside for the first time),
+// with one history entry (`bank_sync_completed`, source `bank`) about the
+// accounts of the app it changed. A download that changed nothing appends no
+// entry. A balance is a reading of the state of the bank, not a decision
+// about data: it appends no entry and does not count as a change.
 //
 // Locks are taken in the order of the other writes: the transactions whose
 // name of the other party is filled in first (`FOR UPDATE`, by ascending ID),
@@ -27,6 +29,7 @@ import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 
 import {
   accounts,
+  bankAccountBalances,
   bankConnectionAccounts,
   bankConnections,
   bankHeldRecords,
@@ -45,7 +48,7 @@ import type {
 } from "../ids.ts";
 import { NEXT_VERSION } from "../transactions/transaction-version-write.ts";
 import { insertBankTransactions } from "./bank-transaction-write.ts";
-import type { BankEntry, SkipReason } from "./entries.ts";
+import type { BankEntry, PickedBalance, SkipReason } from "./entries.ts";
 
 type HeldReason = (typeof bankHeldRecords.$inferSelect)["reason"];
 type SyncTrigger = (typeof bankSyncRuns.$inferSelect)["trigger"];
@@ -68,6 +71,13 @@ export type SyncCounts = {
   /** Open versions closed because the bank now gives another one. */
   superseded: number;
   skipped: Record<SkipReason, number>;
+  /** Accounts of the bank whose balance was saved (a download started by the user only). */
+  balancesSaved: number;
+  /**
+   * Accounts of the bank whose balance was not read (the bank refused or
+   * failed) or that gave a balance in another currency than the account.
+   */
+  balanceWarnings: number;
 };
 
 /** An account of the bank fetched in full, with the assignment the run fetched it for. */
@@ -94,6 +104,9 @@ export type SyncHeld = SyncInsert & {
   reopenId: BankHeldRecordId | null;
 };
 
+/** The balance of an account of the bank fetched, to keep in place of the one before. */
+export type SyncBalance = PickedBalance & { connectionAccountId: BankConnectionAccountId };
+
 /** What one download decided, for `writeSyncResult`. */
 export type SyncPlan = {
   runId: BankSyncRunId;
@@ -107,6 +120,8 @@ export type SyncPlan = {
   superseded: readonly BankHeldRecordId[];
   /** Rows of held versions the bank gave again. */
   seen: readonly BankHeldRecordId[];
+  /** The balances read, each of an account in `accounts`; none for the scheduler. */
+  balances: readonly SyncBalance[];
   counts: SyncCounts;
 };
 
@@ -296,6 +311,21 @@ export async function writeSyncResult(
         .set({ fetchedThrough: fetched.fetchedThrough, updatedAt: sql`now()` })
         .where(eq(bankConnectionAccounts.id, fetched.connectionAccountId));
     }
+    // The balance the bank gave now replaces the one before; no entry.
+    for (const balance of plan.balances) {
+      const values = {
+        amountMinor: balance.amountMinor,
+        currency: balance.currency,
+        balanceType: balance.balanceType,
+        referenceDate: balance.referenceDate,
+        fetchedAt: plan.now,
+      };
+      await tx
+        .insert(bankAccountBalances)
+        .values({ connectionAccountId: balance.connectionAccountId, ...values })
+        .onConflictDoUpdate({ target: bankAccountBalances.connectionAccountId, set: values });
+    }
+
     const { counts } = plan;
     await tx
       .update(bankSyncRuns)

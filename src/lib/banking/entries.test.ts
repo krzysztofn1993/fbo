@@ -10,10 +10,12 @@ import {
   FALLBACK_DESCRIPTION,
   maskAccountNumber,
   operationDate,
+  pickBalance,
   SKIP_REASONS,
   versionHash,
 } from "@/lib/banking/entries";
 import { fakeTransaction } from "@/lib/banking/fake-provider";
+import type { BankBalance } from "@/lib/banking/provider";
 import { BankProviderError } from "@/lib/banking/provider-errors";
 
 /** The error `run` throws. */
@@ -265,5 +267,86 @@ describe("classifyEntry", () => {
         classifyEntry(fakeTransaction({ amount: { currency: "PLN", amount: "1.234" } }), account),
       ),
     ).toMatchObject({ kind: "invalid_response", code: "amount_too_precise" });
+  });
+});
+
+describe("pickBalance", () => {
+  /** A made-up balance of `type` in `currency`. */
+  const balance = (
+    balanceType: string,
+    amount: string,
+    currency = "PLN",
+    referenceDate: string | null = "2025-03-31",
+  ): BankBalance => ({
+    name: "saldo",
+    amount: { currency, amount },
+    balanceType,
+    referenceDate,
+    lastChangeDateTime: null,
+  });
+
+  it("takes the closing booked balance, else the closing available one, else the first of the list", () => {
+    expect(
+      pickBalance(
+        [balance("ITAV", "1.00"), balance("CLAV", "2.00"), balance("CLBD", "3.00")],
+        "PLN",
+      ),
+    ).toEqual({
+      balance: { amountMinor: 300n, currency: "PLN", balanceType: "CLBD", referenceDate: "2025-03-31" },
+      otherCurrencies: [],
+    });
+    expect(
+      pickBalance([balance("ITAV", "1.00"), balance("CLAV", "2.00")], "PLN").balance,
+    ).toMatchObject({ balanceType: "CLAV", amountMinor: 200n });
+    expect(
+      pickBalance([balance("ITAV", "1.00"), balance("XPCD", "2.00", "PLN", null)], "PLN").balance,
+    ).toEqual({ amountMinor: 100n, currency: "PLN", balanceType: "ITAV", referenceDate: "2025-03-31" });
+  });
+
+  it("reads a negative balance and one without a date", () => {
+    expect(pickBalance([balance("CLBD", "-12.34", "PLN", null)], "PLN").balance).toEqual({
+      amountMinor: -1234n,
+      currency: "PLN",
+      balanceType: "CLBD",
+      referenceDate: null,
+    });
+    expect(pickBalance([balance("CLBD", "1500")], "PLN").balance?.amountMinor).toBe(150000n);
+  });
+
+  it("skips a balance in another currency than the account, and names the currencies skipped", () => {
+    // The closing booked balance is in euro: the available one in PLN is taken.
+    expect(
+      pickBalance(
+        [balance("CLBD", "9.00", "EUR"), balance("CLAV", "2.00"), balance("CLBD", "8.00", "USD")],
+        "PLN",
+      ),
+    ).toEqual({
+      balance: { amountMinor: 200n, currency: "PLN", balanceType: "CLAV", referenceDate: "2025-03-31" },
+      otherCurrencies: ["EUR", "USD"],
+    });
+    expect(
+      pickBalance([balance("CLBD", "9.00", "EUR"), balance("CLAV", "9.00", "EUR")], "PLN"),
+    ).toEqual({ balance: null, otherCurrencies: ["EUR"] });
+  });
+
+  it("has nothing to keep when the bank gives no balance", () => {
+    expect(pickBalance([], "PLN")).toEqual({ balance: null, otherCurrencies: [] });
+  });
+
+  it("refuses an amount it cannot read, as for a transaction, instead of rounding", () => {
+    for (const [amount, code] of [
+      ["1.234", "amount_too_precise"],
+      ["--1.00", "amount_invalid"],
+      ["+1.00", "amount_invalid"],
+      ["1,00", "amount_invalid"],
+      ["-10000000000000.00", "amount_out_of_range"],
+    ]) {
+      const error = thrown(() => pickBalance([balance("CLBD", amount)], "PLN"));
+      expect(error, amount).toBeInstanceOf(BankProviderError);
+      expect(error, amount).toMatchObject({ kind: "invalid_response", code });
+    }
+    expect(thrown(() => pickBalance([balance("CLBD", "1", "XAU")], "XAU"))).toMatchObject({
+      code: "amount_currency_unsupported",
+    });
   });
 });

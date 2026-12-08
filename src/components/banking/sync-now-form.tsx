@@ -2,8 +2,8 @@
 
 // "Pobierz teraz" of a connection: the button that downloads the transactions
 // of its accounts now, and the result under it in numbers, with the skipped
-// transactions by reason in details that open, or why nothing was
-// downloaded. The view takes its state as props, so the kitchen sink shows
+// transactions by reason in details that open and a line for each balance of
+// an account of the bank it did not keep, or why nothing was downloaded. The view takes its state as props, so the kitchen sink shows
 // each result with a form that never submits.
 
 import { CircleAlert, CircleCheck, Download, Info, TriangleAlert } from "lucide-react";
@@ -18,6 +18,7 @@ import {
   BANK_SYNC_PSU_HEADERS_MISSING,
   BANK_SYNC_RUNNING,
   BANK_SYNC_SKIPPED_DETAILS,
+  bankBalanceWarningText,
   bankSkipReasonNames,
   bankSyncConflictText,
   bankSyncFailedText,
@@ -117,11 +118,12 @@ function SyncResult({ state }: { state: SyncActionState }) {
       const reasons = (Object.keys(bankSkipReasonNames) as SkipReason[]).filter(
         (reason) => state.counts.skipped[reason] > 0,
       );
+      const balanceWarnings = state.balanceWarnings ?? [];
       return (
         <Alert data-testid="sync-result">
           <CircleCheck aria-hidden="true" />
           <AlertTitle>{bankSyncResultText(state.counts)}</AlertTitle>
-          {(reasons.length > 0 || state.psuHeadersMissing) && (
+          {(reasons.length > 0 || state.psuHeadersMissing || balanceWarnings.length > 0) && (
             <AlertDescription>
               {reasons.length > 0 && (
                 <details>
@@ -136,6 +138,11 @@ function SyncResult({ state }: { state: SyncActionState }) {
                 </details>
               )}
               {state.psuHeadersMissing && <p>{BANK_SYNC_PSU_HEADERS_MISSING}</p>}
+              {balanceWarnings.map((warning, index) => (
+                <p key={index} data-testid="balance-warning">
+                  {bankBalanceWarningText(warning)}
+                </p>
+              ))}
             </AlertDescription>
           )}
         </Alert>

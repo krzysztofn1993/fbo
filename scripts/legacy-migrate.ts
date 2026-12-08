@@ -91,6 +91,15 @@ function formatBudgets(report: MigrationReport["budgets"]): string[] {
   ];
 }
 
+function formatFixedItems(report: MigrationReport["fixedItems"]): string[] {
+  return [
+    `Fixed items: ${report.fixedItems} migrated from recurring series, ` +
+      `${report.labelsDropped} labels dropped outside labeled categories`,
+    `Occurrences of the series checked and left out (worked out from the fixed items): ` +
+      `${report.skippedOccurrences}`,
+  ];
+}
+
 function formatPeople(report: MigrationReport["people"]): string[] {
   return [
     ...list("People created", report.created),
@@ -115,7 +124,7 @@ function peopleWarnings(report: MigrationReport["people"]): string[] {
 
 function formatReport(report: MigrationReport): string {
   const lines = [
-    "Accounts, categories, transactions, opening balances and budgets migrated.",
+    "Accounts, categories, transactions, opening balances, budgets and fixed items migrated.",
     `Accounts: ${report.accountsMigrated} migrated, ${report.accountsSkipped} inactive skipped`,
     `Categories: ${report.rootCategories} root, ${report.subcategories} subcategories`,
     `Legacy map rows: ${report.accountMapRows} accounts, ${report.categoryMapRows} categories`,
@@ -161,6 +170,7 @@ function formatReport(report: MigrationReport): string {
     ...formatTransactions(report.transactions),
     ...formatBalances(report.balances),
     ...formatBudgets(report.budgets),
+    ...formatFixedItems(report.fixedItems),
     `Labels given one spelling in their category: ${report.labelSpellingsUnified}`,
     "The migration was recorded as one entry in the history of decisions (/history).",
   ];

@@ -27,6 +27,12 @@
 // layout file places them. No entry per budget: their numbers go to the entry
 // of the migration.
 //
+// The recurring series go in after the budgets, as fixed items with their
+// terms from the month of their start, the label of a term spelled as its
+// category spells it, and the map of their old IDs. The occurrences the old
+// version stored are not written: the occurrences of a fixed item are worked
+// out from it, so only their number goes to the entry of the migration.
+//
 // The history of decisions starts with the migration: its entry, with the
 // counts of the accounts, categories, transactions and opening balances
 // moved, is the last insert of the same transaction, so it never exists
@@ -71,6 +77,9 @@ import {
   budgetItems,
   budgets,
   categories,
+  fixedPlanItems,
+  fixedPlanItemTerms,
+  fixedPlanOccurrences,
   historyEntries,
   historyEntrySubjects,
   legacyAccountMap,
@@ -78,6 +87,7 @@ import {
   legacyBudgetMap,
   legacyCategoryMap,
   legacyClassificationResults,
+  legacyFixedPlanItemMap,
   legacyOpeningBalanceSources,
   legacyTransactionMap,
   legacyTransactionSources,
@@ -107,18 +117,23 @@ import type { NewOpeningBalance } from "./balances.ts";
 import type { NewBudget, NewBudgetItemSource } from "./budgets.ts";
 import { type PeopleReport, resolveLayoutPeople } from "./category-layout.ts";
 import type { NewDuplicatePair } from "./duplicates.ts";
+import type { NewFixedItem } from "./fixed-plan.ts";
 import type { NewTransaction } from "./transactions.ts";
 
 /**
  * The accounts and categories of the old version with the transactions on
  * them, the pairs of possible duplicates among those transactions, the
- * opening balances of the accounts and the budgets with their items.
+ * opening balances of the accounts, the budgets with their items, and the
+ * recurring series as fixed items with the number of their old occurrences
+ * checked and left out.
  */
 export type MigrationWritePlan = MigrationPlan & {
   transactions: readonly NewTransaction[];
   duplicates: readonly NewDuplicatePair[];
   openingBalances: readonly NewOpeningBalance[];
   budgets: readonly NewBudget[];
+  fixedItems: readonly NewFixedItem[];
+  skippedOccurrences: number;
 };
 
 /**
@@ -221,6 +236,10 @@ export async function writeMigrationPlan(
       budgetItems,
       legacyBudgetMap,
       legacyBudgetItems,
+      fixedPlanItems,
+      fixedPlanItemTerms,
+      fixedPlanOccurrences,
+      legacyFixedPlanItemMap,
       historyEntries,
       historyEntrySubjects,
     ];
@@ -599,6 +618,40 @@ export async function writeMigrationPlan(
       await tx.insert(legacyBudgetItems).values(batch);
     }
 
+    // The recurring series as fixed items, after the budgets, one at a time
+    // so the IDs grow in the order of the plan.
+    for (const item of plan.fixedItems) {
+      const [itemRow] = await tx
+        .insert(fixedPlanItems)
+        .values({
+          name: item.name,
+          direction: item.direction,
+          currency: item.currency,
+          frequency: item.frequency,
+          interval: item.interval,
+          startDate: item.startDate,
+          endDate: item.endDate,
+          note: item.note,
+          createdAt: item.createdAt,
+          updatedAt: item.updatedAt,
+        })
+        .returning({ id: fixedPlanItems.id });
+      const categoryId = lookup(categoryIds, item.terms.categoryKey, "category");
+      await tx.insert(fixedPlanItemTerms).values({
+        itemId: itemRow.id,
+        effectiveFrom: item.terms.effectiveFrom,
+        amountMinor: item.terms.amountMinor,
+        categoryId,
+        label: item.terms.label === null ? null : await spelled(categoryId, item.terms.label),
+        reportingClass: item.terms.reportingClass,
+        accountId:
+          item.terms.accountKey === null
+            ? null
+            : lookup(accountIds, item.terms.accountKey, "account"),
+      });
+      await tx.insert(legacyFixedPlanItemMap).values({ legacyId: item.legacyId, itemId: itemRow.id });
+    }
+
     // The same counts as the report: categories are the roots and the subcategories.
     await appendHistoryEntry(tx, {
       kind: "legacy_data_migrated",
@@ -615,6 +668,8 @@ export async function writeMigrationPlan(
         budgets: plan.budgets.length,
         budgetItems: budgetItemCount,
         plannedRefunds: plannedRefundCount,
+        fixedItems: plan.fixedItems.length,
+        skippedOccurrences: plan.skippedOccurrences,
       },
     });
     return {

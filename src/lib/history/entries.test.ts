@@ -977,3 +977,66 @@ describe("the entry of a saved plan of a month", () => {
     );
   });
 });
+
+describe("the entries of fixed items", () => {
+  const terms = {
+    effectiveFrom: "2026-04-01",
+    amountMinor: "5000",
+    categoryId: CATEGORY_ID,
+    label: "Etykieta 1",
+    reportingClass: "standard",
+    accountId: null,
+  };
+  const changed = {
+    itemId: "019a1b2c-3d4e-7f00-8a00-0000000000f2",
+    currency: "PLN",
+    fromMonth: "2026-04",
+    before: { ...terms, effectiveFrom: "2026-03-01" },
+    after: { ...terms, amountMinor: "6000" },
+    replacedLaterTerms: 1,
+    nameChanged: true,
+    noteChanged: false,
+    schedule: {
+      before: { frequency: "monthly", interval: 1, startDate: "2026-03-31", endDate: null },
+      after: { frequency: "monthly", interval: 3, startDate: "2026-03-31", endDate: "2026-12-31" },
+    },
+  };
+
+  it("reads the terms with their amounts as bigint", () => {
+    const details = parseHistoryDetails("fixed_item_changed", changed);
+    expect(details.before.amountMinor).toBe(5000n);
+    expect(details.after.amountMinor).toBe(6000n);
+    expect(details.schedule?.after.interval).toBe(3);
+  });
+
+  it("refuses a name or a note, an interval out of range and a month as a date", () => {
+    expect(() => parseHistoryDetails("fixed_item_changed", { ...changed, name: "x" })).toThrow(
+      "(root): unrecognized_keys",
+    );
+    expect(() =>
+      parseHistoryDetails("fixed_item_changed", {
+        ...changed,
+        schedule: { ...changed.schedule, after: { ...changed.schedule.after, interval: 121 } },
+      }),
+    ).toThrow("schedule.after.interval");
+    expect(() =>
+      parseHistoryDetails("fixed_item_changed", { ...changed, fromMonth: "2026-04-01" }),
+    ).toThrow("fromMonth");
+  });
+
+  it("reads another amount of an occurrence as bigint and refuses a note", () => {
+    const set = {
+      itemId: changed.itemId,
+      currency: "PLN",
+      dueDate: "2026-04-30",
+      before: { skipped: false, amountMinor: null },
+      after: { skipped: false, amountMinor: "7000" },
+      categoryId: CATEGORY_ID,
+      accountId: null,
+    };
+    expect(parseHistoryDetails("fixed_occurrence_set", set).after.amountMinor).toBe(7000n);
+    expect(() =>
+      parseHistoryDetails("fixed_occurrence_set", { ...set, note: "Notatka 1" }),
+    ).toThrow("(root): unrecognized_keys");
+  });
+});

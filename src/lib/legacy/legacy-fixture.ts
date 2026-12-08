@@ -30,6 +30,10 @@ import {
   LegacyImportRunIdSchema,
   type LegacyMerchantId,
   LegacyMerchantIdSchema,
+  type LegacyPlannedTransactionId,
+  LegacyPlannedTransactionIdSchema,
+  type LegacyRecurringExpenseId,
+  LegacyRecurringExpenseIdSchema,
   type LegacySourceFileId,
   LegacySourceFileIdSchema,
   type LegacyTransactionId,
@@ -38,6 +42,7 @@ import {
 import type { LegacyAccountRow, LegacyCategoryRow } from "./accounts-categories.ts";
 import type { LegacyBalanceSnapshotRow } from "./balances.ts";
 import type { LegacyBudgetAllocationRow, LegacyBudgetRow } from "./budgets.ts";
+import type { LegacyPlannedTransactionRow, LegacyRecurringExpenseRow } from "./fixed-plan.ts";
 import { ACCOUNT_REFERENCE_TABLES } from "./read.ts";
 
 /** A pool, a client or a pool client. */
@@ -47,7 +52,11 @@ type Queryable = {
 
 /** Tables that only need to exist with an `account_id` column. */
 const ACCOUNT_STUB_TABLES = ACCOUNT_REFERENCE_TABLES.filter(
-  (table) => table !== "transactions" && table !== "account_balance_snapshots",
+  (table) =>
+    table !== "transactions" &&
+    table !== "account_balance_snapshots" &&
+    table !== "recurring_expenses" &&
+    table !== "planned_transactions",
 );
 
 /** Drops and recreates the old tables; the old enums are PostgreSQL enums too. */
@@ -56,12 +65,13 @@ export async function createLegacySchema(client: Queryable): Promise<void> {
     (table) => `CREATE TABLE ${table} (account_id uuid REFERENCES accounts (id));`,
   ).join("\n");
   await client.query(`
-    DROP TABLE IF EXISTS budget_allocations, budgets, classification_results,
+    DROP TABLE IF EXISTS planned_transactions, recurring_expenses, budget_allocations, budgets,
+      classification_results,
       transaction_splits, transactions, account_balance_snapshots, bank_sync_runs, bank_connections, import_runs, source_files,
       ${ACCOUNT_STUB_TABLES.join(", ")}, categories, accounts CASCADE;
     DROP TYPE IF EXISTS account_type, reporting_scope, category_kind, transaction_source_kind,
       reporting_class, classification_result_classifier_type, classification_result_status,
-      budget_planning_method;
+      budget_planning_method, recurring_frequency, planned_transaction_status;
     CREATE TYPE account_type AS ENUM ('bank', 'cash', 'investment', 'liability', 'other');
     CREATE TYPE reporting_scope AS ENUM ('personal', 'business', 'excluded');
     CREATE TYPE category_kind AS ENUM ('income', 'expense', 'transfer', 'mixed');
@@ -74,6 +84,8 @@ export async function createLegacySchema(client: Queryable): Promise<void> {
       ('suggested', 'approved', 'rejected', 'conflict', 'superseded');
     CREATE TYPE budget_planning_method AS ENUM
       ('manual', 'historical_average', 'historical_median');
+    CREATE TYPE recurring_frequency AS ENUM ('weekly', 'monthly', 'yearly');
+    CREATE TYPE planned_transaction_status AS ENUM ('planned', 'completed', 'cancelled');
     CREATE TABLE accounts (
       id uuid PRIMARY KEY,
       name text NOT NULL,
@@ -192,6 +204,42 @@ export async function createLegacySchema(client: Queryable): Promise<void> {
       source_file_id uuid REFERENCES source_files (id) ON DELETE SET NULL,
       source_sheet text,
       source_cell text,
+      created_at timestamptz NOT NULL,
+      updated_at timestamptz NOT NULL
+    );
+    CREATE TABLE recurring_expenses (
+      id uuid PRIMARY KEY,
+      description text NOT NULL,
+      amount_minor bigint NOT NULL,
+      currency varchar(3) NOT NULL,
+      account_id uuid REFERENCES accounts (id) ON DELETE SET NULL,
+      category_id uuid REFERENCES categories (id),
+      label text,
+      reporting_class reporting_class NOT NULL DEFAULT 'standard',
+      frequency recurring_frequency NOT NULL,
+      interval integer NOT NULL DEFAULT 1,
+      anchor_date date NOT NULL,
+      end_date date,
+      is_active boolean NOT NULL DEFAULT true,
+      note text,
+      created_at timestamptz NOT NULL,
+      updated_at timestamptz NOT NULL
+    );
+    CREATE TABLE planned_transactions (
+      id uuid PRIMARY KEY,
+      account_id uuid REFERENCES accounts (id) ON DELETE SET NULL,
+      category_id uuid REFERENCES categories (id),
+      expected_date date NOT NULL,
+      amount_minor bigint NOT NULL,
+      currency varchar(3) NOT NULL,
+      description text NOT NULL,
+      label text,
+      note text,
+      recurring_expense_id uuid REFERENCES recurring_expenses (id) ON DELETE SET NULL,
+      scheduled_occurrence_date date,
+      reporting_class reporting_class NOT NULL DEFAULT 'standard',
+      status planned_transaction_status NOT NULL DEFAULT 'planned',
+      matched_transaction_id uuid REFERENCES transactions (id) ON DELETE SET NULL,
       created_at timestamptz NOT NULL,
       updated_at timestamptz NOT NULL
     );
@@ -1326,4 +1374,141 @@ export async function seedLegacyBudgets(client: Queryable): Promise<void> {
   await seedLegacyRefunds(client);
   await insertLegacyBudgets(client, LEGACY_BUDGETS);
   await insertLegacyBudgetItems(client, LEGACY_BUDGET_ITEMS);
+}
+
+// Recurring series: a separate set, added on top of the rows above, of the one
+// series the old version had, monthly from 31 January 2024 on "bank 1" in the
+// labeled root "Kategoria C", with a label its parts spell "Etykieta 1", and
+// its three occurrences, faithful copies of it on its due dates (29 February
+// in a leap year). Run the migration with `LEGACY_LAYOUT`. Amounts are made
+// up.
+
+export const seriesId = (n: number): LegacyRecurringExpenseId =>
+  LegacyRecurringExpenseIdSchema.parse(`9c000000-0000-4000-8000-${String(n).padStart(12, "0")}`);
+export const plannedTransactionId = (n: number): LegacyPlannedTransactionId =>
+  LegacyPlannedTransactionIdSchema.parse(`9d000000-0000-4000-8000-${String(n).padStart(12, "0")}`);
+
+export const SERIES_MONTHLY = seriesId(1);
+
+export const LEGACY_RECURRING_EXPENSES: LegacyRecurringExpenseRow[] = [
+  {
+    id: SERIES_MONTHLY,
+    description: " Subskrypcja ",
+    amountMinor: -4_999n,
+    currency: "PLN",
+    accountId: ACCOUNT_BANK_1,
+    categoryId: ROOT_C,
+    label: "etykieta 1",
+    reportingClass: "standard",
+    frequency: "monthly",
+    interval: 1,
+    anchorDate: "2024-01-31",
+    endDate: null,
+    isActive: true,
+    note: "notatka serii",
+    createdAt: at(20),
+    updatedAt: at(21),
+  },
+];
+
+/** A faithful copy of `SERIES_MONTHLY` due on `date`. */
+function seriesOccurrence(n: number, date: string): LegacyPlannedTransactionRow {
+  const series = LEGACY_RECURRING_EXPENSES[0];
+  return {
+    id: plannedTransactionId(n),
+    accountId: series.accountId,
+    categoryId: series.categoryId,
+    expectedDate: date,
+    amountMinor: series.amountMinor,
+    currency: series.currency,
+    description: series.description,
+    label: series.label,
+    note: null,
+    recurringExpenseId: series.id,
+    scheduledOccurrenceDate: date,
+    reportingClass: series.reportingClass,
+    status: "planned",
+    matchedTransactionId: null,
+    createdAt: at(20 + n),
+    updatedAt: at(20 + n),
+  };
+}
+
+export const LEGACY_PLANNED_TRANSACTIONS: LegacyPlannedTransactionRow[] = [
+  seriesOccurrence(1, "2024-01-31"),
+  seriesOccurrence(2, "2024-02-29"),
+  seriesOccurrence(3, "2024-03-31"),
+];
+
+export async function insertLegacyRecurringExpenses(
+  client: Queryable,
+  rows: readonly LegacyRecurringExpenseRow[],
+): Promise<void> {
+  for (const row of rows) {
+    await client.query(
+      "INSERT INTO recurring_expenses (id, description, amount_minor, currency, account_id," +
+        " category_id, label, reporting_class, frequency, interval, anchor_date, end_date," +
+        " is_active, note, created_at, updated_at)" +
+        " VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)",
+      [
+        row.id,
+        row.description,
+        row.amountMinor.toString(),
+        row.currency,
+        row.accountId,
+        row.categoryId,
+        row.label,
+        row.reportingClass,
+        row.frequency,
+        row.interval,
+        row.anchorDate,
+        row.endDate,
+        row.isActive,
+        row.note,
+        row.createdAt,
+        row.updatedAt,
+      ],
+    );
+  }
+}
+
+export async function insertLegacyPlannedTransactions(
+  client: Queryable,
+  rows: readonly LegacyPlannedTransactionRow[],
+): Promise<void> {
+  for (const row of rows) {
+    await client.query(
+      "INSERT INTO planned_transactions (id, account_id, category_id, expected_date, amount_minor," +
+        " currency, description, label, note, recurring_expense_id, scheduled_occurrence_date," +
+        " reporting_class, status, matched_transaction_id, created_at, updated_at)" +
+        " VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)",
+      [
+        row.id,
+        row.accountId,
+        row.categoryId,
+        row.expectedDate,
+        row.amountMinor.toString(),
+        row.currency,
+        row.description,
+        row.label,
+        row.note,
+        row.recurringExpenseId,
+        row.scheduledOccurrenceDate,
+        row.reportingClass,
+        row.status,
+        row.matchedTransactionId,
+        row.createdAt,
+        row.updatedAt,
+      ],
+    );
+  }
+}
+
+/**
+ * Adds the series and its occurrences to a database filled by
+ * `seedLegacyDatabase`; run the migration with `LEGACY_LAYOUT`.
+ */
+export async function seedLegacyFixedItems(client: Queryable): Promise<void> {
+  await insertLegacyRecurringExpenses(client, LEGACY_RECURRING_EXPENSES);
+  await insertLegacyPlannedTransactions(client, LEGACY_PLANNED_TRANSACTIONS);
 }

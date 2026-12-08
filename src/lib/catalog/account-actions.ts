@@ -223,6 +223,7 @@ const MergeFormSchema = z.object({
   personChanges: CountSchema,
   openingBalancesSummed: CountSchema,
   openingBalancesDropped: CountSchema,
+  fixedPlanTerms: CountSchema,
 });
 
 /**
@@ -230,7 +231,7 @@ const MergeFormSchema = z.object({
  * the list of accounts, where it is gone. Fields: `targetId` and the numbers
  * of the preview the page showed (`transactions`, `approved`, `scopeChanges`,
  * `approvedScopeChanges`, `personChanges`, `openingBalancesSummed`,
- * `openingBalancesDropped`); the write refuses when they no longer hold.
+ * `openingBalancesDropped`, `fixedPlanTerms`); the write refuses when they no longer hold.
  */
 export async function mergeAccountsAction(
   accountId: string,
@@ -248,6 +249,7 @@ export async function mergeAccountsAction(
     personChanges: formData.get("personChanges"),
     openingBalancesSummed: formData.get("openingBalancesSummed"),
     openingBalancesDropped: formData.get("openingBalancesDropped"),
+    fixedPlanTerms: formData.get("fixedPlanTerms"),
   });
   const sourceId = AccountIdSchema.safeParse(accountId);
   if (!sourceId.success) {
@@ -265,6 +267,7 @@ export async function mergeAccountsAction(
     personChanges,
     openingBalancesSummed,
     openingBalancesDropped,
+    fixedPlanTerms,
   } = counts;
   if (
     transactions === null ||
@@ -273,7 +276,8 @@ export async function mergeAccountsAction(
     approvedScopeChanges === null ||
     personChanges === null ||
     openingBalancesSummed === null ||
-    openingBalancesDropped === null
+    openingBalancesDropped === null ||
+    fixedPlanTerms === null
   ) {
     return mergeErrorState("count-changed");
   }
@@ -289,6 +293,7 @@ export async function mergeAccountsAction(
     personChanges,
     openingBalancesSummed,
     openingBalancesDropped,
+    fixedPlanTerms,
   };
   const result = await tryWrite(
     () => mergeAccounts(db.db, { sourceId: sourceId.data, targetId, expected }),

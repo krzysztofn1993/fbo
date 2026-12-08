@@ -15,7 +15,12 @@
 import { z } from "zod";
 
 import type { historySubjectKind } from "../db/schema.ts";
-import { AccountIdSchema, CategoryIdSchema, PersonIdSchema } from "../ids.ts";
+import {
+  AccountIdSchema,
+  CategoryIdSchema,
+  FixedPlanItemIdSchema,
+  PersonIdSchema,
+} from "../ids.ts";
 import type { HistoryArea } from "./areas.ts";
 import type {
   HistoryDetails,
@@ -33,6 +38,7 @@ export const HistorySubjectSchema = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("account"), id: AccountIdSchema }),
   z.strictObject({ kind: z.literal("category"), id: CategoryIdSchema }),
   z.strictObject({ kind: z.literal("person"), id: PersonIdSchema }),
+  z.strictObject({ kind: z.literal("fixed_plan_item"), id: FixedPlanItemIdSchema }),
 ]);
 export type HistorySubject = z.output<typeof HistorySubjectSchema>;
 
@@ -172,6 +178,56 @@ function budgetSavedSubjects(details: HistoryDetails<"budget_saved">): HistorySu
   ].map((item) => ({ kind: "category" as const, id: item.categoryId }));
 }
 
+/** The category and, when there is one, the account of terms of a fixed item. */
+function termSubjects(terms: {
+  categoryId: HistorySubjectOf<"category">["id"];
+  accountId: HistorySubjectOf<"account">["id"] | null;
+}): HistorySubject[] {
+  return [
+    { kind: "category", id: terms.categoryId },
+    ...(terms.accountId === null ? [] : [{ kind: "account" as const, id: terms.accountId }]),
+  ];
+}
+
+/** The fixed item an entry is about. */
+function fixedItemSubject(details: {
+  itemId: HistorySubjectOf<"fixed_plan_item">["id"];
+}): HistorySubject {
+  return { kind: "fixed_plan_item", id: details.itemId };
+}
+
+/** A fixed item added is about the item and the category and account of its terms. */
+function fixedItemCreatedSubjects(details: HistoryDetails<"fixed_item_created">): HistorySubject[] {
+  return [fixedItemSubject(details), ...termSubjects(details.terms)];
+}
+
+/**
+ * A fixed item changed is about the item and the categories and accounts of
+ * its terms before and after the change.
+ */
+function fixedItemChangedSubjects(details: HistoryDetails<"fixed_item_changed">): HistorySubject[] {
+  return [
+    fixedItemSubject(details),
+    ...termSubjects(details.before),
+    ...termSubjects(details.after),
+  ];
+}
+
+/**
+ * A fixed item ended, or one of its occurrences decided, is about the item and
+ * the category and account of the terms concerned.
+ */
+function fixedItemTermSubjects(
+  details: HistoryDetails<"fixed_item_ended"> | HistoryDetails<"fixed_occurrence_set">,
+): HistorySubject[] {
+  return [fixedItemSubject(details), ...termSubjects(details)];
+}
+
+/** A fixed item deleted is about the item and the categories and accounts of all its terms. */
+function fixedItemDeletedSubjects(details: HistoryDetails<"fixed_item_deleted">): HistorySubject[] {
+  return [fixedItemSubject(details), ...details.terms.flatMap(termSubjects)];
+}
+
 export const historyKinds: { [K in HistoryEntryKind]: HistoryKindDefinition<K> } = {
   classification_assigned: { area: "classification", subjects: noSubjects },
   classification_changed: { area: "classification", subjects: noSubjects },
@@ -220,6 +276,11 @@ export const historyKinds: { [K in HistoryEntryKind]: HistoryKindDefinition<K> }
   bank_connection_removed: { area: "bank", subjects: bankConnectionRemovedSubjects },
   bank_connection_renewed: { area: "bank", subjects: bankConnectionRenewedSubjects },
   budget_saved: { area: "planning", subjects: budgetSavedSubjects },
+  fixed_item_created: { area: "planning", subjects: fixedItemCreatedSubjects },
+  fixed_item_changed: { area: "planning", subjects: fixedItemChangedSubjects },
+  fixed_item_ended: { area: "planning", subjects: fixedItemTermSubjects },
+  fixed_item_deleted: { area: "planning", subjects: fixedItemDeletedSubjects },
+  fixed_occurrence_set: { area: "planning", subjects: fixedItemTermSubjects },
 };
 
 /**

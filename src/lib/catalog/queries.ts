@@ -18,6 +18,7 @@ import {
   accounts,
   categories,
   categoryKind,
+  fixedPlanItemTerms,
   openingBalances,
   persons,
   transactionParts,
@@ -99,6 +100,8 @@ export type AccountEditImpact = {
   transactions: number;
   /** The stored opening balances of the account, amounts in its currency; with any, it is locked too. */
   openingBalances: number;
+  /** The terms of fixed items of the plan with the account, in its currency; with any, it is locked too. */
+  fixedPlanTerms: number;
   /** Those that take the reporting scope of the account: no scope set by hand. */
   followingScope: number;
   /** Those that take the person of the account: no person set by hand. */
@@ -106,8 +109,8 @@ export type AccountEditImpact = {
   /**
    * Every row that points at the account (`ACCOUNT_REFERENCES`): the
    * transactions, the old accounts it was made from, the stored opening
-   * balances and their trace from the old version. With any, the account is
-   * not deleted.
+   * balances and their trace from the old version, the terms of fixed items.
+   * With any, the account is not deleted.
    */
   references: number;
 };
@@ -130,9 +133,14 @@ export async function accountEditImpact(
     .select({ rows: count() })
     .from(openingBalances)
     .where(eq(openingBalances.accountId, id));
+  const [terms] = await db
+    .select({ rows: count() })
+    .from(fixedPlanItemTerms)
+    .where(eq(fixedPlanItemTerms.accountId, id));
   return {
     transactions: counted.transactions,
     openingBalances: balances?.rows ?? 0,
+    fixedPlanTerms: terms?.rows ?? 0,
     followingScope: counted.followingScope,
     followingPerson: counted.followingPerson,
     references: await countReferences(db, ACCOUNT_REFERENCES, id),

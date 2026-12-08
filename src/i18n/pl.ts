@@ -20,6 +20,8 @@ import type {
   budgetPlanningMethod,
   categoryKind,
   categoryType,
+  fixedPlanDirection,
+  fixedPlanFrequency,
   historyEntryKind,
   historySource,
   historySubjectKind,
@@ -241,6 +243,11 @@ export const historyEntryKindNames: Record<EnumValue<typeof historyEntryKind>, s
   bank_connection_removed: "Usunięto połączenie z bankiem",
   bank_connection_renewed: "Odnowiono zgodę banku",
   budget_saved: "Zapisano plan budżetu",
+  fixed_item_created: "Dodano stałą pozycję",
+  fixed_item_changed: "Zmieniono stałą pozycję",
+  fixed_item_ended: "Zakończono stałą pozycję",
+  fixed_item_deleted: "Usunięto stałą pozycję",
+  fixed_occurrence_set: "Zmieniono wystąpienie stałej pozycji",
 };
 
 /** Where a stored opening balance came from. */
@@ -475,6 +482,7 @@ export const historySubjectKindNames: Record<EnumValue<typeof historySubjectKind
   account: "Konto",
   category: "Kategoria",
   person: "Osoba",
+  fixed_plan_item: "Stała pozycja",
 };
 
 /** What the history shows for a record an entry is about that was deleted since. */
@@ -482,6 +490,7 @@ export const historyMissingSubjectNames: Record<EnumValue<typeof historySubjectK
   account: "Usunięte konto",
   category: "Usunięta kategoria",
   person: "Usunięta osoba",
+  fixed_plan_item: "Usunięta stała pozycja",
 };
 
 /** The link from an entry to every entry of its batch, followed by their number. */
@@ -566,6 +575,33 @@ export function budgetPlanningMethodText(
   }
   const name = budgetPlanningMethodNames[method].toLocaleLowerCase("pl");
   return lookbackMonths === null ? name : `${name} z ${lookbackMonths} mies.`;
+}
+
+/** Whether a fixed item of the plan is money in or money out. */
+export const fixedPlanDirectionNames: Record<EnumValue<typeof fixedPlanDirection>, string> = {
+  income: "wpływ",
+  expense: "wydatek",
+};
+
+/** How often a fixed item comes back: "jednorazowo", "co miesiąc", "co 3 miesiące". */
+export function fixedPlanFrequencyText(
+  frequency: EnumValue<typeof fixedPlanFrequency>,
+  interval: number,
+): string {
+  switch (frequency) {
+    case "once":
+      return "jednorazowo";
+    case "weekly":
+      return interval === 1
+        ? "co tydzień"
+        : `co ${pluralForm(interval, "tydzień", "tygodnie", "tygodni")}`;
+    case "monthly":
+      return interval === 1
+        ? "co miesiąc"
+        : `co ${pluralForm(interval, "miesiąc", "miesiące", "miesięcy")}`;
+    case "yearly":
+      return interval === 1 ? "co rok" : `co ${pluralForm(interval, "rok", "lata", "lat")}`;
+  }
 }
 
 /** Why an item of the budget is in the group "Do poprawy", next to it. */
@@ -789,23 +825,37 @@ export function accountPersonImpactText(count: number): string {
  * stored opening balances, or, with neither, the rows that tie it to the old
  * version.
  */
-export function accountInUseText(transactionCount: number, openingBalanceCount = 0): string {
+export function accountInUseText(
+  transactionCount: number,
+  openingBalanceCount = 0,
+  fixedPlanTermCount = 0,
+): string {
   const reason =
     transactionCount > 0
       ? `Konto ma ${transactionCountName(transactionCount)}`
       : openingBalanceCount > 0
         ? "Konto ma zapisane saldo otwarcia"
-        : "Konto pochodzi ze starej wersji";
+        : fixedPlanTermCount > 0
+          ? "Konto jest wybrane w stałej pozycji planu"
+          : "Konto pochodzi ze starej wersji";
   return `${reason}, więc nie można go usunąć.`;
 }
 
 /**
  * Why the currency of an account cannot change: its transactions, or, with
- * none, its stored opening balances, which are amounts in that currency.
+ * none, its stored opening balances, or the fixed items of the plan that
+ * name it, all amounts in that currency.
  */
-export function accountCurrencyLockedText(transactionCount: number): string {
-  return transactionCount > 0
-    ? "Konto ma transakcje, więc waluty nie można zmienić."
+export function accountCurrencyLockedText(
+  transactionCount: number,
+  openingBalanceCount = 1,
+  fixedPlanTermCount = 0,
+): string {
+  if (transactionCount > 0) {
+    return "Konto ma transakcje, więc waluty nie można zmienić.";
+  }
+  return openingBalanceCount === 0 && fixedPlanTermCount > 0
+    ? "Konto jest wybrane w stałej pozycji planu, więc waluty nie można zmienić."
     : "Konto ma zapisane saldo otwarcia, więc waluty nie można zmienić.";
 }
 
@@ -817,6 +867,13 @@ export const accountMergeBalanceNames = {
   summed: "Salda otwarcia do zsumowania",
   dropped: "Salda otwarcia do usunięcia",
 };
+
+/**
+ * The terms of fixed items of the plan in the preview of a merge of accounts
+ * (a fixed item has one for each month its amount, category or account
+ * changed from): the name of their number. They move to the other account.
+ */
+export const accountMergeFixedPlanTermsName = "Warunki stałych pozycji do przeniesienia";
 
 /**
  * What a merge into the account `targetName` does to the stored opening

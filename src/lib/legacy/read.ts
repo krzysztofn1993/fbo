@@ -1,6 +1,7 @@
 // Reads what the migration needs from the old database: accounts, categories,
 // transactions with their source trace, parts and classification results,
-// the balance snapshots of the accounts, and the budgets with their items. One
+// the balance snapshots of the accounts, the budgets with their items, and the
+// recurring series with the occurrences stored for them. One
 // read-only REPEATABLE READ transaction, so every query sees the same
 // snapshot, and nothing but SELECT statements.
 //
@@ -31,12 +32,15 @@ import {
   LegacyHistoricalProposalIdSchema,
   LegacyImportRunIdSchema,
   LegacyMerchantIdSchema,
+  LegacyPlannedTransactionIdSchema,
+  LegacyRecurringExpenseIdSchema,
   LegacySourceFileIdSchema,
   LegacyTransactionIdSchema,
 } from "../ids.ts";
 import type { LegacyAccountRow, LegacyCategoryRow } from "./accounts-categories.ts";
 import type { LegacyBalanceSnapshotRow } from "./balances.ts";
 import type { LegacyBudgetAllocationRow, LegacyBudgetRow } from "./budgets.ts";
+import type { LegacyPlannedTransactionRow, LegacyRecurringExpenseRow } from "./fixed-plan.ts";
 import type {
   LegacyClassificationResultRow,
   LegacyTransactionPartRow,
@@ -53,6 +57,8 @@ export type LegacySnapshot = {
   balanceSnapshots: LegacyBalanceSnapshotRow[];
   budgets: LegacyBudgetRow[];
   budgetAllocations: LegacyBudgetAllocationRow[];
+  recurringExpenses: LegacyRecurringExpenseRow[];
+  plannedTransactions: LegacyPlannedTransactionRow[];
 };
 
 export type LegacySnapshotResult =
@@ -70,6 +76,8 @@ export type LegacyRecords = {
   balanceSnapshots: readonly unknown[];
   budgets: readonly unknown[];
   budgetAllocations: readonly unknown[];
+  recurringExpenses: readonly unknown[];
+  plannedTransactions: readonly unknown[];
 };
 
 /** Old tables with an `account_id` column. */
@@ -165,6 +173,25 @@ const BUDGET_ALLOCATIONS_SQL = `
   FROM budget_allocations ba
   LEFT JOIN source_files sf ON sf.id = ba.source_file_id
   ORDER BY ba.id`;
+
+const RECURRING_EXPENSES_SQL = `
+  SELECT id::text AS id, description, amount_minor::text AS amount_minor, currency,
+         account_id::text AS account_id, category_id::text AS category_id, label,
+         reporting_class::text AS reporting_class, frequency::text AS frequency, interval,
+         anchor_date::text AS anchor_date, end_date::text AS end_date, is_active, note,
+         created_at, updated_at
+  FROM recurring_expenses
+  ORDER BY id`;
+
+const PLANNED_TRANSACTIONS_SQL = `
+  SELECT id::text AS id, account_id::text AS account_id, category_id::text AS category_id,
+         expected_date::text AS expected_date, amount_minor::text AS amount_minor, currency,
+         description, label, note, recurring_expense_id::text AS recurring_expense_id,
+         scheduled_occurrence_date::text AS scheduled_occurrence_date,
+         reporting_class::text AS reporting_class, status::text AS status,
+         matched_transaction_id::text AS matched_transaction_id, created_at, updated_at
+  FROM planned_transactions
+  ORDER BY id`;
 
 /** A whole number of minor units, as `bigint::text` gives it. */
 const AmountSchema = z
@@ -452,6 +479,86 @@ const BudgetAllocationRecordSchema = z
     }),
   );
 
+const RecurringExpenseRecordSchema = z
+  .object({
+    id: LegacyRecurringExpenseIdSchema,
+    description: z.string(),
+    amount_minor: AmountSchema,
+    currency: z.string(),
+    account_id: LegacyAccountIdSchema.nullable(),
+    category_id: LegacyCategoryIdSchema.nullable(),
+    label: z.string().nullable(),
+    reporting_class: z.string(),
+    frequency: z.string(),
+    interval: z.number().int(),
+    anchor_date: DateSchema,
+    end_date: DateSchema.nullable(),
+    is_active: z.boolean(),
+    note: z.string().nullable(),
+    created_at: z.date(),
+    updated_at: z.date(),
+  })
+  .transform(
+    (row): LegacyRecurringExpenseRow => ({
+      id: row.id,
+      description: row.description,
+      amountMinor: row.amount_minor,
+      currency: row.currency,
+      accountId: row.account_id,
+      categoryId: row.category_id,
+      label: row.label,
+      reportingClass: row.reporting_class,
+      frequency: row.frequency,
+      interval: row.interval,
+      anchorDate: row.anchor_date,
+      endDate: row.end_date,
+      isActive: row.is_active,
+      note: row.note,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+    }),
+  );
+
+const PlannedTransactionRecordSchema = z
+  .object({
+    id: LegacyPlannedTransactionIdSchema,
+    account_id: LegacyAccountIdSchema.nullable(),
+    category_id: LegacyCategoryIdSchema.nullable(),
+    expected_date: DateSchema,
+    amount_minor: AmountSchema,
+    currency: z.string(),
+    description: z.string(),
+    label: z.string().nullable(),
+    note: z.string().nullable(),
+    recurring_expense_id: LegacyRecurringExpenseIdSchema.nullable(),
+    scheduled_occurrence_date: DateSchema.nullable(),
+    reporting_class: z.string(),
+    status: z.string(),
+    matched_transaction_id: LegacyTransactionIdSchema.nullable(),
+    created_at: z.date(),
+    updated_at: z.date(),
+  })
+  .transform(
+    (row): LegacyPlannedTransactionRow => ({
+      id: row.id,
+      accountId: row.account_id,
+      categoryId: row.category_id,
+      expectedDate: row.expected_date,
+      amountMinor: row.amount_minor,
+      currency: row.currency,
+      description: row.description,
+      label: row.label,
+      note: row.note,
+      recurringExpenseId: row.recurring_expense_id,
+      scheduledOccurrenceDate: row.scheduled_occurrence_date,
+      reportingClass: row.reporting_class,
+      status: row.status,
+      matchedTransactionId: row.matched_transaction_id,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+    }),
+  );
+
 /** One problem per issue: the query, the row number in its order and the column. */
 function describeIssues(query: string, error: z.ZodError): string[] {
   return error.issues.map((issue) => {
@@ -462,7 +569,7 @@ function describeIssues(query: string, error: z.ZodError): string[] {
   });
 }
 
-/** Parses the rows of the nine queries; reports every row that does not fit. */
+/** Parses the rows of the eleven queries; reports every row that does not fit. */
 export function parseLegacyRecords(records: LegacyRecords): LegacySnapshotResult {
   const accounts = z.array(AccountRecordSchema).safeParse(records.accounts);
   const referenced = z.array(ReferencedRecordSchema).safeParse(records.referencedInactive);
@@ -479,6 +586,12 @@ export function parseLegacyRecords(records: LegacyRecords): LegacySnapshotResult
   const budgetAllocations = z
     .array(BudgetAllocationRecordSchema)
     .safeParse(records.budgetAllocations);
+  const recurringExpenses = z
+    .array(RecurringExpenseRecordSchema)
+    .safeParse(records.recurringExpenses);
+  const plannedTransactions = z
+    .array(PlannedTransactionRecordSchema)
+    .safeParse(records.plannedTransactions);
 
   if (
     !accounts.success ||
@@ -489,7 +602,9 @@ export function parseLegacyRecords(records: LegacyRecords): LegacySnapshotResult
     !results.success ||
     !balanceSnapshots.success ||
     !budgets.success ||
-    !budgetAllocations.success
+    !budgetAllocations.success ||
+    !recurringExpenses.success ||
+    !plannedTransactions.success
   ) {
     return {
       ok: false,
@@ -507,6 +622,12 @@ export function parseLegacyRecords(records: LegacyRecords): LegacySnapshotResult
         ...(budgetAllocations.success
           ? []
           : describeIssues("budget items", budgetAllocations.error)),
+        ...(recurringExpenses.success
+          ? []
+          : describeIssues("recurring series", recurringExpenses.error)),
+        ...(plannedTransactions.success
+          ? []
+          : describeIssues("planned transactions", plannedTransactions.error)),
       ],
     };
   }
@@ -522,6 +643,8 @@ export function parseLegacyRecords(records: LegacyRecords): LegacySnapshotResult
       balanceSnapshots: balanceSnapshots.data,
       budgets: budgets.data,
       budgetAllocations: budgetAllocations.data,
+      recurringExpenses: recurringExpenses.data,
+      plannedTransactions: plannedTransactions.data,
     },
   };
 }
@@ -540,6 +663,8 @@ export async function readLegacySnapshot(client: pg.ClientBase): Promise<LegacyS
     const balanceSnapshots = await client.query(BALANCE_SNAPSHOTS_SQL);
     const budgets = await client.query(BUDGETS_SQL);
     const budgetAllocations = await client.query(BUDGET_ALLOCATIONS_SQL);
+    const recurringExpenses = await client.query(RECURRING_EXPENSES_SQL);
+    const plannedTransactions = await client.query(PLANNED_TRANSACTIONS_SQL);
     await client.query("COMMIT");
     records = {
       accounts: accounts.rows,
@@ -551,6 +676,8 @@ export async function readLegacySnapshot(client: pg.ClientBase): Promise<LegacyS
       balanceSnapshots: balanceSnapshots.rows,
       budgets: budgets.rows,
       budgetAllocations: budgetAllocations.rows,
+      recurringExpenses: recurringExpenses.rows,
+      plannedTransactions: plannedTransactions.rows,
     };
   } catch (error) {
     await client.query("ROLLBACK").catch(() => undefined);

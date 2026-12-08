@@ -16,6 +16,7 @@ import {
   accounts,
   bankConnectionAccounts,
   bankHeldRecords,
+  fixedPlanItemTerms,
   legacyAccountMap,
   legacyCategoryMap,
   legacyOpeningBalanceSources,
@@ -157,6 +158,7 @@ describe("repointReferences", () => {
       { column: bankConnectionAccounts.accountId, rows: 0 },
       { column: transactionBankSources.dedupeAccountId, rows: 0 },
       { column: bankHeldRecords.accountId, rows: 0 },
+      { column: fixedPlanItemTerms.accountId, rows: 0 },
     ]);
     const onSource = await db.execute<{ rows: number }>(sql`
       SELECT (SELECT count(*) FROM ${transactions} WHERE ${transactions.accountId} = ${source})
@@ -270,5 +272,33 @@ describe("the registry of labels", () => {
       category: "category_id",
       join: joinBudgetItemLabels,
     });
+  });
+
+  it("lists the label of a term of a fixed item, without a join", () => {
+    const listed = LABEL_REFERENCES.map((reference) => ({
+      column: `${getTableName(reference.table)}.${reference.column.name}`,
+      category: reference.categoryColumn.name,
+      join: reference.join,
+    }));
+    expect(listed).toContainEqual({
+      column: "fixed_plan_item_terms.label",
+      category: "category_id",
+      join: undefined,
+    });
+  });
+});
+
+describe("the registries of fixed items of the plan", () => {
+  it("move the terms with their account, and with their category like the parts", () => {
+    const account = ACCOUNT_REFERENCES.find(
+      ({ column }) => getTableName(column.table) === "fixed_plan_item_terms",
+    );
+    expect(account).toMatchObject({ rule: "repoint" });
+    expect(account?.column.name).toBe("account_id");
+    const category = CATEGORY_REFERENCES.find(
+      ({ column }) => getTableName(column.table) === "fixed_plan_item_terms",
+    );
+    expect(category).toMatchObject({ rule: "repoint-label", labels: "like-parts" });
+    expect(category?.column.name).toBe("category_id");
   });
 });

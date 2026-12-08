@@ -220,6 +220,7 @@ describe("mergeCategories", () => {
         legacyResults: 1,
         budgetItems: 0,
         budgetItemsJoined: 0,
+        fixedPlanTerms: 0,
         sourceKind: "expense",
         targetKind: "expense",
       },
@@ -315,6 +316,7 @@ describe("mergeCategories", () => {
       legacyResults: 1,
       budgetItems: 0,
       budgetItemsJoined: 0,
+      fixedPlanTerms: 0,
       sourceKind: "expense",
       targetKind: "expense",
     });
@@ -384,6 +386,7 @@ describe("mergeCategories", () => {
       legacyResults: 2,
       budgetItems: 0,
       budgetItemsJoined: 0,
+      fixedPlanTerms: 0,
       sourceKind: "expense",
       targetKind: "expense",
     });
@@ -564,6 +567,7 @@ describe("mergeCategories", () => {
       legacyResults: 0,
       budgetItems: 0,
       budgetItemsJoined: 0,
+      fixedPlanTerms: 0,
       sourceKind: "expense",
       targetKind: "expense",
     };

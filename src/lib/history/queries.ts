@@ -33,6 +33,7 @@ import { APP_TIME_ZONE } from "../dates/time-zone.ts";
 import {
   accounts,
   categories,
+  fixedPlanItems,
   historyEntries,
   historyEntryKind,
   historyEntrySubjects,
@@ -43,6 +44,7 @@ import {
 import type {
   AccountId,
   CategoryId,
+  FixedPlanItemId,
   HistoryBatchId,
   HistoryEntryId,
   PersonId,
@@ -90,7 +92,14 @@ type HistorySubjectOf<K extends HistorySubjectKind> = Extract<HistorySubject, { 
 type ResolvedSubjectNames = {
   account: string | null;
   person: string | null;
+  fixed_plan_item: string | null;
 };
+
+/**
+ * The kinds of subject whose records keep their name in the entry of their
+ * deletion (`removedName`), which the history shows once they are gone.
+ */
+type RemovedNameSubjectKind = "fixed_plan_item";
 
 /**
  * The kinds of subject whose records can be merged into another record of the
@@ -108,6 +117,7 @@ type MergedSubjectKind = "account" | "category";
 export type HistorySubjectItem = {
   [K in HistorySubjectKind]: HistorySubjectOf<K> &
     (K extends keyof ResolvedSubjectNames ? { name: ResolvedSubjectNames[K] } : unknown) &
+    (K extends RemovedNameSubjectKind ? { removedName?: string } : unknown) &
     (K extends MergedSubjectKind
       ? { mergedIds?: readonly HistorySubjectOf<K>["id"][] }
       : unknown);
@@ -376,6 +386,9 @@ export function readHistorySubjects(
 type SubjectNames = {
   accounts: ReadonlyMap<AccountId, string>;
   persons: ReadonlyMap<PersonId, string>;
+  fixedPlanItems: ReadonlyMap<FixedPlanItemId, string>;
+  /** The names the entries of their deletion kept, of the fixed items that are gone. */
+  removedFixedPlanItems: ReadonlyMap<FixedPlanItemId, string>;
 };
 
 /** The subject with its name, for a kind whose name the query resolves. */
@@ -387,7 +400,45 @@ function namedSubject(subject: HistorySubject, names: SubjectNames): HistorySubj
       return subject;
     case "person":
       return { ...subject, name: names.persons.get(subject.id) ?? null };
+    case "fixed_plan_item": {
+      const name = names.fixedPlanItems.get(subject.id) ?? null;
+      const removedName = name === null ? names.removedFixedPlanItems.get(subject.id) : undefined;
+      return removedName === undefined ? { ...subject, name } : { ...subject, name, removedName };
+    }
   }
+}
+
+/**
+ * The names the entries of the deletion of the fixed items `ids` kept, by
+ * item, for the items that are gone; an entry this version cannot read is
+ * left out.
+ */
+async function removedFixedItemNames(
+  db: NodePgDatabase,
+  ids: readonly FixedPlanItemId[],
+): Promise<Map<FixedPlanItemId, string>> {
+  if (ids.length === 0) {
+    return new Map();
+  }
+  const rows = await db
+    .select({ details: historyEntries.details })
+    .from(historyEntries)
+    .where(
+      and(
+        eq(historyEntries.kind, "fixed_item_deleted"),
+        inArray(sql<string>`${historyEntries.details} ->> 'itemId'`, [...ids]),
+      ),
+    );
+  const names = new Map<FixedPlanItemId, string>();
+  for (const row of rows) {
+    try {
+      const details = parseHistoryDetails("fixed_item_deleted", row.details);
+      names.set(details.itemId, details.removedName);
+    } catch (error) {
+      console.error(error instanceof Error ? error.message : "A deleted fixed item cannot be read.");
+    }
+  }
+  return names;
 }
 
 /**
@@ -412,6 +463,7 @@ function redirectedSubject(
         : { subject: { kind: "category", id: target }, mergedId: subject.id };
     }
     case "person":
+    case "fixed_plan_item":
       return { subject, mergedId: null };
   }
 }
@@ -462,7 +514,10 @@ async function resolveSubjectNames(
   const personIds = [
     ...new Set(all.flatMap((subject) => (subject.kind === "person" ? [subject.id] : []))),
   ];
-  const [accountRows, personRows] = await Promise.all([
+  const fixedItemIds = [
+    ...new Set(all.flatMap((subject) => (subject.kind === "fixed_plan_item" ? [subject.id] : []))),
+  ];
+  const [accountRows, personRows, fixedItemRows] = await Promise.all([
     accountIds.length === 0
       ? []
       : db
@@ -475,10 +530,22 @@ async function resolveSubjectNames(
           .select({ id: persons.id, name: persons.name })
           .from(persons)
           .where(inArray(persons.id, personIds)),
+    fixedItemIds.length === 0
+      ? []
+      : db
+          .select({ id: fixedPlanItems.id, name: fixedPlanItems.name })
+          .from(fixedPlanItems)
+          .where(inArray(fixedPlanItems.id, fixedItemIds)),
   ]);
+  const fixedItemNames = new Map(fixedItemRows.map((row) => [row.id, row.name]));
   const names: SubjectNames = {
     accounts: new Map(accountRows.map((row) => [row.id, row.name])),
     persons: new Map(personRows.map((row) => [row.id, row.name])),
+    fixedPlanItems: fixedItemNames,
+    removedFixedPlanItems: await removedFixedItemNames(
+      db,
+      fixedItemIds.filter((id) => !fixedItemNames.has(id)),
+    ),
   };
   return new Map(
     [...shown].map(([entryId, items]) => [
@@ -503,6 +570,7 @@ function withMergedIds(item: HistorySubjectItem, mergedIds: readonly string[]): 
     case "category":
       return { ...item, mergedIds: mergedIds as CategoryId[] };
     case "person":
+    case "fixed_plan_item":
       return item;
   }
 }
@@ -624,7 +692,9 @@ export type HistorySubjectLookup = {
     | ({ kind: K; status: "found" } & (K extends keyof ResolvedSubjectNames
         ? { name: NonNullable<ResolvedSubjectNames[K]> }
         : unknown))
-    | { kind: K; status: "deleted" }
+    | ({ kind: K; status: "deleted" } & (K extends RemovedNameSubjectKind
+        ? { removedName?: string }
+        : unknown))
     | { kind: K; status: "unknown" };
 }[HistorySubjectKind];
 
@@ -736,6 +806,15 @@ async function findSubjectRecord(
         .where(eq(persons.id, subject.id));
       return row === undefined ? null : { kind: "person", status: "found", name: row.name };
     }
+    case "fixed_plan_item": {
+      const [row] = await db
+        .select({ name: fixedPlanItems.name })
+        .from(fixedPlanItems)
+        .where(eq(fixedPlanItems.id, subject.id));
+      return row === undefined
+        ? null
+        : { kind: "fixed_plan_item", status: "found", name: row.name };
+    }
   }
 }
 
@@ -764,7 +843,16 @@ export async function getHistorySubject(
       ),
     )
     .limit(1);
-  return { kind: subject.kind, status: entry === undefined ? "unknown" : "deleted" };
+  if (entry === undefined) {
+    return { kind: subject.kind, status: "unknown" };
+  }
+  if (subject.kind === "fixed_plan_item") {
+    const removedName = (await removedFixedItemNames(db, [subject.id])).get(subject.id);
+    return removedName === undefined
+      ? { kind: subject.kind, status: "deleted" }
+      : { kind: subject.kind, status: "deleted", removedName };
+  }
+  return { kind: subject.kind, status: "deleted" };
 }
 
 /**

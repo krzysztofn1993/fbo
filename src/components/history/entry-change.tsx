@@ -23,6 +23,8 @@ import {
   categoryKindNames,
   categoryTypeNames,
   commentChangeNames,
+  fixedPlanDirectionNames,
+  fixedPlanFrequencyText,
   historyMissingSubjectNames,
   openingBalanceSourceNames,
   reportingClassNames,
@@ -33,6 +35,9 @@ import { formatMonthName } from "@/lib/dates/format";
 import type {
   BankAccountMappingSnapshot,
   BudgetItemSnapshot,
+  FixedOccurrenceState,
+  FixedPlanScheduleSnapshot,
+  FixedPlanTermsSnapshot,
   HistoryDetails,
   HistoryEntryKind,
   OpeningBalanceChangeDetails,
@@ -738,6 +743,166 @@ function BudgetSaved({
   );
 }
 
+/**
+ * The schedule of a fixed item: how often, from its first due date, and to
+ * its end date when it has one.
+ */
+function ScheduleText({ schedule }: { schedule: FixedPlanScheduleSnapshot }) {
+  return (
+    <>
+      {fixedPlanFrequencyText(schedule.frequency, schedule.interval)},{" "}
+      {schedule.frequency === "once" ? "" : "od "}
+      <DateText value={schedule.startDate} />
+      {schedule.endDate !== null && (
+        <>
+          {" do "}
+          <DateText value={schedule.endDate} />
+        </>
+      )}
+    </>
+  );
+}
+
+/** Whether two schedules of a fixed item are the same. */
+function sameSchedule(a: FixedPlanScheduleSnapshot, b: FixedPlanScheduleSnapshot): boolean {
+  return (
+    a.frequency === b.frequency &&
+    a.interval === b.interval &&
+    a.startDate === b.startDate &&
+    a.endDate === b.endDate
+  );
+}
+
+/**
+ * The terms of a fixed item, without the month they start in: the category
+ * by the name it has now with the label in parentheses, the reporting class
+ * unless it is the standard one, the account by the name it has now when
+ * there is one, and the amount without a sign (the direction gives it).
+ */
+function TermsText({
+  terms,
+  currency,
+  context,
+}: {
+  terms: FixedPlanTermsSnapshot;
+  currency: string;
+  context: ChangeContext;
+}) {
+  return (
+    <span className="fbo-label">
+      {categoryName(context.categoryPaths, terms.categoryId)}
+      {terms.label !== null && ` (${terms.label})`}{" "}
+      <Amount amountMinor={terms.amountMinor} currency={currency} className="text-foreground" />
+      {terms.reportingClass !== "standard" && (
+        <span className="text-muted-foreground"> · {reportingClassNames[terms.reportingClass]}</span>
+      )}
+      {terms.accountId !== null && (
+        <span className="text-muted-foreground">
+          {" "}
+          · konto {subjectName(context, "account", terms.accountId)}
+        </span>
+      )}
+    </span>
+  );
+}
+
+/** Whether two terms of a fixed item plan the same, whatever month they start in. */
+function sameTerms(a: FixedPlanTermsSnapshot, b: FixedPlanTermsSnapshot): boolean {
+  return (
+    a.amountMinor === b.amountMinor &&
+    a.categoryId === b.categoryId &&
+    a.label === b.label &&
+    a.reportingClass === b.reportingClass &&
+    a.accountId === b.accountId
+  );
+}
+
+/** A fixed item added: its direction and currency, its schedule and the terms it starts with. */
+function FixedItemCreated({
+  details,
+  context,
+}: {
+  details: HistoryDetails<"fixed_item_created">;
+  context: ChangeContext;
+}) {
+  return (
+    <ul className="flex flex-col gap-1">
+      <li>
+        {fixedPlanDirectionNames[details.direction]}, {details.currency},{" "}
+        <ScheduleText schedule={details.schedule} />
+      </li>
+      <li>
+        <TermsText terms={details.terms} currency={details.currency} context={context} />
+      </li>
+    </ul>
+  );
+}
+
+/**
+ * A fixed item changed: the month the change works from, the terms of that
+ * month before → after (once when they stayed the same), the later changes it
+ * replaced, the schedule before → after when it changed, and whether the name
+ * or the note changed, never their text.
+ */
+function FixedItemChanged({
+  details,
+  context,
+}: {
+  details: HistoryDetails<"fixed_item_changed">;
+  context: ChangeContext;
+}) {
+  const { currency, schedule } = details;
+  return (
+    <ul className="flex flex-col gap-1">
+      <li>Od miesiąca: {formatMonthName(details.fromMonth)}</li>
+      <li>
+        <TermsText terms={details.before} currency={currency} context={context} />
+        {!sameTerms(details.before, details.after) && (
+          <>
+            {" → "}
+            <TermsText terms={details.after} currency={currency} context={context} />
+          </>
+        )}
+      </li>
+      {schedule !== undefined && !sameSchedule(schedule.before, schedule.after) && (
+        <li>
+          Harmonogram: <ScheduleText schedule={schedule.before} />
+          {" → "}
+          <ScheduleText schedule={schedule.after} />
+        </li>
+      )}
+      {details.replacedLaterTerms > 0 && (
+        <li className="text-muted-foreground">
+          Zastąpione późniejsze zmiany: {details.replacedLaterTerms}
+        </li>
+      )}
+      {details.nameChanged && <li className="text-muted-foreground">Zmieniono nazwę</li>}
+      {details.noteChanged && <li className="text-muted-foreground">Zmieniono notatkę</li>}
+    </ul>
+  );
+}
+
+/** What was decided about one occurrence: skipped, another amount, or as the terms say. */
+function OccurrenceStateText({
+  state,
+  currency,
+}: {
+  state: FixedOccurrenceState;
+  currency: string;
+}) {
+  if (state.skipped) {
+    return <>pominięte</>;
+  }
+  return state.amountMinor === null ? (
+    <>kwota z warunków</>
+  ) : (
+    <>
+      inna kwota{" "}
+      <Amount amountMinor={state.amountMinor} currency={currency} className="text-foreground" />
+    </>
+  );
+}
+
 /** How the details of every kind are shown; a kind missing here is a type error. */
 const entryChangeRenderers: {
   [K in HistoryEntryKind]: (details: HistoryDetails<K>, context: ChangeContext) => ReactNode;
@@ -753,7 +918,7 @@ const entryChangeRenderers: {
   ),
   // An entry written before the migration counted the labels it unified, the
   // people it created, a new name of a built-in category, the opening
-  // balances or the budgets it moved has no such field.
+  // balances, the budgets or the fixed items it moved has no such field.
   legacy_data_migrated: (details) =>
     `Konta: ${details.accounts}, kategorie: ${details.categories}, transakcje: ${details.transactions}` +
     (details.openingBalances === undefined ? "" : `, salda: ${details.openingBalances}`) +
@@ -762,6 +927,10 @@ const entryChangeRenderers: {
     (details.plannedRefunds === undefined
       ? ""
       : `, planowane zwroty: ${details.plannedRefunds}`) +
+    (details.fixedItems === undefined ? "" : `, stałe pozycje: ${details.fixedItems}`) +
+    (details.skippedOccurrences === undefined
+      ? ""
+      : `, pominięte wystąpienia serii: ${details.skippedOccurrences}`) +
     (details.labelSpellingsUnified === undefined
       ? ""
       : `, ujednolicone etykiety: ${details.labelSpellingsUnified}`) +
@@ -828,6 +997,9 @@ const entryChangeRenderers: {
           : []),
         ...((details.bankMappingsMoved ?? 0) > 0
           ? [`Przypisania kont banku: ${details.bankMappingsMoved}`]
+          : []),
+        ...((details.fixedPlanTerms ?? 0) > 0
+          ? [`Warunki stałych pozycji: ${details.fixedPlanTerms}`]
           : []),
       ]}
     />
@@ -958,6 +1130,42 @@ const entryChangeRenderers: {
   bank_connection_renewed: (details) => bankConnectionRenewedText(details),
   // The amounts in the currency of the budget, which the entry carries; never a note.
   budget_saved: (details, context) => <BudgetSaved details={details} context={context} />,
+  // The item is a subject of the entry, by the name it has now.
+  fixed_item_created: (details, context) => (
+    <FixedItemCreated details={details} context={context} />
+  ),
+  fixed_item_changed: (details, context) => (
+    <FixedItemChanged details={details} context={context} />
+  ),
+  fixed_item_ended: (details) => (
+    <ul className="flex flex-col gap-1">
+      <li>
+        Koniec:{" "}
+        {details.endDate.before === null ? (
+          <span className="text-muted-foreground">brak</span>
+        ) : (
+          <DateText value={details.endDate.before} />
+        )}
+        {" → "}
+        <DateText value={details.endDate.after} />
+      </li>
+      {details.removedEvents > 0 && (
+        <li className="text-muted-foreground">
+          Usunięte decyzje o wystąpieniach po końcu: {details.removedEvents}
+        </li>
+      )}
+    </ul>
+  ),
+  // The item is gone, so its entry keeps the name it had.
+  fixed_item_deleted: (details) => <span className="fbo-label">Nazwa: {details.removedName}</span>,
+  fixed_occurrence_set: (details) => (
+    <span>
+      Termin <DateText value={details.dueDate} />:{" "}
+      <OccurrenceStateText state={details.before} currency={details.currency} />
+      {" → "}
+      <OccurrenceStateText state={details.after} currency={details.currency} />
+    </span>
+  ),
 };
 
 /** The change recorded by an entry, by the renderer of its kind. */

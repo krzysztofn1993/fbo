@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   accountCountName,
+  accountCurrencyLockedText,
   accountInUseText,
   accountPersonImpactText,
   accountScopeImpactText,
@@ -144,6 +145,17 @@ describe("the texts of the account form", () => {
     expect(accountInUseText(0)).toMatch(/^Konto pochodzi ze starej wersji,/);
     expect(accountInUseText(0, 2)).toMatch(/^Konto ma zapisane saldo otwarcia,/);
     expect(accountInUseText(1, 2)).toMatch(/^Konto ma 1 transakcję,/);
+    expect(accountInUseText(0, 0, 1)).toMatch(/^Konto jest wybrane w stałej pozycji planu,/);
+    expect(accountInUseText(0, 1, 1)).toMatch(/^Konto ma zapisane saldo otwarcia,/);
+  });
+});
+
+describe("accountCurrencyLockedText", () => {
+  it("names the transactions, else the opening balances, else the fixed items", () => {
+    expect(accountCurrencyLockedText(2)).toMatch(/^Konto ma transakcje,/);
+    expect(accountCurrencyLockedText(0)).toMatch(/^Konto ma zapisane saldo otwarcia,/);
+    expect(accountCurrencyLockedText(0, 1, 1)).toMatch(/^Konto ma zapisane saldo otwarcia,/);
+    expect(accountCurrencyLockedText(0, 0, 1)).toMatch(/^Konto jest wybrane w stałej pozycji planu,/);
   });
 });
 

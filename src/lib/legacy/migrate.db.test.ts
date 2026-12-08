@@ -73,6 +73,8 @@ import {
   LEGACY_BUDGET_ITEMS,
   LEGACY_BUDGETS,
   LEGACY_LAYOUT,
+  LEGACY_PLANNED_TRANSACTIONS,
+  LEGACY_RECURRING_EXPENSES,
   LEGACY_REFUND_TRANSACTIONS,
   LEGACY_TRANSACTIONS,
   MERCHANT_1,
@@ -91,9 +93,12 @@ import {
   SECOND_KEY_BANK_ONE,
   SECOND_KEY_SHEET_EARLY,
   SECOND_KEY_SHEET_LATE,
+  plannedTransactionId,
+  SERIES_MONTHLY,
   seedLegacyBudgets,
   seedLegacyDatabase,
   seedLegacyDuplicates,
+  seedLegacyFixedItems,
   seedLegacyMergedBalances,
   seedLegacyRefunds,
   snapshotId,
@@ -181,6 +186,10 @@ async function rowCounts() {
            (SELECT count(*)::int FROM budget_items) AS budget_items,
            (SELECT count(*)::int FROM legacy_budget_map) AS budget_map,
            (SELECT count(*)::int FROM legacy_budget_items) AS budget_item_sources,
+           (SELECT count(*)::int FROM fixed_plan_items) AS fixed_items,
+           (SELECT count(*)::int FROM fixed_plan_item_terms) AS fixed_item_terms,
+           (SELECT count(*)::int FROM fixed_plan_occurrences) AS fixed_occurrences,
+           (SELECT count(*)::int FROM legacy_fixed_plan_item_map) AS fixed_item_map,
            (SELECT count(*)::int FROM history_entries) AS history_entries,
            (SELECT count(*)::int FROM history_entry_subjects) AS history_entry_subjects,
            (SELECT count(*)::int FROM persons) AS persons`);
@@ -205,6 +214,10 @@ const NO_ROWS = {
   budget_items: 0,
   budget_map: 0,
   budget_item_sources: 0,
+  fixed_items: 0,
+  fixed_item_terms: 0,
+  fixed_occurrences: 0,
+  fixed_item_map: 0,
   history_entries: 0,
   history_entry_subjects: 0,
   // The starter person of a fresh database.
@@ -364,6 +377,8 @@ describe("runLegacyMigration", () => {
       budgets: outcome.report.budgets.budgets,
       budgetItems: outcome.report.budgets.items,
       plannedRefunds: outcome.report.budgets.plannedRefunds,
+      fixedItems: outcome.report.fixedItems.fixedItems,
+      skippedOccurrences: outcome.report.fixedItems.skippedOccurrences,
     });
     // The made-up old database: two active accounts, 3 + 5 categories, a
     // label of one spelling each, and a balance per snapshot; the layout file
@@ -379,6 +394,8 @@ describe("runLegacyMigration", () => {
       budgets: 0,
       budgetItems: 0,
       plannedRefunds: 0,
+      fixedItems: 0,
+      skippedOccurrences: 0,
     });
 
     // The entry is about the data as a whole: no subjects and no batch.
@@ -413,6 +430,10 @@ describe("runLegacyMigration", () => {
       budget_items: 0,
       budget_map: 0,
       budget_item_sources: 0,
+      fixed_items: 0,
+      fixed_item_terms: 0,
+      fixed_occurrences: 0,
+      fixed_item_map: 0,
       history_entries: 1,
       history_entry_subjects: 0,
       persons: 1,
@@ -811,6 +832,10 @@ describe("runLegacyMigration", () => {
       budget_items: 0,
       budget_map: 0,
       budget_item_sources: 0,
+      fixed_items: 0,
+      fixed_item_terms: 0,
+      fixed_occurrences: 0,
+      fixed_item_map: 0,
       history_entries: 1,
       history_entry_subjects: 0,
       persons: 1,
@@ -2011,6 +2036,8 @@ describe("runLegacyMigration", () => {
         budgets: 3,
         budgetItems: 8,
         plannedRefunds: 2,
+        fixedItems: 0,
+        skippedOccurrences: 0,
       });
       // Written after the budgets, so its UUIDv7 ID is past theirs.
       const order = await newPool.query<{ entry_is_latest: boolean }>(`
@@ -2093,6 +2120,179 @@ describe("runLegacyMigration", () => {
       if (outcome.status === "invalid") {
         expect(outcome.problems).toHaveLength(2);
         expect(outcome.problems[0]).toContain("need budget.plannedRefunds");
+      }
+      expect(await rowCounts()).toEqual(NO_ROWS);
+    });
+  });
+
+  describe("with the recurring series of the old version", () => {
+    beforeEach(async () => {
+      await seedLegacyFixedItems(legacyPool);
+    });
+
+    /** The migrated fixed items with their terms, by old ID. */
+    async function migratedFixedItems() {
+      const rows = await newPool.query<Record<string, unknown>>(`
+        SELECT m.legacy_id::text AS legacy_id, i.name, i.direction::text AS direction, i.currency,
+               i.frequency::text AS frequency, i.interval, i.start_date::text AS start_date,
+               i.end_date::text AS end_date, i.note, t.effective_from::text AS effective_from,
+               t.amount_minor::text AS amount_minor, c.name AS category, t.label,
+               t.reporting_class::text AS reporting_class, a.name AS account
+        FROM fixed_plan_items i
+        JOIN legacy_fixed_plan_item_map m ON m.item_id = i.id
+        JOIN fixed_plan_item_terms t ON t.item_id = i.id
+        JOIN categories c ON c.id = t.category_id
+        LEFT JOIN accounts a ON a.id = t.account_id
+        ORDER BY i.id`);
+      return rows.rows;
+    }
+
+    it("moves the series as a fixed item with its terms and old ID, and leaves its occurrences out", async () => {
+      const outcome = await migrate();
+      expect(outcome.status).toBe("migrated");
+      if (outcome.status !== "migrated") {
+        return;
+      }
+
+      expect(await rowCounts()).toMatchObject({
+        fixed_items: 1,
+        fixed_item_terms: 1,
+        // The old occurrences are worked out from the item, never stored.
+        fixed_occurrences: 0,
+        fixed_item_map: 1,
+        history_entries: 1,
+      });
+      expect(await migratedFixedItems()).toEqual([
+        {
+          legacy_id: SERIES_MONTHLY,
+          name: "Subskrypcja",
+          direction: "expense",
+          currency: "PLN",
+          frequency: "monthly",
+          interval: 1,
+          start_date: "2024-01-31",
+          end_date: null,
+          note: "notatka serii",
+          effective_from: "2024-01-01",
+          amount_minor: "4999",
+          category: "Kategoria C",
+          label: "Etykieta 1",
+          reporting_class: "standard",
+          account: "bank 1",
+        },
+      ]);
+      expect(outcome.report.fixedItems).toEqual({
+        fixedItems: 1,
+        skippedOccurrences: LEGACY_PLANNED_TRANSACTIONS.length,
+        labelsDropped: 0,
+      });
+
+      const [entry] = await db.select().from(historyEntries);
+      expect(entry.details).toEqual({
+        accounts: 2,
+        categories: 8,
+        transactions: LEGACY_TRANSACTIONS.length,
+        labelSpellingsUnified: 0,
+        people: 0,
+        builtinRenamed: false,
+        openingBalances: LEGACY_BALANCE_SNAPSHOTS.length,
+        budgets: 0,
+        budgetItems: 0,
+        plannedRefunds: 0,
+        fixedItems: 1,
+        skippedOccurrences: 3,
+      });
+      // Written after the fixed items, so its UUIDv7 ID is past theirs.
+      const order = await newPool.query<{ entry_is_latest: boolean }>(`
+        SELECT (SELECT id FROM history_entries) >
+               (SELECT id FROM fixed_plan_items ORDER BY id DESC LIMIT 1) AS entry_is_latest`);
+      expect(order.rows[0].entry_is_latest).toBe(true);
+    });
+
+    it("gives the label of the terms the spelling its category's parts end up with", async () => {
+      // Two more parts spell the label of the labeled row in capitals, so the
+      // parts end up with "ETYKIETA 1"; the series spells it in small letters.
+      await legacyPool.query(
+        `WITH copied AS (
+           INSERT INTO transactions
+           SELECT (jsonb_populate_record(NULL::transactions,
+                     to_jsonb(t) || jsonb_build_object('id', gen_random_uuid()))).*
+           FROM transactions t, generate_series(1, 2)
+           WHERE t.id = $1
+           RETURNING id
+         )
+         INSERT INTO transaction_splits
+           (transaction_id, category_id, amount_minor, label, reporting_class, manually_approved,
+            created_at, updated_at)
+         SELECT c.id, $2, s.amount_minor, 'ETYKIETA 1', s.reporting_class, s.manually_approved,
+                s.created_at, s.updated_at
+         FROM copied c CROSS JOIN transaction_splits s
+         WHERE s.transaction_id = $1`,
+        [TX_SHEET_CASH, ROOT_C],
+      );
+
+      const outcome = await migrate();
+      expect(outcome.status).toBe("migrated");
+      expect((await migratedFixedItems())[0]?.label).toBe("ETYKIETA 1");
+    });
+
+    it("refuses a second run and leaves the fixed items as they are", async () => {
+      expect((await migrate()).status).toBe("migrated");
+      const before = await rowCounts();
+      expect(before.fixed_items).toBe(LEGACY_RECURRING_EXPENSES.length);
+
+      const second = await migrate();
+      expect(second.status).toBe("refused");
+      expect(await rowCounts()).toEqual(before);
+    });
+
+    it("refuses when only a fixed item is in the database", async () => {
+      await newPool.query(
+        `INSERT INTO fixed_plan_items (name, direction, currency, frequency, start_date)
+         VALUES ('Czynsz testowy', 'expense', 'PLN', 'monthly', '2024-01-01')`,
+      );
+      const before = await rowCounts();
+
+      const outcome = await migrate();
+      expect(outcome.status).toBe("refused");
+      expect(await rowCounts()).toEqual({ ...NO_ROWS, fixed_items: 1 });
+      expect(before.fixed_items).toBe(1);
+    });
+
+    it("writes nothing, accounts and transactions included, when the series breaks a rule", async () => {
+      await legacyPool.query("UPDATE recurring_expenses SET is_active = false WHERE id = $1", [
+        SERIES_MONTHLY,
+      ]);
+
+      const outcome = await migrate();
+      expect(outcome.status).toBe("invalid");
+      if (outcome.status === "invalid") {
+        expect(outcome.problems).toEqual([
+          expect.stringContaining(`Recurring series (old ID ${SERIES_MONTHLY}), field "is_active"`),
+        ]);
+      }
+      expect(await rowCounts()).toEqual(NO_ROWS);
+    });
+
+    it("writes nothing when an occurrence is not a faithful copy of its series", async () => {
+      await legacyPool.query(
+        "UPDATE planned_transactions SET amount_minor = -5000, description = 'opis 9' WHERE id = $1",
+        [plannedTransactionId(2)],
+      );
+
+      const outcome = await migrate();
+      expect(outcome.status).toBe("invalid");
+      if (outcome.status === "invalid") {
+        expect(outcome.problems).toEqual([
+          expect.stringContaining(
+            `Planned transaction (old ID ${plannedTransactionId(2)}), field "amount_minor"`,
+          ),
+          expect.stringContaining(
+            `Planned transaction (old ID ${plannedTransactionId(2)}), field "description"`,
+          ),
+        ]);
+        // By old ID and field, never by an amount or a description.
+        expect(outcome.problems.join("\n")).not.toMatch(/5000|4999|opis 9|Subskrypcja/);
       }
       expect(await rowCounts()).toEqual(NO_ROWS);
     });

@@ -1,12 +1,14 @@
-import { getTableName, sql, TransactionRollbackError } from "drizzle-orm";
+import { asc, getTableName, sql, TransactionRollbackError } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import pg from "pg";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 
+import { joinBudgetItemLabels } from "@/lib/budget/catalog-write";
 import { repointReferences } from "@/lib/catalog/reference-write";
 import {
   ACCOUNT_REFERENCES,
   CATEGORY_REFERENCES,
+  LABEL_REFERENCES,
   PERSON_REFERENCES,
   type RecordReference,
 } from "@/lib/catalog/references";
@@ -15,15 +17,16 @@ import {
   bankConnectionAccounts,
   bankHeldRecords,
   legacyAccountMap,
+  legacyCategoryMap,
   legacyOpeningBalanceSources,
   openingBalances,
   transactionBankSources,
   transactions,
 } from "@/lib/db/schema";
 import { testDatabaseUrl, truncateTables } from "@/lib/db/test-database";
-import { insertAccount, insertPerson } from "@/lib/db/test-rows";
+import { insertAccount, insertPerson, insertRootCategory } from "@/lib/db/test-rows";
 import type { DbTransaction } from "@/lib/db/transaction";
-import { LegacyAccountIdSchema } from "@/lib/ids";
+import { LegacyAccountIdSchema, LegacyCategoryIdSchema } from "@/lib/ids";
 
 // The registry of references against the foreign keys of the database: every
 // foreign key that points at a person, an account or a category is listed,
@@ -203,5 +206,69 @@ describe("repointReferences", () => {
       { column: accounts.personId, rows: 0 },
       { column: transactions.personOverrideId, rows: 0 },
     ]);
+  });
+
+  it("gives the rows of a column of labels like the parts the label the merge gives each label", async () => {
+    const source = await insertRootCategory(db, { name: "Kategoria A", kind: "expense" });
+    const target = await insertRootCategory(db, {
+      name: "Kategoria B",
+      kind: "expense",
+      type: "labeled",
+    });
+    const legacyId = (n: number) =>
+      LegacyCategoryIdSchema.parse(`01900000-0000-7000-8000-00000000c${String(n).padStart(3, "0")}`);
+    await db.insert(legacyCategoryMap).values([
+      { legacyId: legacyId(1), categoryId: source, label: null },
+      { legacyId: legacyId(2), categoryId: source, label: "etykieta 1" },
+      { legacyId: legacyId(3), categoryId: source, label: "Etykieta 2" },
+    ]);
+    const likeParts: RecordReference = {
+      column: legacyCategoryMap.categoryId,
+      rule: "repoint-label",
+      labelColumn: legacyCategoryMap.label,
+      labels: "like-parts",
+    };
+    const labelOf = (label: string | null) =>
+      label === null ? "Kategoria A" : label === "etykieta 1" ? "Etykieta 1" : label;
+
+    expect(
+      await db.transaction((tx) =>
+        repointReferences(tx, [likeParts], {
+          sourceId: source,
+          targetId: target,
+          // Not for a column like the parts.
+          relabels: [{ from: "Etykieta 2", to: "Etykieta 3" }],
+          labelOf,
+        }),
+      ),
+    ).toEqual([{ column: legacyCategoryMap.categoryId, rows: 3 }]);
+    const rows = await db
+      .select({
+        legacyId: legacyCategoryMap.legacyId,
+        categoryId: legacyCategoryMap.categoryId,
+        label: legacyCategoryMap.label,
+      })
+      .from(legacyCategoryMap)
+      .orderBy(asc(legacyCategoryMap.legacyId));
+    expect(rows).toEqual([
+      { legacyId: legacyId(1), categoryId: target, label: "Kategoria A" },
+      { legacyId: legacyId(2), categoryId: target, label: "Etykieta 1" },
+      { legacyId: legacyId(3), categoryId: target, label: "Etykieta 2" },
+    ]);
+  });
+});
+
+describe("the registry of labels", () => {
+  it("lists the label of a budget item, with the join that sums items", () => {
+    const listed = LABEL_REFERENCES.map((reference) => ({
+      column: `${getTableName(reference.table)}.${reference.column.name}`,
+      category: reference.categoryColumn.name,
+      join: reference.join,
+    }));
+    expect(listed).toContainEqual({
+      column: "budget_items.label",
+      category: "category_id",
+      join: joinBudgetItemLabels,
+    });
   });
 });

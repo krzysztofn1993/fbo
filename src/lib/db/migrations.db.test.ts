@@ -373,3 +373,59 @@ describe("the migration of the connections to banks", () => {
     ]);
   });
 });
+
+/** The last migration before the budgets. */
+const BEFORE_BUDGETS = "0035_bank_connection_renewed";
+
+describe("the migration of the budget tables", () => {
+  it("keeps the categories and transactions that exist and starts with no budget", async () => {
+    await prepareTestDatabase(url, { untilMigration: BEFORE_BUDGETS });
+    const db = connect();
+    await db.query(
+      "INSERT INTO accounts (name, type, currency, reporting_scope, person_id)" +
+        " SELECT 'bank 1', 'bank', 'PLN', 'personal', id FROM persons",
+    );
+    await db.query(
+      "INSERT INTO categories (name, kind, type, position)" +
+        " SELECT 'Kategoria A', 'expense', 'labeled', coalesce(max(position) + 1, 0)" +
+        " FROM categories WHERE parent_id IS NULL",
+    );
+    await db.query(
+      "INSERT INTO transactions (account_id, booking_date, amount_minor, origin)" +
+        " SELECT id, '2026-03-01', -1250, 'manual' FROM accounts",
+    );
+    await db.query(
+      "INSERT INTO transaction_parts (transaction_id, category_id, amount_minor, label, approved)" +
+        " SELECT t.id, c.id, -1250, 'Etykieta 1', true FROM transactions t, categories c" +
+        " WHERE c.name = 'Kategoria A'",
+    );
+    const snapshot = async () => ({
+      categories: (await connect().query("SELECT to_jsonb(c) AS row FROM categories c ORDER BY id"))
+        .rows,
+      transactions: (await connect().query("SELECT to_jsonb(t) AS row FROM transactions t")).rows,
+      parts: (await connect().query("SELECT to_jsonb(p) AS row FROM transaction_parts p")).rows,
+    });
+    const before = await snapshot();
+    expect(before.parts).toHaveLength(1);
+    await pool?.end();
+    pool = undefined;
+
+    await applyMigrations(url);
+
+    expect(await snapshot()).toEqual(before);
+    for (const table of ["budgets", "budget_items", "legacy_budget_map", "legacy_budget_items"]) {
+      const rows = await connect().query<{ rows: number }>(
+        `SELECT count(*)::int AS rows FROM ${table}`,
+      );
+      expect(rows.rows[0].rows, table).toBe(0);
+    }
+    const index = await connect().query<{ indexdef: string }>(
+      "SELECT indexdef FROM pg_indexes" +
+        " WHERE tablename = 'budget_items'" +
+        " AND indexname = 'budget_items_budget_id_category_id_label_key'",
+    );
+    expect(index.rows.map((row) => row.indexdef)).toEqual([
+      expect.stringMatching(/^CREATE UNIQUE INDEX .*lower\(btrim\(label, .*NULLS NOT DISTINCT$/s),
+    ]);
+  });
+});

@@ -40,6 +40,7 @@ const CATEGORY_WRITE = "src/lib/catalog/category-write.ts";
 const CATEGORY_MERGE_WRITE = "src/lib/catalog/category-merge-write.ts";
 const OPENING_BALANCE_WRITE = "src/lib/balances/opening-balance-write.ts";
 const BALANCE_ACCOUNT_MERGE_WRITE = "src/lib/balances/account-merge-write.ts";
+const BUDGET_CATALOG_WRITE = "src/lib/budget/catalog-write.ts";
 const AUTHORIZATION_WRITE = "src/lib/banking/authorization-write.ts";
 const ACCOUNT_MAPPING_WRITE = "src/lib/banking/account-mapping-write.ts";
 const SYNC_RUN_WRITE = "src/lib/banking/sync-run-write.ts";
@@ -209,6 +210,20 @@ export const historyExempt: readonly HistoryExemption[] = [
   // account that stays or deleted, by the `custom` rule of the registry; the
   // merge of the accounts appends its entry with their numbers.
   { module: BALANCE_ACCOUNT_MERGE_WRITE, fn: "mergeOpeningBalances", reason: PART_OF_A_WRITE },
+  // The items of budgets in a write of the catalog: moved (and summed) by the
+  // `custom` rule of a merge of categories, which appends `category_merged`
+  // with their numbers, and renamed (and summed) by the `join` of a rename of
+  // a label, which appends `label_renamed` with theirs.
+  {
+    module: BUDGET_CATALOG_WRITE,
+    fn: "mergeBudgetItems",
+    reason: "Part of a write of the catalog that appends its own entry.",
+  },
+  {
+    module: BUDGET_CATALOG_WRITE,
+    fn: "joinBudgetItemLabels",
+    reason: "Part of a write of the catalog that appends its own entry.",
+  },
   // The positions of the siblings of a category, contiguous from 0 again
   // after a change of their order, a delete or a move.
   { module: CATEGORY_WRITE, fn: "renumberSiblings", reason: PART_OF_A_WRITE },

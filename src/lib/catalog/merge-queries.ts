@@ -28,7 +28,10 @@
 // follow the same rule for the label they keep in the map: a source without
 // labels names them after itself in a labeled target, and a label of theirs
 // takes the target's spelling; those of a labeled source without a label keep
-// none, as their parts bring labels of their own.
+// none, as their parts bring labels of their own. The items of budgets of the
+// source take the label a part with their label gets, and one that lands on a
+// label the target has in the same budget is summed into it
+// (`budgetItemMergeCounts` in `src/lib/budget/merge-counts.ts`).
 //
 // Reads only. Takes the database handle, or an open transaction, as a
 // parameter and is loaded by the database tests, so it imports only packages
@@ -41,6 +44,7 @@ import {
   type AccountMergeBalanceCounts,
   accountMergeBalanceCounts,
 } from "../balances/account-merge-counts.ts";
+import { budgetItemMergeCounts } from "../budget/merge-counts.ts";
 import {
   bankConnectionAccounts,
   bankConnections,
@@ -294,6 +298,10 @@ export type CategoryMergeCounts = {
   labelsUnified: number;
   /** The old classification results that chose the source. */
   legacyResults: number;
+  /** The items of budgets in the source, all of which move to the target (`mergeBudgetItems`). */
+  budgetItems: number;
+  /** The items among them summed into an item the target has in the same budget and label. */
+  budgetItemsJoined: number;
   /** The kind the parts of the source have, and the kind of the target they take. */
   sourceKind: MergedCategory["kind"];
   targetKind: MergedCategory["kind"];
@@ -354,6 +362,12 @@ export type CategoryMergePlan = {
   relabels: CategoryMergeRelabel[];
   /** The labels the rows of the old-version map of the source take; only those that change. */
   legacyMapRelabels: MergeRelabel[];
+  /**
+   * The label a part of the source with the label `label` (null for none)
+   * takes, every label included; the rows of other areas that follow the
+   * parts take it too (`MergedRecords.labelOf`).
+   */
+  labelOf: (label: string | null) => string | null;
 };
 
 /**
@@ -441,6 +455,12 @@ export async function categoryMergePlan(
     return spellings.get(labelKey(given)) ?? given;
   };
 
+  const budget = await budgetItemMergeCounts(db, {
+    sourceId: source.id,
+    targetId: target.id,
+    labelOf: relabel,
+  });
+
   const relabels = new Map<string | null, CategoryMergeRelabel>();
   const counts: CategoryMergeCounts = {
     parts: 0,
@@ -448,6 +468,7 @@ export async function categoryMergePlan(
     labelsAssigned: 0,
     labelsUnified: 0,
     legacyResults: 0,
+    ...budget,
     sourceKind: source.kind,
     targetKind: target.kind,
   };
@@ -487,6 +508,7 @@ export async function categoryMergePlan(
     counts,
     relabels: [...relabels.values()].sort(byFrom),
     legacyMapRelabels: legacyMapRelabels.sort(byFrom),
+    labelOf: relabel,
   };
 }
 

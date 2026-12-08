@@ -58,6 +58,14 @@ export type BankSyncRunId = z.infer<typeof BankSyncRunIdSchema>;
 export const BankHeldRecordIdSchema = z.uuid({ version: "v7" }).brand<"BankHeldRecordId">();
 export type BankHeldRecordId = z.infer<typeof BankHeldRecordIdSchema>;
 
+/** The plan of one month in one currency. */
+export const BudgetIdSchema = z.uuid({ version: "v7" }).brand<"BudgetId">();
+export type BudgetId = z.infer<typeof BudgetIdSchema>;
+
+/** A line of a budget entered by hand: a category, perhaps with a label, and its amount. */
+export const BudgetItemIdSchema = z.uuid({ version: "v7" }).brand<"BudgetItemId">();
+export type BudgetItemId = z.infer<typeof BudgetItemIdSchema>;
+
 // The old columns are of type `uuid`, which accepts any 8-4-4-4-12 hex value
 // regardless of version or variant, so old IDs are checked for that form only.
 
@@ -78,6 +86,14 @@ export type LegacyClassificationResultId = z.infer<typeof LegacyClassificationRe
 /** A balance snapshot of an old account, moved over as an opening balance. */
 export const LegacyBalanceSnapshotIdSchema = z.guid().brand<"LegacyBalanceSnapshotId">();
 export type LegacyBalanceSnapshotId = z.infer<typeof LegacyBalanceSnapshotIdSchema>;
+
+/** A budget of the old version, moved over as a budget. */
+export const LegacyBudgetIdSchema = z.guid().brand<"LegacyBudgetId">();
+export type LegacyBudgetId = z.infer<typeof LegacyBudgetIdSchema>;
+
+/** A line of a budget of the old version (its `budget_allocations`), moved over as a budget item. */
+export const LegacyBudgetAllocationIdSchema = z.guid().brand<"LegacyBudgetAllocationId">();
+export type LegacyBudgetAllocationId = z.infer<typeof LegacyBudgetAllocationIdSchema>;
 
 // Old IDs of records that are not migrated: they stay in the `legacy_*` tables
 // without a foreign key, for the changes that move those records later.

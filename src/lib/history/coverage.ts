@@ -40,6 +40,8 @@ const CATEGORY_WRITE = "src/lib/catalog/category-write.ts";
 const CATEGORY_MERGE_WRITE = "src/lib/catalog/category-merge-write.ts";
 const OPENING_BALANCE_WRITE = "src/lib/balances/opening-balance-write.ts";
 const BALANCE_ACCOUNT_MERGE_WRITE = "src/lib/balances/account-merge-write.ts";
+const AUTHORIZATION_WRITE = "src/lib/banking/authorization-write.ts";
+const ACCOUNT_MAPPING_WRITE = "src/lib/banking/account-mapping-write.ts";
 
 export const historyCoverage: readonly HistoryCoverage[] = [
   {
@@ -157,6 +159,11 @@ export const historyCoverage: readonly HistoryCoverage[] = [
     kinds: ["opening_balance_difference_kept"],
   },
   { module: OPENING_BALANCE_WRITE, fn: "deleteOpeningBalance", kinds: ["opening_balance_deleted"] },
+  // A new connection with the accounts of its bank: one entry, about no account yet.
+  { module: AUTHORIZATION_WRITE, fn: "saveBankConnection", kinds: ["bank_connected"] },
+  // One entry for a save of the page of a connection that changed a choice;
+  // a save that changes nothing writes nothing.
+  { module: ACCOUNT_MAPPING_WRITE, fn: "assignBankAccounts", kinds: ["bank_accounts_assigned"] },
   {
     module: "src/lib/legacy/write.ts",
     fn: "writeMigrationPlan",
@@ -182,4 +189,16 @@ export const historyExempt: readonly HistoryExemption[] = [
   // The positions of the siblings of a category, contiguous from 0 again
   // after a change of their order, a delete or a move.
   { module: CATEGORY_WRITE, fn: "renumberSiblings", reason: PART_OF_A_WRITE },
+  // A sign-in at a bank in progress is no decision about the data: the
+  // connection it may end in appends its entry when it is saved.
+  {
+    module: AUTHORIZATION_WRITE,
+    fn: "recordAuthorizationStart",
+    reason: "A sign-in at a bank in progress, not a decision about the data.",
+  },
+  {
+    module: AUTHORIZATION_WRITE,
+    fn: "consumeAuthorization",
+    reason: "Uses up the one-time state of a sign-in at a bank, not a decision about the data.",
+  },
 ];

@@ -12,6 +12,7 @@ import {
   accountFieldNames,
   accountTypeNames,
   asAccountName,
+  bankAccountMappingNames,
   categoryKindNames,
   categoryTypeNames,
   commentChangeNames,
@@ -23,6 +24,7 @@ import {
 } from "@/i18n/pl";
 import { formatMonthName } from "@/lib/dates/format";
 import type {
+  BankAccountMappingSnapshot,
   HistoryDetails,
   HistoryEntryKind,
   OpeningBalanceChangeDetails,
@@ -550,6 +552,54 @@ function OpeningBalanceChange({
   );
 }
 
+/**
+ * What was chosen for an account of a bank on one side of a change: the
+ * account of the app by the name it has now, with the first day it takes
+ * ("od DD.MM.RRRR") when one was set, or the name of the choice.
+ */
+function BankMappingText({
+  snapshot,
+  context,
+}: {
+  snapshot: BankAccountMappingSnapshot;
+  context: ChangeContext;
+}) {
+  if (snapshot.mapping !== "assigned" || snapshot.accountId === undefined) {
+    return <>{bankAccountMappingNames[snapshot.mapping]}</>;
+  }
+  return (
+    <>
+      {subjectName(context, "account", snapshot.accountId)}
+      {snapshot.fetchFrom !== undefined && (
+        <>
+          , od <DateText value={snapshot.fetchFrom} />
+        </>
+      )}
+    </>
+  );
+}
+
+/** The accounts of a bank whose choice changed, one per line: before → after. */
+function BankAccountsAssigned({
+  details,
+  context,
+}: {
+  details: HistoryDetails<"bank_accounts_assigned">;
+  context: ChangeContext;
+}) {
+  return (
+    <ul className="flex flex-col gap-1">
+      {details.changes.map((change) => (
+        <li key={change.connectionAccountId} className="fbo-label">
+          <BankMappingText snapshot={change.before} context={context} />
+          {" → "}
+          <BankMappingText snapshot={change.after} context={context} />
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 /** How the details of every kind are shown; a kind missing here is a type error. */
 const entryChangeRenderers: {
   [K in HistoryEntryKind]: (details: HistoryDetails<K>, context: ChangeContext) => ReactNode;
@@ -632,6 +682,9 @@ const entryChangeRenderers: {
           : []),
         ...((details.openingBalancesDropped ?? 0) > 0
           ? [`Usunięte salda otwarcia: ${details.openingBalancesDropped}`]
+          : []),
+        ...((details.bankMappingsMoved ?? 0) > 0
+          ? [`Przypisania kont banku: ${details.bankMappingsMoved}`]
           : []),
       ]}
     />
@@ -734,6 +787,20 @@ const entryChangeRenderers: {
   ),
   opening_balance_deleted: (details, context) => (
     <OpeningBalanceChange details={details} context={context} showKept={false} />
+  ),
+  // The bank is no field: only the deletion of a connection keeps its name.
+  bank_connected: (details) => (
+    <Lines
+      lines={[
+        `Konta banku: ${details.accounts}`,
+        ...(details.businessAccounts > 0
+          ? [`Firmowe, niepobierane: ${details.businessAccounts}`]
+          : []),
+      ]}
+    />
+  ),
+  bank_accounts_assigned: (details, context) => (
+    <BankAccountsAssigned details={details} context={context} />
   ),
 };
 

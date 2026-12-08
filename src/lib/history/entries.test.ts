@@ -479,6 +479,11 @@ describe("parseHistoryDetails", () => {
     expect(() =>
       parseHistoryDetails("account_merged", { ...merged, openingBalancesDropped: 1.5 }),
     ).toThrow("openingBalancesDropped: invalid_type");
+    const moved = { ...merged, bankMappingsMoved: 1 };
+    expect(parseHistoryDetails("account_merged", moved)).toEqual(moved);
+    expect(() =>
+      parseHistoryDetails("account_merged", { ...merged, bankMappingsMoved: -1 }),
+    ).toThrow("bankMappingsMoved: too_small");
   });
 
   it("reads a move of a category with the roots it left and went under, null for the roots", () => {
@@ -746,5 +751,58 @@ describe("opening balance entries", () => {
     expect(() =>
       parseHistoryDetails("opening_balance_set", { ...stored, currency: "pln" }),
     ).toThrow("currency: invalid_format");
+  });
+});
+
+describe("the entries of the connections to banks", () => {
+  const CONNECTION = "019a1b2c-3d4e-7f00-8a00-0000000000b1";
+  const BANK_ACCOUNT = "019a1b2c-3d4e-7f00-8a00-0000000000b2";
+
+  it("reads a bank connected with its numbers of accounts, never the name of the bank", () => {
+    const connected = { connectionId: CONNECTION, accounts: 2, businessAccounts: 1 };
+    expect(parseHistoryDetails("bank_connected", connected)).toEqual(connected);
+    expect(() =>
+      parseHistoryDetails("bank_connected", { ...connected, bankName: "bank 1" }),
+    ).toThrow("(root): unrecognized_keys");
+    expect(() =>
+      parseHistoryDetails("bank_connected", { ...connected, accounts: -1 }),
+    ).toThrow("accounts: too_small");
+  });
+
+  it("reads the choices of the accounts of a bank before and after, with a date or none", () => {
+    const assigned = {
+      connectionId: CONNECTION,
+      changes: [
+        {
+          connectionAccountId: BANK_ACCOUNT,
+          before: { mapping: "unassigned" },
+          after: { mapping: "assigned", accountId: ACCOUNT_ID, fetchFrom: "2026-03-01" },
+        },
+      ],
+    };
+    expect(parseHistoryDetails("bank_accounts_assigned", assigned)).toEqual(assigned);
+    expect(() =>
+      parseHistoryDetails("bank_accounts_assigned", { ...assigned, changes: [] }),
+    ).toThrow("changes: too_small");
+    expect(() =>
+      parseHistoryDetails("bank_accounts_assigned", {
+        ...assigned,
+        changes: [{ ...assigned.changes[0], after: { mapping: "skipped" } }],
+      }),
+    ).toThrow("changes.0.after.mapping: invalid_value");
+    expect(() =>
+      parseHistoryDetails("bank_accounts_assigned", {
+        ...assigned,
+        changes: [
+          { ...assigned.changes[0], after: { ...assigned.changes[0].after, fetchFrom: "1.03.2026" } },
+        ],
+      }),
+    ).toThrow("changes.0.after.fetchFrom: invalid_format");
+    expect(() =>
+      parseHistoryDetails("bank_accounts_assigned", {
+        ...assigned,
+        changes: [{ ...assigned.changes[0], maskedNumber: "**** 1234" }],
+      }),
+    ).toThrow("changes.0: unrecognized_keys");
   });
 });

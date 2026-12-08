@@ -418,6 +418,33 @@ for (const [name, viewport] of [
       await expect(page).toHaveScreenshot(`people-${name}.png`, { fullPage: true });
     });
 
+    // The days of the consent and of the last download are counted by the
+    // server from its own clock, so they are masked.
+    test("the banks", async ({ page }) => {
+      await signIn(page);
+      await page.goto("/bank-connections");
+      await settled(page, "Banki", "Banki");
+      await expect(page.getByRole("link", { name: "Konta banku: bank 1" })).toBeVisible();
+      await expect(page.getByRole("button", { name: "Połącz bank" })).toBeVisible();
+      await expect(page).toHaveScreenshot(`bank-connections-${name}.png`, {
+        fullPage: true,
+        mask: [page.getByTestId("consent-valid-until"), page.getByTestId("last-successful-sync")],
+      });
+    });
+
+    test("the accounts of a connected bank", async ({ page }) => {
+      await signIn(page);
+      await page.goto("/bank-connections");
+      await page.getByRole("link", { name: "Konta banku: bank 1" }).click();
+      await settled(page, "Połączenie z bankiem", "Banki");
+      await expect(page.getByRole("heading", { level: 2, name: "bank 1" })).toBeVisible();
+      await expect(page.getByRole("button", { name: "Zapisz przypisanie" })).toBeVisible();
+      await expect(page).toHaveScreenshot(`bank-connection-${name}.png`, {
+        fullPage: true,
+        mask: [page.getByTestId("consent-valid-until"), page.getByTestId("last-successful-sync")],
+      });
+    });
+
     test("the form of a new transaction", async ({ page }) => {
       await signIn(page);
       await page.goto("/transactions/new");

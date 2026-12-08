@@ -10,6 +10,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:e2e": "playwright test",
+    "e2e:manual": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON e2e/manual-server.ts",
     "verify": "npm run lint && npm run build && npm test && npm run test:e2e",
     "auth:hash-password": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/hash-password.ts",
     "db:generate": "drizzle-kit generate",

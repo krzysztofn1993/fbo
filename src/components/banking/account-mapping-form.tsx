@@ -1,0 +1,326 @@
+"use client";
+
+// The form of the page of a connection: for each account of the bank, the
+// account of the app its operations go to ("Pobieraj na konto"), "Nie
+// pobieraj" or no choice yet, and the first day to take ("Pobieraj od").
+// Only the accounts of the app in the currency of the account of the bank are
+// offered; the suggested one is chosen at the start, with what it already
+// holds from this bank under the field. A business account is shown but
+// never downloaded. One button saves all the choices. The view takes its
+// state as props, so the kitchen sink shows it with made-up rows and a form
+// that never submits.
+
+import { BriefcaseBusiness, CircleAlert, CircleCheck, Save } from "lucide-react";
+import { type FormEvent, useActionState, useState } from "react";
+
+import { formatDate } from "@/lib/dates/format";
+import { Field, keepChoice, Spinner } from "@/components/form-field";
+import { Alert, AlertTitle } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import {
+  NativeSelect,
+  NativeSelectOptGroup,
+  NativeSelectOption,
+} from "@/components/ui/native-select";
+import { bankAccountMappingNames, bankAccountUsageNames, bankOperationsHintText } from "@/i18n/pl";
+import {
+  initialMappingActionState,
+  type MappingActionState,
+} from "@/lib/banking/action-state";
+import { saveAccountMapping } from "@/lib/banking/actions";
+import type {
+  AccountSuggestion,
+  BankConnectionAccountItem,
+  MappingTarget,
+} from "@/lib/banking/queries";
+import type { BankConnectionId } from "@/lib/ids";
+
+/** An account of the bank with the suggested account of the app, if any. */
+export type MappingAccount = BankConnectionAccountItem & { suggestion: AccountSuggestion | null };
+
+/** How a view submits: through its action, or not at all in the kitchen sink. */
+type Submit = {
+  action?: (formData: FormData) => void;
+  onSubmit?: (event: FormEvent<HTMLFormElement>) => void;
+};
+
+const preventSubmit: Submit = {
+  onSubmit: (event) => {
+    event.preventDefault();
+  },
+};
+
+type FormProps = {
+  accounts: readonly MappingAccount[];
+  /** Every account of the app; each account of the bank offers those of its currency. */
+  targets: readonly MappingTarget[];
+};
+
+export function AccountMappingForm({
+  connectionId,
+  ...props
+}: FormProps & { connectionId: BankConnectionId }) {
+  const [state, action, pending] = useActionState(
+    saveAccountMapping.bind(null, connectionId),
+    initialMappingActionState,
+  );
+  return <AccountMappingFormView {...props} state={state} pending={pending} submit={{ action }} />;
+}
+
+/** The form with made-up rows and state; it never submits. */
+export function AccountMappingFormPreview({
+  state = initialMappingActionState,
+  ...props
+}: FormProps & { state?: MappingActionState }) {
+  return (
+    <AccountMappingFormView {...props} state={state} pending={false} submit={preventSubmit} />
+  );
+}
+
+function AccountMappingFormView({
+  accounts,
+  targets,
+  state,
+  pending,
+  submit,
+}: FormProps & { state: MappingActionState; pending: boolean; submit: Submit }) {
+  // A message from before a new submit would be stale while it runs.
+  const shown = pending ? initialMappingActionState : state;
+  const general = shown.status === "error" && shown.connectionAccountId === undefined;
+  return (
+    <form
+      action={submit.action}
+      onSubmit={submit.onSubmit}
+      aria-busy={pending}
+      className="flex flex-col gap-4"
+    >
+      <div role="status" className="empty:hidden">
+        {shown.status === "saved" && (
+          <p className="flex items-start gap-2 rounded-lg bg-success px-4 py-3 text-sm font-medium text-success-foreground">
+            <CircleCheck aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+            {shown.message}
+          </p>
+        )}
+      </div>
+      {general && (
+        <Alert variant="destructive">
+          <CircleAlert aria-hidden="true" />
+          <AlertTitle>{shown.message}</AlertTitle>
+        </Alert>
+      )}
+      <ul className="flex flex-col gap-4">
+        {accounts.map((account) => (
+          <li key={account.id}>
+            <AccountRow
+              // A refusal remounts the rows with what was sent, and a save with what is stored.
+              key={
+                shown.status === "error"
+                  ? JSON.stringify(shown.values?.[account.id] ?? null)
+                  : `${account.mapping}:${account.accountId ?? ""}:${account.fetchFrom ?? ""}`
+              }
+              account={account}
+              targets={targets}
+              state={shown}
+            />
+          </li>
+        ))}
+      </ul>
+      <div>
+        <Button type="submit" disabled={pending} className="w-full sm:w-auto">
+          {pending ? <Spinner /> : <Save aria-hidden="true" data-icon="inline-start" />}
+          {pending ? "Zapisywanie…" : "Zapisz przypisanie"}
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+/** What the choice field starts with: what was sent, the stored choice, or the suggestion. */
+function startingChoice(account: MappingAccount, state: MappingActionState): string {
+  const sent = state.status === "error" ? state.values?.[account.id] : undefined;
+  if (sent !== undefined) {
+    return sent.choice;
+  }
+  if (account.mapping === "assigned" && account.accountId !== null) {
+    return account.accountId;
+  }
+  if (account.mapping === "unassigned" && account.suggestion !== null) {
+    return account.suggestion.accountId;
+  }
+  return account.mapping;
+}
+
+function AccountRow({
+  account,
+  targets,
+  state,
+}: {
+  account: MappingAccount;
+  targets: readonly MappingTarget[];
+  state: MappingActionState;
+}) {
+  const [choice, setChoice] = useState(() => startingChoice(account, state));
+  const refusal =
+    state.status === "error" && state.connectionAccountId === account.id ? state : null;
+  const sent = state.status === "error" ? state.values?.[account.id] : undefined;
+  const title = account.name ?? "Konto bez nazwy";
+  const business = account.usage === "business";
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="flex flex-wrap items-center gap-2 font-heading text-base">
+          <span className="fbo-label">{title}</span>
+          {business && (
+            <Badge variant="info">
+              <BriefcaseBusiness aria-hidden="true" />
+              {bankAccountUsageNames.business}
+            </Badge>
+          )}
+        </CardTitle>
+        <CardDescription className="flex flex-wrap gap-x-3">
+          {account.maskedNumber !== null && (
+            <span className="tabular-nums">{account.maskedNumber}</span>
+          )}
+          <span>{account.currency}</span>
+        </CardDescription>
+      </CardHeader>
+      <CardContent>
+        {business ? (
+          <p className="text-sm text-muted-foreground">
+            {bankAccountMappingNames.ignored}: operacji z konta firmowego nie pobieramy.
+          </p>
+        ) : (
+          <ChoiceFields
+            account={account}
+            targets={targets.filter((target) => target.currency === account.currency)}
+            choice={choice}
+            onChoice={setChoice}
+            fetchFrom={sent?.fetchFrom ?? account.fetchFrom ?? ""}
+            choiceError={refusal !== null && refusal.field === "choice" ? refusal.message : null}
+            fetchFromError={
+              refusal !== null && refusal.field === "fetchFrom" ? refusal.message : null
+            }
+            rowError={refusal !== null && refusal.field === undefined ? refusal.message : null}
+          />
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+function ChoiceFields({
+  account,
+  targets,
+  choice,
+  onChoice,
+  fetchFrom,
+  choiceError,
+  fetchFromError,
+  rowError,
+}: {
+  account: MappingAccount;
+  targets: readonly MappingTarget[];
+  choice: string;
+  onChoice: (choice: string) => void;
+  fetchFrom: string;
+  choiceError: string | null;
+  fetchFromError: string | null;
+  rowError: string | null;
+}) {
+  const target = targets.find((candidate) => candidate.id === choice);
+  return (
+    <div className="flex flex-col gap-4">
+      <input type="hidden" name="connectionAccountId" value={account.id} />
+      {rowError !== null && (
+        <Alert variant="destructive">
+          <CircleAlert aria-hidden="true" />
+          <AlertTitle>{rowError}</AlertTitle>
+        </Alert>
+      )}
+      <div className="grid gap-4 md:grid-cols-2">
+        <Field label="Pobieraj na konto" error={choiceError} note={targetNote(account, target)}>
+          {({ id, describedBy, invalid }) => (
+            <NativeSelect
+              id={id}
+              name={`choice:${account.id}`}
+              defaultValue={choice}
+              onChange={(event) => {
+                keepChoice(event);
+                onChoice(event.currentTarget.value);
+              }}
+              aria-invalid={invalid || undefined}
+              aria-describedby={describedBy}
+              className="w-full"
+            >
+              <NativeSelectOption value="unassigned">
+                {bankAccountMappingNames.unassigned}
+              </NativeSelectOption>
+              <NativeSelectOption value="ignored">{bankAccountMappingNames.ignored}</NativeSelectOption>
+              <NativeSelectOptGroup label={`Konta ${account.currency}`}>
+                {targets.map((candidate) => (
+                  <NativeSelectOption key={candidate.id} value={candidate.id}>
+                    {candidate.name}
+                  </NativeSelectOption>
+                ))}
+              </NativeSelectOptGroup>
+            </NativeSelect>
+          )}
+        </Field>
+        {target !== undefined && (
+          <Field
+            label="Pobieraj od"
+            error={fetchFromError}
+            note={fetchFromNote(target)}
+          >
+            {({ id, describedBy, invalid }) => (
+              <Input
+                id={id}
+                type="date"
+                name={`fetchFrom:${account.id}`}
+                defaultValue={fetchFrom}
+                required={target.startDateRequired}
+                aria-invalid={invalid || undefined}
+                aria-describedby={describedBy}
+              />
+            )}
+          </Field>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** What the chosen account of the app already holds from this bank, or why it was suggested. */
+function targetNote(account: MappingAccount, target: MappingTarget | undefined): string | undefined {
+  if (target === undefined) {
+    return undefined;
+  }
+  if (target.bankOperations > 0) {
+    return bankOperationsHintText(
+      target.bankOperations,
+      target.lastBankOperationDate === null ? null : formatDate(target.lastBankOperationDate),
+    );
+  }
+  if (account.suggestion?.reason === "previous" && account.suggestion.accountId === target.id) {
+    return "To konto banku było już przypisane do tego konta.";
+  }
+  return undefined;
+}
+
+/** When "Pobieraj od" is needed and what leaving it empty does. */
+function fetchFromNote(target: MappingTarget): string {
+  if (target.startDateRequired) {
+    const last = target.lastMigratedDate === null ? "" : ` (ostatnia ${formatDate(target.lastMigratedDate)})`;
+    const suggested =
+      target.suggestedFetchFrom === null ? "" : `, np. ${formatDate(target.suggestedFetchFrom)}`;
+    return `Wymagane: konto ma transakcje ze starej wersji${last}, ale żadnej pobranej z tego banku. Podaj pierwszy dzień, którego jeszcze nie ma${suggested}.`;
+  }
+  if (target.bankOperations > 0) {
+    return "Puste: pobierzemy wszystko, co bank udostępnia, i pominiemy operacje już przeniesione.";
+  }
+  return "Puste: pobierzemy wszystko, co bank udostępnia.";
+}

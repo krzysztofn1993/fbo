@@ -72,6 +72,10 @@ describe("historyOperationOptions", () => {
         ],
       },
       {
+        heading: "Połączenie z bankiem",
+        labels: ["Wszystkie w tym obszarze", "Połączono bank", "Przypisano konta banku"],
+      },
+      {
         heading: "Salda",
         labels: [
           "Wszystkie w tym obszarze",
@@ -93,7 +97,7 @@ describe("historyOperationOptions", () => {
   });
 
   it("gives the values the filters read, and names a chosen area by the area", () => {
-    const [classification, , , , migration] = groups;
+    const [classification, , , , , migration] = groups;
     expect(classification.options[0]).toEqual({
       value: "area:classification",
       label: "Wszystkie w tym obszarze",

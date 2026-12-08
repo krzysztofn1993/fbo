@@ -128,6 +128,20 @@ function categoryMergedSubjects(details: HistoryDetails<"category_merged">): His
   ];
 }
 
+/**
+ * An assignment of the accounts of a bank is about the accounts of the app
+ * chosen before and after it; "not downloaded" names no account.
+ */
+function bankAccountsAssignedSubjects(
+  details: HistoryDetails<"bank_accounts_assigned">,
+): HistorySubject[] {
+  return details.changes.flatMap((change) =>
+    [change.before.accountId, change.after.accountId].flatMap((id) =>
+      id === undefined ? [] : [{ kind: "account" as const, id }],
+    ),
+  );
+}
+
 export const historyKinds: { [K in HistoryEntryKind]: HistoryKindDefinition<K> } = {
   classification_assigned: { area: "classification", subjects: noSubjects },
   classification_changed: { area: "classification", subjects: noSubjects },
@@ -166,6 +180,10 @@ export const historyKinds: { [K in HistoryEntryKind]: HistoryKindDefinition<K> }
   opening_balance_computed_accepted: { area: "balances", subjects: accountSubject },
   opening_balance_difference_kept: { area: "balances", subjects: accountSubject },
   opening_balance_deleted: { area: "balances", subjects: accountSubject },
+  // A connection is no subject of its own: the entry of a new connection is
+  // about no account yet, an assignment about the accounts of the app.
+  bank_connected: { area: "bank", subjects: noSubjects },
+  bank_accounts_assigned: { area: "bank", subjects: bankAccountsAssignedSubjects },
 };
 
 /**

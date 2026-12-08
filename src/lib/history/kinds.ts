@@ -142,6 +142,13 @@ function bankAccountsAssignedSubjects(
   );
 }
 
+/** A download from a bank is about the accounts of the app it changed. */
+function bankSyncCompletedSubjects(
+  details: HistoryDetails<"bank_sync_completed">,
+): HistorySubject[] {
+  return details.accountIds.map((id) => ({ kind: "account" as const, id }));
+}
+
 export const historyKinds: { [K in HistoryEntryKind]: HistoryKindDefinition<K> } = {
   classification_assigned: { area: "classification", subjects: noSubjects },
   classification_changed: { area: "classification", subjects: noSubjects },
@@ -184,6 +191,7 @@ export const historyKinds: { [K in HistoryEntryKind]: HistoryKindDefinition<K> }
   // about no account yet, an assignment about the accounts of the app.
   bank_connected: { area: "bank", subjects: noSubjects },
   bank_accounts_assigned: { area: "bank", subjects: bankAccountsAssignedSubjects },
+  bank_sync_completed: { area: "bank", subjects: bankSyncCompletedSubjects },
 };
 
 /**

@@ -1,0 +1,178 @@
+"use client";
+
+// "Pobierz teraz" of a connection: the button that downloads the transactions
+// of its accounts now, and the result under it in numbers, with the skipped
+// transactions by reason in details that open, or why nothing was
+// downloaded. The view takes its state as props, so the kitchen sink shows
+// each result with a form that never submits.
+
+import { CircleAlert, CircleCheck, Download, Info, TriangleAlert } from "lucide-react";
+import { type FormEvent, useActionState } from "react";
+
+import { Spinner } from "@/components/form-field";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import {
+  BANK_SYNC_CONSENT_EXPIRED,
+  BANK_SYNC_NOT_ACTIVE,
+  BANK_SYNC_PSU_HEADERS_MISSING,
+  BANK_SYNC_RUNNING,
+  BANK_SYNC_SKIPPED_DETAILS,
+  bankSkipReasonNames,
+  bankSyncConflictText,
+  bankSyncFailedText,
+  bankSyncRateLimitedText,
+  bankSyncResultText,
+} from "@/i18n/pl";
+import { initialSyncActionState, type SyncActionState } from "@/lib/banking/action-state";
+import { syncBankConnectionNow } from "@/lib/banking/actions";
+import type { SkipReason } from "@/lib/banking/entries";
+import type { BankConnectionId } from "@/lib/ids";
+
+/** How a view submits: through its action, or not at all in the kitchen sink. */
+type Submit = {
+  action?: (formData: FormData) => void;
+  onSubmit?: (event: FormEvent<HTMLFormElement>) => void;
+};
+
+const preventSubmit: Submit = {
+  onSubmit: (event) => {
+    event.preventDefault();
+  },
+};
+
+/** "Pobierz teraz" of the connection `connectionId` of the bank `bankName`. */
+export function SyncNowForm({
+  connectionId,
+  bankName,
+}: {
+  connectionId: BankConnectionId;
+  bankName: string;
+}) {
+  const [state, action, pending] = useActionState(
+    syncBankConnectionNow.bind(null, connectionId),
+    initialSyncActionState,
+  );
+  return <SyncNowFormView bankName={bankName} state={state} pending={pending} submit={{ action }} />;
+}
+
+/** The button with a made-up result; it never submits. */
+export function SyncNowFormPreview({
+  bankName,
+  state = initialSyncActionState,
+  pending = false,
+}: {
+  bankName: string;
+  state?: SyncActionState;
+  pending?: boolean;
+}) {
+  return (
+    <SyncNowFormView bankName={bankName} state={state} pending={pending} submit={preventSubmit} />
+  );
+}
+
+function SyncNowFormView({
+  bankName,
+  state,
+  pending,
+  submit,
+}: {
+  bankName: string;
+  state: SyncActionState;
+  pending: boolean;
+  submit: Submit;
+}) {
+  // A result from before a new download would be stale while it runs.
+  const shown = pending ? initialSyncActionState : state;
+  return (
+    <form
+      action={submit.action}
+      onSubmit={submit.onSubmit}
+      aria-busy={pending}
+      className="flex flex-col gap-3"
+    >
+      <Button
+        type="submit"
+        disabled={pending}
+        className="w-full sm:w-auto sm:self-start"
+        aria-label={`Pobierz teraz: ${bankName}`}
+      >
+        {pending ? <Spinner /> : <Download aria-hidden="true" data-icon="inline-start" />}
+        {pending ? "Pobieranie…" : "Pobierz teraz"}
+      </Button>
+      <div aria-live="polite">
+        <SyncResult state={shown} />
+      </div>
+    </form>
+  );
+}
+
+/** What the last download said, or nothing before one. */
+function SyncResult({ state }: { state: SyncActionState }) {
+  switch (state.status) {
+    case "idle":
+      return null;
+    case "succeeded": {
+      // The names in the order of the reasons; `entries.ts` itself is for the server.
+      const reasons = (Object.keys(bankSkipReasonNames) as SkipReason[]).filter(
+        (reason) => state.counts.skipped[reason] > 0,
+      );
+      return (
+        <Alert data-testid="sync-result">
+          <CircleCheck aria-hidden="true" />
+          <AlertTitle>{bankSyncResultText(state.counts)}</AlertTitle>
+          {(reasons.length > 0 || state.psuHeadersMissing) && (
+            <AlertDescription>
+              {reasons.length > 0 && (
+                <details>
+                  <summary className="cursor-pointer">{BANK_SYNC_SKIPPED_DETAILS}</summary>
+                  <ul className="mt-1 flex flex-col gap-0.5">
+                    {reasons.map((reason) => (
+                      <li key={reason}>
+                        {bankSkipReasonNames[reason]}: {state.counts.skipped[reason]}
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+              )}
+              {state.psuHeadersMissing && <p>{BANK_SYNC_PSU_HEADERS_MISSING}</p>}
+            </AlertDescription>
+          )}
+        </Alert>
+      );
+    }
+    case "rate_limited":
+      return (
+        <Alert data-testid="sync-result">
+          <TriangleAlert aria-hidden="true" />
+          <AlertTitle>{bankSyncRateLimitedText(new Date(state.nextAttemptAt))}</AlertTitle>
+        </Alert>
+      );
+    case "running":
+      return (
+        <Alert data-testid="sync-result">
+          <Info aria-hidden="true" />
+          <AlertTitle>{BANK_SYNC_RUNNING}</AlertTitle>
+        </Alert>
+      );
+    case "reconnect_required":
+      return <SyncProblem>{BANK_SYNC_CONSENT_EXPIRED}</SyncProblem>;
+    case "not_active":
+      return <SyncProblem>{BANK_SYNC_NOT_ACTIVE}</SyncProblem>;
+    case "conflict":
+      return <SyncProblem>{bankSyncConflictText(state.accountName)}</SyncProblem>;
+    case "failed":
+      return <SyncProblem>{bankSyncFailedText(state.errorCode)}</SyncProblem>;
+    case "error":
+      return <SyncProblem>{state.message}</SyncProblem>;
+  }
+}
+
+function SyncProblem({ children }: { children: string }) {
+  return (
+    <Alert variant="destructive" data-testid="sync-result">
+      <CircleAlert aria-hidden="true" />
+      <AlertTitle>{children}</AlertTitle>
+    </Alert>
+  );
+}

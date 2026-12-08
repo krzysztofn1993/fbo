@@ -2,10 +2,11 @@
 
 // The connections to banks as Server Actions: the start of a connection to a
 // bank chosen from the list of the intermediary, which sends the browser to
-// the bank, and the save of what was chosen for the accounts of the bank of a
-// connection. Each takes the session first, then the database, the form
-// parsed with Zod, the function of `authorization.ts` or the write of
-// `account-mapping-write.ts`, and a Polish message from `action-state.ts`.
+// the bank, the save of what was chosen for the accounts of the bank of a
+// connection, and a download started with "Pobierz teraz". Each takes the
+// session first, then the database, the form parsed with Zod, the function of
+// `authorization.ts`, the write of `account-mapping-write.ts` or the download
+// of `sync.ts`, and a state from `action-state.ts`.
 //
 // The ID of the connection is bound by the form (`action.bind(null, id)`);
 // like every other argument it comes from the browser and is parsed here.
@@ -15,6 +16,7 @@
 import "server-only";
 
 import { revalidatePath } from "next/cache";
+import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 
@@ -35,10 +37,17 @@ import {
   mappingErrorState,
   mappingSavedState,
   type MappingTypedValue,
+  type SyncActionState,
+  syncErrorState,
+  syncResultState,
 } from "@/lib/banking/action-state";
 import { BANK_LIST_COUNTRY, startAuthorization, type StartAuthorizationResult } from "@/lib/banking/authorization";
 import { configuredBankProvider } from "@/lib/banking/configured-provider";
 import { BankProviderError } from "@/lib/banking/provider-errors";
+import { psuHeadersFrom } from "@/lib/banking/psu-headers";
+import { accountName, connectionRequiredPsuHeaders } from "@/lib/banking/queries";
+import { nextSyncSlot } from "@/lib/banking/schedule";
+import { syncConnection } from "@/lib/banking/sync";
 
 /** The name of a bank as the list of the intermediary gives it. */
 const BankNameSchema = z.string().trim().min(1).max(200);
@@ -185,4 +194,75 @@ export async function saveAccountMapping(
     revalidatePath("/", "layout");
   }
   return mappingSavedState(result.changed);
+}
+
+/**
+ * Downloads the transactions of the connection `connectionId` now, with the
+ * headers about the user present that its bank requires, all of them or none
+ * (`psuHeadersFrom`), and gives the outcome with its numbers. The form sends
+ * no fields, and the state before does not count, so neither is a parameter:
+ * `useActionState` passes them, and they are left unread.
+ */
+export async function syncBankConnectionNow(connectionId: string): Promise<SyncActionState> {
+  await verifySession();
+
+  const connection = BankConnectionIdSchema.safeParse(connectionId);
+  if (!connection.success) {
+    return syncErrorState("not-found");
+  }
+  const db = getDb();
+  if (!db.ok) {
+    return syncErrorState("database-not-configured");
+  }
+  const configured = configuredBankProvider();
+  if (!configured.ok) {
+    return syncErrorState("provider-not-configured");
+  }
+  const requestHeaders = await headers();
+
+  const done = await tryWrite(async () => {
+    const required = await connectionRequiredPsuHeaders(db.db, connection.data);
+    if (required === null) {
+      return { found: false as const };
+    }
+    const psuHeaders = psuHeadersFrom(requestHeaders, required);
+    const now = new Date();
+    const result = await syncConnection(db.db, configured.provider, connection.data, {
+      trigger: "manual",
+      psuHeaders,
+      now,
+    });
+    const conflictAccountName =
+      result.conflictAccountId === undefined
+        ? null
+        : await accountName(db.db, result.conflictAccountId);
+    return {
+      found: true as const,
+      result,
+      now,
+      conflictAccountName,
+      psuHeadersMissing: psuHeaders === null,
+    };
+  }, "Downloading from a bank failed:");
+  if (done === null) {
+    return syncErrorState("write-failed");
+  }
+  if (!done.found) {
+    return syncErrorState("not-found");
+  }
+  if (done.result.runId !== undefined) {
+    revalidatePath("/", "layout");
+  }
+  if (done.result.errorCode !== undefined && done.result.outcome !== "succeeded") {
+    console.error(
+      "A download from a bank ended without success:",
+      done.result.outcome,
+      done.result.errorCode,
+    );
+  }
+  return syncResultState(done.result, {
+    nextAttemptAt: nextSyncSlot(done.now),
+    conflictAccountName: done.conflictAccountName,
+    psuHeadersMissing: done.psuHeadersMissing,
+  });
 }

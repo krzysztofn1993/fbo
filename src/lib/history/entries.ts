@@ -17,6 +17,7 @@ import { z } from "zod";
 import {
   accountType,
   bankAccountMapping,
+  bankSyncTrigger,
   categoryKind,
   categoryType,
   historyEntryKind,
@@ -30,6 +31,7 @@ import {
   AccountIdSchema,
   BankConnectionAccountIdSchema,
   BankConnectionIdSchema,
+  BankSyncRunIdSchema,
   CategoryIdSchema,
   type HistoryBatchId,
   PersonIdSchema,
@@ -462,6 +464,25 @@ export const BankAccountsAssignedDetailsSchema = z.strictObject({
 });
 export type BankAccountsAssignedDetails = z.output<typeof BankAccountsAssignedDetailsSchema>;
 
+/**
+ * A download from a bank that changed the data: the connection, the run, what
+ * started it, how many transactions it inserted, how many known ones it gave
+ * the name of the other party they lacked, how many transactions it put aside
+ * for a decision for the first time, and the accounts of the app these
+ * changes are on. A download that changed nothing appends no entry. Never a
+ * description, a name of the other party, an amount or the name of the bank.
+ */
+export const BankSyncCompletedDetailsSchema = z.strictObject({
+  connectionId: BankConnectionIdSchema,
+  runId: BankSyncRunIdSchema,
+  trigger: z.enum(bankSyncTrigger.enumValues),
+  inserted: z.int().nonnegative(),
+  counterpartiesFilled: z.int().nonnegative(),
+  held: z.int().nonnegative(),
+  accountIds: z.array(AccountIdSchema).min(1),
+});
+export type BankSyncCompletedDetails = z.output<typeof BankSyncCompletedDetailsSchema>;
+
 /** The details schema of every kind; a kind without one does not compile. */
 export const historyDetailsSchemas = {
   classification_assigned: ClassificationChangeDetailsSchema,
@@ -506,6 +527,7 @@ export const historyDetailsSchemas = {
   opening_balance_deleted: OpeningBalanceChangeDetailsSchema,
   bank_connected: BankConnectedDetailsSchema,
   bank_accounts_assigned: BankAccountsAssignedDetailsSchema,
+  bank_sync_completed: BankSyncCompletedDetailsSchema,
 } satisfies Record<HistoryEntryKind, z.ZodType>;
 
 /** The details of an entry of kind `K`, as code works with them. */

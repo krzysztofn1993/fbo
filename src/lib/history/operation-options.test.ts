@@ -73,7 +73,12 @@ describe("historyOperationOptions", () => {
       },
       {
         heading: "Połączenie z bankiem",
-        labels: ["Wszystkie w tym obszarze", "Połączono bank", "Przypisano konta banku"],
+        labels: [
+          "Wszystkie w tym obszarze",
+          "Połączono bank",
+          "Przypisano konta banku",
+          "Pobrano operacje z banku",
+        ],
       },
       {
         heading: "Salda",

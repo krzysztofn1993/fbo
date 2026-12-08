@@ -52,8 +52,24 @@ export type FakeOperation = keyof BankProvider;
 /** A refusal of the intermediary: an HTTP status and its code (`error` of the body). */
 export type FakeFailure = { status: number; code: string };
 
+/**
+ * A session the fake knows from the start, as if the user had signed in
+ * before: for a connection written straight into the database (the fixtures
+ * of the browser tests, a database test).
+ */
+export type FakePresetSession = {
+  sessionId: string;
+  bank: string;
+  country: string;
+  /** ISO date-time with offset: the end of the consent. */
+  validUntil: string;
+  /** The ID in the session of each account, by its `identificationHash`. */
+  accountUids: Record<string, string>;
+};
+
 export type FakeBankData = {
   banks: FakeBank[];
+  sessions?: FakePresetSession[];
   /** Refusals of the first calls of each operation, one call each, in order. */
   failures?: Partial<Record<FakeOperation, FakeFailure[]>>;
 };
@@ -140,6 +156,27 @@ export class FakeBankProvider implements BankProvider {
     this.pageSize = options.pageSize ?? 50;
     for (const [operation, failures] of Object.entries(data.failures ?? {})) {
       this.failures.set(operation as FakeOperation, [...(failures ?? [])]);
+    }
+    for (const preset of data.sessions ?? []) {
+      const bank = this.findBank(preset.bank, preset.country);
+      if (bank === undefined) {
+        throw new Error("A preset session of the fake names a bank it does not have.");
+      }
+      const accounts = new Map<string, FakeBankAccount>();
+      for (const [identificationHash, uid] of Object.entries(preset.accountUids)) {
+        const account = bank.accounts.find((each) => each.identificationHash === identificationHash);
+        if (account === undefined) {
+          throw new Error("A preset session of the fake names an account its bank does not have.");
+        }
+        accounts.set(uid, account);
+      }
+      this.sessions.set(preset.sessionId, {
+        bank,
+        psuType: "personal",
+        validUntil: preset.validUntil,
+        closed: false,
+        accounts,
+      });
     }
   }
 
@@ -503,12 +540,98 @@ function defaultScenario(): FakeBankData {
 }
 
 /**
+ * The session of the connection to "bank 1" that the fixtures of the browser
+ * tests write (`e2e/fixtures/banking.ts`), with the ID of its private account
+ * in that session: a scenario that downloads from that connection knows them.
+ */
+export const FIXTURE_BANK_1_SESSION_ID = "00000000-0000-4000-8000-00000000f001";
+export const FIXTURE_BANK_1_ACCOUNT_UID = "00000000-0000-4000-8000-00000000f101";
+
+/**
+ * For the manual check of the migrated history: "bank 1" gives, for its
+ * private account (assigned in the fixtures to the account "bank 1"), the two
+ * operations the fixtures moved over from the old version as downloaded from
+ * "bank 1" ("Duplikat z banku" and "Faktura firmowa"), with the same IDs of
+ * the entry, data and description, three new ones booked after them, one not
+ * booked yet and one without an ID. The connection of the fixtures is known
+ * to the fake from the start. The first download gives 7 transactions: 3
+ * new, 2 already there, 0 to decide, 2 skipped (1 pending, 1 without an ID).
+ * A second one asks only from two weeks before the day the first one ended,
+ * so on any day after early May 2026 it gets none: 0 new.
+ */
+function migratedScenario(): FakeBankData {
+  const data = defaultScenario();
+  const bank1 = data.banks[0];
+  bank1.accounts[0].transactions = [
+    // As moved over in `e2e/fixtures/transactions.ts`.
+    fakeTransaction({
+      entryReference: "fake-migrated-entry-1",
+      amount: { currency: "PLN", amount: "77.00" },
+      bookingDate: "2026-03-03",
+      remittanceInformation: ["Duplikat z banku"],
+    }),
+    fakeTransaction({
+      entryReference: "fake-migrated-entry-2",
+      amount: { currency: "PLN", amount: "500.00" },
+      bookingDate: "2026-03-08",
+      transactionDate: "2026-03-07",
+      remittanceInformation: ["Faktura firmowa"],
+    }),
+    // New, after the last migrated one.
+    fakeTransaction({
+      entryReference: "fake-new-entry-1",
+      amount: { currency: "PLN", amount: "35.20" },
+      bookingDate: "2026-04-20",
+      remittanceInformation: ["zakupy 3"],
+      creditorName: "sklep 3",
+    }),
+    fakeTransaction({
+      entryReference: "fake-new-entry-2",
+      amount: { currency: "PLN", amount: "2000.00" },
+      creditDebit: "CRDT",
+      bookingDate: "2026-04-22",
+      remittanceInformation: ["wpływ 2"],
+      debtorName: "nadawca 2",
+    }),
+    fakeTransaction({
+      entryReference: "fake-new-entry-3",
+      amount: { currency: "PLN", amount: "12.99" },
+      bookingDate: "2026-05-02",
+      remittanceInformation: ["zakupy 4"],
+    }),
+    // Skipped: not booked yet, and without an ID of the entry.
+    fakeTransaction({
+      entryReference: "fake-new-entry-4",
+      status: "PDNG",
+      bookingDate: null,
+      transactionDate: "2026-05-03",
+    }),
+    fakeTransaction({
+      entryReference: null,
+      amount: { currency: "PLN", amount: "5.00" },
+      bookingDate: "2026-05-01",
+    }),
+  ];
+  data.sessions = [
+    {
+      sessionId: FIXTURE_BANK_1_SESSION_ID,
+      bank: bank1.name,
+      country: bank1.country,
+      validUntil: new Date(Date.now() + CONSENT_180_DAYS * 1000).toISOString(),
+      accountUids: { [bank1.accounts[0].identificationHash]: FIXTURE_BANK_1_ACCOUNT_UID },
+    },
+  ];
+  return data;
+}
+
+/**
  * The scenarios of made-up data by name, each a function so every fake starts
  * from its own copy. `FAKE_BANK_SCENARIO` of the fake HTTP intermediary picks
  * one; `default` without it.
  */
 export const FAKE_BANK_SCENARIOS = {
   default: defaultScenario,
+  migrated: migratedScenario,
 } satisfies Record<string, () => FakeBankData>;
 
 export type FakeBankScenarioName = keyof typeof FAKE_BANK_SCENARIOS;

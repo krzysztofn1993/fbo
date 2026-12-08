@@ -9,7 +9,15 @@ import {
   mappingErrorState,
   mappingSavedState,
   START_DATE_REQUIRED_MESSAGE,
+  syncResultState,
 } from "@/lib/banking/action-state";
+import {
+  bankSyncConflictText,
+  bankSyncFailedText,
+  bankSyncRateLimitedText,
+  bankSyncResultText,
+  bankSyncRunNumbersText,
+} from "@/i18n/pl";
 import { BankConnectionAccountIdSchema } from "@/lib/ids";
 
 const ACCOUNT = BankConnectionAccountIdSchema.parse("01900000-0000-7000-8000-0000000000c1");
@@ -77,5 +85,77 @@ describe("mappingErrorState", () => {
   it("tells a save that changed something from one that did not", () => {
     expect(mappingSavedState(true)).toEqual({ status: "saved", message: "Zapisano przypisanie kont." });
     expect(mappingSavedState(false)).toEqual({ status: "saved", message: "Nic się nie zmieniło." });
+  });
+});
+
+describe("the result of a download", () => {
+  const skipped = {
+    pending: 1,
+    no_reference: 1,
+    no_date: 0,
+    currency: 0,
+    zero_amount: 0,
+    before_start: 0,
+  };
+  const counts = { inserted: 3, alreadyPresent: 2, alreadyDecided: 0, held: 1, skipped };
+  const context = {
+    nextAttemptAt: new Date("2026-03-15T14:30:00Z"),
+    conflictAccountName: null,
+    psuHeadersMissing: false,
+  };
+
+  it("gives the numbers of a download that went through, in Polish with their plural forms", () => {
+    const state = syncResultState({ outcome: "succeeded", counts }, context);
+    expect(state).toEqual({ status: "succeeded", counts, psuHeadersMissing: false });
+    expect(bankSyncResultText(counts)).toBe(
+      "Pobrano: 3 nowe, 2 już były, 1 do decyzji, 2 pominięte",
+    );
+    expect(
+      bankSyncResultText({
+        inserted: 1,
+        alreadyPresent: 5,
+        alreadyDecided: 1,
+        held: 0,
+        skipped: { ...skipped, pending: 0, no_reference: 0 },
+      }),
+    ).toBe("Pobrano: 1 nowa, 5 już było, 1 rozstrzygnięta wcześniej, 0 do decyzji, 0 pominiętych");
+    expect(bankSyncRunNumbersText({ inserted: 0, alreadyPresent: 1, held: 2, skipped: 22 })).toBe(
+      "0 nowych · 1 już była · 2 do decyzji · 22 pominięte",
+    );
+  });
+
+  it("names the time of the next automatic download after a refusal for now", () => {
+    const state = syncResultState({ outcome: "rate_limited", counts }, context);
+    expect(state).toEqual({ status: "rate_limited", nextAttemptAt: "2026-03-15T14:30:00.000Z" });
+    expect(bankSyncRateLimitedText(new Date("2026-03-15T14:30:00Z"))).toBe(
+      "Bank chwilowo nie pozwala na kolejne pobranie. Automat spróbuje o 15:30.",
+    );
+  });
+
+  it("tells a running download, an expired consent and a stopped connection apart", () => {
+    expect(syncResultState({ outcome: "skipped-running", counts }, context)).toEqual({
+      status: "running",
+    });
+    expect(syncResultState({ outcome: "reconnect_required", counts }, context)).toEqual({
+      status: "reconnect_required",
+    });
+    expect(
+      syncResultState(
+        { outcome: "failed", counts, errorCode: "entry_identity_conflict" },
+        { ...context, conflictAccountName: "konto 1" },
+      ),
+    ).toEqual({ status: "conflict", accountName: "konto 1" });
+    expect(bankSyncConflictText("konto 1")).toBe(
+      "Ta sama operacja z banku jest zapisana dwa razy na koncie konto 1 — pobieranie tego połączenia jest wstrzymane.",
+    );
+    expect(syncResultState({ outcome: "failed", counts, errorCode: "time_budget" }, context)).toEqual(
+      { status: "failed", errorCode: "time_budget" },
+    );
+    expect(bankSyncFailedText("time_budget")).toBe(
+      "Pobieranie nie powiodło się: trwało zbyt długo. Spróbuj ponownie.",
+    );
+    expect(syncResultState({ outcome: "failed", counts, errorCode: "not_active" }, context)).toEqual(
+      { status: "not_active" },
+    );
   });
 });

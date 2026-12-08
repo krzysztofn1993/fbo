@@ -14,6 +14,7 @@ import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import pg from "pg";
 
 import { computedOpeningBalance } from "../src/lib/balances/opening-balances.ts";
+import { entryHash } from "../src/lib/banking/entries.ts";
 import {
   bankConnectionAccounts,
   bankConnections,
@@ -154,6 +155,10 @@ export default async function globalSetup(): Promise<void> {
           bankName: source.bankName,
           bankProvider: source.bankProvider,
           bankCountry: source.bankCountry,
+          bankRecordIdHash:
+            source.bankEntryReference === undefined
+              ? undefined
+              : entryHash(source.bankEntryReference),
           bankSyncStartedAt:
             source.syncStartedAt === undefined ? undefined : new Date(source.syncStartedAt),
         });

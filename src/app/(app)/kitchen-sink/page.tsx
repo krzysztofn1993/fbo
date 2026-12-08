@@ -26,6 +26,8 @@ import {
   ProviderNotConfigured,
 } from "@/components/banking/bank-connection-list";
 import { ConnectBankFormPreview } from "@/components/banking/connect-bank-form";
+import { SyncNowFormPreview } from "@/components/banking/sync-now-form";
+import { SyncRunList } from "@/components/banking/sync-run-list";
 import {
   AccountMergeFormPreview,
   AccountMergeSkeleton,
@@ -114,10 +116,15 @@ import { Card, CardContent } from "@/components/ui/card";
 import { categoryMatrixTexts } from "@/i18n/pl";
 import { balanceErrorState, balanceSavedState } from "@/lib/balances/balance-action-state";
 import type { OpeningBalancesSummary } from "@/lib/balances/opening-balances";
-import { connectErrorState, mappingErrorState } from "@/lib/banking/action-state";
+import {
+  type BankSyncResultCounts,
+  connectErrorState,
+  mappingErrorState,
+} from "@/lib/banking/action-state";
 import type {
   BankConnectionDetails,
   BankConnectionListItem,
+  BankSyncRunItem,
   MappingTarget,
 } from "@/lib/banking/queries";
 import { accountErrorState } from "@/lib/catalog/account-action-state";
@@ -151,6 +158,7 @@ import {
   AccountIdSchema,
   BankConnectionAccountIdSchema,
   BankConnectionIdSchema,
+  BankSyncRunIdSchema,
   CategoryIdSchema,
   PersonIdSchema,
   TransactionIdSchema,
@@ -202,6 +210,7 @@ import {
   sampleApprovalOptions,
   sampleApprovedSplitClassification,
   sampleApprovedTransactionDetails,
+  sampleBankTransactionDetails,
   sampleBareTransactionDetails,
   sampleLabeledClassification,
   sampleLongLabelClassification,
@@ -2588,6 +2597,63 @@ export default function KitchenSinkPage() {
           />
         </FilteredHistory>
       </Section>
+
+      <Section title="Banki — „Pobierz teraz” przy aktywnym połączeniu">
+        <BankConnectionList
+          connections={sampleBankConnections}
+          now={SAMPLE_NOW}
+          syncForm={(connection) => <SyncNowFormPreview bankName={connection.aspspName} />}
+        />
+      </Section>
+
+      <Section title="Połączenie z bankiem — pobrano, z pominiętymi">
+        <ConnectionSummary connection={sampleBankConnection} now={SAMPLE_NOW}>
+          <SyncNowFormPreview
+            bankName={sampleBankConnection.aspspName}
+            state={{ status: "succeeded", counts: SAMPLE_SYNC_COUNTS, psuHeadersMissing: false }}
+          />
+        </ConnectionSummary>
+      </Section>
+
+      <Section title="Połączenie z bankiem — wyniki pobrania">
+        <div className="flex flex-col gap-6">
+          <SyncNowFormPreview
+            bankName="bank 1"
+            state={{ status: "succeeded", counts: SAMPLE_SYNC_COUNTS, psuHeadersMissing: true }}
+          />
+          <SyncNowFormPreview
+            bankName="bank 1"
+            state={{ status: "rate_limited", nextAttemptAt: "2026-03-15T14:30:00.000Z" }}
+          />
+          <SyncNowFormPreview bankName="bank 1" state={{ status: "reconnect_required" }} />
+          <SyncNowFormPreview bankName="bank 1" state={{ status: "running" }} />
+          <SyncNowFormPreview
+            bankName="bank 1"
+            state={{ status: "conflict", accountName: "Konto osoby A" }}
+          />
+          <SyncNowFormPreview bankName="bank 1" pending />
+        </div>
+      </Section>
+
+      <Section title="Połączenie z bankiem — ostatnie pobrania">
+        <div className="flex flex-col gap-6">
+          <SyncRunList runs={sampleSyncRuns} />
+          <SyncRunList runs={[]} />
+        </div>
+      </Section>
+
+      <Section title="Szczegóły transakcji — pobrana z banku">
+        <TransactionDetailsView
+          transaction={sampleBankTransactionDetails}
+          sourceTraceOpen
+          classification={
+            <ClassificationFormPreview
+              transaction={sampleBankTransactionDetails}
+              options={sampleApprovalOptions}
+            />
+          }
+        />
+      </Section>
     </>
   );
 }
@@ -2729,5 +2795,88 @@ const sampleBankAccounts: MappingAccount[] = [
     accountId: null,
     fetchFrom: null,
     suggestion: null,
+  },
+];
+
+/** A download with transactions skipped for two reasons. */
+const SAMPLE_SYNC_COUNTS: BankSyncResultCounts = {
+  inserted: 3,
+  alreadyPresent: 12,
+  alreadyDecided: 0,
+  held: 1,
+  skipped: {
+    pending: 2,
+    no_reference: 0,
+    no_date: 0,
+    currency: 0,
+    zero_amount: 0,
+    before_start: 5,
+  },
+};
+
+const sampleSyncRunId = (n: number) =>
+  BankSyncRunIdSchema.parse(`01900000-0000-7000-8000-00000000093${n}`);
+
+/** The last downloads of a connection, the latest first, one of each outcome. */
+const sampleSyncRuns: BankSyncRunItem[] = [
+  {
+    id: sampleSyncRunId(1),
+    trigger: "manual",
+    outcome: "succeeded",
+    startedAt: new Date("2026-03-15T07:00:00Z"),
+    finishedAt: new Date("2026-03-15T07:00:12Z"),
+    fetched: 23,
+    inserted: 3,
+    alreadyPresent: 12,
+    alreadyDecided: 0,
+    held: 1,
+    counterpartiesFilled: 1,
+    errorCode: null,
+    skipped: 7,
+  },
+  {
+    id: sampleSyncRunId(2),
+    trigger: "scheduled",
+    outcome: "rate_limited",
+    startedAt: new Date("2026-03-14T22:00:00Z"),
+    finishedAt: new Date("2026-03-14T22:00:03Z"),
+    fetched: 0,
+    inserted: 0,
+    alreadyPresent: 0,
+    alreadyDecided: 0,
+    held: 0,
+    counterpartiesFilled: 0,
+    errorCode: "aspsp_rate_limit_exceeded",
+    skipped: 0,
+  },
+  {
+    id: sampleSyncRunId(3),
+    trigger: "scheduled",
+    outcome: "failed",
+    startedAt: new Date("2026-03-14T14:30:00Z"),
+    finishedAt: new Date("2026-03-14T14:50:00Z"),
+    fetched: 0,
+    inserted: 0,
+    alreadyPresent: 0,
+    alreadyDecided: 0,
+    held: 0,
+    counterpartiesFilled: 0,
+    errorCode: "time_budget",
+    skipped: 0,
+  },
+  {
+    id: sampleSyncRunId(4),
+    trigger: "scheduled",
+    outcome: "succeeded",
+    startedAt: new Date("2026-03-14T07:00:00Z"),
+    finishedAt: new Date("2026-03-14T07:00:08Z"),
+    fetched: 1,
+    inserted: 0,
+    alreadyPresent: 1,
+    alreadyDecided: 0,
+    held: 0,
+    counterpartiesFilled: 0,
+    errorCode: null,
+    skipped: 0,
   },
 ];

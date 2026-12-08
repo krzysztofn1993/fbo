@@ -11,13 +11,14 @@
 // parameter and is loaded by the database tests and the write of the
 // assignment, so it imports only packages and relative `.ts` paths.
 
-import { and, asc, count, eq, inArray, max, ne, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, max, ne, sql } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 
 import {
   accounts,
   bankConnectionAccounts,
   bankConnections,
+  bankSyncRuns,
   legacyTransactionSources,
   transactionBankSources,
   transactions,
@@ -415,4 +416,80 @@ export async function mappingTargets(
       };
     })
     .sort((a, b) => polish.compare(a.name, b.name) || a.id.localeCompare(b.id));
+}
+
+type BankSyncRunRow = typeof bankSyncRuns.$inferSelect;
+
+/** A download as the list of the last downloads of a connection shows it. */
+export type BankSyncRunItem = Pick<
+  BankSyncRunRow,
+  | "id"
+  | "trigger"
+  | "outcome"
+  | "startedAt"
+  | "finishedAt"
+  | "fetched"
+  | "inserted"
+  | "alreadyPresent"
+  | "alreadyDecided"
+  | "held"
+  | "counterpartiesFilled"
+  | "errorCode"
+> & {
+  /** The transactions of the bank skipped for any reason. */
+  skipped: number;
+};
+
+/** How many of the last downloads the page of a connection lists. */
+export const SYNC_RUNS_SHOWN = 10;
+
+/** The last `SYNC_RUNS_SHOWN` downloads of the connection `connectionId`, the latest first. */
+export async function listSyncRuns(
+  db: NodePgDatabase,
+  connectionId: BankConnectionId,
+): Promise<BankSyncRunItem[]> {
+  return db
+    .select({
+      id: bankSyncRuns.id,
+      trigger: bankSyncRuns.trigger,
+      outcome: bankSyncRuns.outcome,
+      startedAt: bankSyncRuns.startedAt,
+      finishedAt: bankSyncRuns.finishedAt,
+      fetched: bankSyncRuns.fetched,
+      inserted: bankSyncRuns.inserted,
+      alreadyPresent: bankSyncRuns.alreadyPresent,
+      alreadyDecided: bankSyncRuns.alreadyDecided,
+      held: bankSyncRuns.held,
+      counterpartiesFilled: bankSyncRuns.counterpartiesFilled,
+      errorCode: bankSyncRuns.errorCode,
+      skipped: sql<number>`(${bankSyncRuns.skippedPending} + ${bankSyncRuns.skippedNoReference}
+        + ${bankSyncRuns.skippedNoDate} + ${bankSyncRuns.skippedZeroAmount}
+        + ${bankSyncRuns.skippedCurrency} + ${bankSyncRuns.skippedBeforeStart})::int`,
+    })
+    .from(bankSyncRuns)
+    .where(eq(bankSyncRuns.connectionId, connectionId))
+    .orderBy(desc(bankSyncRuns.startedAt), desc(bankSyncRuns.id))
+    .limit(SYNC_RUNS_SHOWN);
+}
+
+/**
+ * The headers about the user present that the bank of the connection `id`
+ * requires, for a download started by the user; null when there is no such
+ * connection, or it is deleted.
+ */
+export async function connectionRequiredPsuHeaders(
+  db: NodePgDatabase,
+  id: BankConnectionId,
+): Promise<string[] | null> {
+  const [row] = await db
+    .select({ requiredPsuHeaders: bankConnections.requiredPsuHeaders })
+    .from(bankConnections)
+    .where(and(eq(bankConnections.id, id), ne(bankConnections.status, "deleted")));
+  return row === undefined ? null : row.requiredPsuHeaders;
+}
+
+/** The name of the account of the app `id`, or null when there is none. */
+export async function accountName(db: NodePgDatabase, id: AccountId): Promise<string | null> {
+  const [row] = await db.select({ name: accounts.name }).from(accounts).where(eq(accounts.id, id));
+  return row?.name ?? null;
 }

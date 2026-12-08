@@ -15,6 +15,7 @@ import {
   AccountIdSchema,
   BankConnectionAccountIdSchema,
   BankConnectionIdSchema,
+  BankSyncRunIdSchema,
   type CategoryId,
   CategoryIdSchema,
   type PersonId,
@@ -35,6 +36,7 @@ const BANK_ACCOUNT = BankConnectionAccountIdSchema.parse("019a1b2c-3d4e-7f00-8a0
 const OTHER_BANK_ACCOUNT = BankConnectionAccountIdSchema.parse(
   "019a1b2c-3d4e-7f00-8a00-0000000000b3",
 );
+const SYNC_RUN = BankSyncRunIdSchema.parse("019a1b2c-3d4e-7f00-8a00-0000000000b4");
 const CATEGORY = CategoryIdSchema.parse(CATEGORY_ID);
 const OTHER_CATEGORY = CategoryIdSchema.parse("019a1b2c-3d4e-7f00-8a00-0000000000c2");
 
@@ -369,6 +371,20 @@ const ENTRIES: { [K in NewHistoryEntry["kind"]]: Extract<NewHistoryEntry, { kind
       ],
     },
   },
+  bank_sync_completed: {
+    kind: "bank_sync_completed",
+    source: "bank",
+    transactionId: null,
+    details: {
+      connectionId: CONNECTION,
+      runId: SYNC_RUN,
+      trigger: "manual",
+      inserted: 3,
+      counterpartiesFilled: 1,
+      held: 2,
+      accountIds: [ACCOUNT, OTHER_ACCOUNT],
+    },
+  },
 };
 
 /** The kinds whose entries are about one person, named in their details. */
@@ -411,6 +427,7 @@ const KINDS_WITH_SUBJECTS: readonly string[] = [
   "transaction_deleted",
   "category_merged",
   "bank_accounts_assigned",
+  "bank_sync_completed",
 ];
 
 describe("historyKinds", () => {
@@ -467,6 +484,7 @@ describe("historyKinds", () => {
       opening_balance_deleted: "balances",
       bank_connected: "bank",
       bank_accounts_assigned: "bank",
+      bank_sync_completed: "bank",
     });
   });
 });
@@ -595,6 +613,13 @@ describe("subjectsOf", () => {
       },
     };
     expect(subjectsOf(unchosen)).toEqual([]);
+  });
+
+  it("gives the accounts of the app a download from a bank changed", () => {
+    expect(subjectsOf(ENTRIES.bank_sync_completed)).toEqual([
+      { kind: "account", id: ACCOUNT },
+      { kind: "account", id: OTHER_ACCOUNT },
+    ]);
   });
 
   it("gives no subject for a new connection to a bank", () => {

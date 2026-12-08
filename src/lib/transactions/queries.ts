@@ -37,10 +37,13 @@ import { labelKeySql } from "../catalog/label-sql.ts";
 import { effectivePerson } from "../catalog/person-sql.ts";
 import {
   accounts,
+  bankConnections,
+  bankSyncRuns,
   categories,
   legacyTransactionSources,
   persons,
   possibleDuplicates,
+  transactionBankSources,
   transactionParts,
   transactions,
 } from "../db/schema.ts";
@@ -108,7 +111,7 @@ export type TransactionPartDetails = PartCategory &
 /** The other transaction of a possible duplicate pair. */
 export type PossibleDuplicate = Pick<
   Transaction,
-  "id" | "bookingDate" | "amountMinor" | "description"
+  "id" | "bookingDate" | "amountMinor" | "description" | "origin"
 > & {
   currency: string;
   sourceKind: LegacySourceKind | null;
@@ -138,6 +141,23 @@ export type SourceTrace = Pick<
   | "bankSyncStartedAt"
 >;
 
+type BankConnection = typeof bankConnections.$inferSelect;
+
+/**
+ * Where a transaction downloaded from a bank by this version came from: the
+ * bank and its country, the intermediary, the start of the download that
+ * brought it first, and the state of the connection now, with the moment it
+ * was deleted. Never an ID of the intermediary or of the entry.
+ */
+export type BankSourceTrace = {
+  bankName: BankConnection["aspspName"];
+  bankCountry: BankConnection["aspspCountry"];
+  provider: BankConnection["provider"];
+  firstSyncedAt: Date;
+  connectionStatus: BankConnection["status"];
+  connectionDeletedAt: Date | null;
+};
+
 export type TransactionDetails = Omit<TransactionListItem, "parts" | "hasComment"> &
   Pick<Transaction, "accountId" | "operationDate" | "personOverrideId" | "comment" | "origin"> & {
     accountReportingScope: Account["reportingScope"];
@@ -150,6 +170,8 @@ export type TransactionDetails = Omit<TransactionListItem, "parts" | "hasComment
     sourceKind: LegacySourceKind | null;
     /** Null exactly when `sourceKind` is null. */
     sourceTrace: SourceTrace | null;
+    /** Null for a transaction not downloaded from a bank by this version. */
+    bankSource: BankSourceTrace | null;
     /** In the order of the part IDs. */
     parts: TransactionPartDetails[];
     /** By booking date, then by ID. */
@@ -535,6 +557,12 @@ export async function getTransaction(
       bankProvider: legacyTransactionSources.bankProvider,
       bankCountry: legacyTransactionSources.bankCountry,
       bankSyncStartedAt: legacyTransactionSources.bankSyncStartedAt,
+      downloadedFrom: bankConnections.aspspName,
+      downloadedFromCountry: bankConnections.aspspCountry,
+      downloadProvider: bankConnections.provider,
+      firstSyncedAt: bankSyncRuns.startedAt,
+      connectionStatus: bankConnections.status,
+      connectionDeletedAt: bankConnections.deletedAt,
       state: classificationStateColumn,
       version: transactionVersion,
     })
@@ -544,6 +572,9 @@ export async function getTransaction(
     .innerJoin(persons, eq(persons.id, effectivePerson))
     .innerJoin(classificationStates, eq(classificationStates.transactionId, transactions.id))
     .leftJoin(legacyTransactionSources, eq(legacyTransactionSources.transactionId, transactions.id))
+    .leftJoin(transactionBankSources, eq(transactionBankSources.transactionId, transactions.id))
+    .leftJoin(bankConnections, eq(bankConnections.id, transactionBankSources.connectionId))
+    .leftJoin(bankSyncRuns, eq(bankSyncRuns.id, transactionBankSources.firstSyncRunId))
     .where(eq(transactions.id, id));
   if (row === undefined) {
     return null;
@@ -562,6 +593,7 @@ export async function getTransaction(
             bookingDate: transactions.bookingDate,
             amountMinor: transactions.amountMinor,
             description: transactions.description,
+            origin: transactions.origin,
             currency: accounts.currency,
             sourceKind: legacyTransactionSources.sourceKind,
           })
@@ -586,6 +618,12 @@ export async function getTransaction(
     bankProvider,
     bankCountry,
     bankSyncStartedAt,
+    downloadedFrom,
+    downloadedFromCountry,
+    downloadProvider,
+    firstSyncedAt,
+    connectionStatus,
+    connectionDeletedAt,
     ...transaction
   } = row;
   return {
@@ -605,6 +643,21 @@ export async function getTransaction(
             bankProvider,
             bankCountry,
             bankSyncStartedAt,
+          },
+    bankSource:
+      downloadedFrom === null ||
+      downloadedFromCountry === null ||
+      downloadProvider === null ||
+      firstSyncedAt === null ||
+      connectionStatus === null
+        ? null
+        : {
+            bankName: downloadedFrom,
+            bankCountry: downloadedFromCountry,
+            provider: downloadProvider,
+            firstSyncedAt,
+            connectionStatus,
+            connectionDeletedAt,
           },
     parts: parts.map(
       (part): TransactionPartDetails => ({

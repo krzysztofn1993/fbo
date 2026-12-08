@@ -4,9 +4,16 @@ import { Suspense } from "react";
 import { PageHeader } from "@/components/app-shell/page-header";
 import { AccountMappingForm } from "@/components/banking/account-mapping-form";
 import { BankConnectionSkeleton, ConnectionSummary } from "@/components/banking/bank-connection";
+import { SyncNowForm } from "@/components/banking/sync-now-form";
+import { SyncRunList } from "@/components/banking/sync-run-list";
 import { DatabaseNotConfigured } from "@/components/database-not-configured";
 import { verifySession } from "@/lib/auth/dal";
-import { getBankConnection, mappingTargets, suggestAccounts } from "@/lib/banking/queries";
+import {
+  getBankConnection,
+  listSyncRuns,
+  mappingTargets,
+  suggestAccounts,
+} from "@/lib/banking/queries";
 import { getDb } from "@/lib/db/client";
 import { BankConnectionIdSchema } from "@/lib/ids";
 
@@ -47,13 +54,18 @@ async function BankConnection({ params }: { params: Params }) {
   if (connection === null) {
     notFound();
   }
-  const [suggestions, targets] = await Promise.all([
+  const [suggestions, targets, runs] = await Promise.all([
     suggestAccounts(result.db, id.data),
     mappingTargets(result.db, { name: connection.aspspName, country: connection.aspspCountry }),
+    listSyncRuns(result.db, id.data),
   ]);
   return (
     <div className="flex flex-col gap-6">
-      <ConnectionSummary connection={connection} now={new Date()} />
+      <ConnectionSummary connection={connection} now={new Date()}>
+        {connection.status === "active" && (
+          <SyncNowForm connectionId={connection.id} bankName={connection.aspspName} />
+        )}
+      </ConnectionSummary>
       <AccountMappingForm
         connectionId={connection.id}
         accounts={connection.accounts.map((account) => ({
@@ -62,6 +74,7 @@ async function BankConnection({ params }: { params: Params }) {
         }))}
         targets={targets}
       />
+      <SyncRunList runs={runs} />
     </div>
   );
 }

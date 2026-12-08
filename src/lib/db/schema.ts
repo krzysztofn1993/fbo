@@ -132,6 +132,7 @@ export const historyEntryKind = pgEnum("history_entry_kind", [
   "opening_balance_deleted",
   "bank_connected",
   "bank_accounts_assigned",
+  "bank_sync_completed",
 ]);
 
 /**
@@ -873,6 +874,8 @@ export const bankSyncRuns = pgTable(
     alreadyDecided: integer("already_decided").notNull().default(0),
     held: integer("held").notNull().default(0),
     counterpartiesFilled: integer("counterparties_filled").notNull().default(0),
+    /** Open held versions closed because the bank now gives another version of the same entry. */
+    superseded: integer("superseded").notNull().default(0),
     skippedPending: integer("skipped_pending").notNull().default(0),
     skippedNoReference: integer("skipped_no_reference").notNull().default(0),
     skippedNoDate: integer("skipped_no_date").notNull().default(0),

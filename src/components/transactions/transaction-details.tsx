@@ -1,6 +1,6 @@
 // The details of one transaction: a summary card with its person and comment
-// and the source trace of a migrated transaction folded under "Szczegóły
-// techniczne", its parts (a table on wide screens, labelled rows on a phone),
+// and the source trace of a migrated transaction, or of one downloaded from a
+// bank, folded under "Szczegóły techniczne", its parts (a table on wide screens, labelled rows on a phone),
 // its settings (a slot filled by the page with the form) and the transactions
 // it may duplicate.
 // Takes the data as props and reads nothing, so the kitchen sink can show it
@@ -18,6 +18,7 @@ import { cn } from "@/lib/utils";
 
 import { Amount } from "@/components/amount";
 import { DateText } from "@/components/date-text";
+import { DateTimeText } from "@/components/date-time-text";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -46,6 +47,10 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import {
+  BANK_SOURCE_NAME,
+  bankSourceConnectionText,
+  bankSourceTraceFieldNames,
+  LEGACY_TRACE_EMPTY,
   legacySourceKindNames,
   possibleDuplicateName,
   reportingClassNames,
@@ -54,9 +59,11 @@ import {
   transactionOriginNames,
 } from "@/i18n/pl";
 import { dayInWarsaw } from "@/lib/dates/day";
+import { formatDate } from "@/lib/dates/format";
 import { historyHref } from "@/lib/history/filters";
 import { transactionDetailsHref, type TransactionFilters } from "@/lib/transactions/filters";
 import type {
+  BankSourceTrace,
   PartCategory,
   PossibleDuplicate,
   SourceTrace,
@@ -70,8 +77,21 @@ function categoryPath({ categoryName, parentCategoryName }: PartCategory): strin
   return parentCategoryName === null ? categoryName : `${parentCategoryName} / ${categoryName}`;
 }
 
-function sourceName(sourceKind: TransactionDetails["sourceKind"]): string {
-  return sourceKind === null ? "—" : legacySourceKindNames[sourceKind];
+/**
+ * Where a transaction comes from: added by hand, downloaded from a bank, or
+ * for one moved over from the old version, the kind of its source there.
+ */
+function sourceName(
+  transaction: Pick<TransactionDetails, "origin" | "sourceKind">,
+): string {
+  switch (transaction.origin) {
+    case "manual":
+      return transactionOriginNames.manual;
+    case "bank":
+      return BANK_SOURCE_NAME;
+    case "legacy_migration":
+      return transaction.sourceKind === null ? "—" : legacySourceKindNames[transaction.sourceKind];
+  }
 }
 
 /** One name and value of a details list, the name above the value. */
@@ -125,13 +145,40 @@ function traceFields(trace: SourceTrace): { name: string; value: ReactNode }[] {
     .map(([key, value]) => ({ name: sourceTraceFieldNames[key], value }));
 }
 
+/** The fields of the trace of a transaction downloaded from a bank by this version. */
+function bankTraceFields(trace: BankSourceTrace): { name: string; value: ReactNode }[] {
+  const names = bankSourceTraceFieldNames;
+  return [
+    { name: names.origin, value: transactionOriginNames.bank },
+    { name: names.bankName, value: trace.bankName },
+    { name: names.provider, value: trace.provider },
+    { name: names.bankCountry, value: trace.bankCountry },
+    { name: names.firstSyncedAt, value: <DateTimeText value={trace.firstSyncedAt} /> },
+    {
+      name: names.connectionStatus,
+      value: bankSourceConnectionText(
+        trace.connectionStatus,
+        trace.connectionDeletedAt === null
+          ? null
+          : formatDate(dayInWarsaw(trace.connectionDeletedAt)),
+      ),
+    },
+  ];
+}
+
 /**
- * Where a migrated transaction can be found in its source, folded away by
- * default: it is for tracing a transaction back, not for everyday reading.
+ * Where a transaction can be found in its source, folded away by default: it
+ * is for tracing a transaction back, not for everyday reading. A migrated
+ * transaction whose trace has no field says that the old version kept none.
  */
-function SourceTraceSection({ trace, open }: { trace: SourceTrace; open: boolean }) {
+function SourceTraceSection({
+  fields,
+  open,
+}: {
+  fields: { name: string; value: ReactNode }[];
+  open: boolean;
+}) {
   const headingId = useId();
-  const fields = traceFields(trace);
   return (
     <Collapsible defaultOpen={open} className="flex flex-col gap-4">
       <CollapsibleTrigger asChild>
@@ -155,9 +202,7 @@ function SourceTraceSection({ trace, open }: { trace: SourceTrace; open: boolean
           Ślad źródła
         </h2>
         {fields.length === 0 ? (
-          <p className="text-sm text-muted-foreground">
-            Stara wersja nie zapisała dalszych danych o źródle.
-          </p>
+          <p className="text-sm text-muted-foreground">{LEGACY_TRACE_EMPTY}</p>
         ) : (
           <dl aria-labelledby={headingId} className="grid grid-cols-1 gap-x-6 gap-y-4 text-sm sm:grid-cols-2">
             {fields.map((field) => (
@@ -240,19 +285,26 @@ function Summary({
               ({transaction.personOverrideId === null ? "jak konto" : "ustawiona ręcznie"})
             </span>
           </Field>
-          <Field name="Źródło">
-            {transaction.origin === "manual"
-              ? transactionOriginNames.manual
-              : sourceName(transaction.sourceKind)}
-          </Field>
+          <Field name="Źródło">{sourceName(transaction)}</Field>
           {transaction.comment !== null && (
             <Field name="Komentarz" className="col-span-full">
               <span className="break-words whitespace-pre-line">{transaction.comment}</span>
             </Field>
           )}
         </dl>
-        {transaction.sourceTrace !== null && (
-          <SourceTraceSection trace={transaction.sourceTrace} open={sourceTraceOpen} />
+        {transaction.bankSource !== null ? (
+          <SourceTraceSection
+            fields={bankTraceFields(transaction.bankSource)}
+            open={sourceTraceOpen}
+          />
+        ) : (
+          transaction.origin === "legacy_migration" &&
+          transaction.sourceTrace !== null && (
+            <SourceTraceSection
+              fields={traceFields(transaction.sourceTrace)}
+              open={sourceTraceOpen}
+            />
+          )
         )}
       </CardContent>
     </Card>
@@ -414,7 +466,7 @@ function Duplicate({
         <p className="flex flex-wrap items-baseline gap-x-4 gap-y-1 text-sm text-muted-foreground">
           <DateText value={other.bookingDate} />
           <Amount amountMinor={other.amountMinor} currency={other.currency} />
-          <span>{sourceName(other.sourceKind)}</span>
+          <span>{sourceName(other)}</span>
         </p>
       </div>
       {/* The cue that the row opens something, also on a phone, which has no hover. */}

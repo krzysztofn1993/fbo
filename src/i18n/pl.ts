@@ -3,7 +3,9 @@
 // the schema enum or the list of values it names, so a new value without a name
 // here fails the type check.
 
+import type { OpeningBalanceStatus } from "@/lib/balances/opening-balances";
 import { UNLABELED_PART_LABEL } from "@/lib/catalog/labels";
+import { formatMonthGenitiveName } from "@/lib/dates/format";
 import type {
   accountType,
   categoryKind,
@@ -12,12 +14,15 @@ import type {
   historySource,
   historySubjectKind,
   legacySourceKind,
+  openingBalanceSource,
   reportingClass,
   reportingScope,
   transactionOrigin,
 } from "@/lib/db/schema";
 import type { HistoryArea } from "@/lib/history/areas";
 import type { AccountUpdatedDetails, CommentChange } from "@/lib/history/entries";
+import type { AnnualAmounts } from "@/lib/reporting/annual";
+import type { MatrixSide } from "@/lib/reporting/category-totals";
 import type { MonthTotals, ReportingView } from "@/lib/reporting/month-totals";
 import type { ClassificationState } from "@/lib/transactions/classification-state";
 import type { AttentionFilter, Direction } from "@/lib/transactions/filters";
@@ -33,10 +38,13 @@ type EnumValue<E extends { enumValues: readonly string[] }> = E["enumValues"][nu
  */
 export { UNLABELED_PART_LABEL } from "@/lib/catalog/labels";
 
-/** The amount fields of the month totals that the overview shows. */
+/**
+ * The amount fields of the month totals that the overview shows as cards; the
+ * refunds are a line in the card of the income.
+ */
 type MonthMetric = Exclude<
   { [K in keyof MonthTotals]: MonthTotals[K] extends bigint ? K : never }[keyof MonthTotals],
-  "pendingAmountMinor"
+  "pendingAmountMinor" | "incomeRefunds"
 >;
 
 export const accountTypeNames: Record<EnumValue<typeof accountType>, string> = {
@@ -146,6 +154,11 @@ export const attentionFilterNames: Record<AttentionFilter, string> = {
   "income-in-expense": "Wpływy w kategoriach wydatku",
 };
 
+/** The filter of the transaction list by the label of a part, which a link sets. */
+export const labelFilterName = "Etykieta";
+/** The link that drops the label filter and keeps the others. */
+export const removeLabelFilterName = "Usuń filtr etykiety";
+
 /** What an entry of the history of decisions records. */
 export const historyEntryKindNames: Record<EnumValue<typeof historyEntryKind>, string> = {
   classification_assigned: "Przypisano kategorię",
@@ -178,7 +191,39 @@ export const historyEntryKindNames: Record<EnumValue<typeof historyEntryKind>, s
   label_renamed: "Zmieniono nazwę etykiety",
   category_moved: "Przeniesiono kategorię",
   category_merged: "Scalono kategorie",
+  opening_balance_set: "Wpisano saldo otwarcia",
+  opening_balance_computed_accepted: "Przyjęto wyliczone saldo",
+  opening_balance_difference_kept: "Zostawiono wpisane saldo",
+  opening_balance_deleted: "Usunięto saldo otwarcia",
 };
+
+/** Where a stored opening balance came from. */
+export const openingBalanceSourceNames: Record<EnumValue<typeof openingBalanceSource>, string> = {
+  migrated: "przeniesione",
+  manual: "wpisane",
+};
+
+/**
+ * The state of the opening balance of an account, as its badge on the month
+ * overview says it; a computed balance adds the month it is computed from
+ * ("wyliczone z marca 2026").
+ */
+export const openingBalanceStatusNames: Record<OpeningBalanceStatus, string> = {
+  migrated: openingBalanceSourceNames.migrated,
+  manual: openingBalanceSourceNames.manual,
+  computed: "wyliczone",
+  missing: "brak salda",
+};
+
+/**
+ * The month a balance is computed from, after "wyliczone" or "wyliczane":
+ * "z marca 2026", and "ze" where Polish needs it, before s, z, ś, ź, ż or w
+ * followed by a consonant: "ze stycznia 2026", "ze września 2026".
+ */
+export function computedFromMonthText(month: string): string {
+  const name = formatMonthGenitiveName(month);
+  return `${/^[szśźżw][^aąeęioóuy]/.test(name) ? "ze" : "z"} ${name}`;
+}
 
 /** What happened to the comment of a transaction, as the history says it. */
 export const commentChangeNames: Record<CommentChange, string> = {
@@ -262,6 +307,38 @@ export const monthMetricNames: Record<MonthMetric, string> = {
   net: "Wynik",
 };
 
+/**
+ * The amount columns of the annual report, in the order it shows them: the
+ * result right after income and expense, so it stays in view at a laptop
+ * width, and the completeness column after it (`annual-report.tsx`).
+ */
+export const annualMetricNames: Record<keyof AnnualAmounts, string> = {
+  income: "Przychody",
+  incomeRefunds: "W tym zwroty",
+  expense: "Wydatki",
+  net: "Wynik",
+  businessTax: "Podatki firmowe",
+  savingsInvestment: "Oszczędności i inwestycje",
+  expenseWithoutBusinessTax: "Wydatki bez podatków firmowych",
+  expenseWithoutBusinessTaxAndSavings: "Wydatki bez podatków firmowych i oszczędności",
+  incomeAfterBusinessTax: "Przychody po podatkach firmowych",
+};
+
+/** The category matrices of the annual report: the title, and what an empty one says. */
+export const categoryMatrixTexts: Record<MatrixSide, { title: string; empty: string }> = {
+  expense: {
+    title: "Wydatki według kategorii",
+    empty: "Brak zatwierdzonych wydatków w tym roku.",
+  },
+  income: {
+    title: "Wpływy według kategorii",
+    empty: "Brak zatwierdzonych wpływów w tym roku.",
+  },
+};
+
+/** The row of a category matrix with the parts booked on a root that has subcategories. */
+export const categoryMatrixDirectRowName = "Bezpośrednio w kategorii";
+
 const polishPlural = new Intl.PluralRules("pl");
 
 /** "1 podkategoria", "2 podkategorie", "5 podkategorii", "22 podkategorie". */
@@ -295,6 +372,14 @@ export function accountCountName(count: number): string {
     few: "konta",
   };
   return `${count} ${forms[polishPlural.select(count)] ?? "kont"}`;
+}
+
+/**
+ * The accounts left out of the sum of the opening balances, after the sum:
+ * "bez 1 konta bez salda", "bez 2 kont bez salda". "Bez" takes the genitive.
+ */
+export function accountsWithoutBalanceText(count: number): string {
+  return `bez ${count === 1 ? "1 konta" : `${count} kont`} bez salda`;
 }
 
 /**
@@ -355,15 +440,59 @@ export function accountPersonImpactText(count: number): string {
 }
 
 /**
- * Why an account cannot be deleted: its transactions, or, with none, the rows
- * that tie it to the old version.
+ * Why an account cannot be deleted: its transactions, or, with none, its
+ * stored opening balances, or, with neither, the rows that tie it to the old
+ * version.
  */
-export function accountInUseText(transactionCount: number): string {
+export function accountInUseText(transactionCount: number, openingBalanceCount = 0): string {
   const reason =
     transactionCount > 0
       ? `Konto ma ${transactionCountName(transactionCount)}`
-      : "Konto pochodzi ze starej wersji";
+      : openingBalanceCount > 0
+        ? "Konto ma zapisane saldo otwarcia"
+        : "Konto pochodzi ze starej wersji";
   return `${reason}, więc nie można go usunąć.`;
+}
+
+/**
+ * Why the currency of an account cannot change: its transactions, or, with
+ * none, its stored opening balances, which are amounts in that currency.
+ */
+export function accountCurrencyLockedText(transactionCount: number): string {
+  return transactionCount > 0
+    ? "Konto ma transakcje, więc waluty nie można zmienić."
+    : "Konto ma zapisane saldo otwarcia, więc waluty nie można zmienić.";
+}
+
+/**
+ * The stored opening balances in the preview of a merge of accounts: the
+ * names of the two numbers, and what happens to those balances. No amounts.
+ */
+export const accountMergeBalanceNames = {
+  summed: "Salda otwarcia do zsumowania",
+  dropped: "Salda otwarcia do usunięcia",
+};
+
+/**
+ * What a merge into the account `targetName` does to the stored opening
+ * balances of the account merged away: summed in the months both accounts
+ * have one (`summed`), deleted in the others (`dropped`); one sentence for
+ * each number that is not zero.
+ */
+export function accountMergeBalancesText(
+  counts: { summed: number; dropped: number },
+  targetName: string,
+): string {
+  return [
+    counts.summed > 0
+      ? `W miesiącach z saldem otwarcia na obu kontach saldo konta „${targetName}” będzie sumą obu sald.`
+      : null,
+    counts.dropped > 0
+      ? `Salda otwarcia z miesięcy, w których konto „${targetName}” nie ma salda, zostaną usunięte i nie przejdą na nie.`
+      : null,
+  ]
+    .filter((sentence) => sentence !== null)
+    .join(" ");
 }
 
 /** The mark of a built-in category, which keeps its kind and labels and is not deleted. */

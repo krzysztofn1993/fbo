@@ -1,10 +1,16 @@
 import { expect, test } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import pg from "pg";
 
-import { accounts, categories, historyEntries, transactions } from "../src/lib/db/schema.ts";
+import {
+  accounts,
+  categories,
+  historyEntries,
+  openingBalances,
+  transactions,
+} from "../src/lib/db/schema.ts";
 import type { PartSnapshot } from "../src/lib/history/entries.ts";
 import { historyEntryValues } from "../src/lib/history/write.ts";
 import type { TransactionId } from "../src/lib/ids.ts";
@@ -368,4 +374,49 @@ test("the history tells a deleted transaction from one that never existed", asyn
     await expect(page.getByText("Transakcja usunięta", { exact: true })).toHaveCount(0);
     await expect(page.getByText("Ta transakcja nie ma jeszcze wpisów w historii")).toHaveCount(0);
   });
+});
+
+// An opening balance entered on the month overview, in a month no other spec
+// opens and before every balance of the fixtures, so it moves no computed
+// balance another spec reads; deleted afterwards, its entry stays.
+
+const BALANCE_MONTH = "2024-02";
+
+test("an opening balance entered on the overview is an entry with its account", async ({
+  page,
+}) => {
+  await signIn(page);
+  try {
+    await page.goto(`/?month=${BALANCE_MONTH}&currency=PLN&scope=all`);
+    const row = page
+      .getByRole("region", { name: "Salda otwarcia" })
+      .getByRole("listitem")
+      .filter({ has: page.getByText("bank 1", { exact: true }) });
+    await row.getByRole("button", { name: "Wpisz saldo: bank 1" }).click();
+    await row.getByLabel("Saldo na 1. dzień miesiąca (PLN)").fill("-250,5");
+    await row.getByRole("button", { name: "Zapisz" }).click();
+    await expect(row.getByRole("status")).toHaveText("Zapisano saldo otwarcia.");
+
+    // The newest entry of its kind.
+    await page.goto(historyUrl("kind=opening_balance_set"));
+    const cells = historyRows(page).first().getByRole("cell");
+    await expect(cells.nth(0)).toHaveText(RECORDED_AT);
+    await expect(cells.nth(1)).toHaveText("Wpisano saldo otwarcia");
+    await expect(cells.nth(3)).toContainText("Konto: bank 1");
+    await expect(cells.nth(3)).toContainText("Miesiąc: luty 2024");
+    await expect(cells.nth(3)).toContainText("Saldo: brak → -250,50\u00a0zł");
+  } finally {
+    const [account] = await database()
+      .select({ id: accounts.id })
+      .from(accounts)
+      .where(eq(accounts.name, "bank 1"));
+    await database()
+      .delete(openingBalances)
+      .where(
+        and(
+          eq(openingBalances.accountId, account.id),
+          eq(openingBalances.monthStart, `${BALANCE_MONTH}-01`),
+        ),
+      );
+  }
 });

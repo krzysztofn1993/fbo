@@ -10,7 +10,13 @@ import {
   PERSON_REFERENCES,
   type RecordReference,
 } from "@/lib/catalog/references";
-import { accounts, legacyAccountMap, transactions } from "@/lib/db/schema";
+import {
+  accounts,
+  legacyAccountMap,
+  legacyOpeningBalanceSources,
+  openingBalances,
+  transactions,
+} from "@/lib/db/schema";
 import { testDatabaseUrl, truncateTables } from "@/lib/db/test-database";
 import { insertAccount, insertPerson } from "@/lib/db/test-rows";
 import type { DbTransaction } from "@/lib/db/transaction";
@@ -140,6 +146,8 @@ describe("repointReferences", () => {
     expect(repointed).toEqual([
       { column: transactions.accountId, rows: 2 },
       { column: legacyAccountMap.accountId, rows: 1 },
+      { column: openingBalances.accountId, rows: 0 },
+      { column: legacyOpeningBalanceSources.accountId, rows: 0 },
     ]);
     const onSource = await db.execute<{ rows: number }>(sql`
       SELECT (SELECT count(*) FROM ${transactions} WHERE ${transactions.accountId} = ${source})

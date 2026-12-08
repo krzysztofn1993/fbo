@@ -61,7 +61,10 @@ import {
   UnknownSubjectHistory,
   UnknownTransactionHistory,
 } from "@/components/history/history-list";
+import { AnnualReportSkeleton, AnnualReportView } from "@/components/annual-report/annual-report";
+import { CategoryMatrixView } from "@/components/annual-report/category-matrix";
 import { MonthOverviewSkeleton, MonthOverviewView } from "@/components/month-overview/month-overview";
+import type { OpeningBalancePreviews } from "@/components/month-overview/opening-balances";
 import { NoAccounts } from "@/components/no-accounts";
 import { PageError } from "@/components/page-error";
 import { PossibleDuplicateBadge, StateBadge } from "@/components/transactions/badges";
@@ -94,6 +97,9 @@ import {
 } from "@/components/transactions/transaction-list";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { categoryMatrixTexts } from "@/i18n/pl";
+import { balanceErrorState, balanceSavedState } from "@/lib/balances/balance-action-state";
+import type { OpeningBalancesSummary } from "@/lib/balances/opening-balances";
 import { accountErrorState } from "@/lib/catalog/account-action-state";
 import {
   CATEGORY_NOT_FOUND_MESSAGE,
@@ -127,6 +133,8 @@ import {
   PersonIdSchema,
   TransactionIdSchema,
 } from "@/lib/ids";
+import { buildAnnualReport } from "@/lib/reporting/annual";
+import type { Month } from "@/lib/reporting/month";
 import { emptyMonthTotals, type MonthTotals } from "@/lib/reporting/month-totals";
 import {
   approvalErrorState,
@@ -162,8 +170,10 @@ import {
   sampleCategoryHistoryItems,
   sampleCategoryPlaceHistoryItems,
   sampleManualTransactionHistoryItems,
+  sampleOpeningBalanceHistoryItems,
   sampleTransactionSettingsHistoryItems,
 } from "./history-samples";
+import { sampleMatrices, sampleRefund } from "./annual-matrix-samples";
 import {
   sampleAddedByHandTransactionDetails,
   sampleApprovalOptions,
@@ -271,6 +281,7 @@ const sampleMonthTotals: MonthTotals = {
   month: "2026-03",
   currency: "PLN",
   income: 480000n,
+  incomeRefunds: 15000n,
   expense: 512345n,
   businessTax: 50000n,
   savingsInvestment: 100000n,
@@ -286,6 +297,111 @@ const sampleMonthTotals: MonthTotals = {
 };
 
 const sampleCurrencies = ["EUR", "PLN", "USD"];
+
+/**
+ * Made-up month totals in PLN for all views: income and expense with their
+ * parts, and how many transactions are approved.
+ */
+function sampleAnnualRow(
+  month: Month,
+  income: bigint,
+  expense: bigint,
+  businessTax: bigint,
+  savingsInvestment: bigint,
+  counts: { transactions: number; approved: number; needsReview?: number; unclassified?: number },
+): MonthTotals {
+  const expenseWithoutBusinessTax = expense - businessTax;
+  return {
+    ...emptyMonthTotals("all", month, "PLN"),
+    income,
+    incomeRefunds: sampleRefund(month),
+    expense,
+    businessTax,
+    savingsInvestment,
+    expenseWithoutBusinessTax,
+    expenseWithoutBusinessTaxAndSavings: expenseWithoutBusinessTax - savingsInvestment,
+    net: income - expense,
+    transactionCount: counts.transactions,
+    approvedCount: counts.approved,
+    needsReviewCount: counts.needsReview ?? 0,
+    unclassifiedCount: counts.unclassified ?? 0,
+    approvedBps: Math.floor((counts.approved * 10_000) / counts.transactions),
+  };
+}
+
+// A past year: every month but August, one month with a negative result, and
+// transactions still waiting in December.
+const sampleAnnualPastRows: MonthTotals[] = [
+  sampleAnnualRow("2025-01", 820000n, 512345n, 50000n, 100000n, { transactions: 41, approved: 41 }),
+  sampleAnnualRow("2025-02", 790000n, 488010n, 50000n, 100000n, { transactions: 38, approved: 38 }),
+  sampleAnnualRow("2025-03", 805000n, 931200n, 50000n, 0n, { transactions: 45, approved: 45 }),
+  sampleAnnualRow("2025-04", 812500n, 476540n, 52000n, 100000n, { transactions: 40, approved: 40 }),
+  sampleAnnualRow("2025-05", 812500n, 501990n, 52000n, 100000n, { transactions: 43, approved: 43 }),
+  sampleAnnualRow("2025-06", 1012500n, 620030n, 52000n, 150000n, { transactions: 47, approved: 47 }),
+  sampleAnnualRow("2025-07", 812500n, 702110n, 52000n, 100000n, { transactions: 52, approved: 52 }),
+  sampleAnnualRow("2025-09", 830000n, 455000n, 54000n, 100000n, { transactions: 39, approved: 39 }),
+  sampleAnnualRow("2025-10", 830000n, 498760n, 54000n, 100000n, { transactions: 44, approved: 44 }),
+  sampleAnnualRow("2025-11", 830000n, 533120n, 54000n, 100000n, { transactions: 42, approved: 42 }),
+  sampleAnnualRow("2025-12", 1230000n, 890450n, 54000n, 200000n, {
+    transactions: 48,
+    approved: 43,
+    needsReview: 3,
+    unclassified: 2,
+  }),
+];
+
+const sampleAnnualPast = buildAnnualReport({
+  year: "2025",
+  currency: "PLN",
+  view: "all",
+  rows: sampleAnnualPastRows,
+  now: "2026-03",
+});
+
+// The current year in March: April to December are still to come.
+const sampleAnnualCurrentRows: MonthTotals[] = [
+  sampleAnnualRow("2026-01", 840000n, 530100n, 55000n, 100000n, { transactions: 40, approved: 40 }),
+  sampleAnnualRow("2026-02", 840000n, 497300n, 55000n, 100000n, {
+    transactions: 36,
+    approved: 35,
+    needsReview: 1,
+  }),
+  sampleAnnualRow("2026-03", 480000n, 212345n, 0n, 0n, {
+    transactions: 13,
+    approved: 8,
+    needsReview: 3,
+    unclassified: 2,
+  }),
+];
+
+const sampleAnnualCurrent = buildAnnualReport({
+  year: "2026",
+  currency: "PLN",
+  view: "all",
+  rows: sampleAnnualCurrentRows,
+  now: "2026-03",
+});
+
+const sampleMatricesPast = sampleMatrices("2025", sampleAnnualPastRows);
+const sampleMatricesCurrent = sampleMatrices("2026", sampleAnnualCurrentRows);
+const sampleMatricesFuture = sampleMatrices("2027", []);
+const sampleMatricesEmpty = sampleMatrices("2024", []);
+
+const sampleAnnualFuture = buildAnnualReport({
+  year: "2027",
+  currency: "PLN",
+  view: "all",
+  rows: [],
+  now: "2026-03",
+});
+
+const sampleAnnualEmpty = buildAnnualReport({
+  year: "2024",
+  currency: "EUR",
+  view: "business",
+  rows: [],
+  now: "2026-03",
+});
 
 const accountId = (n: number) => AccountIdSchema.parse(`01900000-0000-7000-8000-00000000010${n}`);
 
@@ -345,6 +461,92 @@ const sampleAccounts: AccountListItem[] = [
     personName: "Wspólne",
   },
 ];
+
+// Made-up opening balances on 1 March 2026 in PLN, one account in each state:
+// moved over with a kept difference, entered by hand with a difference that
+// waits for a decision, computed with possible duplicates in its period,
+// entered by hand without an earlier balance (negative, a debt), and none.
+const sampleOpeningBalances: OpeningBalancesSummary = {
+  accounts: [
+    {
+      accountId: accountId(1),
+      accountName: "bank 1",
+      status: "migrated",
+      amountMinor: 975000n,
+      computed: { amountMinor: 971710n, fromMonth: "2026-01" },
+      difference: 3290n,
+      differenceKept: true,
+      possibleDuplicateCount: 0,
+    },
+    {
+      accountId: accountId(4),
+      accountName: "Dom",
+      status: "computed",
+      amountMinor: 122940n,
+      computed: { amountMinor: 122940n, fromMonth: "2025-01" },
+      difference: null,
+      differenceKept: false,
+      possibleDuplicateCount: 2,
+    },
+    {
+      accountId: accountId(5),
+      accountName: "Gotówka w portfelu",
+      status: "missing",
+      amountMinor: null,
+      computed: null,
+      difference: null,
+      differenceKept: false,
+      possibleDuplicateCount: 0,
+    },
+    {
+      accountId: accountId(6),
+      accountName: "Karta kredytowa",
+      status: "manual",
+      amountMinor: -125000n,
+      computed: null,
+      difference: null,
+      differenceKept: false,
+      possibleDuplicateCount: 0,
+    },
+    {
+      accountId: accountId(7),
+      accountName: "Oszczędności osoby A z długą nazwą, która na telefonie się zawija",
+      status: "manual",
+      amountMinor: 1200000n,
+      computed: { amountMinor: 1150000n, fromMonth: "2026-02" },
+      difference: 50000n,
+      differenceKept: false,
+      possibleDuplicateCount: 0,
+    },
+  ],
+  total: 2172940n,
+  missingCount: 1,
+  computedCount: 1,
+  unresolvedDifferenceCount: 1,
+};
+
+// The forms of the sample open: a refused amount, the question before a
+// deletion, a saved balance, and a decision refused as the computed balance
+// changed.
+const sampleBalancePreviews: OpeningBalancePreviews = {
+  editors: {
+    [accountId(4)]: {
+      open: true,
+      saveState: balanceErrorState("amount-invalid", { amount: "12,34,56" }),
+    },
+    [accountId(6)]: { open: true, confirmingDelete: true },
+    [accountId(1)]: { saveState: balanceSavedState("set", "saved") },
+  },
+  decisions: { [accountId(7)]: balanceErrorState("stale") },
+};
+
+const emptyOpeningBalances: OpeningBalancesSummary = {
+  accounts: [],
+  total: 0n,
+  missingCount: 0,
+  computedCount: 0,
+  unresolvedDifferenceCount: 0,
+};
 
 // Made-up groups of a move: transactions of "Dom" (approved, to review, one
 // with its own scope and person) and of "bank 1", all in PLN; then the same
@@ -408,7 +610,8 @@ const sampleMoveTargets = sampleAccounts.filter((account) => account.currency ==
 
 // Made-up merges of "Dom": the accounts it can go into (the other accounts in
 // PLN), and previews of a merge into an excluded account of another person,
-// which changes the totals, and into an account of the same scope.
+// which changes the totals, and into an account of the same scope where both
+// accounts have opening balances: summed in two months, deleted in one.
 const sampleMergeSource = sampleAccounts[3];
 const sampleMergeTargets = sampleMoveTargets.filter(
   (account) => account.id !== sampleMergeSource.id,
@@ -431,6 +634,8 @@ const sampleMergeIntoExcluded: AccountMergePreview = {
     scopeChanges: 38,
     approvedScopeChanges: 27,
     personChanges: 40,
+    openingBalancesSummed: 0,
+    openingBalancesDropped: 0,
   },
 };
 const sampleMergeIntoSameScope: AccountMergePreview = {
@@ -443,6 +648,8 @@ const sampleMergeIntoSameScope: AccountMergePreview = {
     scopeChanges: 0,
     approvedScopeChanges: 0,
     personChanges: 11,
+    openingBalancesSummed: 2,
+    openingBalancesDropped: 1,
   },
 };
 
@@ -450,12 +657,14 @@ const sampleMergeIntoSameScope: AccountMergePreview = {
 // with their scope set by hand, and an account nothing points at.
 const sampleUsedAccountImpact: AccountEditImpact = {
   transactions: 12,
+  openingBalances: 0,
   followingScope: 10,
   followingPerson: 12,
   references: 13,
 };
 const sampleEmptyAccountImpact: AccountEditImpact = {
   transactions: 0,
+  openingBalances: 0,
   followingScope: 0,
   followingPerson: 0,
   references: 0,
@@ -659,6 +868,16 @@ const sampleFilters: TransactionFilters = {
   state: "needs_review",
 };
 
+// Made-up filters of a link from the category matrix: a labeled category and
+// one of its labels, which has no field and shows above the form.
+const sampleLabelFilters: TransactionFilters = {
+  from: "2026-03-01",
+  to: "2026-03-31",
+  category: categoryId(4),
+  label: "Etykieta 1",
+  state: "approved",
+};
+
 // Made-up filters that no transaction matches, two behind "more filters".
 const sampleNoMatchFilters: TransactionFilters = {
   account: accountId(4),
@@ -823,6 +1042,9 @@ export default function KitchenSinkPage() {
           currencies={sampleCurrencies}
           totals={sampleMonthTotals}
           duplicateTransactions={2}
+          refundCandidates={3}
+          openingBalances={sampleOpeningBalances}
+          balancePreviews={sampleBalancePreviews}
         />
       </Section>
 
@@ -834,6 +1056,9 @@ export default function KitchenSinkPage() {
           currencies={sampleCurrencies}
           totals={emptyMonthTotals("business", "2026-04", "EUR")}
           duplicateTransactions={0}
+          refundCandidates={0}
+          openingBalances={emptyOpeningBalances}
+          balancePreviews={{}}
         />
       </Section>
 
@@ -843,6 +1068,63 @@ export default function KitchenSinkPage() {
 
       <Section title="Pulpit miesiąca — ładowanie">
         <MonthOverviewSkeleton />
+      </Section>
+
+      <Section title="Raport roczny — rok miniony">
+        <AnnualReportView
+          report={sampleAnnualPast}
+          currencies={sampleCurrencies}
+          matrices={sampleMatricesPast}
+          refundCandidates={7}
+        />
+      </Section>
+
+      <Section title="Raport roczny — macierze kategorii rozwinięte">
+        <div className="flex flex-col gap-6">
+          <CategoryMatrixView
+            matrix={sampleMatricesPast.expense}
+            title={categoryMatrixTexts.expense.title}
+            linkBase={{ year: "2025", currency: "PLN", view: "all" }}
+            defaultExpanded
+          />
+          <CategoryMatrixView
+            matrix={sampleMatricesPast.income}
+            title={categoryMatrixTexts.income.title}
+            linkBase={{ year: "2025", currency: "PLN", view: "all" }}
+            defaultExpanded
+          />
+        </div>
+      </Section>
+
+      <Section title="Raport roczny — rok bieżący z miesiącami przyszłymi">
+        <AnnualReportView
+          report={sampleAnnualCurrent}
+          currencies={sampleCurrencies}
+          matrices={sampleMatricesCurrent}
+          refundCandidates={0}
+        />
+      </Section>
+
+      <Section title="Raport roczny — rok przyszły">
+        <AnnualReportView
+          report={sampleAnnualFuture}
+          currencies={sampleCurrencies}
+          matrices={sampleMatricesFuture}
+          refundCandidates={0}
+        />
+      </Section>
+
+      <Section title="Raport roczny — rok bez transakcji">
+        <AnnualReportView
+          report={sampleAnnualEmpty}
+          currencies={sampleCurrencies}
+          matrices={sampleMatricesEmpty}
+          refundCandidates={0}
+        />
+      </Section>
+
+      <Section title="Raport roczny — ładowanie">
+        <AnnualReportSkeleton />
       </Section>
 
       <Section title="Lista transakcji">
@@ -928,6 +1210,18 @@ export default function KitchenSinkPage() {
             page={1}
             pageCount={1}
             filters={sampleFilters}
+          />
+        </FilteredList>
+      </Section>
+
+      <Section title="Lista transakcji — filtr etykiety">
+        <FilteredList filters={sampleLabelFilters}>
+          <TransactionList
+            items={sampleItems.slice(0, 1)}
+            total={1}
+            page={1}
+            pageCount={1}
+            filters={sampleLabelFilters}
           />
         </FilteredList>
       </Section>
@@ -1591,6 +1885,19 @@ export default function KitchenSinkPage() {
         </FilteredHistory>
       </Section>
 
+      <Section title="Historia zmian — salda otwarcia">
+        <FilteredHistory filters={{}}>
+          <HistoryList
+            items={sampleOpeningBalanceHistoryItems}
+            total={sampleOpeningBalanceHistoryItems.length}
+            page={1}
+            pageCount={1}
+            filters={{}}
+            categoryPaths={sampleHistoryCategoryPaths}
+          />
+        </FilteredHistory>
+      </Section>
+
       <Section title="Historia zmian — filtr partii">
         <FilteredHistory
           filters={sampleHistoryBatchFilters}
@@ -1880,7 +2187,7 @@ export default function KitchenSinkPage() {
         />
       </Section>
 
-      <Section title="Scalanie kont — liczby zmieniły się od podglądu">
+      <Section title="Scalanie kont — salda otwarcia, liczby zmieniły się od podglądu">
         <AccountMergeFormPreview
           source={sampleMergeSource}
           targets={sampleMergeTargets}

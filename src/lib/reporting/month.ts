@@ -1,5 +1,5 @@
-// Calendar months as `YYYY-MM` strings: parsing, arithmetic, date bounds and
-// the current month in Poland.
+// Calendar months as `YYYY-MM` strings and years as `YYYY` strings: parsing,
+// arithmetic, date bounds and the current month and year in Poland.
 //
 // The current month is taken in Europe/Warsaw whatever the time zone of the
 // server, and the clock is a parameter, so callers decide when to read it.
@@ -16,6 +16,10 @@ import { APP_TIME_ZONE } from "../dates/time-zone.ts";
 /** A month as `YYYY-MM`, the year from 1900 to 2999 and the month from 01 to 12. */
 export const MonthSchema = z.string().regex(/^(19\d{2}|2\d{3})-(0[1-9]|1[0-2])$/);
 export type Month = z.infer<typeof MonthSchema>;
+
+/** A year as `YYYY`, from 1900 to 2999, the years of `MonthSchema`. */
+export const YearSchema = z.string().regex(/^(19\d{2}|2\d{3})$/);
+export type Year = z.infer<typeof YearSchema>;
 
 /** The shape the arithmetic works on: any four-digit year. */
 const MONTH_SHAPE = /^\d{4}-(0[1-9]|1[0-2])$/;
@@ -51,6 +55,19 @@ export function currentMonth(now: Date): Month {
   const year = parts.find((part) => part.type === "year")?.value;
   const month = parts.find((part) => part.type === "month")?.value;
   return MonthSchema.parse(`${year}-${month}`);
+}
+
+/** The year that `now` falls in, in Europe/Warsaw. */
+export function currentYear(now: Date): Year {
+  return YearSchema.parse(currentMonth(now).slice(0, 4));
+}
+
+/** The twelve months of `year`, from January; throws on anything but `YYYY`. */
+export function monthsOfYear(year: Year): Month[] {
+  if (!/^\d{4}$/.test(year)) {
+    throw new RangeError(`Not a year as YYYY: ${year}`);
+  }
+  return Array.from({ length: 12 }, (_, index) => format(Number(year), index + 1));
 }
 
 /** The month `n` months after `month` (before it for a negative `n`). */

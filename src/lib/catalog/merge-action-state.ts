@@ -30,7 +30,7 @@ export const MERGE_SAME_ACCOUNT_MESSAGE = "Wybierz inne konto niż to, które sc
 export const MERGE_CURRENCY_MESSAGE = "Scalić można tylko konta w tej samej walucie.";
 export const MERGE_NOT_FOUND_MESSAGE = "Nie ma już jednego z tych kont. Wróć do listy kont.";
 export const MERGE_COUNT_CHANGED_MESSAGE =
-  "Transakcje konta zmieniły się od otwarcia tej strony. Sprawdź nowy podgląd i potwierdź jeszcze raz.";
+  "Transakcje albo salda otwarcia kont zmieniły się od otwarcia tej strony. Sprawdź nowy podgląd i potwierdź jeszcze raz.";
 export const MERGE_TARGET_MISSING_MESSAGE = "Wybierz konto docelowe z listy.";
 
 /** The error state for this problem. */

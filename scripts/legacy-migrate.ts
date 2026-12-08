@@ -1,16 +1,19 @@
-// Moves the active accounts, all categories and all transactions of the old
-// version into the empty tables of the new one, once, marks the pairs of
-// possible duplicates among the transactions, and prints a summary: the names
-// of the renamed and merged accounts, of the people created or found in the
-// database and the person of each account, of the renamed, merged, labeled
-// and appended categories and any layout file warnings (with the accounts
-// the layout file gives no person and the people it gives no account), the
-// built-in categories of the database with their positions among the roots
-// and any new name the layout file gives them, the old subcategories the file
-// gathers into the built-in refunds as labels, as counts only, the
-// transactions as counts only (no descriptions or amounts), the number of
-// labels given one spelling in their category, and a last line saying that
-// the migration's entry was recorded in the history of decisions.
+// Moves the active accounts, all categories, all transactions and the balance
+// snapshots of the old version into the empty tables of the new one, once,
+// marks the pairs of possible duplicates among the transactions, and prints a
+// summary: the names of the renamed and merged accounts, of the people created
+// or found in the database and the person of each account, of the renamed,
+// merged, labeled and appended categories and any layout file warnings (with
+// the accounts the layout file gives no person and the people it gives no
+// account), the built-in categories of the database with their positions among
+// the roots and any new name the layout file gives them, the old subcategories
+// the file gathers into the built-in refunds as labels, as counts only, the
+// transactions as counts only (no descriptions or amounts), the opening
+// balances of the accounts as counts and months only (with the merged accounts
+// whose balance in a month was skipped because only some of their old accounts
+// had one, by name and months, never an amount), the number of labels given one
+// spelling in their category, and a last line saying that the migration's entry
+// was recorded in the history of decisions.
 //
 // Needs DATABASE_URL (the new database), LEGACY_DATABASE_URL (a separate
 // database restored from the old version's dump) and
@@ -64,6 +67,19 @@ function formatTransactions(report: MigrationReport["transactions"]): string[] {
   ];
 }
 
+function formatBalances(report: MigrationReport["balances"]): string[] {
+  const months =
+    report.months === null ? "" : ` (${report.months.from} to ${report.months.to})`;
+  return [
+    `Opening balances: ${report.migrated} migrated on ${report.accounts} accounts${months}, ` +
+      "kept with the balance computed now",
+    ...list(
+      "Opening balances skipped because only some old accounts of a merged account had one",
+      report.skippedPartialMerges.map((entry) => `${entry.account}: ${entry.months.join(", ")}`),
+    ),
+  ];
+}
+
 function formatPeople(report: MigrationReport["people"]): string[] {
   return [
     ...list("People created", report.created),
@@ -88,7 +104,7 @@ function peopleWarnings(report: MigrationReport["people"]): string[] {
 
 function formatReport(report: MigrationReport): string {
   const lines = [
-    "Accounts, categories and transactions migrated.",
+    "Accounts, categories, transactions and opening balances migrated.",
     `Accounts: ${report.accountsMigrated} migrated, ${report.accountsSkipped} inactive skipped`,
     `Categories: ${report.rootCategories} root, ${report.subcategories} subcategories`,
     `Legacy map rows: ${report.accountMapRows} accounts, ${report.categoryMapRows} categories`,
@@ -132,6 +148,7 @@ function formatReport(report: MigrationReport): string {
     ),
     ...list("Layout file warnings", [...report.layoutWarnings, ...peopleWarnings(report.people)]),
     ...formatTransactions(report.transactions),
+    ...formatBalances(report.balances),
     `Labels given one spelling in their category: ${report.labelSpellingsUnified}`,
     "The migration was recorded as one entry in the history of decisions (/history).",
   ];

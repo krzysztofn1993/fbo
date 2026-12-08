@@ -16,11 +16,19 @@ import {
   categoryTypeNames,
   commentChangeNames,
   historyMissingSubjectNames,
+  openingBalanceSourceNames,
   reportingClassNames,
   reportingScopeNames,
   UNLABELED_PART_LABEL,
 } from "@/i18n/pl";
-import type { HistoryDetails, HistoryEntryKind, PartSnapshot } from "@/lib/history/entries";
+import { formatMonthName } from "@/lib/dates/format";
+import type {
+  HistoryDetails,
+  HistoryEntryKind,
+  OpeningBalanceChangeDetails,
+  OpeningBalanceSnapshot,
+  PartSnapshot,
+} from "@/lib/history/entries";
 import { onePartChangeView } from "@/lib/history/part-change-view";
 import type { HistorySubjectItem } from "@/lib/history/queries";
 import type { CategoryId } from "@/lib/ids";
@@ -481,6 +489,67 @@ function categoryMergedLines(
   ];
 }
 
+/** A stored opening balance on one side of a decision, or "brak" for none. */
+function BalanceAmount({
+  snapshot,
+  currency,
+}: {
+  snapshot: OpeningBalanceSnapshot | null;
+  currency: string;
+}) {
+  return snapshot === null ? (
+    <span className="text-muted-foreground">brak</span>
+  ) : (
+    <Amount amountMinor={snapshot.amountMinor} currency={currency} />
+  );
+}
+
+/**
+ * A decision about an opening balance: the account by the name it has now,
+ * the month, the balance before → after (once when it stayed the same) in the
+ * currency of the entry, a change of where it came from, and for a stored
+ * balance kept the computed balance it was kept at.
+ */
+function OpeningBalanceChange({
+  details,
+  context,
+  showKept,
+}: {
+  details: OpeningBalanceChangeDetails;
+  context: ChangeContext;
+  showKept: boolean;
+}) {
+  const { before, after, currency } = details;
+  const sameAmount =
+    before !== null && after !== null && before.amountMinor === after.amountMinor;
+  return (
+    <div className="flex flex-col gap-1">
+      <span className="fbo-label">Konto: {subjectName(context, "account", details.accountId)}</span>
+      <span>Miesiąc: {formatMonthName(details.month)}</span>
+      <span>
+        Saldo: <BalanceAmount snapshot={before} currency={currency} />
+        {!sameAmount && (
+          <>
+            {" → "}
+            <BalanceAmount snapshot={after} currency={currency} />
+          </>
+        )}
+      </span>
+      {before !== null && after !== null && before.source !== after.source && (
+        <span>
+          Źródło: {openingBalanceSourceNames[before.source]} →{" "}
+          {openingBalanceSourceNames[after.source]}
+        </span>
+      )}
+      {showKept && after !== null && after.keptComputedMinor !== null && (
+        <span>
+          Wyliczone: <Amount amountMinor={after.keptComputedMinor} currency={currency} />
+        </span>
+      )}
+    </div>
+  );
+}
+
 /** How the details of every kind are shown; a kind missing here is a type error. */
 const entryChangeRenderers: {
   [K in HistoryEntryKind]: (details: HistoryDetails<K>, context: ChangeContext) => ReactNode;
@@ -495,9 +564,11 @@ const entryChangeRenderers: {
     <ClassificationChange details={details} context={context} />
   ),
   // An entry written before the migration counted the labels it unified, the
-  // people it created or a new name of a built-in category has no such field.
+  // people it created, a new name of a built-in category or the opening
+  // balances it moved has no such field.
   legacy_data_migrated: (details) =>
     `Konta: ${details.accounts}, kategorie: ${details.categories}, transakcje: ${details.transactions}` +
+    (details.openingBalances === undefined ? "" : `, salda: ${details.openingBalances}`) +
     (details.labelSpellingsUnified === undefined
       ? ""
       : `, ujednolicone etykiety: ${details.labelSpellingsUnified}`) +
@@ -546,7 +617,8 @@ const entryChangeRenderers: {
     </span>
   ),
   // The source is gone, so its entry keeps the name it had; the target by the
-  // name it has now.
+  // name it has now. An entry written before the opening balances has no
+  // numbers of them.
   account_merged: (details, context) => (
     <Lines
       lines={[
@@ -554,6 +626,12 @@ const entryChangeRenderers: {
         `Przeniesione transakcje: ${details.transactions}`,
         ...(details.legacyMapRows > 0
           ? [`Konta ze starej wersji: ${details.legacyMapRows}`]
+          : []),
+        ...((details.openingBalancesSummed ?? 0) > 0
+          ? [`Zsumowane salda otwarcia: ${details.openingBalancesSummed}`]
+          : []),
+        ...((details.openingBalancesDropped ?? 0) > 0
+          ? [`Usunięte salda otwarcia: ${details.openingBalancesDropped}`]
           : []),
       ]}
     />
@@ -644,6 +722,19 @@ const entryChangeRenderers: {
   // The source is gone, so its entry keeps the name it had; the target by the
   // name it has now.
   category_merged: (details, context) => <Lines lines={categoryMergedLines(details, context)} />,
+  opening_balance_set: (details, context) => (
+    <OpeningBalanceChange details={details} context={context} showKept={false} />
+  ),
+  opening_balance_computed_accepted: (details, context) => (
+    <OpeningBalanceChange details={details} context={context} showKept={false} />
+  ),
+  // The amount stays; the computed balance it was kept at is what changed.
+  opening_balance_difference_kept: (details, context) => (
+    <OpeningBalanceChange details={details} context={context} showKept />
+  ),
+  opening_balance_deleted: (details, context) => (
+    <OpeningBalanceChange details={details} context={context} showKept={false} />
+  ),
 };
 
 /** The change recorded by an entry, by the renderer of its kind. */

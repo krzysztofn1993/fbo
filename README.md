@@ -137,8 +137,8 @@ or `_e2e`, so it cannot empty the development database by mistake.
 
 ## Moving data from the old version
 
-`npm run legacy:migrate` moves the accounts, categories and transactions of the
-old version into the new database, once. It copies the active accounts with their type,
+`npm run legacy:migrate` moves the accounts, categories, transactions and the
+balances of the accounts of the old version into the new database, once. It copies the active accounts with their type,
 currency and reporting scope and skips the inactive ones. It copies every
 category with its kind (income, expense or transfer; an old category of the
 kind "mixed" stops the run), merges categories of one parent, and root categories
@@ -151,7 +151,8 @@ layout file places it or else after the migrated root categories, and can
 gather chosen old subcategories into it as labels. A root category of the
 layout file with its name (the one the layout file gives it, if any), in any
 case, stops the run until the file gives the root another name.
-Transactions are described [below](#transactions).
+Transactions are described [below](#transactions), balances
+[after them](#opening-balances).
 
 1. Restore the dump of the old database into a database of its own, for
    example `fbo_legacy` on the local server. The command only reads it.
@@ -262,7 +263,8 @@ still refer to, a third category level, an unknown value), it lists every
 problem and writes nothing. The transactions are checked once the accounts and
 categories pass, so fixing those can bring up a second round of problems. The
 write is one transaction into tables that must all be empty, accounts,
-categories, transactions, the tables that hang off them and the history alike
+categories, transactions, opening balances, the tables that hang off them and
+the history alike
 (the people may already hold the starter person, and the categories the
 built-in refunds),
 so a second run refuses and changes nothing. For the same reason it refuses
@@ -271,8 +273,9 @@ the accounts page, and any other change the history records, such as renaming
 the starter person "Wspólne" or adding a person, blocks it, so move the data
 before changing anything in the app. Its last write, in the same
 transaction, is one entry in the history of decisions (`/history`) with the
-numbers of accounts, categories (root categories and subcategories) and
-transactions it moved, and of the labels it gave one spelling. To try again, start from a fresh new database:
+numbers of accounts, categories (root categories and subcategories),
+transactions and opening balances it moved, and of the labels it gave one
+spelling. To try again, start from a fresh new database:
 recreate it, run `npm run db:migrate`, then `npm run legacy:migrate`; a
 database that already holds accounts and categories from an earlier version of
 the command has to be recreated too.
@@ -338,6 +341,30 @@ yet), or a transaction without
 parts has a conflicting classification result (the old version showed it as
 needing review, the new rule would show it as unclassified).
 
+### Opening balances
+
+The balance snapshots of the old accounts become opening balances, the
+balance of an account on the first day of a month, marked as moved over. Each
+keeps its old snapshots (old account, amount, source file, sheet and cell) in
+a table of its own.
+
+- A snapshot moves to the new account its old account maps to. Its date must
+  be the first day of a month, its currency the currency of the account, and
+  an old account has at most one snapshot on a day; a snapshot that breaks
+  one of these rules stops the run, and the problem names it by its old ID
+  and field, never by its amount.
+- The snapshots of accounts the layout file merges add up to one balance of
+  the merged account on each day on which every one of them has a snapshot.
+  A day on which only some of them have one is no balance of the merged
+  account, so none is moved over: the summary names the account and the
+  months, without amounts.
+- Each balance is moved over as kept: it remembers the balance computed for
+  its month at the moment of the run, from the balance of the account before
+  it and the transactions in between. The month overview shows the
+  difference between the two, but asks for a decision only once the computed
+  balance changes, for example after an older transaction is corrected. The
+  first balance of an account has no computed one.
+
 Besides the accounts and categories, with the built-in categories, their
 positions among the migrated roots and any new name, the summary counts the
 old subcategories gathered into the refunds, the labels they became, their
@@ -348,8 +375,10 @@ the old classification results by status, and the pairs of
 possible duplicates: all of them, split into three disjoint groups (0 days
 apart with no competing candidate, 1 to 3 days apart with no competing
 candidate, and those where either row had another candidate), and by month of
-the bank row's booking date. It prints counts only, no descriptions, notes or amounts,
-and its last line says that the migration was recorded as one entry in the
+the bank row's booking date. For the opening balances it gives their number,
+the number of accounts and the first and last month, and the merged accounts
+whose balance of a month was skipped, with those months. It prints counts
+only, no descriptions, notes or amounts, and its last line says that the migration was recorded as one entry in the
 history of decisions.
 
 ## Scripts
@@ -366,7 +395,7 @@ history of decisions.
 | `npm run verify`               | Run lint, build, unit, database and browser tests in order            |
 | `npm run db:migrate`           | Apply pending migrations to `DATABASE_URL`                            |
 | `npm run db:generate`          | Write a migration for changes in the schema                           |
-| `npm run legacy:migrate`       | Move accounts, categories and transactions from the old version, once |
+| `npm run legacy:migrate`       | Move accounts, categories, transactions, balances of the old version  |
 | `npm run report:months`        | Print the month totals of `DATABASE_URL` as CSV                       |
 | `npm run catalog:unify-labels` | Give each label of a category one spelling, once after an update      |
 | `npm run auth:hash-password`   | Print the `ADMIN_PASSWORD_HASH` line                                  |

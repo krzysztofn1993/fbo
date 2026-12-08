@@ -221,14 +221,16 @@ const MergeFormSchema = z.object({
   scopeChanges: CountSchema,
   approvedScopeChanges: CountSchema,
   personChanges: CountSchema,
+  openingBalancesSummed: CountSchema,
+  openingBalancesDropped: CountSchema,
 });
 
 /**
  * Merges the account `accountId` into the account the form names and goes to
  * the list of accounts, where it is gone. Fields: `targetId` and the numbers
  * of the preview the page showed (`transactions`, `approved`, `scopeChanges`,
- * `approvedScopeChanges`, `personChanges`); the write refuses when they no
- * longer hold.
+ * `approvedScopeChanges`, `personChanges`, `openingBalancesSummed`,
+ * `openingBalancesDropped`); the write refuses when they no longer hold.
  */
 export async function mergeAccountsAction(
   accountId: string,
@@ -244,6 +246,8 @@ export async function mergeAccountsAction(
     scopeChanges: formData.get("scopeChanges"),
     approvedScopeChanges: formData.get("approvedScopeChanges"),
     personChanges: formData.get("personChanges"),
+    openingBalancesSummed: formData.get("openingBalancesSummed"),
+    openingBalancesDropped: formData.get("openingBalancesDropped"),
   });
   const sourceId = AccountIdSchema.safeParse(accountId);
   if (!sourceId.success) {
@@ -253,13 +257,23 @@ export async function mergeAccountsAction(
   if (targetId === null) {
     return mergeErrorState("target-missing");
   }
-  const { transactions, approved, scopeChanges, approvedScopeChanges, personChanges } = counts;
+  const {
+    transactions,
+    approved,
+    scopeChanges,
+    approvedScopeChanges,
+    personChanges,
+    openingBalancesSummed,
+    openingBalancesDropped,
+  } = counts;
   if (
     transactions === null ||
     approved === null ||
     scopeChanges === null ||
     approvedScopeChanges === null ||
-    personChanges === null
+    personChanges === null ||
+    openingBalancesSummed === null ||
+    openingBalancesDropped === null
   ) {
     return mergeErrorState("count-changed");
   }
@@ -267,7 +281,15 @@ export async function mergeAccountsAction(
   if (!db.ok) {
     return mergeErrorState("database-not-configured");
   }
-  const expected = { transactions, approved, scopeChanges, approvedScopeChanges, personChanges };
+  const expected = {
+    transactions,
+    approved,
+    scopeChanges,
+    approvedScopeChanges,
+    personChanges,
+    openingBalancesSummed,
+    openingBalancesDropped,
+  };
   const result = await tryWrite(
     () => mergeAccounts(db.db, { sourceId: sourceId.data, targetId, expected }),
     "Merging accounts failed:",

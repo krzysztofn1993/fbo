@@ -3,9 +3,12 @@ import { describe, expect, it } from "vitest";
 import {
   addMonths,
   currentMonth,
+  currentYear,
   monthBounds,
   monthLastDay,
   MonthSchema,
+  monthsOfYear,
+  YearSchema,
 } from "@/lib/reporting/month";
 
 describe("MonthSchema", () => {
@@ -49,6 +52,59 @@ describe("currentMonth", () => {
 
   it("crosses into the new year in Warsaw before UTC does", () => {
     expect(currentMonth(new Date("2026-12-31T23:30:00Z"))).toBe("2027-01");
+  });
+});
+
+describe("YearSchema", () => {
+  it("accepts YYYY from 1900 to 2999", () => {
+    for (const value of ["1900", "1999", "2000", "2026", "2999"]) {
+      expect(YearSchema.parse(value)).toBe(value);
+    }
+  });
+
+  it("rejects a year outside 1900 to 2999, a short or long year, a month and text", () => {
+    const values = ["1899", "3000", "0000", "9999", "226", "20260", "2026-03", "abc", "", " 2026"];
+    for (const value of values) {
+      expect(YearSchema.safeParse(value).success).toBe(false);
+    }
+  });
+});
+
+describe("currentYear", () => {
+  it("crosses into the new year in Warsaw before UTC does", () => {
+    // 00:30 on 1 January 2027 in Warsaw (UTC+1), still 2026 in UTC.
+    expect(currentYear(new Date("2026-12-31T23:30:00Z"))).toBe("2027");
+    expect(currentYear(new Date("2026-12-31T22:30:00Z"))).toBe("2026");
+  });
+});
+
+describe("monthsOfYear", () => {
+  it("gives the twelve months of the year from January", () => {
+    expect(monthsOfYear("2026")).toEqual([
+      "2026-01",
+      "2026-02",
+      "2026-03",
+      "2026-04",
+      "2026-05",
+      "2026-06",
+      "2026-07",
+      "2026-08",
+      "2026-09",
+      "2026-10",
+      "2026-11",
+      "2026-12",
+    ]);
+  });
+
+  it("covers the first and the last accepted year", () => {
+    expect(monthsOfYear("1900")[0]).toBe("1900-01");
+    expect(monthsOfYear("2999")[11]).toBe("2999-12");
+  });
+
+  it("rejects anything that is not a year as YYYY", () => {
+    for (const value of ["26", "2026-03", "abc", ""]) {
+      expect(() => monthsOfYear(value)).toThrow(RangeError);
+    }
   });
 });
 

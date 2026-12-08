@@ -82,3 +82,64 @@ export function formatAmountInput(minor: bigint, currency: string): string {
   const fraction = magnitude.slice(magnitude.length - digits);
   return digits > 0 ? `${whole},${fraction}` : whole;
 }
+
+/** Why a typed amount with a sign cannot be read. */
+export type SignedAmountInputProblem = AmountInputProblem | "amount-out-of-range";
+
+export type ParsedSignedAmountInput =
+  | { ok: true; minor: bigint }
+  | { ok: false; reason: SignedAmountInputProblem };
+
+/**
+ * The largest size of an amount with a sign, in minor units: below 10^15
+ * (ten trillion zł), far above any real balance and far inside the range of a
+ * PostgreSQL `bigint` (about 9.2 × 10^18), which the parser itself does not
+ * check. A sum of such amounts (two balances of merged accounts, a balance
+ * and the transactions after it) therefore stays inside that range instead of
+ * failing in the database.
+ */
+export const SIGNED_AMOUNT_MAX_MINOR = 10n ** 15n - 1n;
+
+/** A minus sign: the hyphen-minus a keyboard types, or the minus sign U+2212. */
+const MINUS_SIGNS = ["-", "−"];
+
+/**
+ * An amount that may be negative, such as the balance of an account in debt:
+ * after the ends are trimmed, one optional minus sign (`-` or `−`) right
+ * before the amount, and the rest read by `parseAmountInput`, with the same
+ * separators, decimal places and longest length. "-1 234,56" PLN → -123456n,
+ * "-0" → 0n. A minus anywhere else, a second one or a space after it is
+ * `amount-invalid`; an amount larger than `SIGNED_AMOUNT_MAX_MINOR` either
+ * way is `amount-out-of-range`.
+ */
+export function parseSignedAmountInput(text: string, currency: string): ParsedSignedAmountInput {
+  if (text.length > AMOUNT_INPUT_MAX_LENGTH) {
+    return { ok: false, reason: "amount-invalid" };
+  }
+  const trimmed = text.trim();
+  const negative = MINUS_SIGNS.some((sign) => trimmed.startsWith(sign));
+  const rest = negative ? trimmed.slice(1) : trimmed;
+  if (negative && (rest === "" || rest.trim() !== rest)) {
+    return { ok: false, reason: "amount-invalid" };
+  }
+  const amount = parseAmountInput(rest, currency);
+  if (!amount.ok) {
+    return amount;
+  }
+  const minor = negative ? -amount.minor : amount.minor;
+  if (minor < -SIGNED_AMOUNT_MAX_MINOR || minor > SIGNED_AMOUNT_MAX_MINOR) {
+    return { ok: false, reason: "amount-out-of-range" };
+  }
+  return { ok: true, minor };
+}
+
+/**
+ * The amount `minor` as a field for an amount with a sign shows it before it
+ * is changed: `formatAmountInput` with a minus in front of a negative amount,
+ * for example -123456n PLN → "-1234,56". `parseSignedAmountInput` reads it
+ * back to the same amount.
+ */
+export function formatSignedAmountInput(minor: bigint, currency: string): string {
+  const size = formatAmountInput(minor, currency);
+  return minor < 0n ? `-${size}` : size;
+}

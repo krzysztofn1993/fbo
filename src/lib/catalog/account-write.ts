@@ -10,8 +10,9 @@
 // (`account-fields.ts`); names need not be unique. The edit and the delete
 // lock the account row first (`FOR UPDATE`): a transaction or an old account
 // that would point at it meanwhile waits for the lock (its foreign key takes a
-// share lock on the row), so the count behind `currency-locked` and `in-use`
-// holds until the write commits. The chosen person is locked `FOR SHARE`, so
+// share lock on the row), and a write of an opening balance locks the account
+// row first, so the counts behind `currency-locked` and `in-use` hold until
+// the write commits. The chosen person is locked `FOR SHARE`, so
 // it cannot be deleted before the account takes it. The foreign keys stay the
 // last guard against a race.
 //
@@ -24,6 +25,7 @@ import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import {
   type accountType,
   accounts,
+  openingBalances,
   persons,
   type reportingScope,
   transactions,
@@ -121,7 +123,8 @@ type RecordedField = keyof AccountUpdatedDetails["before"];
  * Gives the account `id` the fields of `input`. Only the fields that differ
  * are written and recorded; the very same fields write nothing and give
  * `changed: false`. A change of the name is a change, also of its case only.
- * The currency cannot change once the account has a transaction.
+ * The currency cannot change once the account has a transaction or a stored
+ * opening balance, whose amounts are in that currency.
  */
 export async function updateAccount(
   db: NodePgDatabase,
@@ -168,7 +171,11 @@ export async function updateAccount(
         .select({ rows: count() })
         .from(transactions)
         .where(eq(transactions.accountId, input.id));
-      if ((row?.rows ?? 0) > 0) {
+      const [balances] = await tx
+        .select({ rows: count() })
+        .from(openingBalances)
+        .where(eq(openingBalances.accountId, input.id));
+      if ((row?.rows ?? 0) > 0 || (balances?.rows ?? 0) > 0) {
         return { ok: false, reason: "currency-locked" };
       }
     }

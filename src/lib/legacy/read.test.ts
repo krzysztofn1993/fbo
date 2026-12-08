@@ -37,7 +37,12 @@ function categoryRecord(overrides: Record<string, unknown> = {}) {
   };
 }
 
-const NO_TRANSACTIONS = { transactions: [], parts: [], classificationResults: [] };
+const NO_TRANSACTIONS = {
+  transactions: [],
+  parts: [],
+  classificationResults: [],
+  balanceSnapshots: [],
+};
 
 describe("parseLegacyRecords", () => {
   it("turns the rows into the snapshot the translation reads", () => {
@@ -87,6 +92,7 @@ describe("parseLegacyRecords", () => {
         transactions: [],
         parts: [],
         classificationResults: [],
+        balanceSnapshots: [],
       },
     });
   });
@@ -204,7 +210,11 @@ function resultRecord(overrides: Record<string, unknown> = {}) {
   };
 }
 
-function records(overrides: Partial<Record<"transactions" | "parts" | "classificationResults", unknown[]>>) {
+function records(
+  overrides: Partial<
+    Record<"transactions" | "parts" | "classificationResults" | "balanceSnapshots", unknown[]>
+  >,
+) {
   return {
     accounts: [],
     referencedInactive: [],
@@ -212,6 +222,7 @@ function records(overrides: Partial<Record<"transactions" | "parts" | "classific
     transactions: [],
     parts: [],
     classificationResults: [],
+    balanceSnapshots: [],
     ...overrides,
   };
 }
@@ -330,6 +341,108 @@ describe("parseLegacyRecords for transactions", () => {
       expect(result.problems[index]).toContain(column);
     });
     for (const value of ["12.50", "05.03.2024", "konto-1", "reguła-1"]) {
+      expect(result.problems.join("\n")).not.toContain(value);
+    }
+  });
+});
+
+const SNAPSHOT_ID = "b0000000-0000-4000-8000-000000000001";
+const SOURCE_FILE_ID = "f1000000-0000-4000-8000-000000000001";
+
+/** A row as `pg` returns it for the balance snapshots query: text amount and date. */
+function balanceSnapshotRecord(overrides: Record<string, unknown> = {}) {
+  return {
+    id: SNAPSHOT_ID,
+    account_id: ACCOUNT_ID,
+    balance_date: "2024-03-01",
+    balance_minor: "-12345678901234567",
+    currency: "PLN",
+    source_file_id: SOURCE_FILE_ID,
+    source_sheet: "Arkusz 1",
+    source_cell: "C7",
+    ...overrides,
+  };
+}
+
+describe("parseLegacyRecords for balance snapshots", () => {
+  it("parses the amount to bigint, keeps the date as text and brands the old IDs", () => {
+    const result = parseLegacyRecords(
+      records({
+        balanceSnapshots: [
+          balanceSnapshotRecord(),
+          balanceSnapshotRecord({
+            id: "b0000000-0000-4000-8000-000000000002",
+            source_file_id: null,
+            source_sheet: null,
+            source_cell: null,
+          }),
+        ],
+      }),
+    );
+    expect(result.ok).toBe(true);
+    if (!result.ok) {
+      return;
+    }
+    expect(result.snapshot.balanceSnapshots).toEqual([
+      {
+        id: SNAPSHOT_ID,
+        accountId: ACCOUNT_ID,
+        balanceDate: "2024-03-01",
+        // Beyond Number.MAX_SAFE_INTEGER, so it must never pass through a number.
+        balanceMinor: -12345678901234567n,
+        currency: "PLN",
+        sourceFileId: SOURCE_FILE_ID,
+        sourceSheet: "Arkusz 1",
+        sourceCell: "C7",
+      },
+      {
+        id: "b0000000-0000-4000-8000-000000000002",
+        accountId: ACCOUNT_ID,
+        balanceDate: "2024-03-01",
+        balanceMinor: -12345678901234567n,
+        currency: "PLN",
+        sourceFileId: null,
+        sourceSheet: null,
+        sourceCell: null,
+      },
+    ]);
+  });
+
+  it("leaves the currency as text and the date unchecked for the translation", () => {
+    const result = parseLegacyRecords(
+      records({ balanceSnapshots: [balanceSnapshotRecord({ currency: "zł", balance_date: "2024-03-15" })] }),
+    );
+    expect(result.ok).toBe(true);
+  });
+
+  it("reports a row of an unexpected shape by query, row and column, never the value", () => {
+    const result = parseLegacyRecords(
+      records({
+        balanceSnapshots: [
+          balanceSnapshotRecord(),
+          balanceSnapshotRecord({
+            account_id: "konto-1",
+            balance_date: "01.03.2024",
+            balance_minor: 1250,
+          }),
+        ],
+      }),
+    );
+
+    expect(result.ok).toBe(false);
+    if (result.ok) {
+      return;
+    }
+    expect(result.problems).toHaveLength(3);
+    const columns = [
+      'balance snapshots row 2, column "account_id"',
+      'balance snapshots row 2, column "balance_date"',
+      'balance snapshots row 2, column "balance_minor"',
+    ];
+    columns.forEach((column, index) => {
+      expect(result.problems[index]).toContain(column);
+    });
+    for (const value of ["konto-1", "01.03.2024", "1250"]) {
       expect(result.problems.join("\n")).not.toContain(value);
     }
   });

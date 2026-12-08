@@ -8,6 +8,8 @@
 import {
   type LegacyAccountId,
   LegacyAccountIdSchema,
+  type LegacyBalanceSnapshotId,
+  LegacyBalanceSnapshotIdSchema,
   type LegacyBankConnectionId,
   LegacyBankConnectionIdSchema,
   type LegacyBankSyncRunId,
@@ -30,6 +32,7 @@ import {
   LegacyTransactionIdSchema,
 } from "../ids.ts";
 import type { LegacyAccountRow, LegacyCategoryRow } from "./accounts-categories.ts";
+import type { LegacyBalanceSnapshotRow } from "./balances.ts";
 import { ACCOUNT_REFERENCE_TABLES } from "./read.ts";
 
 /** A pool, a client or a pool client. */
@@ -38,7 +41,9 @@ type Queryable = {
 };
 
 /** Tables that only need to exist with an `account_id` column. */
-const ACCOUNT_STUB_TABLES = ACCOUNT_REFERENCE_TABLES.filter((table) => table !== "transactions");
+const ACCOUNT_STUB_TABLES = ACCOUNT_REFERENCE_TABLES.filter(
+  (table) => table !== "transactions" && table !== "account_balance_snapshots",
+);
 
 /** Drops and recreates the old tables; the old enums are PostgreSQL enums too. */
 export async function createLegacySchema(client: Queryable): Promise<void> {
@@ -47,7 +52,7 @@ export async function createLegacySchema(client: Queryable): Promise<void> {
   ).join("\n");
   await client.query(`
     DROP TABLE IF EXISTS classification_results, transaction_splits, transactions,
-      bank_sync_runs, bank_connections, import_runs, source_files,
+      account_balance_snapshots, bank_sync_runs, bank_connections, import_runs, source_files,
       ${ACCOUNT_STUB_TABLES.join(", ")}, categories, accounts CASCADE;
     DROP TYPE IF EXISTS account_type, reporting_scope, category_kind, transaction_source_kind,
       reporting_class, classification_result_classifier_type, classification_result_status;
@@ -134,6 +139,19 @@ export async function createLegacySchema(client: Queryable): Promise<void> {
       created_at timestamptz NOT NULL,
       updated_at timestamptz NOT NULL
     );
+    CREATE TABLE account_balance_snapshots (
+      id uuid PRIMARY KEY,
+      account_id uuid NOT NULL REFERENCES accounts (id),
+      balance_date date NOT NULL,
+      balance_minor bigint NOT NULL,
+      currency varchar(3) NOT NULL,
+      source_file_id uuid REFERENCES source_files (id),
+      source_sheet text,
+      source_cell text,
+      created_at timestamptz NOT NULL DEFAULT now()
+    );
+    CREATE INDEX account_balance_snapshots_account_date_idx
+      ON account_balance_snapshots (account_id, balance_date);
     CREATE TABLE transaction_splits (
       id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
       transaction_id uuid NOT NULL REFERENCES transactions (id) ON DELETE CASCADE,
@@ -764,6 +782,70 @@ export async function insertLegacyClassificationResults(
   }
 }
 
+// Balance snapshots on the first day of a month. The transactions of "bank 1"
+// add up to 55 600 in March and -4 200 in April, so its April and May
+// balances differ from the computed ones; on "cash 1" (-700 in March) the
+// April balance is the computed one. Amounts are made up.
+
+export const snapshotId = (n: number): LegacyBalanceSnapshotId =>
+  LegacyBalanceSnapshotIdSchema.parse(`b0000000-0000-4000-8000-${String(n).padStart(12, "0")}`);
+
+function balanceSnapshot(
+  n: number,
+  accountId: LegacyAccountId,
+  balanceDate: string,
+  balanceMinor: bigint,
+  values: Partial<LegacyBalanceSnapshotRow> = {},
+): LegacyBalanceSnapshotRow {
+  return {
+    id: snapshotId(n),
+    accountId,
+    balanceDate,
+    balanceMinor,
+    currency: "PLN",
+    sourceFileId: SOURCE_FILE_1,
+    sourceSheet: "Salda",
+    sourceCell: `B${n + 1}`,
+    ...values,
+  };
+}
+
+export const LEGACY_BALANCE_SNAPSHOTS: LegacyBalanceSnapshotRow[] = [
+  balanceSnapshot(1, ACCOUNT_BANK_1, "2024-03-01", 100_000n),
+  balanceSnapshot(2, ACCOUNT_BANK_1, "2024-04-01", 150_000n),
+  balanceSnapshot(3, ACCOUNT_BANK_1, "2024-05-01", 151_400n),
+  balanceSnapshot(4, ACCOUNT_CASH_1, "2024-03-01", 20_000n, {
+    currency: "EUR",
+    sourceFileId: null,
+    sourceSheet: null,
+    sourceCell: null,
+  }),
+  balanceSnapshot(5, ACCOUNT_CASH_1, "2024-04-01", 19_300n, { currency: "EUR" }),
+];
+
+export async function insertLegacyBalanceSnapshots(
+  client: Queryable,
+  rows: readonly LegacyBalanceSnapshotRow[],
+): Promise<void> {
+  for (const row of rows) {
+    await client.query(
+      "INSERT INTO account_balance_snapshots (id, account_id, balance_date, balance_minor," +
+        " currency, source_file_id, source_sheet, source_cell)" +
+        " VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+      [
+        row.id,
+        row.accountId,
+        row.balanceDate,
+        row.balanceMinor.toString(),
+        row.currency,
+        row.sourceFileId,
+        row.sourceSheet,
+        row.sourceCell,
+      ],
+    );
+  }
+}
+
 /** Fills the empty old tables with the made-up rows; only active accounts are referenced. */
 export async function seedLegacyDatabase(client: Queryable): Promise<void> {
   await insertLegacyAccounts(client, LEGACY_ACCOUNTS);
@@ -775,6 +857,7 @@ export async function seedLegacyDatabase(client: Queryable): Promise<void> {
   await insertLegacyTransactions(client, LEGACY_TRANSACTIONS);
   await insertLegacyParts(client, LEGACY_PARTS);
   await insertLegacyClassificationResults(client, LEGACY_CLASSIFICATION_RESULTS);
+  await insertLegacyBalanceSnapshots(client, LEGACY_BALANCE_SNAPSHOTS);
 }
 
 // Possible duplicate pairs: a separate set, added on top of the rows above,
@@ -923,6 +1006,25 @@ export const LEGACY_DUPLICATE_TRANSACTIONS: LegacyTransactionSeed[] = [
     amountMinor: -4900n,
   }),
 ];
+
+/**
+ * Balance snapshots of "bank 2", which `DUPLICATES_LAYOUT` merges with "bank
+ * 1": in March and May both old accounts have one, so the merged account gets
+ * their sum; in April only "bank 1" has one, so the merged account gets none.
+ */
+export const LEGACY_BANK_2_BALANCE_SNAPSHOTS: LegacyBalanceSnapshotRow[] = [
+  balanceSnapshot(11, ACCOUNT_BANK_2, "2024-03-01", 5_000n),
+  balanceSnapshot(12, ACCOUNT_BANK_2, "2024-05-01", 7_000n),
+];
+
+/**
+ * Adds the second bank account with its balance snapshots to a database
+ * filled by `seedLegacyDatabase`; run the migration with `DUPLICATES_LAYOUT`.
+ */
+export async function seedLegacyMergedBalances(client: Queryable): Promise<void> {
+  await insertLegacyAccounts(client, [LEGACY_ACCOUNT_BANK_2]);
+  await insertLegacyBalanceSnapshots(client, LEGACY_BANK_2_BALANCE_SNAPSHOTS);
+}
 
 /**
  * Adds the second bank account and the duplicate cases to a database filled

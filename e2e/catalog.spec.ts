@@ -177,7 +177,8 @@ function metric(page: Page, name: string): Locator {
     .getByRole("region", { name: "Przegląd miesiąca" })
     .locator("dl > div")
     .filter({ has: page.locator("dt").getByText(name, { exact: true }) })
-    .locator("dd");
+    .locator("dd")
+    .first();
 }
 
 /** Savings and investments of March 2026 in PLN, in the view `scope`. */

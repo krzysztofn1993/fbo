@@ -4,11 +4,13 @@
 // the choice of the account it goes into (only accounts of its currency, sent
 // in the address, so the server counts the preview), the preview of what the
 // merge does (how many transactions move, how many of them are approved, how
-// many take the reporting scope or person of the other account, and whether
-// the totals of approved months change), and "Scal konta" after the warning
-// that a merge cannot be undone. The confirmation sends the numbers it showed,
-// and the action refuses when they changed in between. An account without
-// another account of its currency gets an explanation instead of the form.
+// many take the reporting scope or person of the other account, whether the
+// totals of approved months change, and, when there are any, how many stored
+// opening balances are summed or deleted, without amounts), and "Scal konta"
+// after the warning that a merge cannot be undone. The confirmation sends the
+// numbers it showed, and the action refuses when they changed in between. An
+// account without another account of its currency gets an explanation
+// instead of the form.
 //
 // `AccountMergeForm` holds the action state, `AccountMergeFormPreview` shows
 // made-up states in the kitchen sink and never submits, and both render the
@@ -34,7 +36,11 @@ import {
 import { Label } from "@/components/ui/label";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Skeleton } from "@/components/ui/skeleton";
-import { reportingScopeNames } from "@/i18n/pl";
+import {
+  accountMergeBalanceNames,
+  accountMergeBalancesText,
+  reportingScopeNames,
+} from "@/i18n/pl";
 import { mergeAccountsAction } from "@/lib/catalog/account-actions";
 import {
   initialMergeActionState,
@@ -216,6 +222,10 @@ function PreviewCard({
   const { source, target, counts } = preview;
   // A message from before a new submit would be stale while it runs.
   const shown = pending ? initialMergeActionState : state;
+  const balancesText = accountMergeBalancesText(
+    { summed: counts.openingBalancesSummed, dropped: counts.openingBalancesDropped },
+    target.name,
+  );
   return (
     <Card>
       <CardHeader>
@@ -245,8 +255,21 @@ function PreviewCard({
                 value={counts.scopeChanges}
               />
               <CountField name={`Przyjmą osobę „${target.personName}”`} value={counts.personChanges} />
+              {counts.openingBalancesSummed > 0 && (
+                <CountField
+                  name={accountMergeBalanceNames.summed}
+                  value={counts.openingBalancesSummed}
+                />
+              )}
+              {counts.openingBalancesDropped > 0 && (
+                <CountField
+                  name={accountMergeBalanceNames.dropped}
+                  value={counts.openingBalancesDropped}
+                />
+              )}
             </dl>
             <p className="text-sm font-medium">{totalsText(counts, target)}</p>
+            {balancesText !== "" && <p className="fbo-label text-sm">{balancesText}</p>}
           </div>
           <Alert>
             <TriangleAlert aria-hidden="true" />

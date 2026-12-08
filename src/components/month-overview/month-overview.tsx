@@ -1,18 +1,24 @@
 // The month overview of the home page: the selection form, the month totals as
-// cards, how complete the classification is, and what needs attention, each
-// item with a link to the transaction list filtered to the same selection. Takes
-// the data as props and reads nothing, so the kitchen sink can show it with
+// cards (the income with its share of refunds), the opening balances of the
+// accounts, how complete the classification is, and what needs attention,
+// each item with a link to the transaction list
+// filtered to the same selection, to the opening balances, or with the forms
+// that decide a difference between a stored and a computed balance. Takes the
+// data as props and reads nothing, so the kitchen sink can show it with
 // made-up numbers.
 
 import {
   ChevronLeft,
   ChevronRight,
   CircleCheck,
+  CircleDashed,
   CircleHelp,
   Info,
+  Scale,
   type LucideIcon,
   SearchCheck,
   TriangleAlert,
+  Undo2,
 } from "lucide-react";
 import Form from "next/form";
 import Link from "next/link";
@@ -21,15 +27,22 @@ import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
 
 import { Amount } from "@/components/amount";
+import { SelectionField } from "@/components/selection-field";
 import { Alert, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Progress } from "@/components/ui/progress";
 import { Skeleton } from "@/components/ui/skeleton";
-import { monthMetricNames, reportingViewNames } from "@/i18n/pl";
+import {
+  accountCountName,
+  attentionFilterNames,
+  monthMetricNames,
+  reportingViewNames,
+} from "@/i18n/pl";
+import { isUnresolved, type OpeningBalancesSummary } from "@/lib/balances/opening-balances";
+import { formatMonthName } from "@/lib/dates/format";
 import { addMonths, type Month, monthBounds, monthLastDay } from "@/lib/reporting/month";
 import {
   type MonthTotals,
@@ -37,6 +50,17 @@ import {
   type ReportingView,
 } from "@/lib/reporting/month-totals";
 import { type TransactionFilters, transactionsHref } from "@/lib/transactions/filters";
+
+import {
+  BalanceDecision,
+  BalanceDecisionPreview,
+  BalanceDecisionStatus,
+} from "./opening-balance-form";
+import {
+  OPENING_BALANCES_ID,
+  type OpeningBalancePreviews,
+  OpeningBalances,
+} from "./opening-balances";
 
 type Metric = keyof typeof monthMetricNames;
 
@@ -51,25 +75,13 @@ const DETAIL_METRICS = (Object.keys(monthMetricNames) as Metric[]).filter(
   (metric) => !(LEAD_METRICS as readonly Metric[]).includes(metric),
 );
 
-// The day is fixed and the time zone is UTC, so the name is the one of `month`.
-const monthNameFormat = new Intl.DateTimeFormat("pl-PL", {
-  month: "long",
-  year: "numeric",
-  timeZone: "UTC",
-});
-
-/** "marzec 2026" for `2026-03`. */
-function monthName(month: Month): string {
-  return monthNameFormat.format(new Date(`${month}-01T00:00:00Z`));
-}
-
 /** The query of a selection, in the order of the form fields. */
 function selectionQuery(month: Month, currency: string, view: ReportingView): string {
   return new URLSearchParams({ month, currency, scope: view }).toString();
 }
 
 /** Basis points as a Polish percentage with two decimals, e.g. 8571 → "85,71%". */
-function formatBps(bps: number): string {
+export function formatBps(bps: number): string {
   return `${Math.floor(bps / 100)},${String(bps % 100).padStart(2, "0")}%`;
 }
 
@@ -82,16 +94,12 @@ export type MonthOverviewData = {
   totals: MonthTotals;
   /** The transactions of the selection in a possible duplicate pair. */
   duplicateTransactions: number;
+  /** The transactions of the selection with a positive part in an expense category. */
+  refundCandidates: number;
+  openingBalances: OpeningBalancesSummary;
+  /** Made-up states of the balance forms in the kitchen sink, which then never submit. */
+  balancePreviews?: OpeningBalancePreviews;
 };
-
-function Field({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <Label className="flex-col items-stretch gap-2 leading-snug">
-      <span className="text-muted-foreground">{label}</span>
-      {children}
-    </Label>
-  );
-}
 
 function SelectionForm({ month, currency, view, currencies }: MonthOverviewData) {
   return (
@@ -103,11 +111,11 @@ function SelectionForm({ month, currency, view, currencies }: MonthOverviewData)
         className="grid grid-cols-2 gap-3 sm:flex sm:flex-wrap sm:items-end"
       >
         <div className="col-span-2 sm:w-48">
-          <Field label="Miesiąc">
+          <SelectionField label="Miesiąc">
             <Input type="month" name="month" defaultValue={month} required />
-          </Field>
+          </SelectionField>
         </div>
-        <Field label="Waluta">
+        <SelectionField label="Waluta">
           <NativeSelect name="currency" defaultValue={currency} className="w-full sm:w-28">
             {currencies.map((code) => (
               <NativeSelectOption key={code} value={code}>
@@ -115,8 +123,8 @@ function SelectionForm({ month, currency, view, currencies }: MonthOverviewData)
               </NativeSelectOption>
             ))}
           </NativeSelect>
-        </Field>
-        <Field label="Ujęcie">
+        </SelectionField>
+        <SelectionField label="Ujęcie">
           <NativeSelect name="scope" defaultValue={view} className="w-full sm:w-36">
             {REPORTING_VIEWS.map((option) => (
               <NativeSelectOption key={option} value={option}>
@@ -124,7 +132,7 @@ function SelectionForm({ month, currency, view, currencies }: MonthOverviewData)
               </NativeSelectOption>
             ))}
           </NativeSelect>
-        </Field>
+        </SelectionField>
         <Button type="submit" className="col-span-2">
           Pokaż
         </Button>
@@ -149,10 +157,12 @@ function SelectionForm({ month, currency, view, currencies }: MonthOverviewData)
 }
 
 /**
- * One amount as a flat card: the label at the top, the amount at the bottom,
- * so the amounts of a row share a baseline. Totals are shown in the text
- * colour, as their label says what they count; only the result keeps the
- * colour of its sign.
+ * One amount as a flat card: the label at the top, the amount under it. A
+ * smaller card puts the amount at the bottom, so the amounts of a row share a
+ * baseline however their labels wrap; a lead card, whose label never wraps,
+ * keeps it under the label, so the line of refunds under the income leaves it
+ * in line with the others. Totals are shown in the text colour, as their label
+ * says what they count; only the result keeps the colour of its sign.
  */
 function MetricCard({
   metric,
@@ -164,7 +174,10 @@ function MetricCard({
   lead?: boolean;
 }) {
   return (
-    <Card size={lead ? "default" : "sm"} className={cn("justify-between", lead ? "px-5" : "px-3")}>
+    <Card
+      size={lead ? "default" : "sm"}
+      className={cn(lead ? "justify-start px-5" : "justify-between px-3")}
+    >
       <dt className="fbo-label font-medium text-muted-foreground">{monthMetricNames[metric]}</dt>
       <dd>
         <Amount
@@ -177,6 +190,12 @@ function MetricCard({
           )}
         />
       </dd>
+      {metric === "income" && (
+        // Close under the amount it is a share of, not a card gap away.
+        <dd className="-mt-3 text-sm text-muted-foreground">
+          w tym zwroty: <Amount amountMinor={totals.incomeRefunds} currency={totals.currency} />
+        </dd>
+      )}
     </Card>
   );
 }
@@ -227,28 +246,39 @@ function Completeness({ totals }: { totals: MonthTotals }) {
   );
 }
 
+/**
+ * An item of "Wymaga uwagi": its text, and under it a link to what it counts
+ * or, for a decision taken in place, its forms.
+ */
 function AttentionItem({
   icon: Icon,
-  href,
-  linkName,
   children,
+  ...next
 }: {
   icon: LucideIcon;
-  href: string;
-  linkName: string;
   children: ReactNode;
-}) {
+} & ({ href: string; linkName: string } | { forms: ReactNode })) {
   return (
-    // The link always sits under the text, so every item has the same shape
-    // whatever the width of the card and the length of the link name.
+    // The link or the forms always sit under the text, so every item has the
+    // same shape whatever the width of the card and the length of the link name.
     <li className="grid grid-cols-[auto_1fr] items-center gap-3 py-3 first:pt-0 last:pb-0">
       <span className="flex size-9 shrink-0 items-center justify-center rounded-md bg-warning text-warning-foreground">
         <Icon aria-hidden="true" className="size-4" />
       </span>
       <span className="min-w-0">{children}</span>
-      <Button variant="outline" className="col-start-2 justify-self-start" asChild>
-        <Link href={href}>{linkName}</Link>
-      </Button>
+      {"forms" in next ? (
+        <div className="col-start-2 min-w-0">{next.forms}</div>
+      ) : (
+        // Full width on a phone, as the decisions of a difference, and the
+        // name wraps when it is still longer than the card.
+        <Button
+          variant="outline"
+          className="col-start-2 h-auto min-h-11 w-full justify-self-start py-2 text-center whitespace-normal sm:w-fit md:h-auto md:min-h-10"
+          asChild
+        >
+          <Link href={next.href}>{next.linkName}</Link>
+        </Button>
+      )}
     </li>
   );
 }
@@ -260,7 +290,7 @@ function AttentionItem({
  */
 function selectionListHref(
   { month, currency, view }: Pick<MonthOverviewData, "month" | "currency" | "view">,
-  filter: Pick<TransactionFilters, "state" | "duplicates">,
+  filter: Pick<TransactionFilters, "state" | "duplicates" | "attention">,
 ): string {
   return transactionsHref({
     from: monthBounds(month).from,
@@ -272,67 +302,130 @@ function selectionListHref(
 }
 
 function Attention(data: MonthOverviewData) {
-  const { totals, duplicateTransactions } = data;
+  const {
+    month,
+    currency,
+    totals,
+    duplicateTransactions,
+    refundCandidates,
+    openingBalances,
+    balancePreviews,
+  } = data;
+  const differences = openingBalances.accounts.filter(isUnresolved);
   const nothing =
     totals.needsReviewCount === 0 &&
     totals.unclassifiedCount === 0 &&
-    duplicateTransactions === 0;
+    duplicateTransactions === 0 &&
+    refundCandidates === 0 &&
+    openingBalances.missingCount === 0 &&
+    differences.length === 0;
   return (
     <Card>
       <CardHeader>
         <SectionTitle>Wymaga uwagi</SectionTitle>
       </CardHeader>
       <CardContent>
-        {nothing ? (
-          <p className="flex items-center gap-2 text-muted-foreground">
-            <CircleCheck aria-hidden="true" className="size-4" />
-            <span>Nic nie wymaga uwagi.</span>
-          </p>
-        ) : (
-          <ul className="flex flex-col divide-y">
-            {totals.needsReviewCount > 0 && (
-              <AttentionItem
-                icon={SearchCheck}
-                href={selectionListHref(data, { state: "needs_review" })}
-                linkName="Pokaż do przeglądu"
-              >
-                Transakcje do przeglądu: {totals.needsReviewCount}
-              </AttentionItem>
-            )}
-            {totals.unclassifiedCount > 0 && (
-              <AttentionItem
-                icon={CircleHelp}
-                href={selectionListHref(data, { state: "unclassified" })}
-                linkName="Pokaż niesklasyfikowane"
-              >
-                Transakcje niesklasyfikowane: {totals.unclassifiedCount}
-              </AttentionItem>
-            )}
-            {duplicateTransactions > 0 && (
-              <AttentionItem
-                icon={TriangleAlert}
-                href={selectionListHref(data, { duplicates: true })}
-                linkName="Pokaż możliwe duplikaty"
-              >
-                Transakcje z możliwym duplikatem: {duplicateTransactions}
-              </AttentionItem>
-            )}
-          </ul>
-        )}
+        <BalanceDecisionStatus>
+          {nothing ? (
+            <p className="flex items-center gap-2 text-muted-foreground">
+              <CircleCheck aria-hidden="true" className="size-4" />
+              <span>Nic nie wymaga uwagi.</span>
+            </p>
+          ) : (
+            <ul className="flex flex-col divide-y">
+              {totals.needsReviewCount > 0 && (
+                <AttentionItem
+                  icon={SearchCheck}
+                  href={selectionListHref(data, { state: "needs_review" })}
+                  linkName="Pokaż do przeglądu"
+                >
+                  Transakcje do przeglądu: {totals.needsReviewCount}
+                </AttentionItem>
+              )}
+              {totals.unclassifiedCount > 0 && (
+                <AttentionItem
+                  icon={CircleHelp}
+                  href={selectionListHref(data, { state: "unclassified" })}
+                  linkName="Pokaż niesklasyfikowane"
+                >
+                  Transakcje niesklasyfikowane: {totals.unclassifiedCount}
+                </AttentionItem>
+              )}
+              {duplicateTransactions > 0 && (
+                <AttentionItem
+                  icon={TriangleAlert}
+                  href={selectionListHref(data, { duplicates: true })}
+                  linkName="Pokaż możliwe duplikaty"
+                >
+                  Transakcje z możliwym duplikatem: {duplicateTransactions}
+                </AttentionItem>
+              )}
+              {refundCandidates > 0 && (
+                <AttentionItem
+                  icon={Undo2}
+                  href={selectionListHref(data, { attention: "income-in-expense" })}
+                  linkName="Pokaż wpływy w kategoriach wydatku"
+                >
+                  {attentionFilterNames["income-in-expense"]}: {refundCandidates}
+                </AttentionItem>
+              )}
+              {openingBalances.missingCount > 0 && (
+                <AttentionItem
+                  icon={CircleDashed}
+                  href={`#${OPENING_BALANCES_ID}`}
+                  linkName="Pokaż salda otwarcia"
+                >
+                  Brak salda otwarcia: {accountCountName(openingBalances.missingCount)}
+                </AttentionItem>
+              )}
+              {differences.map((row) => {
+                if (row.computed === null || row.amountMinor === null) {
+                  return null;
+                }
+                const decision = {
+                  accountId: row.accountId,
+                  accountName: row.accountName,
+                  month,
+                  expectedComputedMinor: row.computed.amountMinor.toString(),
+                };
+                return (
+                  <AttentionItem
+                    key={row.accountId}
+                    icon={Scale}
+                    forms={
+                      balancePreviews === undefined ? (
+                        <BalanceDecision {...decision} />
+                      ) : (
+                        <BalanceDecisionPreview
+                          {...decision}
+                          state={balancePreviews.decisions?.[row.accountId]}
+                        />
+                      )
+                    }
+                  >
+                    <span className="fbo-label">{row.accountName}</span>: zapisane{" "}
+                    <Amount amountMinor={row.amountMinor} currency={currency} />, wyliczone{" "}
+                    <Amount amountMinor={row.computed.amountMinor} currency={currency} />
+                  </AttentionItem>
+                );
+              })}
+            </ul>
+          )}
+        </BalanceDecisionStatus>
       </CardContent>
     </Card>
   );
 }
 
 export function MonthOverviewView(data: MonthOverviewData) {
-  const { month, currency, view, totals } = data;
+  const { month, currency, view, totals, openingBalances, balancePreviews } = data;
   return (
     <div className="flex flex-col gap-6">
       <SelectionForm {...data} />
 
       <div className="flex flex-col gap-4">
         <h2 className="font-heading text-lg font-medium first-letter:uppercase">
-          {monthName(month)}, {currency}, {reportingViewNames[view]}
+          {formatMonthName(month)}, {currency}, {reportingViewNames[view]}
         </h2>
 
         {totals.transactionCount === 0 && (
@@ -353,6 +446,13 @@ export function MonthOverviewView(data: MonthOverviewData) {
           ))}
         </dl>
       </div>
+
+      <OpeningBalances
+        summary={openingBalances}
+        month={month}
+        currency={currency}
+        previews={balancePreviews}
+      />
 
       <div className="grid gap-4 lg:grid-cols-2">
         <Completeness totals={totals} />
@@ -391,6 +491,7 @@ export function MonthOverviewSkeleton() {
           ))}
         </div>
       </div>
+      <Skeleton className="h-72" />
       <div className="grid gap-4 lg:grid-cols-2">
         <Skeleton className="h-48" />
         <Skeleton className="h-48" />

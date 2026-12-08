@@ -4,6 +4,9 @@
 // and parts on the root itself, a labeled root with its labels and "Bez
 // etykiety", roots without anything to unfold, a cell below zero (a refund in
 // an expense category) in March, and the built-in refunds with its labels.
+// Two roots have names in capitals as the old version spelled them, one a
+// long single word and one with "/", which must wrap only between words or
+// after the slash.
 
 import { labelKey, UNLABELED_PART_LABEL } from "@/lib/catalog/labels";
 import type { RootCategoryNode } from "@/lib/catalog/queries";
@@ -31,7 +34,7 @@ const ids = {
 const sampleMatrixTree: RootCategoryNode[] = [
   {
     id: ids.rootA,
-    name: "Kategoria A",
+    name: "MIESZKANIE/OGRÓD",
     kind: "expense",
     type: "standard",
     children: [
@@ -39,7 +42,7 @@ const sampleMatrixTree: RootCategoryNode[] = [
       { id: ids.sub2, name: "Podkategoria 2", kind: "expense", type: "standard" },
     ],
   },
-  { id: ids.rootB, name: "Kategoria B", kind: "expense", type: "labeled", children: [] },
+  { id: ids.rootB, name: "TELEKOMUNIKACJA", kind: "expense", type: "labeled", children: [] },
   { id: ids.rootC, name: "Podatki", kind: "expense", type: "standard", children: [] },
   { id: ids.rootD, name: "Oszczędności", kind: "expense", type: "standard", children: [] },
   {

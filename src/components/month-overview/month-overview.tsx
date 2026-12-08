@@ -269,7 +269,13 @@ function AttentionItem({
       {"forms" in next ? (
         <div className="col-start-2 min-w-0">{next.forms}</div>
       ) : (
-        <Button variant="outline" className="col-start-2 justify-self-start" asChild>
+        // Full width on a phone, as the decisions of a difference, and the
+        // name wraps when it is still longer than the card.
+        <Button
+          variant="outline"
+          className="col-start-2 h-auto min-h-11 w-full justify-self-start py-2 text-center whitespace-normal sm:w-fit md:h-auto md:min-h-10"
+          asChild
+        >
           <Link href={next.href}>{next.linkName}</Link>
         </Button>
       )}

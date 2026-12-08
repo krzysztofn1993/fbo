@@ -121,7 +121,11 @@ function DuplicatesWarning({ row, month }: { row: OpeningBalanceRow; month: Mont
         <TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
         Transakcje z możliwym duplikatem w okresie wyliczenia: {row.possibleDuplicateCount}
       </p>
-      <Button variant="outline" asChild className="w-full sm:w-fit">
+      <Button
+        variant="outline"
+        asChild
+        className="h-auto min-h-11 w-full py-2 text-center whitespace-normal sm:w-fit md:h-auto md:min-h-10"
+      >
         <Link href={href}>Pokaż duplikaty z okresu wyliczenia</Link>
       </Button>
     </div>

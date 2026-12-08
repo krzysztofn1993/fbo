@@ -258,6 +258,14 @@
   overflow-wrap: anywhere;
 }
 
+/* A name in a column that may grow to its longest word, as the first column
+   of a table that scrolls sideways: with `overflow-wrap: anywhere` the table
+   shrank the column until a name broke mid-word ("TELEKOMUNIKA CJA"); this
+   one wraps only between words or after a "/". */
+.fbo-label-words {
+  overflow-wrap: break-word;
+}
+
 /* Changed from the theme's `overflow-wrap: anywhere`, which let a table
    column shrink a badge until its name broke mid-word ("Zatwierd zona"); a
    badge now wraps between words only. */

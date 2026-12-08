@@ -1,0 +1,94 @@
+// The budget of one month and currency: the items planned by hand with the
+// execution of the month from the approved transactions of both views, the
+// transactions of the month that are not approved, and the category tree for
+// the names and the order of the groups. This part reads the data; the view
+// itself is in src/components/budget/.
+//
+// Render it inside a <Suspense> boundary: it reads the session, the query
+// string, the clock and the database at request time.
+
+import { io } from "next/cache";
+import { z } from "zod";
+
+import { BudgetView } from "@/components/budget/budget-view";
+import { DatabaseNotConfigured } from "@/components/database-not-configured";
+import { NoAccounts } from "@/components/no-accounts";
+import { verifySession } from "@/lib/auth/dal";
+import { readMonthBudget } from "@/lib/budget/month-budget";
+import { listCategoryTree } from "@/lib/catalog/queries";
+import { getDb } from "@/lib/db/client";
+import { currentMonth, MonthSchema } from "@/lib/reporting/month";
+import {
+  emptyMonthTotals,
+  listReportingCurrencies,
+  monthTotals,
+} from "@/lib/reporting/month-totals";
+
+const DEFAULT_CURRENCY = "PLN";
+
+// Each parameter is one value; a repeated key (an array), an empty or a
+// malformed value falls back to its default.
+const MonthParamSchema = MonthSchema.optional().catch(undefined);
+const CurrencyParamSchema = z.string().min(1).optional().catch(undefined);
+
+type SearchParams = PageProps<"/budget">["searchParams"];
+
+export function MonthBudget({ searchParams }: { searchParams: SearchParams }) {
+  // The page title names the page; the region keeps the budget findable
+  // without a second visible heading.
+  return (
+    <section aria-label="Budżet miesiąca">
+      <MonthBudgetContent searchParams={searchParams} />
+    </section>
+  );
+}
+
+async function MonthBudgetContent({ searchParams }: { searchParams: SearchParams }) {
+  await verifySession();
+
+  const result = getDb();
+  if (!result.ok) {
+    return <DatabaseNotConfigured />;
+  }
+  const { db } = result;
+
+  const params = await searchParams;
+  const requestedMonth = MonthParamSchema.parse(params.month);
+  const requestedCurrency = CurrencyParamSchema.parse(params.currency);
+
+  // The clock is read at request time only, after this suspension point.
+  await io();
+  const month = requestedMonth ?? currentMonth(new Date());
+
+  const currencies = await listReportingCurrencies(db);
+  if (currencies.length === 0) {
+    return <NoAccounts />;
+  }
+  const currency =
+    requestedCurrency !== undefined && currencies.includes(requestedCurrency)
+      ? requestedCurrency
+      : currencies.includes(DEFAULT_CURRENCY)
+        ? DEFAULT_CURRENCY
+        : currencies[0];
+
+  // The budget is one for both views, so its execution and the transactions
+  // that are not approved are counted in the view `all`.
+  const view = "all";
+  const [budget, rows, tree] = await Promise.all([
+    readMonthBudget(db, { month, currency }),
+    monthTotals(db, { month, currency, view }),
+    listCategoryTree(db),
+  ]);
+  const totals = rows[0] ?? emptyMonthTotals(view, month, currency);
+
+  return (
+    <BudgetView
+      month={month}
+      currency={currency}
+      currencies={currencies}
+      budget={budget}
+      tree={tree}
+      pending={totals}
+    />
+  );
+}

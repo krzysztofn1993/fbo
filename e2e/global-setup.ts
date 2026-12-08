@@ -1,8 +1,8 @@
 // Playwright global setup: recreates the `_e2e` database, applies the
 // migrations (which give it the starter person and the built-in refunds
 // category) and writes the made-up people, accounts, categories,
-// transactions, opening balances, connection to a bank and history entries
-// the pages show. It also writes the made-up key of the application at the
+// transactions, opening balances, budgets, connection to a bank and history
+// entries the pages show. It also writes the made-up key of the application at the
 // fake bank intermediary (`e2e/e2e-env.ts`), after Playwright has emptied
 // `test-results/`.
 //
@@ -18,6 +18,8 @@ import { entryHash } from "../src/lib/banking/entries.ts";
 import {
   bankConnectionAccounts,
   bankConnections,
+  budgetItems,
+  budgets,
   categories,
   legacyTransactionSources,
   openingBalances,
@@ -48,6 +50,7 @@ import { MonthSchema } from "../src/lib/reporting/month.ts";
 import { bankKeyFile, e2ePort, writeBankKey } from "./e2e-env.ts";
 import { fixtureOpeningBalances } from "./fixtures/balances.ts";
 import { fixtureBankConnections } from "./fixtures/banking.ts";
+import { fixtureBudgets } from "./fixtures/budget.ts";
 import { fixtureAccounts, fixtureCategories, fixturePeople } from "./fixtures/catalog.ts";
 import {
   type FixtureHistoryEntry,
@@ -191,6 +194,22 @@ export default async function globalSetup(): Promise<void> {
         source: fixture.source,
         keptComputedMinor,
       });
+    }
+
+    // Plain rows, as the migration from the old version leaves them, with no history entries.
+    for (const fixture of fixtureBudgets) {
+      const month = MonthSchema.parse(fixture.month);
+      const [budget] = await db
+        .insert(budgets)
+        .values({ month: `${month}-01`, currency: fixture.currency })
+        .returning({ id: budgets.id });
+      for (const { category, ...item } of fixture.items) {
+        await db.insert(budgetItems).values({
+          ...item,
+          budgetId: budget.id,
+          categoryId: lookUp(categoryIds, category),
+        });
+      }
     }
 
     // The consent counted from now, as a sign-in now would give it.

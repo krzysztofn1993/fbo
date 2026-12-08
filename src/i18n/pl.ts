@@ -17,6 +17,7 @@ import type {
   bankHeldReason,
   bankSyncOutcome,
   bankSyncTrigger,
+  budgetPlanningMethod,
   categoryKind,
   categoryType,
   historyEntryKind,
@@ -28,6 +29,8 @@ import type {
   reportingScope,
   transactionOrigin,
 } from "@/lib/db/schema";
+import type { BudgetSide } from "@/lib/budget/budget-groups";
+import type { BudgetItemProblem } from "@/lib/budget/month-budget";
 import type { HistoryArea } from "@/lib/history/areas";
 import type {
   AccountUpdatedDetails,
@@ -534,6 +537,88 @@ export const categoryMatrixTexts: Record<MatrixSide, { title: string; empty: str
 
 /** The row of a category matrix with the parts booked on a root that has subcategories. */
 export const categoryMatrixDirectRowName = "Bezpośrednio w kategorii";
+
+/** The sections of the budget of a month, by the kind of their categories. */
+export const budgetSectionNames: Record<BudgetSide, string> = {
+  income: "Wpływy",
+  expense: "Wydatki",
+};
+
+/** How the amount of an item of a budget was worked out. */
+export const budgetPlanningMethodNames: Record<EnumValue<typeof budgetPlanningMethod>, string> = {
+  manual: "Ręcznie",
+  historical_average: "Średnia",
+  historical_median: "Mediana",
+};
+
+/**
+ * The method of an item planned from history, with its months: "mediana z 12
+ * mies."; null for an amount entered by hand.
+ */
+export function budgetPlanningMethodText(
+  method: EnumValue<typeof budgetPlanningMethod>,
+  lookbackMonths: number | null,
+): string | null {
+  if (method === "manual") {
+    return null;
+  }
+  const name = budgetPlanningMethodNames[method].toLocaleLowerCase("pl");
+  return lookbackMonths === null ? name : `${name} z ${lookbackMonths} mies.`;
+}
+
+/** Why an item of the budget is in the group "Do poprawy", next to it. */
+export const budgetItemProblemTexts: Record<BudgetItemProblem, string> = {
+  "category-not-plannable":
+    "Tej kategorii nie można planować: jest przelewem albo ma podkategorie. Pozycję trzeba przenieść do innej kategorii albo usunąć.",
+  "label-required":
+    "Kategoria ma etykiety, a pozycja nie ma etykiety. Pozycja potrzebuje etykiety.",
+};
+
+/** The texts of the budget page that are not names of values. */
+export const budgetTexts = {
+  plan: "Plan",
+  executed: "Wykonanie",
+  left: "Zostało",
+  category: "Kategoria",
+  total: "Razem",
+  outsidePlan: "poza planem",
+  overrun: "Przekroczenie",
+  unknownCategory: "Nieznana kategoria",
+  executionNote:
+    "Wykonanie liczy zatwierdzone transakcje miesiąca w tej walucie, prywatne i firmowe razem.",
+  noLines: "Brak pozycji i wykonania.",
+  toFixTitle: "Do poprawy",
+  toFixDescription:
+    "Te pozycje nie wchodzą do planu ani do sum sekcji, dopóki nie zostaną poprawione.",
+  noPlanOutsideNote: "Wykonanie tego miesiąca jest poniżej jako „poza planem”.",
+  noPlanNoExecution: "W tym miesiącu nie ma też zatwierdzonych transakcji w tej walucie.",
+} as const;
+
+/** The empty state of a month without items: "Brak planu na marzec 2026". */
+export function noBudgetPlanText(monthName: string): string {
+  return `Brak planu na ${monthName}`;
+}
+
+/**
+ * The transactions of the month that are not approved, before their sum:
+ * "1 transakcja nie jest zatwierdzona", "2 transakcje nie są zatwierdzone",
+ * "5 transakcji nie jest zatwierdzonych".
+ */
+export function unapprovedTransactionsText(count: number): string {
+  switch (polishPlural.select(count)) {
+    case "one":
+      return `${count} transakcja nie jest zatwierdzona`;
+    case "few":
+      return `${count} transakcje nie są zatwierdzone`;
+    default:
+      return `${count} transakcji nie jest zatwierdzonych`;
+  }
+}
+
+/** What the transactions that are not approved mean for the budget. */
+export function unapprovedTransactionsNote(count: number): string {
+  return `${count === 1 ? "Nie wchodzi" : "Nie wchodzą"} do wykonania budżetu, które liczy tylko transakcje zatwierdzone.`;
+}
 
 const polishPlural = new Intl.PluralRules("pl");
 

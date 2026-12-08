@@ -28,7 +28,11 @@ import type {
   transactionOrigin,
 } from "@/lib/db/schema";
 import type { HistoryArea } from "@/lib/history/areas";
-import type { AccountUpdatedDetails, CommentChange } from "@/lib/history/entries";
+import type {
+  AccountUpdatedDetails,
+  BankHeldDecision,
+  CommentChange,
+} from "@/lib/history/entries";
 import type { AnnualAmounts } from "@/lib/reporting/annual";
 import type { MatrixSide } from "@/lib/reporting/category-totals";
 import type { MonthTotals, ReportingView } from "@/lib/reporting/month-totals";
@@ -233,6 +237,7 @@ export const historyEntryKindNames: Record<EnumValue<typeof historyEntryKind>, s
   bank_connected: "Połączono bank",
   bank_accounts_assigned: "Przypisano konta banku",
   bank_sync_completed: "Pobrano operacje z banku",
+  bank_record_resolved: "Rozstrzygnięto operację z banku",
 };
 
 /** Where a stored opening balance came from. */
@@ -320,6 +325,47 @@ export const bankHeldReasonNames: Record<EnumValue<typeof bankHeldReason>, strin
   changed: "Zmieniona przez bank",
   uncertain: "Niepewna",
   manual_match: "Podobna do ręcznej",
+};
+
+/** The buttons of a decision about a transaction of a bank that waits for one. */
+export const bankHeldDecisionNames: Record<BankHeldDecision, string> = {
+  add: "Dodaj jako nową",
+  skip: "To duplikat — pomiń",
+  replace: "Zastąp ręczną",
+  apply: "Przyjmij zmianę banku",
+  keep: "Zostaw zapisaną",
+};
+
+/** The texts of "Do decyzji" on the page of a connection. */
+export const bankHeldRecordsTexts = {
+  title: "Do decyzji",
+  description: "Operacje z banku, które czekają na Twoją decyzję, zanim trafią do danych.",
+  bank: "Bank",
+  saved: "Zapisana",
+  manual: "Dodana ręcznie",
+  bookingDate: "Data księgowania",
+  amount: "Kwota",
+  descriptionField: "Opis",
+  counterparty: "Kontrahent",
+  account: "Konto",
+  details: "Szczegóły transakcji",
+  explanations: {
+    changed: "Bank podał inne dane operacji, która jest już zapisana.",
+    uncertain:
+      "Nie rozpoznano tej operacji, a jest nie późniejsza niż ostatnia przeniesiona ze starej wersji — mogła już zostać zapisana pod innym identyfikatorem.",
+    manual_match:
+      "Ta sama kwota co transakcja dodana ręcznie na tym koncie, z datą księgowania najwyżej 3 dni od niej.",
+  },
+  manualGone: "Ręcznej transakcji, do której była podobna, już nie ma.",
+} as const;
+
+/** A decision about a transaction of a bank, as its entry of the history says it. */
+export const bankHeldDecisionPhrases: Record<BankHeldDecision, string> = {
+  add: "dodano jako nową",
+  skip: "pominięto jako duplikat",
+  replace: "zastąpiono ręczną",
+  apply: "przyjęto zmianę",
+  keep: "zostawiono zapisaną",
 };
 
 /** What is chosen for an account of a bank. */

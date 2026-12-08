@@ -4,12 +4,14 @@ import { Suspense } from "react";
 import { PageHeader } from "@/components/app-shell/page-header";
 import { AccountMappingForm } from "@/components/banking/account-mapping-form";
 import { BankConnectionSkeleton, ConnectionSummary } from "@/components/banking/bank-connection";
+import { HeldRecords } from "@/components/banking/held-records";
 import { SyncNowForm } from "@/components/banking/sync-now-form";
 import { SyncRunList } from "@/components/banking/sync-run-list";
 import { DatabaseNotConfigured } from "@/components/database-not-configured";
 import { verifySession } from "@/lib/auth/dal";
 import {
   getBankConnection,
+  listHeldRecords,
   listSyncRuns,
   mappingTargets,
   suggestAccounts,
@@ -54,10 +56,11 @@ async function BankConnection({ params }: { params: Params }) {
   if (connection === null) {
     notFound();
   }
-  const [suggestions, targets, runs] = await Promise.all([
+  const [suggestions, targets, runs, held] = await Promise.all([
     suggestAccounts(result.db, id.data),
     mappingTargets(result.db, { name: connection.aspspName, country: connection.aspspCountry }),
     listSyncRuns(result.db, id.data),
+    listHeldRecords(result.db, id.data),
   ]);
   return (
     <div className="flex flex-col gap-6">
@@ -66,6 +69,7 @@ async function BankConnection({ params }: { params: Params }) {
           <SyncNowForm connectionId={connection.id} bankName={connection.aspspName} />
         )}
       </ConnectionSummary>
+      <HeldRecords records={held} />
       <AccountMappingForm
         connectionId={connection.id}
         accounts={connection.accounts.map((account) => ({

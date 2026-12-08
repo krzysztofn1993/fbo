@@ -192,6 +192,8 @@ export const historyKinds: { [K in HistoryEntryKind]: HistoryKindDefinition<K> }
   bank_connected: { area: "bank", subjects: noSubjects },
   bank_accounts_assigned: { area: "bank", subjects: bankAccountsAssignedSubjects },
   bank_sync_completed: { area: "bank", subjects: bankSyncCompletedSubjects },
+  // A decision about a transaction of a bank is about the account it is on.
+  bank_record_resolved: { area: "bank", subjects: accountSubject },
 };
 
 /**

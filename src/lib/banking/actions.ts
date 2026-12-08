@@ -3,10 +3,11 @@
 // The connections to banks as Server Actions: the start of a connection to a
 // bank chosen from the list of the intermediary, which sends the browser to
 // the bank, the save of what was chosen for the accounts of the bank of a
-// connection, and a download started with "Pobierz teraz". Each takes the
-// session first, then the database, the form parsed with Zod, the function of
-// `authorization.ts`, the write of `account-mapping-write.ts` or the download
-// of `sync.ts`, and a state from `action-state.ts`.
+// connection, a download started with "Pobierz teraz", and a decision about a
+// transaction of a bank that waits for one. Each takes the session first, then
+// the database, the form parsed with Zod, the function of `authorization.ts`,
+// the write of `account-mapping-write.ts` or `held-record-write.ts` or the
+// download of `sync.ts`, and a state from `action-state.ts`.
 //
 // The ID of the connection is bound by the form (`action.bind(null, id)`);
 // like every other argument it comes from the browser and is parsed here.
@@ -27,12 +28,17 @@ import {
   type BankConnectionAccountId,
   BankConnectionAccountIdSchema,
   BankConnectionIdSchema,
+  BankHeldRecordIdSchema,
 } from "@/lib/ids";
+import { BANK_HELD_DECISIONS } from "@/lib/history/entries";
 import { tryWrite } from "@/lib/write-attempt";
 import { assignBankAccounts, type BankAccountChoice } from "@/lib/banking/account-mapping-write";
 import {
   type ConnectActionState,
   connectErrorState,
+  type HeldDecisionActionState,
+  heldDecidedState,
+  heldDecisionErrorState,
   type MappingActionState,
   mappingErrorState,
   mappingSavedState,
@@ -43,6 +49,7 @@ import {
 } from "@/lib/banking/action-state";
 import { BANK_LIST_COUNTRY, startAuthorization, type StartAuthorizationResult } from "@/lib/banking/authorization";
 import { configuredBankProvider } from "@/lib/banking/configured-provider";
+import { resolveHeldRecord } from "@/lib/banking/held-record-write";
 import { BankProviderError } from "@/lib/banking/provider-errors";
 import { psuHeadersFrom } from "@/lib/banking/psu-headers";
 import { accountName, connectionRequiredPsuHeaders } from "@/lib/banking/queries";
@@ -265,4 +272,57 @@ export async function syncBankConnectionNow(connectionId: string): Promise<SyncA
     conflictAccountName: done.conflictAccountName,
     psuHeadersMissing: done.psuHeadersMissing,
   });
+}
+
+/** The decision a button sends. */
+const HeldDecisionSchema = z.enum(BANK_HELD_DECISIONS);
+
+/** The version of a transaction as the page shows it: microseconds as digits. */
+const VersionSchema = z.string().regex(/^\d{1,20}$/);
+
+/**
+ * Takes the decision of the button pressed (`decision`) about the transaction
+ * of a bank that waits as `heldRecordId`; for `replace` with the version of the
+ * transaction added by hand the page showed (`version`). A refusal says why
+ * next to the transaction; the page is read again after a decision and after
+ * a refusal that means it is behind, so it shows the choices that are left.
+ */
+export async function decideBankHeldRecord(
+  heldRecordId: string,
+  _prev: HeldDecisionActionState,
+  formData: FormData,
+): Promise<HeldDecisionActionState> {
+  await verifySession();
+
+  const id = BankHeldRecordIdSchema.safeParse(heldRecordId);
+  const decision = HeldDecisionSchema.safeParse(formData.get("decision"));
+  const version = VersionSchema.optional().safeParse(formData.get("version") ?? undefined);
+  if (!id.success || !decision.success || !version.success) {
+    return heldDecisionErrorState("invalid");
+  }
+  const db = getDb();
+  if (!db.ok) {
+    return heldDecisionErrorState("database-not-configured");
+  }
+  const result = await tryWrite(
+    () =>
+      resolveHeldRecord(db.db, {
+        heldRecordId: id.data,
+        decision: decision.data,
+        ...(version.data !== undefined ? { expectedVersion: version.data } : {}),
+        now: new Date(),
+      }),
+    "Deciding about a transaction of a bank failed:",
+  );
+  if (result === null) {
+    return heldDecisionErrorState("write-failed");
+  }
+  if (!result.ok) {
+    if (result.reason !== "decision-not-allowed") {
+      revalidatePath("/", "layout");
+    }
+    return heldDecisionErrorState(result.reason);
+  }
+  revalidatePath("/", "layout");
+  return heldDecidedState(decision.data, result);
 }

@@ -13,6 +13,9 @@ import {
   transactionBankSources,
   transactions,
 } from "../src/lib/db/schema.ts";
+import { fakeTransaction } from "../src/lib/banking/fake-provider.ts";
+import type { BankTransaction } from "../src/lib/banking/provider.ts";
+import { e2ePort, fakeBankPort } from "./e2e-env";
 import { password, username } from "./fixtures/test-account";
 import { e2eDatabaseUrl } from "./global-setup";
 
@@ -25,13 +28,21 @@ import { e2eDatabaseUrl } from "./global-setup";
 // cookie is sent again. The fixtures connect "bank 1"; these tests connect
 // "bank 2", download its one operation, booked in March 2025, a month no other
 // spec opens, and delete what they added afterwards (the downloaded
-// transaction with its source, the operations waiting for a decision, the
-// downloads, its connection, the accounts of the bank and the sign-ins), so
-// the other specs and the screenshots see the fixtures only; the history
-// entries stay, recorded today. Only correct sign-ins here: the sign-in
-// throttle is shared by the server.
+// transaction with its source, the transaction added by hand, the operations
+// waiting for a decision, the downloads, its connection, the accounts of the
+// bank and the sign-ins), so the other specs and the screenshots see the
+// fixtures only; the history entries stay, recorded today. The tests of the
+// operations to decide on give the fake other transactions of "konto 2" while
+// it runs, and every test takes those of its scenario back. Only correct
+// sign-ins here: the sign-in throttle is shared by the server.
 
 const BANK = "bank 2";
+/** The account of "bank 2" that the tests download onto "Dom". */
+const BANK_ACCOUNT = "fake-bank-2-account-1";
+/** A transaction added by hand, unique among the fixtures and the other specs. */
+const MANUAL = "Ręczny wydatek przed bankiem";
+const CATEGORY = "Kategoria B / Podkategoria 1";
+const FAKE_BANK_URL = `http://127.0.0.1:${fakeBankPort(e2ePort())}`;
 // 43 characters of base64url, the shape of a state.
 const STATE = "A".repeat(42) + "_";
 
@@ -45,7 +56,27 @@ test.afterAll(async () => {
   await pool.end();
 });
 
+/** Tells the fake intermediary to change its data, as `e2e/fake-bank-provider.ts` reads it. */
+async function controlFake(path: "transactions" | "reset", body: unknown = {}): Promise<void> {
+  const response = await fetch(`${FAKE_BANK_URL}/fake-bank/${path}`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  expect(response.status).toBe(200);
+}
+
+/** From now on "konto 2" of "bank 2" gives `transactions`, whatever dates are asked. */
+async function bankGives(transactions: BankTransaction[]): Promise<void> {
+  await controlFake("transactions", {
+    identificationHash: BANK_ACCOUNT,
+    transactions,
+    wholeHistory: true,
+  });
+}
+
 test.afterEach(async () => {
+  await controlFake("reset");
   const db = drizzle({ client: pool });
   const added = db
     .select({ id: bankConnections.id })
@@ -74,6 +105,8 @@ test.afterEach(async () => {
   await db.delete(bankSyncRuns).where(inArray(bankSyncRuns.connectionId, added));
   await db.delete(bankConnectionAccounts).where(inArray(bankConnectionAccounts.connectionId, added));
   await db.delete(bankConnections).where(eq(bankConnections.aspspName, BANK));
+  // Its parts go with it.
+  await db.delete(transactions).where(eq(transactions.description, MANUAL));
 });
 
 async function signIn(page: Page): Promise<void> {
@@ -250,4 +283,151 @@ test("downloads the operations of a connected bank now and shows where they came
 
   await page.goto(connectionPage);
   await expect(downloads.getByTestId("sync-run")).toHaveCount(2);
+});
+
+/**
+ * Connects "bank 2" with "konto 2" downloaded onto "Dom" from 2025-03-01 and
+ * "konto 3" not downloaded, and gives the address of the page of the connection.
+ */
+async function connectBank2(page: Page): Promise<string> {
+  await page.goto("/bank-connections");
+  await connect(page, "2", BANK);
+  await expect(page).toHaveURL(/\/bank-connections\/[0-9a-f-]{36}$/);
+  const pln = page.getByRole("listitem").filter({ hasText: "konto 2" });
+  const eur = page.getByRole("listitem").filter({ hasText: "konto 3" });
+  await pln.getByLabel("Pobieraj na konto").selectOption({ label: "Dom" });
+  await pln.getByLabel("Pobieraj od").fill("2025-03-01");
+  await eur.getByLabel("Pobieraj na konto").selectOption({ label: "Nie pobieraj" });
+  await page.getByRole("button", { name: "Zapisz przypisanie" }).click();
+  await expect(page.getByRole("status")).toHaveText("Zapisano przypisanie kont.");
+  return page.url();
+}
+
+async function syncNow(page: Page, result: string): Promise<void> {
+  await page.getByRole("button", { name: `Pobierz teraz: ${BANK}` }).click();
+  await expect(page.getByTestId("sync-result")).toHaveText(result);
+}
+
+/** The item of "Wymaga uwagi" of the home page for the operations to decide on, if any. */
+async function expectHeldOnOverview(page: Page, count: number): Promise<void> {
+  await page.goto("/");
+  const item = page.getByText(/^Operacje z banku do decyzji: \d+$/);
+  if (count === 0) {
+    await expect(page.getByText("Wymaga uwagi", { exact: true })).toBeVisible();
+    await expect(item).toHaveCount(0);
+  } else {
+    await expect(item).toHaveText(`Operacje z banku do decyzji: ${count}`);
+    await expect(page.getByRole("link", { name: "Pokaż banki" })).toHaveAttribute(
+      "href",
+      "/bank-connections",
+    );
+  }
+}
+
+test("an operation the bank changed waits for a decision until the saved one is kept", async ({
+  page,
+}) => {
+  await signIn(page);
+  const connectionPage = await connectBank2(page);
+  await syncNow(page, "Pobrano: 1 nowa, 0 już było, 0 do decyzji, 0 pominiętych");
+
+  // The bank now gives the same operation with another amount.
+  await bankGives([
+    fakeTransaction({
+      entryReference: "fake-bank-2-entry-1",
+      amount: { currency: "PLN", amount: "21.99" },
+      bookingDate: "2025-03-10",
+      remittanceInformation: ["zakupy 2"],
+      creditorName: "sklep 2",
+    }),
+  ]);
+  await syncNow(page, "Pobrano: 0 nowych, 0 już było, 1 do decyzji, 0 pominiętych");
+  const held = page.getByTestId("held-record");
+  await expect(held).toHaveCount(1);
+  await expect(held).toContainText("Zmieniona przez bank");
+  await expect(held.getByTestId("held-bank")).toContainText("21,99");
+  await expect(held.getByTestId("held-saved")).toContainText("19,99");
+  await expect(held.getByRole("link", { name: "Szczegóły transakcji" })).toHaveAttribute(
+    "href",
+    /^\/transactions\/[0-9a-f-]{36}$/,
+  );
+
+  await expectHeldOnOverview(page, 1);
+
+  await page.goto(connectionPage);
+  await held.getByRole("button", { name: /^Zostaw zapisaną:/ }).click();
+  await expect(page.getByTestId("held-status")).toHaveText("Zostawiono zapisaną transakcję.");
+  await expect(held).toHaveCount(0);
+  await expectHeldOnOverview(page, 0);
+
+  // The saved transaction kept its amount.
+  await page.goto("/transactions?from=2025-03-01&to=2025-03-31");
+  const row = page.getByRole("row").filter({ hasText: "zakupy 2 · sklep 2" }).filter({ visible: true });
+  await expect(row).toContainText("19,99");
+});
+
+test("an operation like one added by hand replaces it and takes its category", async ({ page }) => {
+  await signIn(page);
+
+  // An expense of 64,30 zł added by hand on "Dom", with a category.
+  await page.goto("/transactions/new");
+  const form = page.getByRole("form", { name: "Nowa transakcja" }).filter({ visible: true });
+  await form.getByLabel("Konto", { exact: true }).selectOption({ label: "Dom (PLN)" });
+  await form.getByLabel("Data księgowania", { exact: true }).fill("2025-03-14");
+  await form.getByLabel("Kwota", { exact: true }).fill("64,30");
+  await form.getByLabel("Opis", { exact: true }).fill(MANUAL);
+  await form.locator("label").filter({ hasText: /^Wydatek$/ }).click();
+  await form.getByRole("combobox", { name: "Kategoria" }).click();
+  await page.getByRole("combobox", { name: "Szukaj kategorii" }).fill("Podkategoria 1");
+  await page
+    .getByRole("listbox", { name: "Kategorie" })
+    .getByRole("option", { name: CATEGORY, exact: true })
+    .click();
+  await form.getByRole("button", { name: "Dodaj transakcję", exact: true }).click();
+  await expect(page).toHaveURL(/\/transactions\/[0-9a-f-]{36}$/);
+
+  // The bank gives the same amount a day later.
+  await bankGives([
+    fakeTransaction({
+      entryReference: "fake-bank-2-entry-3",
+      amount: { currency: "PLN", amount: "64.30" },
+      bookingDate: "2025-03-15",
+      remittanceInformation: ["zakupy 7"],
+      creditorName: "sklep 7",
+    }),
+  ]);
+  const connectionPage = await connectBank2(page);
+  await syncNow(page, "Pobrano: 0 nowych, 0 już było, 1 do decyzji, 0 pominiętych");
+  const held = page.getByTestId("held-record");
+  await expect(held).toHaveCount(1);
+  await expect(held).toContainText("Podobna do ręcznej");
+  await expect(held.getByTestId("held-saved")).toContainText(MANUAL);
+  await expectHeldOnOverview(page, 1);
+
+  await page.goto(connectionPage);
+  await held.getByRole("button", { name: /^Zastąp ręczną:/ }).click();
+  await expect(page.getByTestId("held-status")).toHaveText(
+    "Ręczna transakcja została zastąpiona operacją z banku.",
+  );
+  await expect(held).toHaveCount(0);
+  await expectHeldOnOverview(page, 0);
+
+  // One transaction is left: the one of the bank, with the category of the one added by hand.
+  await page.goto("/transactions?from=2025-03-01&to=2025-03-31");
+  await expect(page.getByText(MANUAL)).toHaveCount(0);
+  const link = page.getByRole("link", { name: "zakupy 7 · sklep 7" }).filter({ visible: true });
+  await expect(link).toHaveCount(1);
+  await link.click();
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  await expect(page.getByText(CATEGORY).filter({ visible: true }).first()).toBeVisible();
+  await expect(
+    page
+      .locator("dl > div")
+      .filter({ visible: true })
+      .filter({ has: page.locator("dt").getByText("Stan", { exact: true }) })
+      .locator("dd"),
+  ).toHaveText("Zatwierdzona");
+  await expect(
+    page.getByRole("definition").filter({ hasText: /^Połączenie z bankiem$/ }),
+  ).toBeVisible();
 });

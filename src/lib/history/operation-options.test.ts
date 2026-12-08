@@ -78,6 +78,7 @@ describe("historyOperationOptions", () => {
           "Połączono bank",
           "Przypisano konta banku",
           "Pobrano operacje z banku",
+          "Rozstrzygnięto operację z banku",
         ],
       },
       {

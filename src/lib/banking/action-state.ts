@@ -1,8 +1,9 @@
 // The states the actions of the connections to banks give their forms, and
 // the Polish message for each outcome: the start of a connection, the save of
 // the assignment of the accounts of a bank, and the return from a bank, which
-// the page of banks reads from its address (`?error=`), and a download with
-// "Pobierz teraz". Apart from the actions because a "use server" file may
+// the page of banks reads from its address (`?error=`), a download with
+// "Pobierz teraz", and a decision about a transaction of a bank that waits
+// for one. Apart from the actions because a "use server" file may
 // export async functions only, while a form needs the initial state too; and
 // so the messages can be tested without a request.
 //
@@ -15,10 +16,12 @@ import {
   DATABASE_NOT_CONFIGURED_MESSAGE,
   WRITE_FAILED_MESSAGE,
 } from "../catalog/person-action-state.ts";
+import type { BankHeldDecision } from "../history/entries.ts";
 import type { BankConnectionAccountId } from "../ids.ts";
 import type { AssignBankAccountsRefusal } from "./account-mapping-write.ts";
 import type { StartAuthorizationResult } from "./authorization.ts";
 import type { SkipReason } from "./entries.ts";
+import type { MonthChange, ResolveHeldRecordRefusal } from "./held-record-write.ts";
 
 /** The code of a download stopped by one entry of the bank held twice on an account. */
 const ENTRY_IDENTITY_CONFLICT_CODE = "entry_identity_conflict";
@@ -297,4 +300,76 @@ export function syncErrorState(
     case "not-found":
       return { status: "not_active" };
   }
+}
+
+// A decision about a transaction of a bank that waits for one. A decision
+// taken takes the transaction off the list, so its message is said above the
+// list; a refusal stays with the transaction.
+
+export type HeldDecisionActionState =
+  | { status: "idle" }
+  | { status: "decided"; message: string }
+  | { status: "error"; message: string };
+
+export const initialHeldDecisionActionState: HeldDecisionActionState = { status: "idle" };
+
+/** `2026-03` → "03.2026". */
+function monthText(month: string): string {
+  return `${month.slice(5, 7)}.${month.slice(0, 4)}`;
+}
+
+export const HELD_DECIDED_MESSAGES: Record<BankHeldDecision, string> = {
+  add: "Dodano operację z banku jako nową transakcję.",
+  skip: "Pominięto operację z banku jako duplikat.",
+  replace: "Ręczna transakcja została zastąpiona operacją z banku.",
+  apply: "Przyjęto zmianę banku.",
+  keep: "Zostawiono zapisaną transakcję.",
+};
+
+export const HELD_BACK_TO_REVIEW_MESSAGE = "Kwota się zmieniła — transakcja wróciła do przeglądu.";
+
+/**
+ * The message of a decision taken: what it did, that the transaction needs
+ * review again after a new amount, and the month it moved to.
+ */
+export function heldDecidedState(
+  decision: BankHeldDecision,
+  result: { monthChange?: MonthChange; backToReview?: boolean },
+): Extract<HeldDecisionActionState, { status: "decided" }> {
+  const sentences = [
+    result.backToReview === true ? HELD_BACK_TO_REVIEW_MESSAGE : HELD_DECIDED_MESSAGES[decision],
+    ...(result.monthChange === undefined
+      ? []
+      : [
+          `Transakcja przeszła z ${monthText(result.monthChange.from)} do ${monthText(result.monthChange.to)}.`,
+        ]),
+  ];
+  return { status: "decided", message: sentences.join(" ") };
+}
+
+/** Why a decision was not taken, besides the refusals of the write. */
+export type HeldDecisionProblem =
+  | ResolveHeldRecordRefusal
+  | "invalid"
+  | "database-not-configured"
+  | "write-failed";
+
+export function heldDecisionErrorState(
+  problem: HeldDecisionProblem,
+): Extract<HeldDecisionActionState, { status: "error" }> {
+  const messages: Record<HeldDecisionProblem, string> = {
+    "already-decided": "Ta operacja jest już rozstrzygnięta. Odśwież stronę.",
+    "not-found": "Nie ma już tej operacji do decyzji. Odśwież stronę.",
+    "decision-not-allowed": "Tej decyzji nie można podjąć dla tej operacji.",
+    stale:
+      "Ręczna transakcja zmieniła się, odkąd strona ją pokazała. Sprawdź ją i wybierz jeszcze raz.",
+    "manual-gone":
+      "Ręcznej transakcji już nie ma. Wybierz jeszcze raz: dodaj operację jako nową albo ją pomiń.",
+    "already-known":
+      "Ta operacja jest już zapisana na tym koncie. Pomiń ją jako duplikat.",
+    invalid: "Nie rozpoznano decyzji. Odśwież stronę i wybierz jeszcze raz.",
+    "database-not-configured": DATABASE_NOT_CONFIGURED_MESSAGE,
+    "write-failed": WRITE_FAILED_MESSAGE,
+  };
+  return { status: "error", message: messages[problem] };
 }

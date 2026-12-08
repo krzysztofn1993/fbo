@@ -1445,3 +1445,28 @@ export const sampleBankRemovedHistoryItems: HistoryListItem[] = [
     transaction: null,
   },
 ];
+
+/**
+ * The consent of the connection to "bank 1" renewed by a new sign-in: two
+ * accounts of the bank kept their choices, one came for the first time and
+ * one the bank no longer gives; about the accounts of the app assigned.
+ */
+export const sampleBankRenewedHistoryItems: HistoryListItem[] = [
+  {
+    id: entryId(35),
+    batch: null,
+    subjects: [BANK_1_SUBJECT, { kind: "account", id: accountId(2), name: "Dom" }],
+    recordedAt: new Date("2026-03-16T08:30:00Z"),
+    kind: "bank_connection_renewed",
+    source: "manual",
+    details: {
+      connectionId: SAMPLE_CONNECTION,
+      accountsKept: 2,
+      accountsNew: 1,
+      accountsMissing: 1,
+      accountIds: [SAMPLE_ACCOUNT, accountId(2)],
+    },
+    transactionId: null,
+    transaction: null,
+  },
+];

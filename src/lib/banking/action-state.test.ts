@@ -5,6 +5,7 @@ import {
   authorizationErrorMessages,
   BANK_DENIED_MESSAGE,
   connectErrorState,
+  CONNECTION_NOT_RENEWABLE_MESSAGE,
   DISCONNECT_FAILED_AGAIN_MESSAGE,
   DISCONNECT_RUNNING_MESSAGE,
   disconnectErrorState,
@@ -48,6 +49,19 @@ describe("connectErrorState", () => {
       status: "error",
       message: "Ten bank jest już połączony.",
     });
+  });
+
+  it("says that a connection deleted or waiting for its removal cannot be renewed", () => {
+    expect(connectErrorState("connection-not-renewable")).toEqual({
+      status: "error",
+      message: CONNECTION_NOT_RENEWABLE_MESSAGE,
+    });
+    expect(AuthorizationErrorSchema.parse("connection-not-renewable")).toBe(
+      "connection-not-renewable",
+    );
+    expect(authorizationErrorMessages["connection-not-renewable"]).toBe(
+      CONNECTION_NOT_RENEWABLE_MESSAGE,
+    );
   });
 });
 

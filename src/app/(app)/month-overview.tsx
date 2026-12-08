@@ -1,7 +1,8 @@
 // The month overview of the home page: totals from approved transactions for
 // one month, currency and reporting view, the opening balances of its
 // accounts, how complete the classification is, and what needs attention, with
-// the transactions of banks waiting for a decision. This
+// the transactions of banks waiting for a decision and the consents of banks
+// that end soon or ended. This
 // part reads the data; the view itself is in src/components/month-overview/.
 //
 // Render it inside a <Suspense> boundary: it reads the session, the query

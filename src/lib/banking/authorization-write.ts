@@ -1,29 +1,32 @@
 // Writes the sign-in at a bank and the connection it ends in: the start of a
 // sign-in (its one-time state as a hash only), the one use of that state when
-// the bank returns, and the new connection with the accounts of its bank and
-// its history entry (`bank_connected`). The network calls around them live in
-// `authorization.ts`, which calls these writes before and after them, never
-// while a database transaction is open.
+// the bank returns, the new connection with the accounts of its bank and its
+// history entry (`bank_connected`), and the renewal of the consent of an
+// existing connection by a new sign-in (`bank_connection_renewed`). The
+// network calls around them live in `authorization.ts`, which calls these
+// writes before and after them, never while a database transaction is open.
 //
 // The start and the use of a sign-in record no decision about the data, so
-// they append no entry (`historyExempt`); the new connection does. A refused
-// write returns its reason as a value and writes nothing.
+// they append no entry (`historyExempt`); the new connection and the renewal
+// do. A refused write returns its reason as a value and writes nothing.
 //
 // Takes the database handle as a parameter and is loaded by the database
 // tests, so it imports only packages and relative `.ts` paths.
 
-import { and, eq, ne } from "drizzle-orm";
+import { and, asc, eq, ne, sql } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 
 import {
   bankAuthorizations,
   bankConnectionAccounts,
   bankConnections,
+  bankSyncRuns,
 } from "../db/schema.ts";
 import { appendHistoryEntry } from "../history/write.ts";
-import type { BankConnectionId } from "../ids.ts";
+import type { AccountId, BankConnectionId } from "../ids.ts";
 import { maskAccountNumber } from "./entries.ts";
 import type { BankRef, ProviderAccount, PsuType } from "./provider.ts";
+import { LOCK_LOST_CODE } from "./sync-run-write.ts";
 
 /** The intermediary every connection goes through. */
 export const BANK_PROVIDER_NAME = "enable_banking";
@@ -108,6 +111,37 @@ export async function consumeAuthorization(
   });
 }
 
+/** The accounts of a session once each by `identification_hash`, the first one when it gives one twice. */
+function onePerIdentification(accounts: readonly ProviderAccount[]): ProviderAccount[] {
+  const seen = new Set<string>();
+  return accounts.filter((account) => {
+    if (seen.has(account.identificationHash)) {
+      return false;
+    }
+    seen.add(account.identificationHash);
+    return true;
+  });
+}
+
+/**
+ * A row of an account of a bank first seen in a session of the connection
+ * `connectionId`: a business account is kept as `ignored`, never downloaded;
+ * any other one waits for a choice (`unassigned`). Only the last four
+ * characters of its number are kept.
+ */
+function newConnectionAccount(connectionId: BankConnectionId, account: ProviderAccount) {
+  return {
+    connectionId,
+    identificationHash: account.identificationHash,
+    providerAccountUid: account.uid,
+    name: account.name,
+    maskedNumber: maskAccountNumber(account.accountNumber),
+    currency: account.currency,
+    usage: account.usage,
+    mapping: account.usage === "business" ? ("ignored" as const) : ("unassigned" as const),
+  };
+}
+
 /** A session of the intermediary created from the return of the bank, as the connection keeps it. */
 export type NewBankConnection = {
   bank: BankRef;
@@ -170,27 +204,11 @@ export async function saveBankConnection(
       })
       .returning({ id: bankConnections.id });
 
-    const seen = new Set<string>();
-    const accounts = input.accounts.filter((account) => {
-      if (seen.has(account.identificationHash)) {
-        return false;
-      }
-      seen.add(account.identificationHash);
-      return true;
-    });
+    const accounts = onePerIdentification(input.accounts);
     if (accounts.length > 0) {
-      await tx.insert(bankConnectionAccounts).values(
-        accounts.map((account) => ({
-          connectionId: connection.id,
-          identificationHash: account.identificationHash,
-          providerAccountUid: account.uid,
-          name: account.name,
-          maskedNumber: maskAccountNumber(account.accountNumber),
-          currency: account.currency,
-          usage: account.usage,
-          mapping: account.usage === "business" ? ("ignored" as const) : ("unassigned" as const),
-        })),
-      );
+      await tx
+        .insert(bankConnectionAccounts)
+        .values(accounts.map((account) => newConnectionAccount(connection.id, account)));
     }
 
     await appendHistoryEntry(tx, {
@@ -204,5 +222,144 @@ export async function saveBankConnection(
       },
     });
     return { ok: true, connectionId: connection.id };
+  });
+}
+
+/** A new session of the intermediary for an existing connection, as `renewBankConnection` keeps it. */
+export type RenewedBankConnection = NewBankConnection & { connectionId: BankConnectionId };
+
+export type RenewBankConnectionResult =
+  | { ok: true; connectionId: BankConnectionId }
+  | { ok: false; reason: "connection-not-renewable" };
+
+/**
+ * Renews the consent of the connection `connectionId` with a new session of
+ * the intermediary, in one database transaction. Each account of the bank of
+ * the connection is matched with the session by its `identification_hash`
+ * (the ID of an account at the intermediary changes with each session):
+ * - an account the session still has gets its new ID and keeps its choice,
+ *   its "Pobieraj od" and what was downloaded in full (`fetched_through`), so
+ *   the next download takes the same range and finds the same transactions
+ *   known;
+ * - an account the session brings for the first time is added as a new
+ *   connection does (`unassigned`, or `ignored` when business);
+ * - an account the session no longer has loses its ID (null), so it is not
+ *   downloaded ("Brak w banku"), and keeps its choice for a later session.
+ * The connection becomes active with the new session, the new end of the
+ * consent and no error; a download that held the lock loses it (its run is
+ * marked `failed` with `lock_lost`), so it cannot write with the old session.
+ * Appends one `bank_connection_renewed` entry with the numbers of accounts,
+ * about the accounts of the app the accounts of the bank are assigned to.
+ *
+ * A connection that is not there, deleted, waiting for its removal
+ * (`revocation_failed`: the user asked to remove it) or of another bank than
+ * the session is refused (`connection-not-renewable`), and nothing is written.
+ */
+export async function renewBankConnection(
+  db: NodePgDatabase,
+  input: RenewedBankConnection,
+): Promise<RenewBankConnectionResult> {
+  return db.transaction(async (tx): Promise<RenewBankConnectionResult> => {
+    const [connection] = await tx
+      .select({
+        status: bankConnections.status,
+        provider: bankConnections.provider,
+        aspspName: bankConnections.aspspName,
+        aspspCountry: bankConnections.aspspCountry,
+        syncRunId: bankConnections.syncRunId,
+      })
+      .from(bankConnections)
+      .where(eq(bankConnections.id, input.connectionId))
+      .for("update");
+    if (
+      connection === undefined ||
+      (connection.status !== "active" && connection.status !== "reconnect_required") ||
+      connection.provider !== BANK_PROVIDER_NAME ||
+      connection.aspspName !== input.bank.name ||
+      connection.aspspCountry !== input.bank.country
+    ) {
+      return { ok: false, reason: "connection-not-renewable" };
+    }
+
+    const rows = await tx
+      .select({
+        id: bankConnectionAccounts.id,
+        identificationHash: bankConnectionAccounts.identificationHash,
+        mapping: bankConnectionAccounts.mapping,
+        accountId: bankConnectionAccounts.accountId,
+      })
+      .from(bankConnectionAccounts)
+      .where(eq(bankConnectionAccounts.connectionId, input.connectionId))
+      .orderBy(asc(bankConnectionAccounts.id))
+      .for("update");
+    const session = new Map(
+      onePerIdentification(input.accounts).map((account) => [account.identificationHash, account]),
+    );
+
+    let accountsKept = 0;
+    let accountsMissing = 0;
+    for (const row of rows) {
+      const account = session.get(row.identificationHash);
+      session.delete(row.identificationHash);
+      if (account === undefined) {
+        accountsMissing += 1;
+      } else {
+        accountsKept += 1;
+      }
+      await tx
+        .update(bankConnectionAccounts)
+        .set({ providerAccountUid: account?.uid ?? null, updatedAt: sql`now()` })
+        .where(eq(bankConnectionAccounts.id, row.id));
+    }
+    // What is left of the session is new to the connection.
+    const added = [...session.values()];
+    if (added.length > 0) {
+      await tx
+        .insert(bankConnectionAccounts)
+        .values(added.map((account) => newConnectionAccount(input.connectionId, account)));
+    }
+
+    if (connection.syncRunId !== null) {
+      await tx
+        .update(bankSyncRuns)
+        .set({ outcome: "failed", errorCode: LOCK_LOST_CODE, finishedAt: input.now })
+        .where(and(eq(bankSyncRuns.id, connection.syncRunId), eq(bankSyncRuns.outcome, "running")));
+    }
+    await tx
+      .update(bankConnections)
+      .set({
+        psuType: input.psuType,
+        requiredPsuHeaders: [...input.requiredPsuHeaders],
+        sessionId: input.sessionId,
+        status: "active",
+        consentValidUntil: input.consentValidUntil,
+        authorizedAt: input.now,
+        syncRunId: null,
+        syncStartedAt: null,
+        lastErrorCode: null,
+        updatedAt: sql`now()`,
+      })
+      .where(eq(bankConnections.id, input.connectionId));
+
+    const accountIds = [
+      ...new Set(
+        rows.flatMap((row): AccountId[] =>
+          row.mapping === "assigned" && row.accountId !== null ? [row.accountId] : [],
+        ),
+      ),
+    ].sort();
+    await appendHistoryEntry(tx, {
+      kind: "bank_connection_renewed",
+      source: "manual",
+      transactionId: null,
+      details: {
+        connectionId: input.connectionId,
+        accountsKept,
+        accountsNew: added.length,
+        accountsMissing,
+        accountIds,
+      },
+    });
+    return { ok: true, connectionId: input.connectionId };
   });
 }

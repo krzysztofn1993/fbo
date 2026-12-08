@@ -29,6 +29,7 @@ import {
 import { ConnectBankFormPreview } from "@/components/banking/connect-bank-form";
 import { DisconnectCardPreview } from "@/components/banking/disconnect-card";
 import { HeldRecordsPreview } from "@/components/banking/held-records";
+import { ReconnectFormPreview } from "@/components/banking/reconnect-form";
 import { SyncNowFormPreview } from "@/components/banking/sync-now-form";
 import { SyncRunList } from "@/components/banking/sync-run-list";
 import {
@@ -197,6 +198,7 @@ import {
   sampleAccountHistoryItem,
   sampleBankHistoryItems,
   sampleBankRemovedHistoryItems,
+  sampleBankRenewedHistoryItems,
   sampleBankResolvedHistoryItems,
   sampleBatchHistoryItems,
   sampleHistoryAccount,
@@ -2536,14 +2538,22 @@ export default function KitchenSinkPage() {
       <Section title="Banki — połączone banki, zgoda jednego wygasła">
         <div className="flex flex-col gap-6">
           <ConnectBankFormPreview banks={SAMPLE_BANKS.slice(2)} />
-          <BankConnectionList connections={sampleBankConnections} now={SAMPLE_NOW} />
+          <BankConnectionList
+            connections={sampleBankConnections}
+            now={SAMPLE_NOW}
+            reconnectForm={reconnectPreview}
+          />
         </div>
       </Section>
 
       <Section title="Banki — błąd listy banków">
         <div className="flex flex-col gap-6">
           <BankListError />
-          <BankConnectionList connections={sampleBankConnections.slice(0, 1)} now={SAMPLE_NOW} />
+          <BankConnectionList
+            connections={sampleBankConnections.slice(0, 1)}
+            now={SAMPLE_NOW}
+            reconnectForm={reconnectPreview}
+          />
         </div>
       </Section>
 
@@ -2618,11 +2628,16 @@ export default function KitchenSinkPage() {
           connections={sampleBankConnections}
           now={SAMPLE_NOW}
           syncForm={(connection) => <SyncNowFormPreview bankName={connection.aspspName} />}
+          reconnectForm={reconnectPreview}
         />
       </Section>
 
       <Section title="Banki — ostatnie pobranie, ostatni błąd i następne automatyczne pobranie">
-        <BankConnectionList connections={sampleSyncStateConnections} now={SAMPLE_NOW} />
+        <BankConnectionList
+          connections={sampleSyncStateConnections}
+          now={SAMPLE_NOW}
+          reconnectForm={reconnectPreview}
+        />
       </Section>
 
       <Section title="Połączenie z bankiem — pobrano, z pominiętymi">
@@ -2773,6 +2788,7 @@ export default function KitchenSinkPage() {
               },
             ]}
             now={SAMPLE_NOW}
+            reconnectForm={reconnectPreview}
           />
           <DeletedBankConnections connections={sampleDeletedBankConnections} />
           <DeletedBankConnections connections={sampleDeletedBankConnections} open />
@@ -2801,6 +2817,72 @@ export default function KitchenSinkPage() {
           <HistoryList
             items={sampleBankRemovedHistoryItems}
             total={sampleBankRemovedHistoryItems.length}
+            page={1}
+            pageCount={1}
+            filters={{}}
+            categoryPaths={sampleHistoryCategoryPaths}
+          />
+        </FilteredHistory>
+      </Section>
+
+      <Section title="Banki — zgoda wygasa wkrótce, połączenie wymaga ponownego połączenia">
+        <div className="flex flex-col gap-6">
+          <BankConnectionList
+            connections={sampleConsentConnections}
+            now={SAMPLE_NOW}
+            syncForm={(connection) => <SyncNowFormPreview bankName={connection.aspspName} />}
+            reconnectForm={reconnectPreview}
+          />
+          <BankConnectionList
+            connections={sampleConsentConnections.slice(1)}
+            now={SAMPLE_NOW}
+            reconnectForm={(connection) => (
+              <ReconnectFormPreview
+                bankName={connection.aspspName}
+                state={connectErrorState("connection-not-renewable")}
+              />
+            )}
+          />
+          <BankConnectionList
+            connections={sampleConsentConnections.slice(1)}
+            now={SAMPLE_NOW}
+            reconnectForm={(connection) => (
+              <ReconnectFormPreview bankName={connection.aspspName} pending />
+            )}
+          />
+        </div>
+      </Section>
+
+      <Section title="Połączenie z bankiem — konto „Brak w banku” i nowe konto po ponownym połączeniu">
+        <AccountMappingFormPreview
+          accounts={[
+            { ...sampleBankAccounts[1], missingInBank: true },
+            { ...sampleBankAccounts[0], name: "konto 5", suggestion: null },
+          ]}
+          targets={sampleMappingTargets}
+        />
+      </Section>
+
+      <Section title="Pulpit miesiąca — zgody banków">
+        <MonthOverviewView
+          month="2026-04"
+          currency="PLN"
+          view="all"
+          currencies={sampleCurrencies}
+          totals={emptyMonthTotals("all", "2026-04", "PLN")}
+          duplicateTransactions={0}
+          refundCandidates={0}
+          openingBalances={emptyOpeningBalances}
+          bank={{ heldRecords: 2, expiringConsents: 1, reconnectRequired: 1 }}
+          balancePreviews={{}}
+        />
+      </Section>
+
+      <Section title="Historia zmian — odnowiona zgoda banku">
+        <FilteredHistory filters={{}}>
+          <HistoryList
+            items={sampleBankRenewedHistoryItems}
+            total={sampleBankRenewedHistoryItems.length}
             page={1}
             pageCount={1}
             filters={{}}
@@ -2880,6 +2962,31 @@ const sampleBankConnection: Omit<BankConnectionDetails, "accounts"> = {
   authorizedAt: new Date("2026-03-05T10:00:00Z"),
   deletedAt: null,
 };
+
+/** "Połącz ponownie" of a connection in the lists, never submitting. */
+const reconnectPreview = (connection: BankConnectionListItem) => (
+  <ReconnectFormPreview bankName={connection.aspspName} />
+);
+
+/**
+ * The consents of two connections at `SAMPLE_NOW`: "bank 1" active, its
+ * consent ending in 10 days (within the warning of 14), and "bank 2" waiting
+ * for a new sign-in since its consent ended.
+ */
+const sampleConsentConnections: BankConnectionListItem[] = [
+  {
+    ...sampleBankConnections[0],
+    consentValidUntil: new Date("2026-03-25T10:00:00Z"),
+  },
+  {
+    ...sampleBankConnections[1],
+    status: "reconnect_required",
+    consentValidUntil: new Date("2026-03-10T10:00:00Z"),
+    lastSuccessfulSyncAt: new Date("2026-03-09T07:00:00Z"),
+    lastErrorCode: "consent_expired",
+    nextSyncAt: null,
+  },
+];
 
 /** "bank 1" removed, but the intermediary did not confirm the end of its consent. */
 const sampleRevocationFailedConnection: Omit<BankConnectionDetails, "accounts"> = {
@@ -2964,6 +3071,7 @@ const sampleBankAccounts: MappingAccount[] = [
     mapping: "unassigned",
     accountId: null,
     fetchFrom: null,
+    missingInBank: false,
     suggestion: {
       reason: "migrated",
       accountId: MAPPING_BANK_1,
@@ -2980,6 +3088,7 @@ const sampleBankAccounts: MappingAccount[] = [
     mapping: "assigned",
     accountId: MAPPING_DOM,
     fetchFrom: "2026-03-01",
+    missingInBank: false,
     suggestion: null,
   },
   {
@@ -2991,6 +3100,7 @@ const sampleBankAccounts: MappingAccount[] = [
     mapping: "unassigned",
     accountId: null,
     fetchFrom: null,
+    missingInBank: false,
     suggestion: null,
   },
   {
@@ -3002,6 +3112,7 @@ const sampleBankAccounts: MappingAccount[] = [
     mapping: "ignored",
     accountId: null,
     fetchFrom: null,
+    missingInBank: false,
     suggestion: null,
   },
 ];

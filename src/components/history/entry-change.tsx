@@ -14,6 +14,7 @@ import {
   asAccountName,
   bankAccountMappingNames,
   bankConnectionRemovedText,
+  bankConnectionRenewedText,
   bankHeldDecisionPhrases,
   bankHeldReasonNames,
   bankSyncChangeText,
@@ -874,6 +875,8 @@ const entryChangeRenderers: {
   // The accounts are the subjects of the entry; the name of the bank is kept
   // only once the connection is deleted.
   bank_connection_removed: (details) => bankConnectionRemovedText(details),
+  // Numbers only: the accounts are the subjects of the entry.
+  bank_connection_renewed: (details) => bankConnectionRenewedText(details),
 };
 
 /** The change recorded by an entry, by the renderer of its kind. */

@@ -32,6 +32,7 @@ import type { HistoryArea } from "@/lib/history/areas";
 import type {
   AccountUpdatedDetails,
   BankConnectionRemovedDetails,
+  BankConnectionRenewedDetails,
   BankHeldDecision,
   CommentChange,
 } from "@/lib/history/entries";
@@ -234,6 +235,7 @@ export const historyEntryKindNames: Record<EnumValue<typeof historyEntryKind>, s
   bank_sync_completed: "Pobrano operacje z banku",
   bank_record_resolved: "Rozstrzygnięto operację z banku",
   bank_connection_removed: "Usunięto połączenie z bankiem",
+  bank_connection_renewed: "Odnowiono zgodę banku",
 };
 
 /** Where a stored opening balance came from. */
@@ -859,6 +861,43 @@ export function bankConnectionRemovedText(details: BankConnectionRemovedDetails)
     ? `Usunięto połączenie z bankiem: ${details.bankName}`
     : "Nie udało się odwołać zgody — połączenie nie jest używane";
 }
+
+/**
+ * A consent renewed by a new sign-in at the bank, in its entry of the
+ * history: how the accounts of the bank of the new session matched.
+ */
+export function bankConnectionRenewedText(details: BankConnectionRenewedDetails): string {
+  return `Odnowiono zgodę. Konta banku: bez zmian ${details.accountsKept}, nowe ${details.accountsNew}, brak w banku ${details.accountsMissing}`;
+}
+
+/**
+ * The consent of a connection on the page of banks: the warning before it
+ * ends, the state that needs a new sign-in, and "Połącz ponownie", which
+ * sends the user to the bank again for the same connection.
+ */
+export const bankConsentTexts = {
+  /** Before the day the consent ends: "Zgoda wygasa 08.12.2026 — połącz ponownie". */
+  expiringBefore: "Zgoda wygasa",
+  expiringAfter: "— połącz ponownie",
+  reconnectDescription:
+    "Bank nie pozwala już pobierać operacji. Połącz bank ponownie — przypisania kont zostaną.",
+  reconnect: "Połącz ponownie",
+  reconnecting: "Przechodzenie do banku…",
+} as const;
+
+/** An account of a bank the last session of its connection no longer had. */
+export const bankAccountMissingTexts = {
+  badge: "Brak w banku",
+  note: "Bank nie udostępnił tego konta przy ostatnim połączeniu, więc nie pobieramy z niego operacji. Przypisanie zostaje na wypadek, gdyby konto wróciło.",
+} as const;
+
+/** The items of the connections to banks in "Wymaga uwagi" of the month overview. */
+export const bankAttentionTexts = {
+  heldRecords: "Operacje z banku do decyzji",
+  expiringConsents: (days: number) => `Zgody banków wygasające w ciągu ${days} dni`,
+  reconnectRequired: "Banki do ponownego połączenia",
+  link: "Pokaż banki",
+} as const;
 
 /** The removal of a connection on its page, asked first and confirmed by a second button. */
 export const bankDisconnectTexts = {

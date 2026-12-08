@@ -15,12 +15,19 @@
 // saved with the accounts of the session. The code and the state never reach
 // a log, an error or the history.
 //
+// Renewal ("Połącz ponownie"): a sign-in started for an existing connection
+// keeps its ID with the state, and its return renews that connection
+// (`renewBankConnection`) instead of saving a new one: the same connection
+// gets the new session and consent, and its accounts of the bank are matched
+// by their `identification_hash`. Only a connection that is active or waits
+// for a new sign-in can be renewed, and only with a session of its own bank.
+//
 // Loaded by the database tests and by plain `node`, so it imports only
 // packages and relative `.ts` paths.
 
 import { createHash, randomBytes } from "node:crypto";
 
-import { and, eq, ne } from "drizzle-orm";
+import { and, eq, inArray, ne } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 
 import { bankConnections } from "../db/schema.ts";
@@ -29,6 +36,7 @@ import {
   BANK_PROVIDER_NAME,
   consumeAuthorization,
   recordAuthorizationStart,
+  renewBankConnection,
   saveBankConnection,
 } from "./authorization-write.ts";
 import {
@@ -78,15 +86,45 @@ async function hasLiveConnection(db: NodePgDatabase, bank: BankRef): Promise<boo
   return row !== undefined;
 }
 
+/**
+ * Whether the connection `connectionId` can be renewed by a sign-in at
+ * `bank`: it is there, of that bank, and active or waiting for a new sign-in.
+ * A deleted connection, and one waiting for its removal
+ * (`revocation_failed`), cannot.
+ */
+async function isRenewable(
+  db: NodePgDatabase,
+  connectionId: BankConnectionId,
+  bank: BankRef,
+): Promise<boolean> {
+  const [row] = await db
+    .select({ id: bankConnections.id })
+    .from(bankConnections)
+    .where(
+      and(
+        eq(bankConnections.id, connectionId),
+        eq(bankConnections.provider, BANK_PROVIDER_NAME),
+        eq(bankConnections.aspspName, bank.name),
+        eq(bankConnections.aspspCountry, bank.country),
+        inArray(bankConnections.status, ["active", "reconnect_required"]),
+      ),
+    );
+  return row !== undefined;
+}
+
 export type StartAuthorizationResult =
   | { ok: true; url: string }
-  | { ok: false; reason: "bank-unknown" | "bank-already-connected" };
+  | {
+      ok: false;
+      reason: "bank-unknown" | "bank-already-connected" | "connection-not-renewable";
+    };
 
 /**
  * Starts a sign-in at `aspsp` for the longest consent the bank gives and
  * gives the address to send the user to. A bank the intermediary does not
- * list is refused, and so is a new connection to a bank that already has one
- * (`connectionId` names the connection a sign-in renews). Throws
+ * list is refused, and so is a new connection to a bank that already has one.
+ * `connectionId` names the connection a sign-in renews; one that cannot be
+ * renewed (`isRenewable`) is refused before the intermediary is asked. Throws
  * `BankProviderError` when the intermediary fails.
  */
 export async function startAuthorization(
@@ -102,6 +140,9 @@ export async function startAuthorization(
   const connectionId = input.connectionId ?? null;
   if (connectionId === null && (await hasLiveConnection(db, input.aspsp))) {
     return { ok: false, reason: "bank-already-connected" };
+  }
+  if (connectionId !== null && !(await isRenewable(db, connectionId, input.aspsp))) {
+    return { ok: false, reason: "connection-not-renewable" };
   }
   const listing = await findBank(provider, input.aspsp);
   if (listing === undefined) {
@@ -132,7 +173,8 @@ export type AuthorizationFailure =
   | "state-expired"
   | "state-used"
   | "provider-error"
-  | "bank-already-connected";
+  | "bank-already-connected"
+  | "connection-not-renewable";
 
 export type CompleteAuthorizationResult =
   | { ok: true; connectionId: BankConnectionId }
@@ -140,10 +182,13 @@ export type CompleteAuthorizationResult =
 
 /**
  * Ends a sign-in on the return from the bank with `code` and `state`: uses
- * the state up, exchanges the code for a session and saves the connection.
- * A failure of the intermediary, or a session of another bank than the one
- * the sign-in was for, is `provider-error`; the state stays used, so the same
- * return cannot be repeated.
+ * the state up, exchanges the code for a session and saves the connection,
+ * or renews the connection the sign-in was started for
+ * (`renewBankConnection`). A failure of the intermediary, or a session of
+ * another bank than the one the sign-in was for, is `provider-error`; the
+ * state stays used, so the same return cannot be repeated. A connection that
+ * can no longer be renewed (deleted or waiting for its removal since the
+ * start) is `connection-not-renewable`.
  */
 export async function completeAuthorization(
   db: NodePgDatabase,
@@ -177,7 +222,7 @@ export async function completeAuthorization(
   if (session.bank.name !== bank.name || session.bank.country !== bank.country) {
     return { ok: false, reason: "provider-error" };
   }
-  return saveBankConnection(db, {
+  const saved = {
     bank,
     psuType: session.psuType,
     requiredPsuHeaders: listing.requiredPsuHeaders,
@@ -185,5 +230,9 @@ export async function completeAuthorization(
     consentValidUntil: new Date(session.validUntil),
     accounts: session.accounts,
     now: input.now,
-  });
+  };
+  const { connectionId } = consumed.authorization;
+  return connectionId === null
+    ? saveBankConnection(db, saved)
+    : renewBankConnection(db, { ...saved, connectionId });
 }

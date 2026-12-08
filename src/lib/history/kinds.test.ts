@@ -415,6 +415,18 @@ const ENTRIES: { [K in NewHistoryEntry["kind"]]: Extract<NewHistoryEntry, { kind
       accountIds: [ACCOUNT, OTHER_ACCOUNT],
     },
   },
+  bank_connection_renewed: {
+    kind: "bank_connection_renewed",
+    source: "manual",
+    transactionId: null,
+    details: {
+      connectionId: CONNECTION,
+      accountsKept: 2,
+      accountsNew: 1,
+      accountsMissing: 0,
+      accountIds: [ACCOUNT, OTHER_ACCOUNT],
+    },
+  },
 };
 
 /** The kinds whose entries are about one person, named in their details. */
@@ -460,6 +472,7 @@ const KINDS_WITH_SUBJECTS: readonly string[] = [
   "bank_sync_completed",
   "bank_record_resolved",
   "bank_connection_removed",
+  "bank_connection_renewed",
 ];
 
 describe("historyKinds", () => {
@@ -519,6 +532,7 @@ describe("historyKinds", () => {
       bank_sync_completed: "bank",
       bank_record_resolved: "bank",
       bank_connection_removed: "bank",
+      bank_connection_renewed: "bank",
     });
   });
 });
@@ -669,6 +683,19 @@ describe("subjectsOf", () => {
       subjectsOf({
         ...ENTRIES.bank_connection_removed,
         details: { connectionId: CONNECTION, consentRevoked: false, accountIds: [] },
+      }),
+    ).toEqual([]);
+  });
+
+  it("gives the accounts of the app the accounts of a renewed connection are assigned to", () => {
+    expect(subjectsOf(ENTRIES.bank_connection_renewed)).toEqual([
+      { kind: "account", id: ACCOUNT },
+      { kind: "account", id: OTHER_ACCOUNT },
+    ]);
+    expect(
+      subjectsOf({
+        ...ENTRIES.bank_connection_renewed,
+        details: { ...ENTRIES.bank_connection_renewed.details, accountIds: [] },
       }),
     ).toEqual([]);
   });

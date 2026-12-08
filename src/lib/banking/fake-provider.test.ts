@@ -238,9 +238,19 @@ describe("the fake intermediary in memory", () => {
     ]);
   });
 
+  it("gives bank 2 a consent of 10 days in the scenario of a consent that ends soon", () => {
+    const [bank1, bank2] = FAKE_BANK_SCENARIOS.expiring().banks;
+    expect(bank2.name).toBe("bank 2");
+    expect(bank2.maximumConsentValiditySeconds).toBe(10 * 24 * 60 * 60);
+    expect(bank1.maximumConsentValiditySeconds).toBe(
+      FAKE_BANK_SCENARIOS.default().banks[0].maximumConsentValiditySeconds,
+    );
+  });
+
   it("knows its scenarios by name", () => {
     expect(isFakeBankScenarioName("default")).toBe(true);
     expect(isFakeBankScenarioName("held")).toBe(true);
+    expect(isFakeBankScenarioName("expiring")).toBe(true);
     expect(isFakeBankScenarioName("toString")).toBe(false);
     // Each call gives a fresh copy, so one fake cannot change another's data.
     expect(FAKE_BANK_SCENARIOS.default()).not.toBe(FAKE_BANK_SCENARIOS.default());

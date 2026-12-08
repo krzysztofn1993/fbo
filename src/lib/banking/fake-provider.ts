@@ -592,11 +592,13 @@ function defaultScenario(): FakeBankData {
 
 /**
  * The session of the connection to "bank 1" that the fixtures of the browser
- * tests write (`e2e/fixtures/banking.ts`), with the ID of its private account
- * in that session: a scenario that downloads from that connection knows them.
+ * tests write (`e2e/fixtures/banking.ts`), with the IDs of its accounts in
+ * that session: a scenario that downloads from that connection knows them.
  */
 export const FIXTURE_BANK_1_SESSION_ID = "00000000-0000-4000-8000-00000000f001";
 export const FIXTURE_BANK_1_ACCOUNT_UID = "00000000-0000-4000-8000-00000000f101";
+/** The ID in that session of the business account of "bank 1", which is never downloaded. */
+export const FIXTURE_BANK_1_BUSINESS_ACCOUNT_UID = "00000000-0000-4000-8000-00000000f102";
 
 /**
  * For the manual check of the migrated history: "bank 1" gives, for its
@@ -669,7 +671,10 @@ function migratedScenario(): FakeBankData {
       bank: bank1.name,
       country: bank1.country,
       validUntil: new Date(Date.now() + CONSENT_180_DAYS * 1000).toISOString(),
-      accountUids: { [bank1.accounts[0].identificationHash]: FIXTURE_BANK_1_ACCOUNT_UID },
+      accountUids: {
+        [bank1.accounts[0].identificationHash]: FIXTURE_BANK_1_ACCOUNT_UID,
+        [bank1.accounts[1].identificationHash]: FIXTURE_BANK_1_BUSINESS_ACCOUNT_UID,
+      },
     },
   ];
   return data;
@@ -732,6 +737,21 @@ function heldScenario(): FakeBankData {
   return data;
 }
 
+/** 10 days: within the warning before the end of a consent (14 days). */
+const CONSENT_10_DAYS = 10 * 24 * 60 * 60;
+
+/**
+ * For the manual check of a consent that ends soon: "bank 2" gives a consent
+ * of 10 days only, so a connection to it shows the warning before the end of
+ * its consent at once, and "Połącz ponownie" renews it for 10 days again.
+ * Everything else is the default scenario.
+ */
+function expiringScenario(): FakeBankData {
+  const data = defaultScenario();
+  data.banks[1].maximumConsentValiditySeconds = CONSENT_10_DAYS;
+  return data;
+}
+
 /**
  * The scenarios of made-up data by name, each a function so every fake starts
  * from its own copy. `FAKE_BANK_SCENARIO` of the fake HTTP intermediary picks
@@ -741,6 +761,7 @@ export const FAKE_BANK_SCENARIOS = {
   default: defaultScenario,
   migrated: migratedScenario,
   held: heldScenario,
+  expiring: expiringScenario,
 } satisfies Record<string, () => FakeBankData>;
 
 export type FakeBankScenarioName = keyof typeof FAKE_BANK_SCENARIOS;

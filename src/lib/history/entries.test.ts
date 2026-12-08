@@ -902,4 +902,30 @@ describe("the entries of the connections to banks", () => {
       parseHistoryDetails("bank_connection_removed", { ...deleted, consentRevoked: "yes" }),
     ).toThrow();
   });
+
+  it("reads a renewed connection with its numbers of accounts and nothing of the session", () => {
+    const renewed = {
+      connectionId: CONNECTION,
+      accountsKept: 2,
+      accountsNew: 1,
+      accountsMissing: 1,
+      accountIds: [ACCOUNT_ID],
+    };
+    expect(parseHistoryDetails("bank_connection_renewed", renewed)).toEqual(renewed);
+    expect(
+      parseHistoryDetails("bank_connection_renewed", { ...renewed, accountIds: [] }),
+    ).toEqual({ ...renewed, accountIds: [] });
+    expect(() =>
+      parseHistoryDetails("bank_connection_renewed", { ...renewed, sessionId: "session-1" }),
+    ).toThrow("(root): unrecognized_keys");
+    expect(() =>
+      parseHistoryDetails("bank_connection_renewed", { ...renewed, bankName: "bank 1" }),
+    ).toThrow("(root): unrecognized_keys");
+    expect(() =>
+      parseHistoryDetails("bank_connection_renewed", { ...renewed, accountsKept: -1 }),
+    ).toThrow("accountsKept");
+    expect(() =>
+      parseHistoryDetails("bank_connection_renewed", { ...renewed, accountsNew: 1.5 }),
+    ).toThrow("accountsNew");
+  });
 });

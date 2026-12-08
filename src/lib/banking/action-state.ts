@@ -35,8 +35,9 @@ export type BankSyncResultCounts = {
   skipped: Record<SkipReason, number>;
 };
 
-// The start of a connection. A start that went through leaves the page for
-// the bank, so there is no saved state.
+// The start of a connection, and of a new sign-in for an existing one
+// ("Połącz ponownie"). A start that went through leaves the page for the
+// bank, so there is no saved state.
 
 export type ConnectActionState = { status: "idle" } | { status: "error"; message: string };
 
@@ -52,6 +53,8 @@ export type ConnectActionProblem =
   | "write-failed";
 
 export const BANK_ALREADY_CONNECTED_MESSAGE = "Ten bank jest już połączony.";
+export const CONNECTION_NOT_RENEWABLE_MESSAGE =
+  "Tego połączenia nie można już odnowić: zostało usunięte albo czeka na usunięcie. Odśwież stronę.";
 export const PROVIDER_NOT_CONFIGURED_MESSAGE =
   "Połączenie z pośrednikiem banków nie jest skonfigurowane.";
 export const PROVIDER_ERROR_MESSAGE =
@@ -62,6 +65,7 @@ export function connectErrorState(problem: ConnectActionProblem): ConnectActionS
     "bank-missing": "Wybierz bank z listy.",
     "bank-unknown": "Pośrednik nie zna już tego banku. Wybierz bank z listy jeszcze raz.",
     "bank-already-connected": BANK_ALREADY_CONNECTED_MESSAGE,
+    "connection-not-renewable": CONNECTION_NOT_RENEWABLE_MESSAGE,
     "provider-error": PROVIDER_ERROR_MESSAGE,
     "provider-not-configured": PROVIDER_NOT_CONFIGURED_MESSAGE,
     "database-not-configured": DATABASE_NOT_CONFIGURED_MESSAGE,
@@ -84,6 +88,7 @@ export const AUTHORIZATION_ERRORS = [
   "state-used",
   "provider-error",
   "bank-already-connected",
+  "connection-not-renewable",
   "bank-denied",
   "provider-not-configured",
   "database-not-configured",
@@ -103,6 +108,7 @@ export const authorizationErrorMessages: Record<AuthorizationError, string> = {
     "Ten powrót z banku był już użyty. Jeśli banku nie ma na liście, połącz go jeszcze raz.",
   "provider-error": PROVIDER_ERROR_MESSAGE,
   "bank-already-connected": BANK_ALREADY_CONNECTED_MESSAGE,
+  "connection-not-renewable": CONNECTION_NOT_RENEWABLE_MESSAGE,
   "bank-denied": BANK_DENIED_MESSAGE,
   "provider-not-configured": PROVIDER_NOT_CONFIGURED_MESSAGE,
   "database-not-configured": DATABASE_NOT_CONFIGURED_MESSAGE,

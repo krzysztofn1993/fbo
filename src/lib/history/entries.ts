@@ -557,6 +557,26 @@ export const BankConnectionRemovedDetailsSchema = z.discriminatedUnion("consentR
 ]);
 export type BankConnectionRemovedDetails = z.output<typeof BankConnectionRemovedDetailsSchema>;
 
+/**
+ * The consent of a connection to a bank renewed by a new sign-in at the bank:
+ * the same connection gets the new session, and its accounts of the bank are
+ * matched by their `identification_hash`. How many of them the new session
+ * still had (`accountsKept`, each keeping its choice), how many it brought
+ * for the first time (`accountsNew`, waiting for a choice) and how many it no
+ * longer had (`accountsMissing`, not downloaded until a session has them
+ * again), and the accounts of the app the accounts of the bank are assigned
+ * to (the subjects of the entry). Never the session, an ID of an account at
+ * the intermediary or the name of the bank.
+ */
+export const BankConnectionRenewedDetailsSchema = z.strictObject({
+  connectionId: BankConnectionIdSchema,
+  accountsKept: z.int().nonnegative(),
+  accountsNew: z.int().nonnegative(),
+  accountsMissing: z.int().nonnegative(),
+  accountIds: z.array(AccountIdSchema),
+});
+export type BankConnectionRenewedDetails = z.output<typeof BankConnectionRenewedDetailsSchema>;
+
 /** The details schema of every kind; a kind without one does not compile. */
 export const historyDetailsSchemas = {
   classification_assigned: ClassificationChangeDetailsSchema,
@@ -604,6 +624,7 @@ export const historyDetailsSchemas = {
   bank_sync_completed: BankSyncCompletedDetailsSchema,
   bank_record_resolved: BankRecordResolvedDetailsSchema,
   bank_connection_removed: BankConnectionRemovedDetailsSchema,
+  bank_connection_renewed: BankConnectionRenewedDetailsSchema,
 } satisfies Record<HistoryEntryKind, z.ZodType>;
 
 /** The details of an entry of kind `K`, as code works with them. */

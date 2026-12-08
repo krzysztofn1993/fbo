@@ -8,6 +8,7 @@
 
 import { ChevronRight, CircleAlert, CircleCheck, Landmark, TriangleAlert } from "lucide-react";
 import Link from "next/link";
+import type { ReactNode } from "react";
 
 import { RefreshButton } from "@/components/banking/refresh-button";
 import { DateText } from "@/components/date-text";
@@ -85,13 +86,20 @@ export function ConnectionDates({
   );
 }
 
-/** The connections that are not deleted, one card each with a link to its page. */
+/**
+ * The connections that are not deleted, one card each with a link to its
+ * page, and under it "Pobierz teraz" from `syncForm` for an active one (the
+ * page gives the form that downloads, the kitchen sink one that never
+ * submits).
+ */
 export function BankConnectionList({
   connections,
   now,
+  syncForm,
 }: {
   connections: readonly BankConnectionListItem[];
   now: Date;
+  syncForm?: (connection: BankConnectionListItem) => ReactNode;
 }) {
   return (
     <ul className="grid gap-4 lg:grid-cols-2">
@@ -121,6 +129,7 @@ export function BankConnectionList({
                   </Link>
                 </Button>
               </div>
+              {connection.status === "active" && syncForm?.(connection)}
             </CardContent>
           </Card>
         </li>

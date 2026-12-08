@@ -8,6 +8,10 @@ import {
   bankAuthorizations,
   bankConnectionAccounts,
   bankConnections,
+  bankHeldRecords,
+  bankSyncRuns,
+  transactionBankSources,
+  transactions,
 } from "../src/lib/db/schema.ts";
 import { password, username } from "./fixtures/test-account";
 import { e2eDatabaseUrl } from "./global-setup";
@@ -19,11 +23,13 @@ import { e2eDatabaseUrl } from "./global-setup";
 // (`/bank-connections/callback`) answers without a session and sends the
 // browser on to `/bank-connections/authorize` on the app's own site, where the
 // cookie is sent again. The fixtures connect "bank 1"; these tests connect
-// "bank 2" and delete what they added afterwards (its connection, the
-// accounts of the bank and the sign-ins), so the other specs and the
-// screenshots see the fixtures only; the history entries stay, recorded today.
-// Nothing is downloaded yet, so no transaction is added. Only correct
-// sign-ins here: the sign-in throttle is shared by the server.
+// "bank 2", download its one operation, booked in March 2025, a month no other
+// spec opens, and delete what they added afterwards (the downloaded
+// transaction with its source, the operations waiting for a decision, the
+// downloads, its connection, the accounts of the bank and the sign-ins), so
+// the other specs and the screenshots see the fixtures only; the history
+// entries stay, recorded today. Only correct sign-ins here: the sign-in
+// throttle is shared by the server.
 
 const BANK = "bank 2";
 // 43 characters of base64url, the shape of a state.
@@ -45,7 +51,27 @@ test.afterEach(async () => {
     .select({ id: bankConnections.id })
     .from(bankConnections)
     .where(eq(bankConnections.aspspName, BANK));
+  const addedAccounts = db
+    .select({ id: bankConnectionAccounts.id })
+    .from(bankConnectionAccounts)
+    .where(inArray(bankConnectionAccounts.connectionId, added));
   await db.delete(bankAuthorizations).where(eq(bankAuthorizations.aspspName, BANK));
+  // The sources go with their transactions.
+  await db
+    .delete(transactions)
+    .where(
+      inArray(
+        transactions.id,
+        db
+          .select({ id: transactionBankSources.transactionId })
+          .from(transactionBankSources)
+          .where(inArray(transactionBankSources.connectionId, added)),
+      ),
+    );
+  await db
+    .delete(bankHeldRecords)
+    .where(inArray(bankHeldRecords.connectionAccountId, addedAccounts));
+  await db.delete(bankSyncRuns).where(inArray(bankSyncRuns.connectionId, added));
   await db.delete(bankConnectionAccounts).where(inArray(bankConnectionAccounts.connectionId, added));
   await db.delete(bankConnections).where(eq(bankConnections.aspspName, BANK));
 });
@@ -140,7 +166,7 @@ test("connects a bank through the bank's site and saves its accounts", async ({ 
   await pln.getByLabel("Pobieraj na konto").selectOption({ label: "Dom" });
   const from = pln.getByLabel("Pobieraj od");
   await expect(from).toHaveAccessibleDescription(/^Wymagane: konto ma transakcje ze starej wersji/);
-  await from.fill("2026-04-02");
+  await from.fill("2025-03-01");
   await eur.getByLabel("Pobieraj na konto").selectOption({ label: "Nie pobieraj" });
   await page.getByRole("button", { name: "Zapisz przypisanie" }).click();
   await expect(page.getByRole("status")).toHaveText("Zapisano przypisanie kont.");
@@ -148,7 +174,7 @@ test("connects a bank through the bank's site and saves its accounts", async ({ 
   await page.reload();
   await expect(pln.getByLabel("Pobieraj na konto")).toHaveValue(/^[0-9a-f-]{36}$/);
   await expect(pln.getByLabel("Pobieraj na konto").locator("option:checked")).toHaveText("Dom");
-  await expect(pln.getByLabel("Pobieraj od")).toHaveValue("2026-04-02");
+  await expect(pln.getByLabel("Pobieraj od")).toHaveValue("2025-03-01");
   await expect(eur.getByLabel("Pobieraj na konto").locator("option:checked")).toHaveText(
     "Nie pobieraj",
   );
@@ -159,4 +185,69 @@ test("connects a bank through the bank's site and saves its accounts", async ({ 
   await page.getByRole("combobox", { name: /^Bank/ }).click();
   await page.getByRole("combobox", { name: "Szukaj banku" }).fill("2");
   await expect(page.getByRole("option", { name: BANK, exact: true })).toHaveCount(0);
+});
+
+test("downloads the operations of a connected bank now and shows where they came from", async ({
+  page,
+}) => {
+  await signIn(page);
+  await page.goto("/bank-connections");
+  await connect(page, "2", BANK);
+  await expect(page).toHaveURL(/\/bank-connections\/[0-9a-f-]{36}$/);
+  const connectionPage = page.url();
+  const pln = page.getByRole("listitem").filter({ hasText: "konto 2" });
+  const eur = page.getByRole("listitem").filter({ hasText: "konto 3" });
+  await pln.getByLabel("Pobieraj na konto").selectOption({ label: "Dom" });
+  await pln.getByLabel("Pobieraj od").fill("2025-03-01");
+  await eur.getByLabel("Pobieraj na konto").selectOption({ label: "Nie pobieraj" });
+  await page.getByRole("button", { name: "Zapisz przypisanie" }).click();
+  await expect(page.getByRole("status")).toHaveText("Zapisano przypisanie kont.");
+
+  const downloads = page.getByRole("list", { name: "Ostatnie pobrania" });
+  await expect(page.getByText("Nie było jeszcze pobrań z tego połączenia.")).toBeVisible();
+  await page.getByRole("button", { name: `Pobierz teraz: ${BANK}` }).click();
+  await expect(page.getByTestId("sync-result")).toHaveText(
+    "Pobrano: 1 nowa, 0 już było, 0 do decyzji, 0 pominiętych",
+  );
+  await expect(downloads.getByTestId("sync-run")).toHaveCount(1);
+  await expect(downloads.getByTestId("sync-run")).toContainText("Udane");
+  await expect(downloads.getByTestId("sync-run")).toContainText("Przycisk");
+
+  // A second download asks only from two weeks before the first one ended,
+  // long after the operation, so it adds nothing.
+  await page.getByRole("button", { name: `Pobierz teraz: ${BANK}` }).click();
+  await expect(page.getByTestId("sync-result")).toHaveText(
+    "Pobrano: 0 nowych, 0 już było, 0 do decyzji, 0 pominiętych",
+  );
+  await expect(downloads.getByTestId("sync-run")).toHaveCount(2);
+
+  // The new transaction is on the list, unclassified, and its details say where it came from.
+  await page.goto("/transactions?from=2025-03-01&to=2025-03-31");
+  const link = page.getByRole("link", { name: "zakupy 2 · sklep 2" }).filter({ visible: true });
+  await expect(link).toHaveCount(1);
+  await link.click();
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  // "Źródło".
+  await expect(
+    page.getByRole("definition").filter({ hasText: /^Połączenie z bankiem$/ }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Szczegóły techniczne" }).click();
+  const trace = page.getByRole("definition").filter({ hasText: "Pobrana z banku" });
+  await expect(trace).toBeVisible();
+  await expect(page.getByRole("term").filter({ hasText: /^Pobrano$/ })).toBeVisible();
+  await expect(page.getByRole("term").filter({ hasText: /^Pochodzenie$/ })).toBeVisible();
+
+  // One entry in the history for the download that added it; the second added nothing.
+  await page.goto("/history?kind=bank_sync_completed");
+  const rows = page
+    .getByRole("table")
+    .filter({ has: page.getByRole("columnheader", { name: "Zmiana", exact: true }) })
+    .locator("tbody tr");
+  await expect(rows.first()).toContainText(
+    "1 nowa, 0 uzupełnionych kontrahentów, 0 do decyzji; uruchomione przyciskiem",
+  );
+  await expect(rows.first()).toContainText("Dom");
+
+  await page.goto(connectionPage);
+  await expect(downloads.getByTestId("sync-run")).toHaveCount(2);
 });

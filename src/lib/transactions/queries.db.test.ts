@@ -4,8 +4,12 @@ import pg from "pg";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 
 import {
+  bankConnectionAccounts,
+  bankConnections,
+  bankSyncRuns,
   legacyTransactionSources,
   possibleDuplicates,
+  transactionBankSources,
   transactionParts,
   transactions,
 } from "@/lib/db/schema";
@@ -836,6 +840,7 @@ describe("getTransaction", () => {
         bankCountry: null,
         bankSyncStartedAt: null,
       },
+      bankSource: null,
       state: "needs_review",
       parts: [
         {
@@ -970,6 +975,72 @@ describe("getTransaction", () => {
     expect(await getTransaction(db, none)).toMatchObject({ sourceKind: null, sourceTrace: null });
   });
 
+  it("returns the trace of a transaction downloaded from a bank, with the state of its connection", async () => {
+    const account = await insertAccount(db);
+    const category = await insertCategory({ name: "Kategoria A", kind: "expense" });
+    const id = await insertTransaction(account, category, {
+      bookingDate: "2026-08-03",
+      amountMinor: -900n,
+      origin: "bank",
+    });
+    const [connection] = await db
+      .insert(bankConnections)
+      .values({
+        provider: "provider 1",
+        aspspName: "bank 1",
+        aspspCountry: "PL",
+        psuType: "personal",
+        status: "deleted",
+        consentValidUntil: new Date("2026-12-31T10:00:00Z"),
+        authorizedAt: new Date("2026-07-01T10:00:00Z"),
+        deletedAt: new Date("2026-09-01T10:00:00Z"),
+      })
+      .returning({ id: bankConnections.id });
+    const [bankAccount] = await db
+      .insert(bankConnectionAccounts)
+      .values({
+        connectionId: connection.id,
+        identificationHash: "hash-1",
+        currency: "PLN",
+        usage: "private",
+        mapping: "assigned",
+        accountId: account,
+      })
+      .returning({ id: bankConnectionAccounts.id });
+    const [run] = await db
+      .insert(bankSyncRuns)
+      .values({
+        connectionId: connection.id,
+        trigger: "manual",
+        outcome: "succeeded",
+        startedAt: new Date("2026-08-04T06:00:00Z"),
+      })
+      .returning({ id: bankSyncRuns.id });
+    await db.insert(transactionBankSources).values({
+      transactionId: id,
+      dedupeAccountId: account,
+      connectionId: connection.id,
+      connectionAccountId: bankAccount.id,
+      firstSyncRunId: run.id,
+      entryHash: "hash-of-entry-1",
+      metadata: { direction: "DBIT", status: "BOOK", merchantCategoryCode: null },
+    });
+
+    expect(await getTransaction(db, id)).toMatchObject({
+      origin: "bank",
+      sourceKind: null,
+      sourceTrace: null,
+      bankSource: {
+        bankName: "bank 1",
+        bankCountry: "PL",
+        provider: "provider 1",
+        firstSyncedAt: new Date("2026-08-04T06:00:00Z"),
+        connectionStatus: "deleted",
+        connectionDeletedAt: new Date("2026-09-01T10:00:00Z"),
+      },
+    });
+  });
+
   it("returns the other transaction of every pair, from either column", async () => {
     const account = await insertAccount(db);
     const category = await insertCategory({ name: "Kategoria A", kind: "expense" });
@@ -1010,6 +1081,7 @@ describe("getTransaction", () => {
         bookingDate: "2026-08-02",
         amountMinor: -900n,
         description: null,
+        origin: "legacy_migration",
         currency: "PLN",
         sourceKind: null,
       },
@@ -1018,6 +1090,7 @@ describe("getTransaction", () => {
         bookingDate: "2026-08-03",
         amountMinor: -900n,
         description: "z banku",
+        origin: "legacy_migration",
         currency: "PLN",
         sourceKind: "bank_api",
       },
@@ -1026,6 +1099,7 @@ describe("getTransaction", () => {
         bookingDate: "2026-08-04",
         amountMinor: -900n,
         description: "z arkusza 2",
+        origin: "legacy_migration",
         currency: "PLN",
         sourceKind: "legacy_excel",
       },

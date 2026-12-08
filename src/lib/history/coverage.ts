@@ -42,6 +42,8 @@ const OPENING_BALANCE_WRITE = "src/lib/balances/opening-balance-write.ts";
 const BALANCE_ACCOUNT_MERGE_WRITE = "src/lib/balances/account-merge-write.ts";
 const AUTHORIZATION_WRITE = "src/lib/banking/authorization-write.ts";
 const ACCOUNT_MAPPING_WRITE = "src/lib/banking/account-mapping-write.ts";
+const SYNC_RUN_WRITE = "src/lib/banking/sync-run-write.ts";
+const SYNC_WRITE = "src/lib/banking/sync-write.ts";
 
 export const historyCoverage: readonly HistoryCoverage[] = [
   {
@@ -164,6 +166,9 @@ export const historyCoverage: readonly HistoryCoverage[] = [
   // One entry for a save of the page of a connection that changed a choice;
   // a save that changes nothing writes nothing.
   { module: ACCOUNT_MAPPING_WRITE, fn: "assignBankAccounts", kinds: ["bank_accounts_assigned"] },
+  // One entry for a download that inserted, completed or put aside a
+  // transaction; a download that changes nothing writes no entry.
+  { module: SYNC_WRITE, fn: "writeSyncResult", kinds: ["bank_sync_completed"] },
   {
     module: "src/lib/legacy/write.ts",
     fn: "writeMigrationPlan",
@@ -200,5 +205,18 @@ export const historyExempt: readonly HistoryExemption[] = [
     module: AUTHORIZATION_WRITE,
     fn: "consumeAuthorization",
     reason: "Uses up the one-time state of a sign-in at a bank, not a decision about the data.",
+  },
+  // The lock and the record of a download are its technical state: a failed
+  // download decides nothing, and one that changed the data appends its entry
+  // in `writeSyncResult`.
+  {
+    module: SYNC_RUN_WRITE,
+    fn: "acquireSyncLock",
+    reason: "Takes the lock of a download and records its start, not a decision about the data.",
+  },
+  {
+    module: SYNC_RUN_WRITE,
+    fn: "finishSyncRun",
+    reason: "Records how a download ended and releases its lock, not a decision about the data.",
   },
 ];

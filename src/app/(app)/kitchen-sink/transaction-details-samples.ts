@@ -4,7 +4,8 @@
 // two possible duplicates, the trace of a bank sync), one approved with the trace of a spreadsheet row (a long file
 // name and raw value), one entered by hand in the old version (a trace with no
 // fields), and one with nothing (no parts, description, operation date or
-// source trace), in another currency. Then the categories their parts can be
+// source trace), in another currency, and one downloaded from a bank through
+// an active connection. Then the categories their parts can be
 // approved in, and transactions for the approval form alone: one part waiting
 // for review, one in a labeled category, a split that does not sum to its
 // amount, an approved split, and an approved transaction whose approval cannot
@@ -84,6 +85,7 @@ export const sampleTransactionDetails: TransactionDetails = {
     bankCountry: "PL",
     bankSyncStartedAt: new Date("2026-03-06T23:15:00Z"),
   },
+  bankSource: null,
   parts: [
     {
       id: partId(1),
@@ -132,6 +134,7 @@ export const sampleTransactionDetails: TransactionDetails = {
       amountMinor: -250000n,
       currency: "PLN",
       description: "Zakupy z arkusza",
+      origin: "legacy_migration",
       sourceKind: "legacy_excel",
     },
     {
@@ -140,6 +143,7 @@ export const sampleTransactionDetails: TransactionDetails = {
       amountMinor: -250000n,
       currency: "PLN",
       description: null,
+      origin: "legacy_migration",
       sourceKind: null,
     },
   ],
@@ -177,6 +181,7 @@ export const sampleApprovedTransactionDetails: TransactionDetails = {
     bankCountry: null,
     bankSyncStartedAt: null,
   },
+  bankSource: null,
   parts: [
     {
       id: partId(4),
@@ -226,6 +231,7 @@ export const sampleManualTransactionDetails: TransactionDetails = {
     bankCountry: null,
     bankSyncStartedAt: null,
   },
+  bankSource: null,
   parts: [
     {
       id: partId(5),
@@ -263,10 +269,46 @@ export const sampleBareTransactionDetails: TransactionDetails = {
   state: "unclassified",
   sourceKind: null,
   sourceTrace: null,
+  bankSource: null,
   parts: [],
   possibleDuplicates: [],
   hasPossibleDuplicate: false,
   version: "1774000000000000",
+};
+
+/**
+ * A transaction downloaded from a bank through a connection that is active,
+ * not classified yet, with the trace of its first download.
+ */
+export const sampleBankTransactionDetails: TransactionDetails = {
+  id: transactionId(18),
+  bookingDate: "2026-03-14",
+  operationDate: "2026-03-13",
+  description: "zakupy 1 · sklep 1",
+  amountMinor: -4250n,
+  origin: "bank",
+  accountId: sampleAccountId(6),
+  accountName: "Konto osoby A",
+  accountReportingScope: "personal",
+  reportingScopeOverride: null,
+  ...asAccountPerson(1, "osoba A"),
+  comment: null,
+  currency: "PLN",
+  state: "unclassified",
+  sourceKind: null,
+  sourceTrace: null,
+  bankSource: {
+    bankName: "bank 1",
+    bankCountry: "PL",
+    provider: "enable_banking",
+    firstSyncedAt: new Date("2026-03-15T07:00:00Z"),
+    connectionStatus: "active",
+    connectionDeletedAt: null,
+  },
+  parts: [],
+  possibleDuplicates: [],
+  hasPossibleDuplicate: false,
+  version: "1775000000000000",
 };
 
 /** A cash payment added by hand: its date, amount and description can be corrected. */
@@ -287,6 +329,7 @@ export const sampleAddedByHandTransactionDetails: TransactionDetails = {
   state: "approved",
   sourceKind: null,
   sourceTrace: null,
+  bankSource: null,
   parts: [
     {
       id: partId(6),

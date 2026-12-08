@@ -29,6 +29,7 @@ import {
   AccountIdSchema,
   BankConnectionAccountIdSchema,
   BankConnectionIdSchema,
+  BankSyncRunIdSchema,
   CategoryIdSchema,
   HistoryBatchIdSchema,
   HistoryEntryIdSchema,
@@ -1123,13 +1124,36 @@ const bankAccountId = (n: number) =>
   BankConnectionAccountIdSchema.parse(`01900000-0000-7000-8000-0000000007${String(10 + n)}`);
 
 /**
- * The decisions about the connections to banks, newest first: a merge of
- * accounts that moved the assignment of a bank to the target, the accounts of
- * a bank assigned (one to an account from a first day, one moved to another
- * account, one not downloaded), and the bank connected with a business
- * account among its accounts.
+ * The decisions about the connections to banks, newest first: a download
+ * started with the button into two accounts, a merge of accounts that moved
+ * the assignment of a bank to the target, the accounts of a bank assigned (one
+ * to an account from a first day, one moved to another account, one not
+ * downloaded), and the bank connected with a business account among its
+ * accounts.
  */
 export const sampleBankHistoryItems: HistoryListItem[] = [
+  {
+    id: entryId(96),
+    batch: null,
+    subjects: [
+      { kind: "account", id: SAMPLE_ACCOUNT, name: "bank 1" },
+      { kind: "account", id: accountId(2), name: "Dom" },
+    ],
+    recordedAt: new Date("2026-03-15T08:00:00Z"),
+    kind: "bank_sync_completed",
+    source: "bank",
+    details: {
+      connectionId: SAMPLE_CONNECTION,
+      runId: BankSyncRunIdSchema.parse("01900000-0000-7000-8000-000000000731"),
+      trigger: "manual",
+      inserted: 3,
+      counterpartiesFilled: 1,
+      held: 2,
+      accountIds: [SAMPLE_ACCOUNT, accountId(2)],
+    },
+    transactionId: null,
+    transaction: null,
+  },
   {
     id: entryId(95),
     batch: null,

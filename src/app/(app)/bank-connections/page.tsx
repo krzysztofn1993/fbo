@@ -10,6 +10,7 @@ import {
   ProviderNotConfigured,
 } from "@/components/banking/bank-connection-list";
 import { ConnectBankForm } from "@/components/banking/connect-bank-form";
+import { SyncNowForm } from "@/components/banking/sync-now-form";
 import { DatabaseNotConfigured } from "@/components/database-not-configured";
 import { verifySession } from "@/lib/auth/dal";
 import { AuthorizationErrorSchema } from "@/lib/banking/action-state";
@@ -83,7 +84,13 @@ async function BankConnections({ searchParams }: { searchParams: SearchParams })
       {connections.length === 0 ? (
         <NoBankConnections />
       ) : (
-        <BankConnectionList connections={connections} now={now} />
+        <BankConnectionList
+          connections={connections}
+          now={now}
+          syncForm={(connection) => (
+            <SyncNowForm connectionId={connection.id} bankName={connection.aspspName} />
+          )}
+        />
       )}
     </div>
   );

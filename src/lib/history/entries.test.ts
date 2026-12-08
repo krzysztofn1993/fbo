@@ -805,4 +805,29 @@ describe("the entries of the connections to banks", () => {
       }),
     ).toThrow("changes.0: unrecognized_keys");
   });
+
+  it("reads a download with its numbers and accounts, never a description or the bank", () => {
+    const completed = {
+      connectionId: CONNECTION,
+      runId: "019a1b2c-3d4e-7f00-8a00-0000000000b4",
+      trigger: "scheduled",
+      inserted: 3,
+      counterpartiesFilled: 0,
+      held: 1,
+      accountIds: [ACCOUNT_ID],
+    };
+    expect(parseHistoryDetails("bank_sync_completed", completed)).toEqual(completed);
+    expect(() =>
+      parseHistoryDetails("bank_sync_completed", { ...completed, description: "opis 1" }),
+    ).toThrow("(root): unrecognized_keys");
+    expect(() =>
+      parseHistoryDetails("bank_sync_completed", { ...completed, trigger: "chat" }),
+    ).toThrow("trigger: invalid_value");
+    expect(() =>
+      parseHistoryDetails("bank_sync_completed", { ...completed, inserted: -1 }),
+    ).toThrow("inserted: too_small");
+    expect(() =>
+      parseHistoryDetails("bank_sync_completed", { ...completed, accountIds: [] }),
+    ).toThrow("accountIds: too_small");
+  });
 });

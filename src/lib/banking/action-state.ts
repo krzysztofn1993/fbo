@@ -1,10 +1,10 @@
 // The states the actions of the connections to banks give their forms, and
 // the Polish message for each outcome: the start of a connection, the save of
 // the assignment of the accounts of a bank, and the return from a bank, which
-// the page of banks reads from its address (`?error=`). Apart from the
-// actions because a "use server" file may export async functions only, while
-// a form needs the initial state too; and so the messages can be tested
-// without a request.
+// the page of banks reads from its address (`?error=`), and a download with
+// "Pobierz teraz". Apart from the actions because a "use server" file may
+// export async functions only, while a form needs the initial state too; and
+// so the messages can be tested without a request.
 //
 // Loaded by the unit tests and by the browser, so it imports only packages
 // and relative `.ts` paths, and from the other modules only types.
@@ -18,6 +18,19 @@ import {
 import type { BankConnectionAccountId } from "../ids.ts";
 import type { AssignBankAccountsRefusal } from "./account-mapping-write.ts";
 import type { StartAuthorizationResult } from "./authorization.ts";
+import type { SkipReason } from "./entries.ts";
+
+/** The code of a download stopped by one entry of the bank held twice on an account. */
+const ENTRY_IDENTITY_CONFLICT_CODE = "entry_identity_conflict";
+
+/** What a download did with the transactions the bank gave, in numbers. */
+export type BankSyncResultCounts = {
+  inserted: number;
+  alreadyPresent: number;
+  alreadyDecided: number;
+  held: number;
+  skipped: Record<SkipReason, number>;
+};
 
 // The start of a connection. A start that went through leaves the page for
 // the bank, so there is no saved state.
@@ -183,4 +196,105 @@ export const MAPPING_UNCHANGED_MESSAGE = "Nic się nie zmieniło.";
 
 export function mappingSavedState(changed: boolean): MappingActionState {
   return { status: "saved", message: changed ? MAPPING_SAVED_MESSAGE : MAPPING_UNCHANGED_MESSAGE };
+}
+
+// "Pobierz teraz". The state carries the outcome and its numbers; the form
+// says it in Polish with the texts of the translation file.
+
+/** How a download started with "Pobierz teraz" ended, as its form shows it. */
+export type SyncActionState =
+  | { status: "idle" }
+  | {
+      status: "succeeded";
+      counts: BankSyncResultCounts;
+      /** The bank requires headers about the user present, and they could not all be sent. */
+      psuHeadersMissing: boolean;
+    }
+  | {
+      status: "rate_limited";
+      /** ISO date-time: the next automatic download. */
+      nextAttemptAt: string;
+    }
+  | { status: "reconnect_required" }
+  | { status: "running" }
+  | { status: "not_active" }
+  | {
+      /** Two transactions of one account of the app hold the same entry of the bank. */
+      status: "conflict";
+      accountName: string;
+    }
+  | { status: "failed"; errorCode: string | null }
+  | { status: "error"; message: string };
+
+export const initialSyncActionState: SyncActionState = { status: "idle" };
+
+/** The outcome of `syncConnection` as the action reads it. */
+export type SyncOutcomeForState = {
+  outcome: "succeeded" | "skipped-running" | "rate_limited" | "reconnect_required" | "failed";
+  counts: BankSyncResultCounts;
+  errorCode?: string;
+};
+
+/**
+ * The state of the form for the outcome of a download. `nextAttemptAt` is the
+ * next automatic download, read for `rate_limited`; `conflictAccountName` the
+ * name of the account of the app that holds one entry twice, when the outcome
+ * is that conflict; `psuHeadersMissing` says that the bank requires headers
+ * about the user present that could not all be sent.
+ */
+export function syncResultState(
+  result: SyncOutcomeForState,
+  context: {
+    nextAttemptAt: Date;
+    conflictAccountName: string | null;
+    psuHeadersMissing: boolean;
+  },
+): SyncActionState {
+  switch (result.outcome) {
+    case "succeeded":
+      return {
+        status: "succeeded",
+        counts: {
+          inserted: result.counts.inserted,
+          alreadyPresent: result.counts.alreadyPresent,
+          alreadyDecided: result.counts.alreadyDecided,
+          held: result.counts.held,
+          skipped: { ...result.counts.skipped },
+        },
+        psuHeadersMissing: context.psuHeadersMissing,
+      };
+    case "skipped-running":
+      return { status: "running" };
+    case "rate_limited":
+      return { status: "rate_limited", nextAttemptAt: context.nextAttemptAt.toISOString() };
+    case "reconnect_required":
+      return { status: "reconnect_required" };
+    case "failed":
+      if (
+        result.errorCode === ENTRY_IDENTITY_CONFLICT_CODE &&
+        context.conflictAccountName !== null
+      ) {
+        return { status: "conflict", accountName: context.conflictAccountName };
+      }
+      if (result.errorCode === "not_active" || result.errorCode === "not_found") {
+        return { status: "not_active" };
+      }
+      return { status: "failed", errorCode: result.errorCode ?? null };
+  }
+}
+
+/** A refusal before the download started. */
+export function syncErrorState(
+  problem: "database-not-configured" | "provider-not-configured" | "write-failed" | "not-found",
+): SyncActionState {
+  switch (problem) {
+    case "database-not-configured":
+      return { status: "error", message: DATABASE_NOT_CONFIGURED_MESSAGE };
+    case "provider-not-configured":
+      return { status: "error", message: PROVIDER_NOT_CONFIGURED_MESSAGE };
+    case "write-failed":
+      return { status: "error", message: WRITE_FAILED_MESSAGE };
+    case "not-found":
+      return { status: "not_active" };
+  }
 }

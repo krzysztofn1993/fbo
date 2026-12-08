@@ -13,6 +13,7 @@ import {
   accountTypeNames,
   asAccountName,
   bankAccountMappingNames,
+  bankSyncChangeText,
   categoryKindNames,
   categoryTypeNames,
   commentChangeNames,
@@ -802,6 +803,9 @@ const entryChangeRenderers: {
   bank_accounts_assigned: (details, context) => (
     <BankAccountsAssigned details={details} context={context} />
   ),
+  // Numbers only: the accounts are the subjects of the entry, and neither a
+  // description nor an amount of a transaction of the bank is kept.
+  bank_sync_completed: (details) => bankSyncChangeText(details),
 };
 
 /** The change recorded by an entry, by the renderer of its kind. */

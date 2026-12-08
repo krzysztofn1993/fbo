@@ -1,9 +1,11 @@
 // The head of the page of a connection: the bank, the state of the
-// connection, the day its consent ends and the last download. Takes the
-// connection and the current moment (`now`) as props and reads nothing, so
-// the kitchen sink shows it with a made-up connection and a fixed moment.
+// connection, the day its consent ends, the last download and, for an active
+// connection, "Pobierz teraz" (`children`). Takes the connection and the
+// current moment (`now`) as props and reads nothing, so the kitchen sink shows
+// it with a made-up connection and a fixed moment.
 
 import { Landmark } from "lucide-react";
+import type { ReactNode } from "react";
 
 import { ConnectionDates, ConnectionStatusBadge } from "@/components/banking/bank-connection-list";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -13,9 +15,12 @@ import type { BankConnectionDetails } from "@/lib/banking/queries";
 export function ConnectionSummary({
   connection,
   now,
+  children,
 }: {
   connection: Omit<BankConnectionDetails, "accounts">;
   now: Date;
+  /** "Pobierz teraz", under the dates. */
+  children?: ReactNode;
 }) {
   return (
     <Card>
@@ -26,8 +31,9 @@ export function ConnectionSummary({
         </CardTitle>
         <ConnectionStatusBadge connection={connection} now={now} />
       </CardHeader>
-      <CardContent>
+      <CardContent className="flex flex-col gap-4">
         <ConnectionDates connection={connection} />
+        {children}
       </CardContent>
     </Card>
   );

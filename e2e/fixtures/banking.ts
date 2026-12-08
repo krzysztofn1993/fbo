@@ -5,7 +5,15 @@
 // downloaded. Nothing waits for a decision, so the month overview and its
 // screenshots do not change. The consent is counted from the moment the setup
 // runs (`consentDays`), never a fixed date, which would one day come within
-// the warning before its end and change the screenshots.
+// the warning before its end and change the screenshots. The session and the
+// ID of the private account in it are those the `migrated` scenario of the
+// fake knows, so the manual checks can download from this connection; the
+// default scenario does not know them.
+
+import {
+  FIXTURE_BANK_1_ACCOUNT_UID,
+  FIXTURE_BANK_1_SESSION_ID,
+} from "../../src/lib/banking/fake-provider.ts";
 
 export type FixtureBankAccount = {
   /** As the fake bank gives it. */
@@ -14,6 +22,8 @@ export type FixtureBankAccount = {
   maskedNumber: string;
   currency: string;
   usage: "private" | "business" | "unknown";
+  /** Its ID in the session of the connection; none when left out. */
+  providerAccountUid?: string;
   /** A fixture account it downloads into; not downloaded when left out. */
   account?: string;
 };
@@ -33,8 +43,7 @@ export const fixtureBankConnections: FixtureBankConnection[] = [
     bank: "bank 1",
     country: "PL",
     requiredPsuHeaders: ["psu-ip-address", "psu-user-agent"],
-    // Unknown to the fake, which gives sessions of its own.
-    sessionId: "00000000-0000-4000-8000-00000000f001",
+    sessionId: FIXTURE_BANK_1_SESSION_ID,
     consentDays: 180,
     accounts: [
       {
@@ -43,6 +52,7 @@ export const fixtureBankConnections: FixtureBankConnection[] = [
         maskedNumber: "**** **** **** 0001",
         currency: "PLN",
         usage: "private",
+        providerAccountUid: FIXTURE_BANK_1_ACCOUNT_UID,
         account: "bank 1",
       },
       {

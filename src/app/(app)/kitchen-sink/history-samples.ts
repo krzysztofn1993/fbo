@@ -23,7 +23,10 @@
 // decisions about transactions of banks that waited for one: each reason with
 // each of its decisions, a transaction added by hand replaced (with the
 // deletion of it in the same batch) and a change taken in for a transaction
-// that is gone since.
+// that is gone since. Last of all, the plan of a month saved: an item added
+// in a labeled category with a class, one removed,
+// one whose amount was typed in place of a median and its note changed, and
+// one with only its note changed.
 
 import type { CategoryPaths } from "@/components/history/entry-change";
 import type { PartSnapshot } from "@/lib/history/entries";
@@ -35,6 +38,7 @@ import {
   BankConnectionIdSchema,
   BankHeldRecordIdSchema,
   BankSyncRunIdSchema,
+  BudgetIdSchema,
   CategoryIdSchema,
   HistoryBatchIdSchema,
   HistoryEntryIdSchema,
@@ -1469,6 +1473,96 @@ export const sampleBankRenewedHistoryItems: HistoryListItem[] = [
       accountsNew: 1,
       accountsMissing: 1,
       accountIds: [SAMPLE_ACCOUNT, accountId(2)],
+    },
+    transactionId: null,
+    transaction: null,
+  },
+];
+
+/**
+ * The plan of March 2026 saved: an item added
+ * with its label and class, one removed, one typed by hand in place of the
+ * median of 12 months with its note changed, and one whose note alone
+ * changed; about the categories of the items.
+ */
+export const sampleBudgetSavedHistoryItems: HistoryListItem[] = [
+  {
+    id: entryId(97),
+    batch: null,
+    subjects: [
+      { kind: "category", id: LABELED },
+      { kind: "category", id: CATEGORY_B },
+      { kind: "category", id: SUBCATEGORY_1 },
+      { kind: "category", id: CATEGORY_A },
+    ],
+    recordedAt: new Date("2026-03-02T09:15:00Z"),
+    kind: "budget_saved",
+    source: "manual",
+    details: {
+      budgetId: BudgetIdSchema.parse("01900000-0000-7000-8000-000000000801"),
+      month: "2026-03",
+      currency: "PLN",
+      created: false,
+      added: [
+        {
+          categoryId: LABELED,
+          label: "Etykieta 1",
+          amountMinor: 100000n,
+          reportingClass: "business_expense",
+          planningMethod: "manual",
+          lookbackMonths: null,
+        },
+      ],
+      removed: [
+        {
+          categoryId: CATEGORY_B,
+          label: null,
+          amountMinor: 30000n,
+          reportingClass: "standard",
+          planningMethod: "manual",
+          lookbackMonths: null,
+        },
+      ],
+      changed: [
+        {
+          before: {
+            categoryId: SUBCATEGORY_1,
+            label: null,
+            amountMinor: 120000n,
+            reportingClass: "standard",
+            planningMethod: "historical_median",
+            lookbackMonths: 12,
+          },
+          after: {
+            categoryId: SUBCATEGORY_1,
+            label: null,
+            amountMinor: 135000n,
+            reportingClass: "standard",
+            planningMethod: "manual",
+            lookbackMonths: null,
+          },
+          noteChanged: true,
+        },
+        {
+          before: {
+            categoryId: CATEGORY_A,
+            label: null,
+            amountMinor: 5000n,
+            reportingClass: "standard",
+            planningMethod: "manual",
+            lookbackMonths: null,
+          },
+          after: {
+            categoryId: CATEGORY_A,
+            label: null,
+            amountMinor: 5000n,
+            reportingClass: "standard",
+            planningMethod: "manual",
+            lookbackMonths: null,
+          },
+          noteChanged: true,
+        },
+      ],
     },
     transactionId: null,
     transaction: null,

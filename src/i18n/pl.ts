@@ -31,6 +31,7 @@ import type {
 } from "@/lib/db/schema";
 import type { BudgetSide } from "@/lib/budget/budget-groups";
 import type { BudgetItemProblem } from "@/lib/budget/month-budget";
+import { BUDGET_NOTE_MAX_LENGTH, type PlanItemReason } from "@/lib/budget/plan-rules";
 import type { HistoryArea } from "@/lib/history/areas";
 import type {
   AccountUpdatedDetails,
@@ -239,6 +240,7 @@ export const historyEntryKindNames: Record<EnumValue<typeof historyEntryKind>, s
   bank_record_resolved: "Rozstrzygnięto operację z banku",
   bank_connection_removed: "Usunięto połączenie z bankiem",
   bank_connection_renewed: "Odnowiono zgodę banku",
+  budget_saved: "Zapisano plan budżetu",
 };
 
 /** Where a stored opening balance came from. */
@@ -593,6 +595,68 @@ export const budgetTexts = {
   noPlanOutsideNote: "Wykonanie tego miesiąca jest poniżej jako „poza planem”.",
   noPlanNoExecution: "W tym miesiącu nie ma też zatwierdzonych transakcji w tej walucie.",
 } as const;
+
+/** The answers to a save of the plan of a month, above the editor. */
+export const budgetPlanMessages = {
+  saved: "Plan zapisany.",
+  unchanged: "Bez zmian: plan jest już taki.",
+  stale: "Plan zmienił się w międzyczasie. Odśwież stronę, żeby zobaczyć aktualny.",
+  invalid: "Popraw zaznaczone pola i zapisz plan jeszcze raz.",
+  formInvalid: "Nie udało się odczytać planu. Odśwież stronę i spróbuj ponownie.",
+} as const;
+
+/**
+ * Why a field of an item of the plan was refused, next to it; an amount with
+ * too many decimal places is said with the decimal places of the currency.
+ */
+export const budgetPlanFieldMessages: Record<
+  Exclude<PlanItemReason, "label-too-long"> | "amount-missing",
+  string
+> = {
+  "category-not-plannable": "Wybierz z listy kategorię wpływu albo wydatku.",
+  "label-required": "Podaj etykietę.",
+  "duplicate-item": "Ta kategoria z tą etykietą jest już w planie. Zmień tamtą pozycję.",
+  "amount-missing": "Wpisz kwotę planu, np. 250,00.",
+  "amount-invalid": "Wpisz kwotę planu bez znaku, np. 250,00.",
+  "lookback-invalid": "Ta pozycja ma niepoprawną liczbę miesięcy historii. Wpisz kwotę ręcznie.",
+  "note-too-long": `Notatka może mieć najwyżej ${BUDGET_NOTE_MAX_LENGTH} znaków.`,
+};
+
+/** The texts of the editor of the plan of a month. */
+export const budgetEditorTexts = {
+  edit: "Edytuj plan",
+  start: "Zaplanuj",
+  save: "Zapisz plan",
+  saving: "Zapisywanie…",
+  cancel: "Anuluj",
+  add: "Dodaj pozycję",
+  remove: "Usuń pozycję",
+  category: "Kategoria",
+  chooseCategory: "Wybierz kategorię",
+  label: "Etykieta",
+  amount: "Kwota planu",
+  reportingClass: "Klasa",
+  method: "Sposób",
+  note: "Notatka",
+  editorTitle: "Edycja planu",
+  editorNote:
+    "Zmiany są tylko w szkicu, dopóki nie zapiszesz planu. Wykonanie miesiąca pokazuje strona po zapisie.",
+  noItems: "Brak pozycji w tej sekcji.",
+  sectionTotal: "Plan razem",
+  methodChangedNote: "Po zmianie kwoty pozycja będzie wpisana ręcznie.",
+  unsavedWarning: "Plan ma niezapisane zmiany. Opuścić stronę bez zapisu?",
+  amountUnread: "Kwoty, której nie da się odczytać, nie ma w sumie.",
+} as const;
+
+/** "Skopiuj z lutego 2026": the button that copies the plan of the month before into the draft. */
+export function copyPlanFromText(previousMonth: string): string {
+  return `Skopiuj z ${formatMonthGenitiveName(previousMonth)}`;
+}
+
+/** The name of an item of the draft, for its buttons and its group: "Pozycja 3". */
+export function planItemName(number: number): string {
+  return `Pozycja ${number}`;
+}
 
 /** The empty state of a month without items: "Brak planu na marzec 2026". */
 export function noBudgetPlanText(monthName: string): string {

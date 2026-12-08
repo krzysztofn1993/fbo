@@ -1,8 +1,11 @@
 // The budget of one month and currency: the items planned by hand with the
 // execution of the month from the approved transactions of both views, the
 // transactions of the month that are not approved, and the category tree for
-// the names and the order of the groups. This part reads the data; the view
-// itself is in src/components/budget/.
+// the names and the order of the groups; for the editor of the plan, the
+// categories an item can plan with the labels their parts and the items of
+// budgets use, and for a month without a plan the budget of the month before,
+// which it can copy. This part reads the data; the view itself is in
+// src/components/budget/.
 //
 // Render it inside a <Suspense> boundary: it reads the session, the query
 // string, the clock and the database at request time.
@@ -15,9 +18,11 @@ import { DatabaseNotConfigured } from "@/components/database-not-configured";
 import { NoAccounts } from "@/components/no-accounts";
 import { verifySession } from "@/lib/auth/dal";
 import { readMonthBudget } from "@/lib/budget/month-budget";
-import { listCategoryTree } from "@/lib/catalog/queries";
+import { plannableCategoryOptions } from "@/lib/budget/plan-rules";
+import { listPlanLabels, mergeLabelSuggestions } from "@/lib/budget/queries";
+import { listCategoryTree, listLabeledCategoryLabels } from "@/lib/catalog/queries";
 import { getDb } from "@/lib/db/client";
-import { currentMonth, MonthSchema } from "@/lib/reporting/month";
+import { addMonths, currentMonth, MonthSchema } from "@/lib/reporting/month";
 import {
   emptyMonthTotals,
   listReportingCurrencies,
@@ -74,12 +79,21 @@ async function MonthBudgetContent({ searchParams }: { searchParams: SearchParams
   // The budget is one for both views, so its execution and the transactions
   // that are not approved are counted in the view `all`.
   const view = "all";
-  const [budget, rows, tree] = await Promise.all([
+  const [budget, rows, tree, partLabels, planLabels] = await Promise.all([
     readMonthBudget(db, { month, currency }),
     monthTotals(db, { month, currency, view }),
     listCategoryTree(db),
+    listLabeledCategoryLabels(db),
+    listPlanLabels(db),
   ]);
   const totals = rows[0] ?? emptyMonthTotals(view, month, currency);
+
+  // A month without a plan can copy the plan of the month before.
+  const hasItems = budget.lines.some((line) => line.item !== null);
+  const previousMonth = addMonths(month, -1);
+  const previous = hasItems
+    ? null
+    : { month: previousMonth, budget: await readMonthBudget(db, { month: previousMonth, currency }) };
 
   return (
     <BudgetView
@@ -89,6 +103,10 @@ async function MonthBudgetContent({ searchParams }: { searchParams: SearchParams
       budget={budget}
       tree={tree}
       pending={totals}
+      editor={{
+        options: plannableCategoryOptions(tree, mergeLabelSuggestions(partLabels, planLabels)),
+        previous,
+      }}
     />
   );
 }

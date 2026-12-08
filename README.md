@@ -153,8 +153,8 @@ a named Docker volume: `docker compose down` keeps it, `docker compose down -v`
 deletes it.
 
 The schema also holds the budget of a month in a currency, with the items
-planned by hand, one per category and label. The page "Budżet" (`/budget`,
-read only for now) shows the plan of a month and currency next to what was
+planned by hand, one per category and label. The page "Budżet" (`/budget`)
+shows the plan of a month and currency next to what was
 spent and earned, grouped by root category, with what is left, an overrun of
 expense, spending outside the plan, the items to fix (a category that can no
 longer be planned, a missing label) and a warning about the transactions of
@@ -162,6 +162,15 @@ the month that are not approved yet. What was spent and earned against the
 plan is never stored: it is counted on every read from the approved
 transactions of both views, by the same rule as the month totals. A merge of categories and a rename of a label take the items along,
 and two items that end up on the same label of one month are summed into one.
+The plan is entered on the same page: "Zaplanuj" (or "Edytuj plan") opens an
+editor of a draft, which "Skopiuj z…" fills with the plan of the month before
+when the month has none. Each item has a category of income or expense that
+can be planned, a label in a labeled category, an amount, a reporting class
+and an optional note; nothing is stored until "Zapisz plan", which saves the
+whole draft at once and records it in the history of decisions (the items
+added, removed and changed, never the text of a note). If the plan changed in
+the meantime, for example in another tab, the save is refused and the page
+asks to be refreshed, so it never overwrites a newer plan.
 The Compose project is always called `fbo-dev`, whatever the directory is
 named; `COMPOSE_PROJECT_NAME` or `docker compose -p <name>` still override it,
 for example to give parallel worktrees separate stacks; only one of them can

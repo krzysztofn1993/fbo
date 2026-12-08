@@ -94,6 +94,10 @@ describe("historyOperationOptions", () => {
         ],
       },
       {
+        heading: "Planowanie",
+        labels: ["Wszystkie w tym obszarze", "Zapisano plan budżetu"],
+      },
+      {
         heading: "Migracja",
         labels: ["Wszystkie w tym obszarze", "Przeniesiono dane ze starej wersji"],
       },
@@ -105,7 +109,7 @@ describe("historyOperationOptions", () => {
   });
 
   it("gives the values the filters read, and names a chosen area by the area", () => {
-    const [classification, , , , , migration] = groups;
+    const [classification, , , , , , migration] = groups;
     expect(classification.options[0]).toEqual({
       value: "area:classification",
       label: "Wszystkie w tym obszarze",

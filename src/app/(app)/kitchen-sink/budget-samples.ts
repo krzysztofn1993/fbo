@@ -5,9 +5,17 @@
 // on a root next to its subcategories), and the items to fix: one in a
 // transfer, one without the label its category needs. Then a month without a
 // plan whose execution is all outside it, and the transactions of a month
-// that are not approved.
+// that are not approved. Last, for the editor of the plan: the labels its
+// label fields suggest, a draft refused at two fields, and the answer to a
+// save from a plan changed meanwhile.
 
+import type { PlanSeed } from "@/components/budget/budget-editor";
 import type { BudgetPending } from "@/components/budget/budget-view";
+import {
+  type BudgetPlanActionState,
+  budgetPlanErrorState,
+  budgetPlanInvalidState,
+} from "@/lib/budget/budget-action-state";
 import type { BudgetLine, MonthBudget } from "@/lib/budget/month-budget";
 import { BudgetIdSchema, BudgetItemIdSchema, type CategoryId, CategoryIdSchema } from "@/lib/ids";
 
@@ -171,3 +179,56 @@ export const sampleBudgetNothingPending: BudgetPending = {
   unclassifiedCount: 0,
   pendingAmountMinor: 0n,
 };
+
+/** The labels the label fields of the editor suggest, by category of `sampleTree`. */
+export const sampleBudgetLabels: ReadonlyMap<CategoryId, readonly string[]> = new Map([
+  [categoryId(4), ["Etykieta 1", "Paliwo", "Etykieta 2"]],
+  [categoryId(7), ["Subskrypcja 1"]],
+]);
+
+/**
+ * A draft of the editor refused by the save: an amount with too many decimal
+ * places and a labeled item still without its label, each at its field.
+ */
+export const sampleRefusedDraft: PlanSeed[] = [
+  {
+    section: "income",
+    categoryId: categoryId(6),
+    label: "",
+    amount: "8000,00",
+    reportingClass: "standard",
+    planningMethod: "manual",
+    lookbackMonths: null,
+    note: "",
+  },
+  {
+    section: "expense",
+    categoryId: categoryId(2),
+    label: "",
+    amount: "1 200,555",
+    reportingClass: "business_expense",
+    planningMethod: "manual",
+    lookbackMonths: null,
+    note: "Notatka 1",
+  },
+  {
+    section: "expense",
+    categoryId: categoryId(4),
+    label: "",
+    amount: "150,00",
+    reportingClass: "standard",
+    planningMethod: "manual",
+    lookbackMonths: null,
+    note: "",
+  },
+];
+
+export const sampleRefusedDraftState: BudgetPlanActionState = budgetPlanInvalidState(
+  [
+    { index: 1, field: "amount", reason: "amount-too-precise" },
+    { index: 2, field: "label", reason: "label-required" },
+  ],
+  "PLN",
+);
+
+export const sampleStaleState: BudgetPlanActionState = budgetPlanErrorState("stale");

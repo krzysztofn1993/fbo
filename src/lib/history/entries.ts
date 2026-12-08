@@ -19,6 +19,7 @@ import {
   bankAccountMapping,
   bankHeldReason,
   bankSyncTrigger,
+  budgetPlanningMethod,
   categoryKind,
   categoryType,
   historyEntryKind,
@@ -34,6 +35,7 @@ import {
   BankConnectionIdSchema,
   BankHeldRecordIdSchema,
   BankSyncRunIdSchema,
+  BudgetIdSchema,
   CategoryIdSchema,
   type HistoryBatchId,
   PersonIdSchema,
@@ -589,6 +591,46 @@ export const BankConnectionRenewedDetailsSchema = z.strictObject({
 });
 export type BankConnectionRenewedDetails = z.output<typeof BankConnectionRenewedDetailsSchema>;
 
+/**
+ * An item of a budget as it was before or after a save of the plan of its
+ * month: its category, its label, its amount without a sign, its reporting
+ * class and how its amount was worked out. Never its note, which is text of
+ * the user: a change of it is only marked (`noteChanged`).
+ */
+export const BudgetItemSnapshotSchema = z.strictObject({
+  categoryId: CategoryIdSchema,
+  label: z.string().nullable(),
+  amountMinor: AmountMinorSchema,
+  reportingClass: z.enum(reportingClass.enumValues),
+  planningMethod: z.enum(budgetPlanningMethod.enumValues),
+  lookbackMonths: z.int().min(1).max(24).nullable(),
+});
+export type BudgetItemSnapshot = z.output<typeof BudgetItemSnapshotSchema>;
+
+/**
+ * The plan of a month saved: the budget, its month and currency, whether the
+ * save created it, and the items it added, removed and changed (an item is
+ * one by its category and label key), each changed one before and after and
+ * whether its note changed. The categories of the items are the subjects of
+ * the entry.
+ */
+export const BudgetSavedDetailsSchema = z.strictObject({
+  budgetId: BudgetIdSchema,
+  month: MonthSchema,
+  currency: CurrencySchema,
+  created: z.boolean(),
+  added: z.array(BudgetItemSnapshotSchema),
+  removed: z.array(BudgetItemSnapshotSchema),
+  changed: z.array(
+    z.strictObject({
+      before: BudgetItemSnapshotSchema,
+      after: BudgetItemSnapshotSchema,
+      noteChanged: z.boolean(),
+    }),
+  ),
+});
+export type BudgetSavedDetails = z.output<typeof BudgetSavedDetailsSchema>;
+
 /** The details schema of every kind; a kind without one does not compile. */
 export const historyDetailsSchemas = {
   classification_assigned: ClassificationChangeDetailsSchema,
@@ -637,6 +679,7 @@ export const historyDetailsSchemas = {
   bank_record_resolved: BankRecordResolvedDetailsSchema,
   bank_connection_removed: BankConnectionRemovedDetailsSchema,
   bank_connection_renewed: BankConnectionRenewedDetailsSchema,
+  budget_saved: BudgetSavedDetailsSchema,
 } satisfies Record<HistoryEntryKind, z.ZodType>;
 
 /** The details of an entry of kind `K`, as code works with them. */

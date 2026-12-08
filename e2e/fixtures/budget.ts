@@ -9,7 +9,10 @@
 // is planned below the execution, and "Kategoria B / Podkategoria 2" has
 // execution outside the plan. February 2026 has a smaller budget of its own.
 // Both are only read by the tests; a test that saves a budget uses a month
-// no other spec opens.
+// no other spec opens. April 2025 has a budget only for the copy of the plan
+// of the month before into May 2025, which budget.spec.ts saves; no other
+// spec opens either month, and its items use no label, so no rename preview
+// of a label counts them.
 
 export type FixtureBudgetItem = {
   /** "Root" or "Root / Subcategory", as in `catalog.ts`. */
@@ -57,6 +60,20 @@ export const fixtureBudgets: FixtureBudget[] = [
     items: [
       { category: "Kategoria C / Podkategoria 3", plannedAmountMinor: 500000n },
       { category: "Kategoria B / Podkategoria 2", plannedAmountMinor: 30000n },
+    ],
+  },
+  {
+    month: "2025-04",
+    currency: "PLN",
+    items: [
+      { category: "Kategoria C / Podkategoria 3", plannedAmountMinor: 600000n },
+      {
+        category: "Kategoria B / Podkategoria 2",
+        plannedAmountMinor: 25000n,
+        planningMethod: "historical_average",
+        lookbackMonths: 6,
+        note: "Notatka 2",
+      },
     ],
   },
 ];

@@ -19,6 +19,7 @@ import {
   bankHeldUnreadableDonePhrase,
   bankHeldReasonNames,
   bankSyncChangeText,
+  budgetPlanningMethodText,
   categoryKindNames,
   categoryTypeNames,
   commentChangeNames,
@@ -31,6 +32,7 @@ import {
 import { formatMonthName } from "@/lib/dates/format";
 import type {
   BankAccountMappingSnapshot,
+  BudgetItemSnapshot,
   HistoryDetails,
   HistoryEntryKind,
   OpeningBalanceChangeDetails,
@@ -668,6 +670,74 @@ function BankRecordResolved({
   );
 }
 
+/**
+ * An item of a budget: its category by the name it has now, its label in
+ * parentheses, its reporting class unless it is the standard one, and how
+ * its amount was worked out unless it was typed by hand.
+ */
+function budgetItemName(item: BudgetItemSnapshot, context: ChangeContext): string {
+  const method = budgetPlanningMethodText(item.planningMethod, item.lookbackMonths);
+  return [
+    `${categoryName(context.categoryPaths, item.categoryId)}${item.label === null ? "" : ` (${item.label})`}`,
+    ...(item.reportingClass === "standard" ? [] : [reportingClassNames[item.reportingClass]]),
+    ...(method === null ? [] : [method]),
+  ].join(" · ");
+}
+
+/**
+ * The plan of a month saved: the month and currency (and that the save
+ * created the budget), then each item added and removed with its amount, and
+ * each changed one with its amount before → after (once when it stayed) and
+ * whether its note changed, never the note itself. The amounts have no sign
+ * (the kind of the category gives the side), so they keep the text colour.
+ */
+function BudgetSaved({
+  details,
+  context,
+}: {
+  details: HistoryDetails<"budget_saved">;
+  context: ChangeContext;
+}) {
+  const { currency } = details;
+  return (
+    <ul className="flex flex-col gap-1">
+      <li>
+        Miesiąc: {formatMonthName(details.month)}, {currency}
+        {details.created && <span className="text-muted-foreground"> · nowy budżet</span>}
+      </li>
+      {details.added.map((item, index) => (
+        <li key={`added-${index}`} className="fbo-label">
+          Dodano: {budgetItemName(item, context)}{" "}
+          <Amount amountMinor={item.amountMinor} currency={currency} className="text-foreground" />
+        </li>
+      ))}
+      {details.removed.map((item, index) => (
+        <li key={`removed-${index}`} className="fbo-label">
+          Usunięto: {budgetItemName(item, context)}{" "}
+          <Amount amountMinor={item.amountMinor} currency={currency} className="text-foreground" />
+        </li>
+      ))}
+      {details.changed.map(({ before, after, noteChanged }, index) => {
+        const name = budgetItemName(before, context);
+        const nameAfter = budgetItemName(after, context);
+        return (
+          <li key={`changed-${index}`} className="fbo-label">
+            Zmieniono: {name === nameAfter ? name : `${name} → ${nameAfter}`}{" "}
+            <Amount amountMinor={before.amountMinor} currency={currency} className="text-foreground" />
+            {before.amountMinor !== after.amountMinor && (
+              <>
+                {" → "}
+                <Amount amountMinor={after.amountMinor} currency={currency} className="text-foreground" />
+              </>
+            )}
+            {noteChanged && <span className="text-muted-foreground"> · zmieniono notatkę</span>}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
 /** How the details of every kind are shown; a kind missing here is a type error. */
 const entryChangeRenderers: {
   [K in HistoryEntryKind]: (details: HistoryDetails<K>, context: ChangeContext) => ReactNode;
@@ -886,6 +956,8 @@ const entryChangeRenderers: {
   bank_connection_removed: (details) => bankConnectionRemovedText(details),
   // Numbers only: the accounts are the subjects of the entry.
   bank_connection_renewed: (details) => bankConnectionRenewedText(details),
+  // The amounts in the currency of the budget, which the entry carries; never a note.
+  budget_saved: (details, context) => <BudgetSaved details={details} context={context} />,
 };
 
 /** The change recorded by an entry, by the renderer of its kind. */

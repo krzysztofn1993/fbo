@@ -47,8 +47,9 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import {
+  BANK_SOURCE_DELETED_PREFIX,
   BANK_SOURCE_NAME,
-  bankSourceConnectionText,
+  bankConnectionStatusNames,
   bankSourceTraceFieldNames,
   LEGACY_TRACE_EMPTY,
   legacySourceKindNames,
@@ -59,7 +60,6 @@ import {
   transactionOriginNames,
 } from "@/i18n/pl";
 import { dayInWarsaw } from "@/lib/dates/day";
-import { formatDate } from "@/lib/dates/format";
 import { historyHref } from "@/lib/history/filters";
 import { transactionDetailsHref, type TransactionFilters } from "@/lib/transactions/filters";
 import type {
@@ -145,24 +145,40 @@ function traceFields(trace: SourceTrace): { name: string; value: ReactNode }[] {
     .map(([key, value]) => ({ name: sourceTraceFieldNames[key], value }));
 }
 
-/** The fields of the trace of a transaction downloaded from a bank by this version. */
+/**
+ * The fields of the trace of a transaction downloaded from a bank by this
+ * version. A deleted connection says so after the name of its bank, with the
+ * day it was deleted ("bank 1 (usunięte 08.12.2026)"); any other one has its
+ * state.
+ */
 function bankTraceFields(trace: BankSourceTrace): { name: string; value: ReactNode }[] {
   const names = bankSourceTraceFieldNames;
+  const deletedAt = trace.connectionStatus === "deleted" ? trace.connectionDeletedAt : null;
   return [
     { name: names.origin, value: transactionOriginNames.bank },
-    { name: names.bankName, value: trace.bankName },
+    {
+      name: names.bankName,
+      value:
+        deletedAt === null ? (
+          trace.bankName
+        ) : (
+          <span data-testid="bank-source-deleted">
+            {trace.bankName} ({BANK_SOURCE_DELETED_PREFIX}{" "}
+            <DateText value={dayInWarsaw(deletedAt)} />)
+          </span>
+        ),
+    },
     { name: names.provider, value: trace.provider },
     { name: names.bankCountry, value: trace.bankCountry },
     { name: names.firstSyncedAt, value: <DateTimeText value={trace.firstSyncedAt} /> },
-    {
-      name: names.connectionStatus,
-      value: bankSourceConnectionText(
-        trace.connectionStatus,
-        trace.connectionDeletedAt === null
-          ? null
-          : formatDate(dayInWarsaw(trace.connectionDeletedAt)),
-      ),
-    },
+    ...(deletedAt === null
+      ? [
+          {
+            name: names.connectionStatus,
+            value: bankConnectionStatusNames[trace.connectionStatus],
+          },
+        ]
+      : []),
   ];
 }
 

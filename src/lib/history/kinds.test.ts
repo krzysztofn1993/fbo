@@ -404,6 +404,17 @@ const ENTRIES: { [K in NewHistoryEntry["kind"]]: Extract<NewHistoryEntry, { kind
       },
     },
   },
+  bank_connection_removed: {
+    kind: "bank_connection_removed",
+    source: "manual",
+    transactionId: null,
+    details: {
+      connectionId: CONNECTION,
+      consentRevoked: true,
+      bankName: "bank 1",
+      accountIds: [ACCOUNT, OTHER_ACCOUNT],
+    },
+  },
 };
 
 /** The kinds whose entries are about one person, named in their details. */
@@ -448,6 +459,7 @@ const KINDS_WITH_SUBJECTS: readonly string[] = [
   "bank_accounts_assigned",
   "bank_sync_completed",
   "bank_record_resolved",
+  "bank_connection_removed",
 ];
 
 describe("historyKinds", () => {
@@ -506,6 +518,7 @@ describe("historyKinds", () => {
       bank_accounts_assigned: "bank",
       bank_sync_completed: "bank",
       bank_record_resolved: "bank",
+      bank_connection_removed: "bank",
     });
   });
 });
@@ -645,6 +658,19 @@ describe("subjectsOf", () => {
 
   it("gives the account of the app a decision about a transaction of a bank is on", () => {
     expect(subjectsOf(ENTRIES.bank_record_resolved)).toEqual([{ kind: "account", id: ACCOUNT }]);
+  });
+
+  it("gives the accounts of the app a removed connection to a bank downloaded into", () => {
+    expect(subjectsOf(ENTRIES.bank_connection_removed)).toEqual([
+      { kind: "account", id: ACCOUNT },
+      { kind: "account", id: OTHER_ACCOUNT },
+    ]);
+    expect(
+      subjectsOf({
+        ...ENTRIES.bank_connection_removed,
+        details: { connectionId: CONNECTION, consentRevoked: false, accountIds: [] },
+      }),
+    ).toEqual([]);
   });
 
   it("gives no subject for a new connection to a bank", () => {

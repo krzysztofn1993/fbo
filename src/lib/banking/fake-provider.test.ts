@@ -165,6 +165,13 @@ describe("the fake intermediary in memory", () => {
     expect(await fake.listBanks("PL")).toEqual([]);
   });
 
+  it("takes back the failures not yet used", async () => {
+    const fake = new FakeBankProvider({ banks: [] });
+    fake.failNext("listBanks", { status: 400, code: "WRONG_REQUEST_PARAMETERS" }, 2);
+    fake.clearFailures();
+    expect(await fake.listBanks("PL")).toEqual([]);
+  });
+
   it("pages the transactions as the API does", async () => {
     const paged = new FakeBankProvider(
       {

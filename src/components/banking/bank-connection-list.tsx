@@ -6,7 +6,16 @@
 // (`now`) as props and reads nothing, so the kitchen sink shows each state
 // with made-up rows and a fixed moment.
 
-import { ChevronRight, CircleAlert, CircleCheck, Landmark, TriangleAlert } from "lucide-react";
+import {
+  ChevronDown,
+  ChevronRight,
+  ChevronUp,
+  CircleAlert,
+  CircleCheck,
+  Landmark,
+  TriangleAlert,
+  Unplug,
+} from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
 
@@ -17,6 +26,7 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import {
   Empty,
   EmptyDescription,
@@ -25,9 +35,18 @@ import {
   EmptyTitle,
 } from "@/components/ui/empty";
 import { Skeleton } from "@/components/ui/skeleton";
-import { bankAccountsSummaryText, bankConnectionStatusNames } from "@/i18n/pl";
+import {
+  bankAccountsSummaryText,
+  bankConnectionStatusNames,
+  bankDeletedConnectionsTexts,
+  bankHeldOnDeletedText,
+} from "@/i18n/pl";
 import { type AuthorizationError, authorizationErrorMessages } from "@/lib/banking/action-state";
-import type { BankConnectionDetails, BankConnectionListItem } from "@/lib/banking/queries";
+import type {
+  BankConnectionDetails,
+  BankConnectionListItem,
+  DeletedBankConnectionItem,
+} from "@/lib/banking/queries";
 import { dayInWarsaw } from "@/lib/dates/day";
 
 /** The address of the page of a connection. */
@@ -37,7 +56,10 @@ export function bankConnectionHref(id: BankConnectionListItem["id"]): string {
 
 type ConnectionState = Pick<BankConnectionListItem, "status" | "consentValidUntil">;
 
-/** The state of a connection as a badge; an active one whose consent ended needs a new sign-in. */
+/**
+ * The state of a connection as a badge; an active one whose consent ended
+ * needs a new sign-in, and a deleted one needs nothing.
+ */
 export function ConnectionStatusBadge({
   connection,
   now,
@@ -46,6 +68,14 @@ export function ConnectionStatusBadge({
   now: Date;
 }) {
   const expired = connection.consentValidUntil.getTime() <= now.getTime();
+  if (connection.status === "deleted") {
+    return (
+      <Badge variant="outline">
+        <Unplug aria-hidden="true" />
+        {bankConnectionStatusNames.deleted}
+      </Badge>
+    );
+  }
   if (connection.status === "active" && !expired) {
     return (
       <Badge variant="approved">
@@ -62,14 +92,26 @@ export function ConnectionStatusBadge({
   );
 }
 
-/** The day the consent of a connection ends and its last download, as terms. */
+/**
+ * The day the consent of a connection ends and its last download, as terms,
+ * and the day a deleted one was deleted.
+ */
 export function ConnectionDates({
   connection,
 }: {
-  connection: Pick<BankConnectionDetails, "consentValidUntil" | "lastSuccessfulSyncAt">;
+  connection: Pick<BankConnectionDetails, "consentValidUntil" | "lastSuccessfulSyncAt"> &
+    Partial<Pick<BankConnectionDetails, "deletedAt">>;
 }) {
   return (
     <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
+      {connection.deletedAt != null && (
+        <>
+          <dt className="text-muted-foreground">{bankDeletedConnectionsTexts.deletedOn}</dt>
+          <dd data-testid="connection-deleted-at">
+            <DateText value={dayInWarsaw(connection.deletedAt)} />
+          </dd>
+        </>
+      )}
       <dt className="text-muted-foreground">Zgoda ważna do</dt>
       <dd data-testid="consent-valid-until">
         <DateText value={dayInWarsaw(connection.consentValidUntil)} />
@@ -135,6 +177,77 @@ export function BankConnectionList({
         </li>
       ))}
     </ul>
+  );
+}
+
+/**
+ * The deleted connections, folded by default under "Usunięte": the bank, the
+ * day it was deleted, how many of its transactions still wait for a decision,
+ * and a link to its page, where they are decided.
+ */
+export function DeletedBankConnections({
+  connections,
+  open = false,
+}: {
+  connections: readonly DeletedBankConnectionItem[];
+  /** Unfolded, for the kitchen sink. */
+  open?: boolean;
+}) {
+  const texts = bankDeletedConnectionsTexts;
+  return (
+    <Collapsible defaultOpen={open} className="flex flex-col gap-3" data-testid="deleted-connections">
+      <CollapsibleTrigger asChild>
+        <Button type="button" variant="ghost" className="self-start px-2">
+          {/* Swapped, not rotated: a rotation caught mid-way shows a corner. */}
+          <ChevronDown
+            aria-hidden="true"
+            data-icon="inline-start"
+            className="group-data-[state=open]/button:hidden"
+          />
+          <ChevronUp
+            aria-hidden="true"
+            data-icon="inline-start"
+            className="hidden group-data-[state=open]/button:block"
+          />
+          {texts.title} ({connections.length})
+        </Button>
+      </CollapsibleTrigger>
+      <CollapsibleContent>
+        <Card>
+          <CardContent className="flex flex-col gap-3">
+            <p className="text-sm text-muted-foreground">{texts.description}</p>
+            <ul className="flex flex-col divide-y">
+              {connections.map((connection) => (
+                <li
+                  key={connection.id}
+                  data-testid="deleted-connection"
+                  className="flex flex-col gap-2 py-3 first:pt-0 last:pb-0 sm:flex-row sm:items-center sm:justify-between"
+                >
+                  <div className="flex min-w-0 flex-col gap-0.5">
+                    <span className="fbo-label font-medium">{connection.aspspName}</span>
+                    <span className="text-sm text-muted-foreground">
+                      {texts.deletedOn} <DateText value={dayInWarsaw(connection.deletedAt)} />
+                      {connection.heldRecords > 0 && (
+                        <> · {bankHeldOnDeletedText(connection.heldRecords)}</>
+                      )}
+                    </span>
+                  </div>
+                  <Button asChild variant="outline" className="w-full sm:w-auto">
+                    <Link
+                      href={bankConnectionHref(connection.id)}
+                      aria-label={`${texts.details}: ${connection.aspspName}`}
+                    >
+                      {texts.details}
+                      <ChevronRight aria-hidden="true" data-icon="inline-end" />
+                    </Link>
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          </CardContent>
+        </Card>
+      </CollapsibleContent>
+    </Collapsible>
   );
 }
 

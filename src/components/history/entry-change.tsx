@@ -13,6 +13,7 @@ import {
   accountTypeNames,
   asAccountName,
   bankAccountMappingNames,
+  bankConnectionRemovedText,
   bankHeldDecisionPhrases,
   bankHeldReasonNames,
   bankSyncChangeText,
@@ -870,6 +871,9 @@ const entryChangeRenderers: {
   bank_record_resolved: (details, context) => (
     <BankRecordResolved details={details} context={context} />
   ),
+  // The accounts are the subjects of the entry; the name of the bank is kept
+  // only once the connection is deleted.
+  bank_connection_removed: (details) => bankConnectionRemovedText(details),
 };
 
 /** The change recorded by an entry, by the renderer of its kind. */

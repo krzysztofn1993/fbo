@@ -30,6 +30,7 @@ import type {
 import type { HistoryArea } from "@/lib/history/areas";
 import type {
   AccountUpdatedDetails,
+  BankConnectionRemovedDetails,
   BankHeldDecision,
   CommentChange,
 } from "@/lib/history/entries";
@@ -175,15 +176,8 @@ export const bankSourceTraceFieldNames = {
   connectionStatus: "Stan połączenia",
 } as const;
 
-/** The state of the connection a transaction was downloaded through, deleted since `deletedOn`. */
-export function bankSourceConnectionText(
-  status: EnumValue<typeof bankConnectionStatus>,
-  deletedOn: string | null,
-): string {
-  return status === "deleted" && deletedOn !== null
-    ? `${bankConnectionStatusNames.deleted} ${deletedOn}`
-    : bankConnectionStatusNames[status];
-}
+/** After the name of the bank of a transaction whose connection was deleted: "(usunięte 08.12.2026)". */
+export const BANK_SOURCE_DELETED_PREFIX = "usunięte";
 
 /** The trace of a transaction that holds nothing more about its source. */
 export const LEGACY_TRACE_EMPTY = "Stara wersja nie zapisała dalszych danych o źródle.";
@@ -238,6 +232,7 @@ export const historyEntryKindNames: Record<EnumValue<typeof historyEntryKind>, s
   bank_accounts_assigned: "Przypisano konta banku",
   bank_sync_completed: "Pobrano operacje z banku",
   bank_record_resolved: "Rozstrzygnięto operację z banku",
+  bank_connection_removed: "Usunięto połączenie z bankiem",
 };
 
 /** Where a stored opening balance came from. */
@@ -852,6 +847,46 @@ export function bankSyncFailedText(errorCode: string | null): string {
   return errorCode === null
     ? "Pobieranie nie powiodło się. Spróbuj ponownie za chwilę."
     : `Pobieranie nie powiodło się (kod: ${errorCode}). Spróbuj ponownie za chwilę.`;
+}
+
+/**
+ * A connection to a bank removed, in its entry of the history: deleted, with
+ * the name of its bank, or kept unused when the consent was not revoked.
+ */
+export function bankConnectionRemovedText(details: BankConnectionRemovedDetails): string {
+  return details.consentRevoked
+    ? `Usunięto połączenie z bankiem: ${details.bankName}`
+    : "Nie udało się odwołać zgody — połączenie nie jest używane";
+}
+
+/** The removal of a connection on its page, asked first and confirmed by a second button. */
+export const bankDisconnectTexts = {
+  title: "Usuń połączenie",
+  description:
+    "Aplikacja odwoła zgodę u pośrednika banków i przestanie pobierać operacje z tego banku.",
+  ask: "Usuń połączenie",
+  question: (bankName: string) => `Usunąć połączenie z bankiem „${bankName}”?`,
+  dataStays: "Transakcje i ich kategorie zostaną.",
+  confirm: "Tak, usuń połączenie",
+  cancel: "Nie usuwaj",
+  pending: "Usuwanie…",
+  failedDescription:
+    "Pośrednik banków nie potwierdził odwołania zgody. Połączenie nie jest już używane — spróbuj ponownie, żeby je usunąć. Transakcje i ich kategorie zostaną.",
+  retry: "Spróbuj ponownie",
+  retrying: "Ponawianie…",
+} as const;
+
+/** The section of the page of banks with the connections removed, folded by default. */
+export const bankDeletedConnectionsTexts = {
+  title: "Usunięte",
+  description: "Połączenia usunięte. Transakcje pobrane przez nie zostały w danych.",
+  deletedOn: "Usunięte",
+  details: "Szczegóły",
+} as const;
+
+/** The transactions of a deleted connection that still wait for a decision: "2 do decyzji". */
+export function bankHeldOnDeletedText(count: number): string {
+  return `${count} do decyzji`;
 }
 
 /** The headings of the list of the last downloads of a connection. */

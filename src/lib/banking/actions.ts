@@ -3,11 +3,12 @@
 // The connections to banks as Server Actions: the start of a connection to a
 // bank chosen from the list of the intermediary, which sends the browser to
 // the bank, the save of what was chosen for the accounts of the bank of a
-// connection, a download started with "Pobierz teraz", and a decision about a
-// transaction of a bank that waits for one. Each takes the session first, then
+// connection, a download started with "Pobierz teraz", a decision about a
+// transaction of a bank that waits for one, and the removal of a connection. Each takes the session first, then
 // the database, the form parsed with Zod, the function of `authorization.ts`,
-// the write of `account-mapping-write.ts` or `held-record-write.ts` or the
-// download of `sync.ts`, and a state from `action-state.ts`.
+// the write of `account-mapping-write.ts` or `held-record-write.ts`, the
+// download of `sync.ts` or the removal of a connection of `disconnect.ts`, and
+// a state from `action-state.ts`.
 //
 // The ID of the connection is bound by the form (`action.bind(null, id)`);
 // like every other argument it comes from the browser and is parsed here.
@@ -36,6 +37,8 @@ import { assignBankAccounts, type BankAccountChoice } from "@/lib/banking/accoun
 import {
   type ConnectActionState,
   connectErrorState,
+  type DisconnectActionState,
+  disconnectErrorState,
   type HeldDecisionActionState,
   heldDecidedState,
   heldDecisionErrorState,
@@ -49,6 +52,7 @@ import {
 } from "@/lib/banking/action-state";
 import { BANK_LIST_COUNTRY, startAuthorization, type StartAuthorizationResult } from "@/lib/banking/authorization";
 import { configuredBankProvider } from "@/lib/banking/configured-provider";
+import { disconnectBank } from "@/lib/banking/disconnect";
 import { resolveHeldRecord } from "@/lib/banking/held-record-write";
 import { BankProviderError } from "@/lib/banking/provider-errors";
 import { psuHeadersFrom } from "@/lib/banking/psu-headers";
@@ -325,4 +329,52 @@ export async function decideBankHeldRecord(
   }
   revalidatePath("/", "layout");
   return heldDecidedState(decision.data, result);
+}
+
+/**
+ * Removes the connection `connectionId`, once the user confirmed it: ends its
+ * consent at the intermediary and deletes it (`disconnectBank`), then sends
+ * the browser to the page of banks, where it is listed under "Usunięte". When
+ * the intermediary did not confirm the end of the consent, the page of the
+ * connection shows that state with "Spróbuj ponownie", which calls this
+ * action again; a retry that failed again says so. The form sends no fields,
+ * and the state before does not count, so neither is a parameter:
+ * `useActionState` passes them, and they are left unread.
+ */
+export async function disconnectBankConnection(
+  connectionId: string,
+): Promise<DisconnectActionState> {
+  await verifySession();
+
+  const connection = BankConnectionIdSchema.safeParse(connectionId);
+  if (!connection.success) {
+    return disconnectErrorState("not-found");
+  }
+  const db = getDb();
+  if (!db.ok) {
+    return disconnectErrorState("database-not-configured");
+  }
+  const configured = configuredBankProvider();
+  if (!configured.ok) {
+    return disconnectErrorState("provider-not-configured");
+  }
+  const result = await tryWrite(
+    () => disconnectBank(db.db, configured.provider, connection.data, new Date()),
+    "Removing a connection to a bank failed:",
+  );
+  if (result === null) {
+    return disconnectErrorState("write-failed");
+  }
+  if (!result.ok) {
+    return disconnectErrorState(result.reason);
+  }
+  revalidatePath("/", "layout");
+  if (result.status === "revocation_failed") {
+    console.error("Revoking the consent of a bank failed:", result.errorCode ?? "unknown");
+    return result.changed
+      ? { status: "idle" }
+      : disconnectErrorState("revocation-failed-again");
+  }
+  // Outside any try: the redirect is thrown.
+  redirect("/bank-connections");
 }

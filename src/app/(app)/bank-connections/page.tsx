@@ -6,6 +6,7 @@ import {
   BankConnectionList,
   BankConnectionsSkeleton,
   BankListError,
+  DeletedBankConnections,
   NoBankConnections,
   ProviderNotConfigured,
 } from "@/components/banking/bank-connection-list";
@@ -18,7 +19,7 @@ import { BANK_LIST_COUNTRY } from "@/lib/banking/authorization";
 import { configuredBankProvider } from "@/lib/banking/configured-provider";
 import type { BankProvider } from "@/lib/banking/provider";
 import { BankProviderError } from "@/lib/banking/provider-errors";
-import { listBankConnections } from "@/lib/banking/queries";
+import { listBankConnections, listDeletedBankConnections } from "@/lib/banking/queries";
 import { getDb } from "@/lib/db/client";
 
 type SearchParams = PageProps<"/bank-connections">["searchParams"];
@@ -62,8 +63,9 @@ async function BankConnections({ searchParams }: { searchParams: SearchParams })
   const error = AuthorizationErrorSchema.parse((await searchParams).error ?? null);
   const now = new Date();
   const configured = configuredBankProvider();
-  const [connections, banks] = await Promise.all([
+  const [connections, deleted, banks] = await Promise.all([
     listBankConnections(result.db, now),
+    listDeletedBankConnections(result.db),
     configured.ok ? bankNames(configured.provider) : Promise.resolve(null),
   ]);
   const connected = new Set(connections.map((connection) => connection.aspspName));
@@ -92,6 +94,7 @@ async function BankConnections({ searchParams }: { searchParams: SearchParams })
           )}
         />
       )}
+      {deleted.length > 0 && <DeletedBankConnections connections={deleted} />}
     </div>
   );
 }

@@ -197,6 +197,11 @@ export class FakeBankProvider implements BankProvider {
     this.failures.set(operation, queue);
   }
 
+  /** Takes back every failure not yet used. */
+  clearFailures(): void {
+    this.failures.clear();
+  }
+
   /** The calls of `operation` received so far. */
   callsOf(operation: FakeOperation): FakeCall[] {
     return this.calls.filter((call) => call.operation === operation);

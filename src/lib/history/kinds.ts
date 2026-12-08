@@ -142,6 +142,13 @@ function bankAccountsAssignedSubjects(
   );
 }
 
+/** A connection to a bank removed is about the accounts of the app its accounts were assigned to. */
+function bankConnectionRemovedSubjects(
+  details: HistoryDetails<"bank_connection_removed">,
+): HistorySubject[] {
+  return details.accountIds.map((id) => ({ kind: "account" as const, id }));
+}
+
 /** A download from a bank is about the accounts of the app it changed. */
 function bankSyncCompletedSubjects(
   details: HistoryDetails<"bank_sync_completed">,
@@ -194,6 +201,7 @@ export const historyKinds: { [K in HistoryEntryKind]: HistoryKindDefinition<K> }
   bank_sync_completed: { area: "bank", subjects: bankSyncCompletedSubjects },
   // A decision about a transaction of a bank is about the account it is on.
   bank_record_resolved: { area: "bank", subjects: accountSubject },
+  bank_connection_removed: { area: "bank", subjects: bankConnectionRemovedSubjects },
 };
 
 /**

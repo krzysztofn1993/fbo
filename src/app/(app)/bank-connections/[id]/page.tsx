@@ -4,6 +4,7 @@ import { Suspense } from "react";
 import { PageHeader } from "@/components/app-shell/page-header";
 import { AccountMappingForm } from "@/components/banking/account-mapping-form";
 import { BankConnectionSkeleton, ConnectionSummary } from "@/components/banking/bank-connection";
+import { DisconnectCard } from "@/components/banking/disconnect-card";
 import { HeldRecords } from "@/components/banking/held-records";
 import { SyncNowForm } from "@/components/banking/sync-now-form";
 import { SyncRunList } from "@/components/banking/sync-run-list";
@@ -62,6 +63,10 @@ async function BankConnection({ params }: { params: Params }) {
     listSyncRuns(result.db, id.data),
     listHeldRecords(result.db, id.data),
   ]);
+  // A deleted connection keeps its page for the transactions of its bank
+  // that still wait for a decision and its last downloads; nothing else of
+  // it can change.
+  const deleted = connection.status === "deleted";
   return (
     <div className="flex flex-col gap-6">
       <ConnectionSummary connection={connection} now={new Date()}>
@@ -70,15 +75,24 @@ async function BankConnection({ params }: { params: Params }) {
         )}
       </ConnectionSummary>
       <HeldRecords records={held} />
-      <AccountMappingForm
-        connectionId={connection.id}
-        accounts={connection.accounts.map((account) => ({
-          ...account,
-          suggestion: suggestions.get(account.id) ?? null,
-        }))}
-        targets={targets}
-      />
+      {!deleted && (
+        <AccountMappingForm
+          connectionId={connection.id}
+          accounts={connection.accounts.map((account) => ({
+            ...account,
+            suggestion: suggestions.get(account.id) ?? null,
+          }))}
+          targets={targets}
+        />
+      )}
       <SyncRunList runs={runs} />
+      {connection.status !== "deleted" && (
+        <DisconnectCard
+          connectionId={connection.id}
+          bankName={connection.aspspName}
+          status={connection.status}
+        />
+      )}
     </div>
   );
 }

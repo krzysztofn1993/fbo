@@ -12,7 +12,7 @@
 import { createHash } from "node:crypto";
 
 import { SIGNED_AMOUNT_MAX_MINOR } from "../money/parse.ts";
-import type { BankTransaction, CreditDebit } from "./provider.ts";
+import type { BankBalance, BankTransaction, CreditDebit } from "./provider.ts";
 import { BankProviderError } from "./provider-errors.ts";
 
 /**
@@ -149,24 +149,20 @@ function invalidAmount(code: string): BankProviderError {
 }
 
 /**
- * The amount in the smallest unit of `accountCurrency`, signed by the
- * direction: positive for `CRDT`, negative for `DBIT`. An amount in another
- * currency, in a currency without known decimal places, not an unsigned
+ * The unsigned decimal `amount` in the smallest unit of `currency`: an
+ * amount in a currency without known decimal places, not an unsigned
  * decimal, with more decimal places than the currency has, or out of the
  * range of amounts is an error (`invalid_response`), never rounded.
  */
-export function amountMinor(tx: BankTransaction, accountCurrency: string): bigint {
-  if (tx.amount.currency !== accountCurrency) {
-    throw invalidAmount("amount_currency_mismatch");
-  }
-  const digits = FRACTION_DIGITS[accountCurrency];
+function unsignedMinor(amount: string, currency: string): bigint {
+  const digits = FRACTION_DIGITS[currency];
   if (digits === undefined) {
     throw invalidAmount("amount_currency_unsupported");
   }
-  if (!UNSIGNED_DECIMAL.test(tx.amount.amount)) {
+  if (!UNSIGNED_DECIMAL.test(amount)) {
     throw invalidAmount("amount_invalid");
   }
-  const [whole, fraction = ""] = tx.amount.amount.split(".");
+  const [whole, fraction = ""] = amount.split(".");
   if (fraction.length > digits) {
     throw invalidAmount("amount_too_precise");
   }
@@ -174,6 +170,20 @@ export function amountMinor(tx: BankTransaction, accountCurrency: string): bigin
   if (magnitude > SIGNED_AMOUNT_MAX_MINOR) {
     throw invalidAmount("amount_out_of_range");
   }
+  return magnitude;
+}
+
+/**
+ * The amount in the smallest unit of `accountCurrency`, signed by the
+ * direction: positive for `CRDT`, negative for `DBIT`. An amount in another
+ * currency is an error (`invalid_response`), and so is one `unsignedMinor`
+ * cannot read.
+ */
+export function amountMinor(tx: BankTransaction, accountCurrency: string): bigint {
+  if (tx.amount.currency !== accountCurrency) {
+    throw invalidAmount("amount_currency_mismatch");
+  }
+  const magnitude = unsignedMinor(tx.amount.amount, accountCurrency);
   return tx.creditDebit === "CRDT" ? magnitude : -magnitude;
 }
 
@@ -253,5 +263,71 @@ export function classifyEntry(tx: BankTransaction, account: EntryAccount): Class
         merchantCategoryCode: tx.merchantCategoryCode,
       },
     },
+  };
+}
+
+/** The types of balance taken first, in this order: closing booked, then closing available. */
+export const PREFERRED_BALANCE_TYPES = ["CLBD", "CLAV"] as const;
+
+/** The balance of an account of a bank the app keeps, read from what the bank gives. */
+export type PickedBalance = {
+  /** In the smallest unit of `currency`; negative for a debt. */
+  amountMinor: bigint;
+  currency: string;
+  /** As the bank names it, for example `CLBD`. */
+  balanceType: string;
+  /** `YYYY-MM-DD`; null when the bank gives none. */
+  referenceDate: string | null;
+};
+
+/** The balance chosen among those the bank gave, and the currencies of those skipped. */
+export type BalancePick = {
+  /** Null when the bank gave no balance in the currency of the account. */
+  balance: PickedBalance | null;
+  /**
+   * The currencies, other than the one of the account, of the balances
+   * skipped, without repeats and in order; a warning when not empty.
+   */
+  otherCurrencies: string[];
+};
+
+/**
+ * The balance of an account in `accountCurrency` among `balances` as the bank
+ * gave them: a balance in another currency is skipped (its currency named in
+ * `otherCurrencies`, a warning), and of the others the closing booked one
+ * (`CLBD`) is taken, else the closing available one (`CLAV`), else the first
+ * of the list. Its amount is a decimal with an optional minus sign, read as
+ * `amountMinor` reads a transaction: an amount it cannot read is an error
+ * (`invalid_response`), never rounded.
+ */
+export function pickBalance(balances: readonly BankBalance[], accountCurrency: string): BalancePick {
+  const inCurrency = balances.filter((balance) => balance.amount.currency === accountCurrency);
+  const otherCurrencies = [
+    ...new Set(
+      balances
+        .filter((balance) => balance.amount.currency !== accountCurrency)
+        .map((balance) => balance.amount.currency),
+    ),
+  ].sort();
+  const chosen =
+    PREFERRED_BALANCE_TYPES.map((type) =>
+      inCurrency.find((balance) => balance.balanceType === type),
+    ).find((balance) => balance !== undefined) ?? inCurrency[0];
+  if (chosen === undefined) {
+    return { balance: null, otherCurrencies };
+  }
+  const negative = chosen.amount.amount.startsWith("-");
+  const magnitude = unsignedMinor(
+    negative ? chosen.amount.amount.slice(1) : chosen.amount.amount,
+    accountCurrency,
+  );
+  return {
+    balance: {
+      amountMinor: negative ? -magnitude : magnitude,
+      currency: accountCurrency,
+      balanceType: chosen.balanceType,
+      referenceDate: chosen.referenceDate,
+    },
+    otherCurrencies,
   };
 }

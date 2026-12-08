@@ -4,7 +4,7 @@
 // here fails the type check.
 
 import type { OpeningBalanceStatus } from "@/lib/balances/opening-balances";
-import type { BankSyncResultCounts } from "@/lib/banking/action-state";
+import type { BankBalanceWarningItem, BankSyncResultCounts } from "@/lib/banking/action-state";
 import type { SkipReason } from "@/lib/banking/entries";
 import type { SyncErrorKind } from "@/lib/banking/sync-error";
 import { UNLABELED_PART_LABEL } from "@/lib/catalog/labels";
@@ -389,6 +389,41 @@ export const bankSkipReasonNames: Record<SkipReason, string> = {
   zero_amount: "Kwota 0",
   before_start: "Sprzed „Pobieraj od”",
 };
+
+/**
+ * The types of balance a bank gives, as the line "W banku" of an account of
+ * the bank names them; every other type is "inne" (`bankBalanceTypeName`).
+ */
+export const bankBalanceTypeNames: Readonly<Record<string, string>> = {
+  CLBD: "księgowe",
+  CLAV: "dostępne",
+};
+
+/** The name of the type of a balance: `bankBalanceTypeNames`, else "inne". */
+export function bankBalanceTypeName(balanceType: string): string {
+  return Object.hasOwn(bankBalanceTypeNames, balanceType)
+    ? bankBalanceTypeNames[balanceType]
+    : "inne";
+}
+
+/** The balance of an account of a bank next to it: "W banku: 1 234,56 zł z dnia 31.03.2025 (księgowe)". */
+export const bankBalanceTexts = {
+  label: "W banku:",
+  dated: "z dnia",
+} as const;
+
+/** The name of an account of a bank in a message; the bank may give none. */
+export function bankAccountTitle(name: string | null): string {
+  return name ?? "Konto bez nazwy";
+}
+
+/** A balance of an account of the bank that a download started by the user did not keep. */
+export function bankBalanceWarningText(warning: BankBalanceWarningItem): string {
+  const account = `„${bankAccountTitle(warning.accountName)}”`;
+  return warning.reason === "other_currency"
+    ? `Konto banku ${account}: pominięto saldo w ${warning.currencies.join(", ")}, bo konto jest w ${warning.accountCurrency}.`
+    : `Konto banku ${account}: nie udało się odczytać salda. Operacje pobrano.`;
+}
 
 /** The areas of the app whose decisions the history shows, as groups of the "Operacja" field. */
 export const historyAreaNames: Record<HistoryArea, string> = {

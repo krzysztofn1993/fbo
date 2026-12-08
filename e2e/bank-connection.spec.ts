@@ -250,6 +250,11 @@ test("downloads the operations of a connected bank now and shows where they came
   await expect(downloads.getByTestId("sync-run")).toHaveCount(1);
   await expect(downloads.getByTestId("sync-run")).toContainText("Udane");
   await expect(downloads.getByTestId("sync-run")).toContainText("Przycisk");
+  // "Pobierz teraz" read the balance of the account downloaded, and of no other.
+  await expect(pln.getByTestId("bank-balance")).toHaveText(
+    "W banku: 250,00 zł z dnia 31.03.2025 (księgowe)",
+  );
+  await expect(eur.getByTestId("bank-balance")).toHaveCount(0);
 
   // A second download asks only from two weeks before the first one ended,
   // long after the operation, so it adds nothing.

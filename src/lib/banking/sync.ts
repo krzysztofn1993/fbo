@@ -29,6 +29,15 @@
 // the open one (`superseded`) before the new version goes through the rule,
 // so at most one version of an entry waits.
 //
+// A download started by the user ("Pobierz teraz") also reads the balances of
+// each account it fetches, after its transactions, and keeps one
+// (`pickBalance`) with them in the same write. A balance is a reading of the
+// state of the bank, not a decision: it appends no history entry and does not
+// count as a change of the download. A balance the bank refuses or fails to
+// give, or gives in another currency only, is a warning of the result
+// (`balanceWarnings`), never a failure of the download. The scheduler reads no
+// balances.
+//
 // Each account of the bank is fetched from the day after which it was not yet
 // fetched in full in its assignment: from "Pobieraj od" (or all the bank
 // gives) the first time, else from `fetched_through` minus
@@ -52,7 +61,13 @@ import type {
   BankSyncRunId,
   TransactionId,
 } from "../ids.ts";
-import { type BankEntry, classifyEntry, SKIP_REASONS, versionHash } from "./entries.ts";
+import {
+  type BankEntry,
+  classifyEntry,
+  pickBalance,
+  SKIP_REASONS,
+  versionHash,
+} from "./entries.ts";
 import {
   EntryIdentityConflictError,
   findHeldRecords,
@@ -65,6 +80,7 @@ import { BankProviderError } from "./provider-errors.ts";
 import { acquireSyncLock, finishSyncRun } from "./sync-run-write.ts";
 import {
   type FetchedAccount,
+  type SyncBalance,
   type SyncCounts,
   type SyncHeld,
   type SyncInsert,
@@ -88,6 +104,22 @@ export type SyncOutcome =
   | "reconnect_required"
   | "failed";
 
+/**
+ * Why the balance of an account of the bank was not kept by a download
+ * started by the user, named by the account of the bank (its name, which may
+ * be missing): `other_currency` when the bank gave balances in other
+ * currencies than the account (`currencies`; one in the currency of the
+ * account, if any, is still kept), `read_failed` when it refused or failed to
+ * give them (`code`, a code only).
+ */
+export type BalanceWarning = {
+  connectionAccountId: FetchedAccount["connectionAccountId"];
+  accountName: string | null;
+} & (
+  | { reason: "other_currency"; accountCurrency: string; currencies: string[] }
+  | { reason: "read_failed"; code: string }
+);
+
 export type SyncResult = {
   outcome: SyncOutcome;
   /** The run; none when the download did not start (running already, or no active connection). */
@@ -101,6 +133,8 @@ export type SyncResult = {
   conflictAccountId?: AccountId;
   /** Whether the headers about the user present were sent to the bank. */
   psuHeadersSent: boolean;
+  /** The balances not kept, of a download started by the user; empty otherwise. */
+  balanceWarnings: BalanceWarning[];
 };
 
 export type SyncOptions = {
@@ -124,6 +158,8 @@ export function emptySyncCounts(): SyncCounts {
     counterpartiesFilled: 0,
     superseded: 0,
     skipped: Object.fromEntries(SKIP_REASONS.map((reason) => [reason, 0])) as SyncCounts["skipped"],
+    balancesSaved: 0,
+    balanceWarnings: 0,
   };
 }
 
@@ -155,6 +191,8 @@ export function fetchDateFrom(account: {
 /** An account of the bank the run fetches. */
 type SyncTarget = {
   connectionAccountId: FetchedAccount["connectionAccountId"];
+  /** The name of the account of the bank, for a warning about its balance. */
+  name: string | null;
   providerAccountUid: string;
   accountId: AccountId;
   currency: string;
@@ -170,6 +208,7 @@ async function syncTargets(
   const rows = await db
     .select({
       connectionAccountId: bankConnectionAccounts.id,
+      name: bankConnectionAccounts.name,
       providerAccountUid: bankConnectionAccounts.providerAccountUid,
       accountId: bankConnectionAccounts.accountId,
       currency: accounts.currency,
@@ -317,6 +356,46 @@ async function decideAccount(
   }
 }
 
+/**
+ * The balance of the account `target` as the bank gives it now, or why there
+ * is none to keep: a refusal or failure of the intermediary, and an amount it
+ * cannot read, are a warning, never a failure of the download.
+ */
+async function readBalance(
+  provider: BankProvider,
+  target: SyncTarget,
+  psuHeaders: PsuHeaders | undefined,
+): Promise<{ balance: SyncBalance | null; warning: BalanceWarning | null }> {
+  const about = { connectionAccountId: target.connectionAccountId, accountName: target.name };
+  try {
+    const balances = await provider.getBalances(
+      target.providerAccountUid,
+      psuHeaders !== undefined ? { psuHeaders } : {},
+    );
+    const pick = pickBalance(balances, target.currency);
+    return {
+      balance:
+        pick.balance === null
+          ? null
+          : { ...pick.balance, connectionAccountId: target.connectionAccountId },
+      warning:
+        pick.otherCurrencies.length === 0
+          ? null
+          : {
+              ...about,
+              reason: "other_currency",
+              accountCurrency: target.currency,
+              currencies: pick.otherCurrencies,
+            },
+    };
+  } catch (error) {
+    if (error instanceof BankProviderError) {
+      return { balance: null, warning: { ...about, reason: "read_failed", code: error.code } };
+    }
+    throw error;
+  }
+}
+
 /** The outcome and code a failure of a run is recorded with. */
 function failureOf(error: unknown): {
   outcome: "rate_limited" | "reconnect_required" | "failed";
@@ -361,6 +440,7 @@ export async function syncConnection(
       : undefined;
   const psuHeadersSent = psuHeaders !== undefined;
   const counts = emptySyncCounts();
+  const balanceWarnings: BalanceWarning[] = [];
   const lock = await acquireSyncLock(db, {
     connectionId,
     trigger: options.trigger,
@@ -368,7 +448,7 @@ export async function syncConnection(
     now: options.now,
   });
   if (!lock.ok) {
-    const base = { counts, insertedTransactionIds: [], psuHeadersSent: false };
+    const base = { counts, insertedTransactionIds: [], psuHeadersSent: false, balanceWarnings };
     if (lock.reason === "running") {
       return { ...base, outcome: "skipped-running" };
     }
@@ -407,6 +487,7 @@ export async function syncConnection(
       counts,
       insertedTransactionIds: [],
       psuHeadersSent,
+      balanceWarnings,
       ...(ended.errorCode !== null ? { errorCode: ended.errorCode } : {}),
       ...extra,
     };
@@ -424,6 +505,7 @@ export async function syncConnection(
     const dateTo = dayInWarsaw(options.now);
     const targets = await syncTargets(db, connectionId);
     const fetched: { target: SyncTarget; transactions: BankTransaction[] }[] = [];
+    const balances: SyncBalance[] = [];
     for (const target of targets) {
       withinBudget();
       const dateFrom = fetchDateFrom(target);
@@ -434,6 +516,16 @@ export async function syncConnection(
       });
       withinBudget();
       fetched.push({ target, transactions: bankTransactions });
+      if (options.trigger === "manual") {
+        const read = await readBalance(provider, target, psuHeaders);
+        withinBudget();
+        if (read.balance !== null) {
+          balances.push(read.balance);
+        }
+        if (read.warning !== null) {
+          balanceWarnings.push(read.warning);
+        }
+      }
     }
 
     const plan: PlanParts = { inserts: [], counterpartyFills: [], held: [], superseded: [], seen: [] };
@@ -453,13 +545,17 @@ export async function syncConnection(
         fetchedThrough: dateTo,
       })),
       ...plan,
+      balances,
       counts,
     });
     if (!written.ok) {
+      balanceWarnings.length = 0;
       return await finish("failed", written.reason);
     }
     counts.inserted = written.insertedTransactionIds.length;
     counts.counterpartiesFilled = written.counterpartiesFilled;
+    counts.balancesSaved = balances.length;
+    counts.balanceWarnings = balanceWarnings.length;
     const result = await finish("succeeded", null);
     return { ...result, insertedTransactionIds: written.insertedTransactionIds };
   } catch (error) {
@@ -468,8 +564,10 @@ export async function syncConnection(
       await finish("failed", "unexpected_error").catch(() => undefined);
       throw error;
     }
-    // Nothing was written: the counts of a failed run stay at zero.
+    // Nothing was written: the counts of a failed run stay at zero, and the
+    // balances read were not kept either.
     Object.assign(counts, emptySyncCounts());
+    balanceWarnings.length = 0;
     return finish(failure.outcome, failure.errorCode, {
       ...(failure.conflictAccountId !== undefined
         ? { conflictAccountId: failure.conflictAccountId }

@@ -10,11 +10,13 @@ import {
   FakeBankProvider,
   fakeTransaction,
 } from "@/lib/banking/fake-provider";
-import type { BankTransaction, ListTransactionsOptions } from "@/lib/banking/provider";
+import type { BankBalance, BankTransaction, ListTransactionsOptions } from "@/lib/banking/provider";
 import { providerErrorOfResponse } from "@/lib/banking/provider-errors";
 import { fetchDateFrom, syncConnection, type SyncOptions } from "@/lib/banking/sync";
 import { acquireSyncLock } from "@/lib/banking/sync-run-write";
+import { getBankConnection } from "@/lib/banking/queries";
 import {
+  bankAccountBalances,
   bankConnectionAccounts,
   bankConnections,
   bankHeldRecords,
@@ -987,5 +989,210 @@ describe("syncConnection: the lock and the failures", () => {
     expect(result).toMatchObject({ outcome: "reconnect_required", errorCode: "session_expired" });
     expect(provider.callsOf("listTransactions")).toEqual([]);
     expect(await allTransactions()).toEqual([]);
+  });
+});
+
+describe("syncConnection: the balance of the bank", () => {
+  /** A made-up balance of `type`. */
+  const balance = (
+    balanceType: string,
+    amount: string,
+    currency = "PLN",
+    referenceDate: string | null = "2026-05-03",
+  ): BankBalance => ({
+    name: "saldo",
+    amount: { currency, amount },
+    balanceType,
+    referenceDate,
+    lastChangeDateTime: null,
+  });
+
+  async function balanceRows() {
+    return db.select().from(bankAccountBalances);
+  }
+
+  it("keeps one balance of each account at a download started by the user, with the headers sent", async () => {
+    const { connection, bankAccountId } = await setUp();
+    const provider = fake(
+      bankData([
+        bankAccount("account-1", [SHOP], {
+          balances: [balance("CLAV", "100.00"), balance("CLBD", "-12.34")],
+        }),
+      ]),
+    );
+
+    const result = await run(provider, connection, {
+      psuHeaders: { "psu-ip-address": "192.0.2.10" },
+    });
+    expect(result).toMatchObject({
+      outcome: "succeeded",
+      counts: { inserted: 1, balancesSaved: 1, balanceWarnings: 0 },
+      balanceWarnings: [],
+    });
+    expect(provider.callsOf("getBalances")).toEqual([
+      {
+        operation: "getBalances",
+        accountUid: UID,
+        psuHeaders: { "psu-ip-address": "192.0.2.10" },
+      },
+    ]);
+    expect(await balanceRows()).toEqual([
+      {
+        connectionAccountId: bankAccountId,
+        amountMinor: -1234n,
+        currency: "PLN",
+        balanceType: "CLBD",
+        referenceDate: "2026-05-03",
+        fetchedAt: NOW,
+      },
+    ]);
+    // The entry is about the transaction inserted only.
+    expect((await entries()).map((entry) => entry.details)).toEqual([
+      expect.objectContaining({ inserted: 1, counterpartiesFilled: 0, held: 0 }),
+    ]);    // The page of the connection shows it next to the account of the bank.
+    expect((await getBankConnection(db, connection))?.accounts).toEqual([
+      expect.objectContaining({
+        id: bankAccountId,
+        balance: { amountMinor: -1234n, currency: "PLN", balanceType: "CLBD", date: "2026-05-03" },
+      }),
+    ]);
+  });
+
+  it("shows a balance without a date of the bank on the day it was read, in Poland", async () => {
+    const { connection } = await setUp();
+    const provider = fake(
+      bankData([
+        bankAccount("account-1", [SHOP], { balances: [balance("ITAV", "5.00", "PLN", null)] }),
+      ]),
+    );
+    // 00:30 on 2026-05-05 in Poland.
+    await run(provider, connection, { now: new Date("2026-05-04T22:30:00Z") });
+
+    expect((await getBankConnection(db, connection))?.accounts[0].balance).toEqual({
+      amountMinor: 500n,
+      currency: "PLN",
+      balanceType: "ITAV",
+      date: "2026-05-05",
+    });
+  });
+
+  it("reads no balance at an automatic download", async () => {
+    const { connection } = await setUp();
+    const provider = fake(
+      bankData([bankAccount("account-1", [SHOP], { balances: [balance("CLBD", "10.00")] })]),
+    );
+
+    const result = await run(provider, connection, { trigger: "scheduled" });
+    expect(result).toMatchObject({
+      outcome: "succeeded",
+      counts: { inserted: 1, balancesSaved: 0, balanceWarnings: 0 },
+      balanceWarnings: [],
+    });
+    expect(provider.callsOf("getBalances")).toEqual([]);
+    expect(await balanceRows()).toEqual([]);
+  });
+
+  it("leaves no entry for a download that changed only the balance, and keeps the newer balance", async () => {
+    const { connection, bankAccountId } = await setUp();
+    const data = bankData([
+      bankAccount("account-1", [SHOP], { balances: [balance("CLBD", "10.00", "PLN", "2026-05-03")] }),
+    ]);
+    const provider = fake(data);
+    await run(provider, connection);
+    expect(await entries()).toHaveLength(1);
+
+    data.banks[0].accounts[0].balances = [balance("CLBD", "20.00", "PLN", "2026-05-04")];
+    const later = new Date(NOW.getTime() + MINUTE);
+    const again = await run(provider, connection, { now: later });
+    expect(again).toMatchObject({
+      outcome: "succeeded",
+      counts: { inserted: 0, alreadyPresent: 1, held: 0, counterpartiesFilled: 0, balancesSaved: 1 },
+    });
+    expect(await balanceRows()).toEqual([
+      {
+        connectionAccountId: bankAccountId,
+        amountMinor: 2000n,
+        currency: "PLN",
+        balanceType: "CLBD",
+        referenceDate: "2026-05-04",
+        fetchedAt: later,
+      },
+    ]);
+    expect(await entries()).toHaveLength(1);
+  });
+
+  it("downloads the transactions as before when the bank fails to give the balance", async () => {
+    const { connection } = await setUp();
+    const withBalance = fake(
+      bankData([bankAccount("account-1", [SHOP], { balances: [balance("CLBD", "10.00")] })]),
+    );
+    withBalance.failNext("getBalances", { status: 500, code: "INTERNAL_ERROR" });
+
+    const result = await run(withBalance, connection);
+    expect(result).toMatchObject({
+      outcome: "succeeded",
+      counts: { fetched: 1, inserted: 1, held: 0, balancesSaved: 0, balanceWarnings: 1 },
+      balanceWarnings: [
+        { accountName: "konto 1", reason: "read_failed", code: "internal_error" },
+      ],
+    });
+    expect(result.insertedTransactionIds).toHaveLength(1);
+    expect(await allTransactions()).toHaveLength(1);
+    expect(await balanceRows()).toEqual([]);
+    expect(await entries()).toHaveLength(1);
+    expect((await runRows())[0]).toMatchObject({ outcome: "succeeded", inserted: 1, errorCode: null });
+
+    // The same as a download whose balance the bank gave.
+    await truncateTables(pool);
+    const { connection: other } = await setUp();
+    const plain = await run(
+      fake(bankData([bankAccount("account-1", [SHOP], { balances: [balance("CLBD", "10.00")] })])),
+      other,
+    );
+    const { balancesSaved, balanceWarnings, ...operations } = plain.counts;
+    expect({ balancesSaved, balanceWarnings }).toEqual({ balancesSaved: 1, balanceWarnings: 0 });
+    expect(result.counts).toEqual({ ...operations, balancesSaved: 0, balanceWarnings: 1 });
+  });
+
+  it("keeps no balance in another currency than the account, with a warning", async () => {
+    const { connection, bankAccountId } = await setUp();
+    const provider = fake(
+      bankData([
+        bankAccount("account-1", [SHOP], {
+          balances: [balance("CLBD", "9.00", "EUR"), balance("CLAV", "9.00", "EUR")],
+        }),
+      ]),
+    );
+
+    const result = await run(provider, connection);
+    expect(result).toMatchObject({
+      outcome: "succeeded",
+      counts: { inserted: 1, balancesSaved: 0, balanceWarnings: 1 },
+      balanceWarnings: [
+        {
+          connectionAccountId: bankAccountId,
+          accountName: "konto 1",
+          reason: "other_currency",
+          accountCurrency: "PLN",
+          currencies: ["EUR"],
+        },
+      ],
+    });
+    expect(await balanceRows()).toEqual([]);
+  });
+
+  it("keeps no balance when the download fails afterwards", async () => {
+    const { connection } = await setUp();
+    const provider = fake(
+      bankData([bankAccount("account-1", [SHOP], { balances: [balance("CLBD", "10.00")] })]),
+    );
+    let time = 0;
+    provider.hook = async () => {
+      time += 21 * MINUTE;
+    };
+
+    const result = await run(provider, connection, { clock: () => time });
+    expect(result).toMatchObject({ outcome: "failed", errorCode: "time_budget", balanceWarnings: [] });
+    expect(await balanceRows()).toEqual([]);
   });
 });

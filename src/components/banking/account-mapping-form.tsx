@@ -7,7 +7,9 @@
 // offered; the suggested one is chosen at the start, with what it already
 // holds from this bank under the field. A business account is shown but
 // never downloaded, and so is an account the last session of the connection
-// no longer has ("Brak w banku"), which keeps its choice for a later one. One
+// no longer has ("Brak w banku"), which keeps its choice for a later one.
+// Each account shows its last balance from the bank ("W banku: …"), read at a
+// download started by the user, when there is one. One
 // button saves all the choices. The view takes its
 // state as props, so the kitchen sink shows it with made-up rows and a form
 // that never submits.
@@ -16,6 +18,8 @@ import { BriefcaseBusiness, CircleAlert, CircleCheck, Save, Unlink } from "lucid
 import { type FormEvent, useActionState, useState } from "react";
 
 import { formatDate } from "@/lib/dates/format";
+import { Amount } from "@/components/amount";
+import { DateText } from "@/components/date-text";
 import { Field, keepChoice, Spinner } from "@/components/form-field";
 import { Alert, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -30,7 +34,10 @@ import {
 import {
   bankAccountMappingNames,
   bankAccountMissingTexts,
+  bankAccountTitle,
   bankAccountUsageNames,
+  bankBalanceTexts,
+  bankBalanceTypeName,
   bankOperationsHintText,
 } from "@/i18n/pl";
 import {
@@ -40,6 +47,7 @@ import {
 import { saveAccountMapping } from "@/lib/banking/actions";
 import type {
   AccountSuggestion,
+  BankAccountBalanceItem,
   BankConnectionAccountItem,
   MappingTarget,
 } from "@/lib/banking/queries";
@@ -173,7 +181,7 @@ function AccountRow({
   const refusal =
     state.status === "error" && state.connectionAccountId === account.id ? state : null;
   const sent = state.status === "error" ? state.values?.[account.id] : undefined;
-  const title = account.name ?? "Konto bez nazwy";
+  const title = bankAccountTitle(account.name);
   const business = account.usage === "business";
 
   return (
@@ -200,6 +208,7 @@ function AccountRow({
           )}
           <span>{account.currency}</span>
         </CardDescription>
+        {account.balance !== null && <BankBalanceLine balance={account.balance} />}
       </CardHeader>
       <CardContent className={account.missingInBank ? "flex flex-col gap-4" : undefined}>
         {account.missingInBank && (
@@ -225,6 +234,22 @@ function AccountRow({
         )}
       </CardContent>
     </Card>
+  );
+}
+
+/** "W banku: 1 234,56 zł z dnia 31.03.2025 (księgowe)". */
+function BankBalanceLine({ balance }: { balance: BankAccountBalanceItem }) {
+  return (
+    <p className="text-sm text-muted-foreground" data-testid="bank-balance">
+      {bankBalanceTexts.label}{" "}
+      <Amount
+        amountMinor={balance.amountMinor}
+        currency={balance.currency}
+        className="font-medium"
+      />{" "}
+      {bankBalanceTexts.dated} <DateText value={balance.date} /> (
+      {bankBalanceTypeName(balance.balanceType)})
+    </p>
   );
 }
 

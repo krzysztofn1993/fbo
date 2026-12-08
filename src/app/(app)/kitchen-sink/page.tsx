@@ -121,6 +121,7 @@ import { categoryMatrixTexts } from "@/i18n/pl";
 import { balanceErrorState, balanceSavedState } from "@/lib/balances/balance-action-state";
 import type { OpeningBalancesSummary } from "@/lib/balances/opening-balances";
 import {
+  type BankBalanceWarningItem,
   type BankSyncResultCounts,
   disconnectErrorState,
   connectErrorState,
@@ -2890,6 +2891,26 @@ export default function KitchenSinkPage() {
           />
         </FilteredHistory>
       </Section>
+
+      <Section title="Połączenie z bankiem — saldo z banku, bez salda i saldo w innej walucie">
+        <div className="flex flex-col gap-6">
+          <ConnectionSummary connection={sampleBankConnection} now={SAMPLE_NOW}>
+            <SyncNowFormPreview
+              bankName={sampleBankConnection.aspspName}
+              state={{
+                status: "succeeded",
+                counts: SAMPLE_BALANCE_SYNC_COUNTS,
+                psuHeadersMissing: false,
+                balanceWarnings: sampleBalanceWarnings,
+              }}
+            />
+          </ConnectionSummary>
+          <AccountMappingFormPreview
+            accounts={sampleBalanceBankAccounts}
+            targets={sampleMappingTargets}
+          />
+        </div>
+      </Section>
     </>
   );
 }
@@ -3072,6 +3093,7 @@ const sampleBankAccounts: MappingAccount[] = [
     accountId: null,
     fetchFrom: null,
     missingInBank: false,
+    balance: null,
     suggestion: {
       reason: "migrated",
       accountId: MAPPING_BANK_1,
@@ -3089,6 +3111,7 @@ const sampleBankAccounts: MappingAccount[] = [
     accountId: MAPPING_DOM,
     fetchFrom: "2026-03-01",
     missingInBank: false,
+    balance: null,
     suggestion: null,
   },
   {
@@ -3101,6 +3124,7 @@ const sampleBankAccounts: MappingAccount[] = [
     accountId: null,
     fetchFrom: null,
     missingInBank: false,
+    balance: null,
     suggestion: null,
   },
   {
@@ -3113,9 +3137,55 @@ const sampleBankAccounts: MappingAccount[] = [
     accountId: null,
     fetchFrom: null,
     missingInBank: false,
+    balance: null,
     suggestion: null,
   },
 ];
+
+/**
+ * The accounts of a bank after "Pobierz teraz": "konto 1" with its closing
+ * booked balance, "konto 2" without a balance (the bank gave one in euro
+ * only), and "konto 3" in euro with a negative balance of another type from
+ * an earlier download (the bank failed to give one now).
+ */
+const sampleBalanceBankAccounts: MappingAccount[] = [
+  {
+    ...sampleBankAccounts[0],
+    mapping: "assigned",
+    accountId: MAPPING_BANK_1,
+    suggestion: null,
+    balance: { amountMinor: 1234567n, currency: "PLN", balanceType: "CLBD", date: "2026-03-14" },
+  },
+  sampleBankAccounts[1],
+  {
+    ...sampleBankAccounts[2],
+    mapping: "assigned",
+    accountId: sampleMappingAccountId(4),
+    balance: { amountMinor: -4510n, currency: "EUR", balanceType: "ITAV", date: "2026-03-10" },
+  },
+];
+
+/** The balances that download did not keep, as its result names them. */
+const sampleBalanceWarnings: BankBalanceWarningItem[] = [
+  { accountName: "konto 2", reason: "other_currency", accountCurrency: "PLN", currencies: ["EUR"] },
+  { accountName: "konto 3", reason: "read_failed" },
+];
+
+/** That download: new transactions, nothing skipped. */
+const SAMPLE_BALANCE_SYNC_COUNTS: BankSyncResultCounts = {
+  inserted: 2,
+  alreadyPresent: 10,
+  alreadyDecided: 0,
+  held: 0,
+  skipped: {
+    pending: 0,
+    no_reference: 0,
+    no_date: 0,
+    currency: 0,
+    zero_amount: 0,
+    before_start: 0,
+  },
+};
 
 /** A download with transactions skipped for two reasons. */
 const SAMPLE_SYNC_COUNTS: BankSyncResultCounts = {

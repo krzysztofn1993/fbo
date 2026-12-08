@@ -6,9 +6,10 @@
 // screenshots do not change. The consent is counted from the moment the setup
 // runs (`consentDays`), never a fixed date, which would one day come within
 // the warning before its end and change the screenshots. The session and the
-// IDs of both accounts in it are those the `migrated` scenario of the fake
-// knows, so the manual checks can download from this connection; the default
-// scenario does not know them. Both accounts have their ID, as in a real
+// IDs of both accounts in it are those every scenario of the fake knows, so
+// the manual checks can download from this connection. No balance from the
+// bank is stored for it, so its page shows none until a download started by
+// the user reads one. Both accounts have their ID, as in a real
 // session: an account without one is shown as "Brak w banku".
 
 import {

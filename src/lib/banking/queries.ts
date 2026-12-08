@@ -1,6 +1,6 @@
 // Reads of the connections to banks for their pages and for the assignment of
 // their accounts: the list of connections, one connection with the accounts of
-// its bank, the transactions of its bank that wait for a decision, what each account of the app already holds from that bank (the
+// its bank and their last balance from the bank, the transactions of its bank that wait for a decision, what each account of the app already holds from that bank (the
 // rule of "Pobieraj od" and the suggestion of the form), and the suggested
 // account of the app for each account of a bank.
 //
@@ -16,6 +16,7 @@ import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 
 import {
   accounts,
+  bankAccountBalances,
   bankConnectionAccounts,
   bankConnections,
   bankHeldRecords,
@@ -24,6 +25,7 @@ import {
   transactionBankSources,
   transactions,
 } from "../db/schema.ts";
+import { dayInWarsaw } from "../dates/day.ts";
 import type { DbTransaction } from "../db/transaction.ts";
 import type {
   AccountId,
@@ -131,6 +133,20 @@ export async function listDeletedBankConnections(
   );
 }
 
+/**
+ * The balance of an account of a bank as the bank gave it at the last download
+ * started by the user that read one: shown next to the account only, never in
+ * reports or opening balances.
+ */
+export type BankAccountBalanceItem = {
+  amountMinor: bigint;
+  currency: string;
+  /** As the bank names it, for example `CLBD`. */
+  balanceType: string;
+  /** `YYYY-MM-DD`: the day the bank gave, else the day in Poland it was read. */
+  date: string;
+};
+
 /** An account of a bank as the page of its connection shows it. */
 export type BankConnectionAccountItem = Pick<
   BankConnectionAccountRow,
@@ -142,6 +158,8 @@ export type BankConnectionAccountItem = Pick<
    * leaves the server.
    */
   missingInBank: boolean;
+  /** Its last balance from the bank; null before a download started by the user read one. */
+  balance: BankAccountBalanceItem | null;
 };
 
 /** A connection with the accounts of its bank. */
@@ -196,12 +214,46 @@ export async function getBankConnection(
       accountId: bankConnectionAccounts.accountId,
       fetchFrom: bankConnectionAccounts.fetchFrom,
       missingInBank: sql<boolean>`${bankConnectionAccounts.providerAccountUid} is null`,
+      balanceAmountMinor: bankAccountBalances.amountMinor,
+      balanceCurrency: bankAccountBalances.currency,
+      balanceType: bankAccountBalances.balanceType,
+      balanceReferenceDate: bankAccountBalances.referenceDate,
+      balanceFetchedAt: bankAccountBalances.fetchedAt,
     })
     .from(bankConnectionAccounts)
+    .leftJoin(
+      bankAccountBalances,
+      eq(bankAccountBalances.connectionAccountId, bankConnectionAccounts.id),
+    )
     .where(eq(bankConnectionAccounts.connectionId, id))
     .orderBy(asc(bankConnectionAccounts.id));
   const business = (row: BankConnectionAccountItem) => (row.usage === "business" ? 1 : 0);
-  const accountsOfBank = rows.sort(
+  const accountsOfBank = rows
+    .map(
+      ({
+        balanceAmountMinor,
+        balanceCurrency,
+        balanceType,
+        balanceReferenceDate,
+        balanceFetchedAt,
+        ...row
+      }): BankConnectionAccountItem => ({
+        ...row,
+        balance:
+          balanceAmountMinor === null ||
+          balanceCurrency === null ||
+          balanceType === null ||
+          balanceFetchedAt === null
+            ? null
+            : {
+                amountMinor: balanceAmountMinor,
+                currency: balanceCurrency,
+                balanceType,
+                date: balanceReferenceDate ?? dayInWarsaw(balanceFetchedAt),
+              },
+      }),
+    )
+    .sort(
     (a, b) =>
       business(a) - business(b) || (a.name ?? "").localeCompare(b.name ?? "", "pl") || 0,
   );

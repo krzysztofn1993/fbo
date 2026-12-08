@@ -18,6 +18,8 @@ import {
   syncResultState,
 } from "@/lib/banking/action-state";
 import {
+  bankBalanceTypeName,
+  bankBalanceWarningText,
   bankSyncConflictText,
   bankSyncFailedText,
   bankSyncRateLimitedText,
@@ -122,6 +124,53 @@ describe("the result of a download", () => {
     conflictAccountName: null,
     psuHeadersMissing: false,
   };
+
+  it("names the balances a download did not keep by the account of the bank, without IDs or codes", () => {
+    const state = syncResultState(
+      {
+        outcome: "succeeded",
+        counts,
+        balanceWarnings: [
+          {
+            connectionAccountId: ACCOUNT,
+            accountName: "konto 2",
+            reason: "other_currency",
+            accountCurrency: "PLN",
+            currencies: ["EUR", "USD"],
+          },
+          { connectionAccountId: ACCOUNT, accountName: null, reason: "read_failed", code: "internal_error" },
+        ],
+      },
+      context,
+    );
+    expect(state).toEqual({
+      status: "succeeded",
+      counts,
+      psuHeadersMissing: false,
+      balanceWarnings: [
+        { accountName: "konto 2", reason: "other_currency", accountCurrency: "PLN", currencies: ["EUR", "USD"] },
+        { accountName: null, reason: "read_failed" },
+      ],
+    });
+    const warnings = state.status === "succeeded" ? (state.balanceWarnings ?? []) : [];
+    expect(warnings.map(bankBalanceWarningText)).toEqual([
+      "Konto banku „konto 2”: pominięto saldo w EUR, USD, bo konto jest w PLN.",
+      "Konto banku „Konto bez nazwy”: nie udało się odczytać salda. Operacje pobrano.",
+    ]);
+    // No warning: no field.
+    expect(
+      syncResultState({ outcome: "succeeded", counts, balanceWarnings: [] }, context),
+    ).not.toHaveProperty("balanceWarnings");
+  });
+
+  it("names the types of balance, every other one as „inne”", () => {
+    expect(["CLBD", "CLAV", "ITAV", "toString"].map(bankBalanceTypeName)).toEqual([
+      "księgowe",
+      "dostępne",
+      "inne",
+      "inne",
+    ]);
+  });
 
   it("gives the numbers of a download that went through, in Polish with their plural forms", () => {
     const state = syncResultState({ outcome: "succeeded", counts }, context);

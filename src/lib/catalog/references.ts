@@ -24,6 +24,7 @@ import {
   budgetItems,
   bankHeldRecords,
   categories,
+  fixedPlanItemTerms,
   legacyAccountMap,
   legacyCategoryMap,
   legacyClassificationResults,
@@ -129,6 +130,8 @@ export const ACCOUNT_REFERENCES: readonly RecordReference[] = [
   { column: transactionBankSources.dedupeAccountId, rule: "repoint" },
   // The transactions of banks that wait for a decision on the account.
   { column: bankHeldRecords.accountId, rule: "repoint" },
+  // The account of the terms of fixed items of the plan, from a month on.
+  { column: fixedPlanItemTerms.accountId, rule: "repoint" },
 ];
 
 /** Every column that points at a category. */
@@ -150,6 +153,15 @@ export const CATEGORY_REFERENCES: readonly RecordReference[] = [
   // their label gets, and an item that lands on a label the target already
   // has in the same budget is summed into it (`mergeBudgetItems`).
   { column: budgetItems.categoryId, rule: "custom", merge: mergeBudgetItems },
+  // The terms of fixed items of the plan in the category: they take the label
+  // a part with their label gets, and are never summed (an item has one term
+  // per month it changed from).
+  {
+    column: fixedPlanItemTerms.categoryId,
+    rule: "repoint-label",
+    labelColumn: fixedPlanItemTerms.label,
+    labels: "like-parts",
+  },
   // The subcategories of a root: a category with any is neither deleted nor
   // merged, and the delete says so on its own (`has-children`).
   { column: categories.parentId, rule: "block-delete" },
@@ -196,5 +208,12 @@ export const LABEL_REFERENCES: readonly LabelReference[] = [
     column: budgetItems.label,
     categoryColumn: budgetItems.categoryId,
     join: joinBudgetItemLabels,
+  },
+  // The terms of fixed items: a rename only rewrites the label, two terms of
+  // one item are never joined.
+  {
+    table: fixedPlanItemTerms,
+    column: fixedPlanItemTerms.label,
+    categoryColumn: fixedPlanItemTerms.categoryId,
   },
 ];

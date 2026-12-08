@@ -13,7 +13,9 @@
 // the month overview. The stored opening balances of the source follow the
 // rule of `mergeOpeningBalances` (`src/lib/balances/account-merge-write.ts`):
 // a month with a balance on both accounts sums them on the target, a balance
-// of the source alone is deleted (`accountMergeBalanceCounts`).
+// of the source alone is deleted (`accountMergeBalanceCounts`). The terms of
+// fixed items of the plan on the source move to the target
+// (`fixedPlanTermMergeCounts` in `src/lib/fixed-plan/merge-counts.ts`).
 //
 // Categories: a merge moves every part, old classification result and old
 // category of the previous version from the category that goes away (the
@@ -31,7 +33,9 @@
 // none, as their parts bring labels of their own. The items of budgets of the
 // source take the label a part with their label gets, and one that lands on a
 // label the target has in the same budget is summed into it
-// (`budgetItemMergeCounts` in `src/lib/budget/merge-counts.ts`).
+// (`budgetItemMergeCounts` in `src/lib/budget/merge-counts.ts`). The terms
+// of fixed items of the plan in the source move to the target and take the
+// label a part with their label gets (`fixedPlanTermMergeCounts`).
 //
 // Reads only. Takes the database handle, or an open transaction, as a
 // parameter and is loaded by the database tests, so it imports only packages
@@ -45,6 +49,10 @@ import {
   accountMergeBalanceCounts,
 } from "../balances/account-merge-counts.ts";
 import { budgetItemMergeCounts } from "../budget/merge-counts.ts";
+import {
+  type FixedPlanTermMergeCounts,
+  fixedPlanTermMergeCounts,
+} from "../fixed-plan/merge-counts.ts";
 import {
   bankConnectionAccounts,
   bankConnections,
@@ -77,8 +85,11 @@ import { LABEL_REFERENCES, type MergeRelabel } from "./references.ts";
 /** An account of a merge, as far as the merge changes its transactions. */
 export type MergedAccount = Pick<AccountListItem, "id" | "reportingScope" | "personId">;
 
-/** What a merge does to the transactions and stored opening balances of the source. */
-export type AccountMergeCounts = AccountMergeBalanceCounts & {
+/**
+ * What a merge does to the transactions, stored opening balances and terms of
+ * fixed items of the source.
+ */
+export type AccountMergeCounts = AccountMergeBalanceCounts & FixedPlanTermMergeCounts & {
   /** Every transaction of the source, all of which move to the target. */
   transactions: number;
   /** The approved ones among them. */
@@ -229,6 +240,7 @@ export async function accountMergeCounts(
     sourceId: source.id,
     targetId: target.id,
   });
+  const terms = await fixedPlanTermMergeCounts(db, { column: "accountId", sourceId: source.id });
   const scopeDiffers = source.reportingScope !== target.reportingScope;
   return {
     transactions: counted.transactions,
@@ -237,6 +249,7 @@ export async function accountMergeCounts(
     approvedScopeChanges: scopeDiffers ? counted.approvedFollowingScope : 0,
     personChanges: source.personId !== target.personId ? counted.followingPerson : 0,
     ...balances,
+    ...terms,
   };
 }
 
@@ -302,6 +315,8 @@ export type CategoryMergeCounts = {
   budgetItems: number;
   /** The items among them summed into an item the target has in the same budget and label. */
   budgetItemsJoined: number;
+  /** The terms of fixed items in the source, all of which move to the target. */
+  fixedPlanTerms: number;
   /** The kind the parts of the source have, and the kind of the target they take. */
   sourceKind: MergedCategory["kind"];
   targetKind: MergedCategory["kind"];
@@ -460,6 +475,7 @@ export async function categoryMergePlan(
     targetId: target.id,
     labelOf: relabel,
   });
+  const terms = await fixedPlanTermMergeCounts(db, { column: "categoryId", sourceId: source.id });
 
   const relabels = new Map<string | null, CategoryMergeRelabel>();
   const counts: CategoryMergeCounts = {
@@ -469,6 +485,7 @@ export async function categoryMergePlan(
     labelsUnified: 0,
     legacyResults: 0,
     ...budget,
+    ...terms,
     sourceKind: source.kind,
     targetKind: target.kind,
   };

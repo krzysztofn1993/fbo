@@ -207,10 +207,12 @@ import {
   sampleBankResolvedHistoryItems,
   sampleBatchHistoryItems,
   sampleBudgetSavedHistoryItems,
+  sampleFixedItemHistoryItems,
   sampleHistoryAccount,
   sampleHistoryBatch,
   sampleHistoryCategory,
   sampleHistoryCategoryPaths,
+  sampleHistoryFixedItem,
   sampleHistoryItems,
   sampleHistoryPerson,
   sampleHistoryTransaction,
@@ -701,6 +703,7 @@ const sampleMergeIntoExcluded: AccountMergePreview = {
     personChanges: 40,
     openingBalancesSummed: 0,
     openingBalancesDropped: 0,
+    fixedPlanTerms: 0,
   },
 };
 const sampleMergeIntoSameScope: AccountMergePreview = {
@@ -715,6 +718,7 @@ const sampleMergeIntoSameScope: AccountMergePreview = {
     personChanges: 11,
     openingBalancesSummed: 2,
     openingBalancesDropped: 1,
+    fixedPlanTerms: 0,
   },
 };
 
@@ -723,6 +727,7 @@ const sampleMergeIntoSameScope: AccountMergePreview = {
 const sampleUsedAccountImpact: AccountEditImpact = {
   transactions: 12,
   openingBalances: 0,
+  fixedPlanTerms: 0,
   followingScope: 10,
   followingPerson: 12,
   references: 13,
@@ -730,6 +735,7 @@ const sampleUsedAccountImpact: AccountEditImpact = {
 const sampleEmptyAccountImpact: AccountEditImpact = {
   transactions: 0,
   openingBalances: 0,
+  fixedPlanTerms: 0,
   followingScope: 0,
   followingPerson: 0,
   references: 0,
@@ -897,6 +903,7 @@ const sampleCategoryMergeIntoLabeled: CategoryMergePreview = {
     legacyResults: 3,
     budgetItems: 0,
     budgetItemsJoined: 0,
+    fixedPlanTerms: 0,
     sourceKind: "expense",
     targetKind: "expense",
   },
@@ -921,6 +928,7 @@ const sampleCategoryMergeKindChange: CategoryMergePreview = {
     legacyResults: 0,
     budgetItems: 0,
     budgetItemsJoined: 0,
+    fixedPlanTerms: 0,
     sourceKind: "expense",
     targetKind: "income",
   },
@@ -1015,6 +1023,7 @@ const sampleHistoryBatchFilters: HistoryFilters = { batchId: sampleHistoryBatch.
 const sampleHistoryAccountFilters: HistoryFilters = { subject: sampleHistoryAccount };
 const sampleHistoryCategoryFilters: HistoryFilters = { subject: sampleHistoryCategory };
 const sampleHistoryPersonFilters: HistoryFilters = { subject: sampleHistoryPerson };
+const sampleHistoryFixedItemFilters: HistoryFilters = { subject: sampleHistoryFixedItem };
 // An area and a source chosen in the form.
 const sampleHistoryAreaFilters: HistoryFilters = { area: "migration", source: "migration" };
 // Only filters of the cards, which no entry matches together.
@@ -3089,6 +3098,38 @@ export default function KitchenSinkPage() {
             categoryPaths={sampleHistoryCategoryPaths}
           />
         </FilteredHistory>
+      </Section>
+
+      <Section title="Historia zmian — stałe pozycje">
+        <FilteredHistory filters={{}}>
+          <HistoryList
+            items={sampleFixedItemHistoryItems}
+            total={sampleFixedItemHistoryItems.length}
+            page={1}
+            pageCount={1}
+            filters={{}}
+            categoryPaths={sampleHistoryCategoryPaths}
+          />
+        </FilteredHistory>
+      </Section>
+
+      <Section title="Historia zmian — karty filtra stałej pozycji">
+        <div className="flex flex-col gap-4">
+          <FilterCardSample
+            filters={sampleHistoryFixedItemFilters}
+            subject={{ kind: "fixed_plan_item", status: "found", name: "Czynsz testowy" }}
+          />
+          <FilterCardSample
+            filters={sampleHistoryFixedItemFilters}
+            subject={{ kind: "fixed_plan_item", status: "deleted", removedName: "Subskrypcja" }}
+          />
+          <FilterCardSample
+            filters={sampleHistoryFixedItemFilters}
+            subject={{ kind: "fixed_plan_item", status: "unknown" }}
+          />
+          <NoSubjectHistory kind="fixed_plan_item" />
+          <UnknownSubjectHistory kind="fixed_plan_item" />
+        </div>
       </Section>
     </>
   );

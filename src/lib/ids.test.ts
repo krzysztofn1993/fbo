@@ -7,6 +7,7 @@ import {
   BudgetIdSchema,
   BudgetItemIdSchema,
   type CategoryId,
+  FixedPlanItemIdSchema,
   CategoryIdSchema,
   HistoryBatchIdSchema,
   HistoryEntryIdSchema,
@@ -23,6 +24,8 @@ import {
   LegacyHistoricalProposalIdSchema,
   LegacyImportRunIdSchema,
   LegacyMerchantIdSchema,
+  LegacyPlannedTransactionIdSchema,
+  LegacyRecurringExpenseIdSchema,
   LegacySourceFileIdSchema,
   type LegacyTransactionId,
   LegacyTransactionIdSchema,
@@ -45,6 +48,7 @@ const NEW_ID_SCHEMAS = {
   OpeningBalanceIdSchema,
   BudgetIdSchema,
   BudgetItemIdSchema,
+  FixedPlanItemIdSchema,
 };
 
 const LEGACY_ID_SCHEMAS = {
@@ -55,6 +59,8 @@ const LEGACY_ID_SCHEMAS = {
   LegacyBalanceSnapshotIdSchema,
   LegacyBudgetIdSchema,
   LegacyBudgetAllocationIdSchema,
+  LegacyRecurringExpenseIdSchema,
+  LegacyPlannedTransactionIdSchema,
   LegacyMerchantIdSchema,
   LegacyClassificationRuleIdSchema,
   LegacyHistoricalProposalIdSchema,

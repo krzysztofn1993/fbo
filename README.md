@@ -171,6 +171,25 @@ whole draft at once and records it in the history of decisions (the items
 added, removed and changed, never the text of a note). If the plan changed in
 the meantime, for example in another tab, the save is refused and the page
 asks to be refreshed, so it never overwrites a newer plan.
+
+The schema also holds the fixed items of the plan: an income or an expense
+that comes once, every week, month or year (or every few of them, up to 120)
+from a start date to an optional end date. A monthly item that starts on the
+31st falls on the last day of a shorter month and goes back to the 31st when
+the month has one; one that starts on 29 February falls on 28 February in
+other years. Its terms (the amount, the category with its label, the
+reporting class and an optional account) hold from a month on, so a change
+from April keeps the plan of March as it was. Its occurrences are not stored:
+they are worked out from the schedule on every read, and only a decision about
+one of them (skipped or another amount) is kept. The months before the current
+one stay as they were planned: a change takes effect from the current month or
+a later one, the schedule changes only before the first occurrence, an item
+ends no earlier than the last day of the previous month and is deleted only
+while it has no occurrence in the past. Each of these decisions is recorded in
+the history of decisions, about the item and the categories and accounts of its
+terms, and the history keeps the name of a deleted item. The terms keep a
+category or account from being deleted, lock the currency of an account and
+move with a merge of accounts or categories, like the parts of a transaction.
 The Compose project is always called `fbo-dev`, whatever the directory is
 named; `COMPOSE_PROJECT_NAME` or `docker compose -p <name>` still override it,
 for example to give parallel worktrees separate stacks; only one of them can
@@ -188,8 +207,8 @@ or `_e2e`, so it cannot empty the development database by mistake.
 ## Moving data from the old version
 
 `npm run legacy:migrate` moves the accounts, categories, transactions, the
-balances of the accounts and the budgets of the old version into the new
-database, once. It copies the active accounts with their type,
+balances of the accounts, the budgets and the recurring series of the old
+version into the new database, once. It copies the active accounts with their type,
 currency and reporting scope and skips the inactive ones. It copies every
 category with its kind (income, expense or transfer; an old category of the
 kind "mixed" stops the run), merges categories of one parent, and root categories
@@ -203,7 +222,8 @@ gather chosen old subcategories into it as labels. A root category of the
 layout file with its name (the one the layout file gives it, if any), in any
 case, stops the run until the file gives the root another name.
 Transactions are described [below](#transactions), balances
-[after them](#opening-balances), budgets [last](#budgets).
+[after them](#opening-balances), then [budgets](#budgets) and
+[fixed items](#fixed-items).
 
 1. Restore the dump of the old database into a database of its own, for
    example `fbo_legacy` on the local server. The command only reads it.
@@ -462,6 +482,31 @@ cell, and whether it is a planned refund, in tables of their own.
   budget or item by its old ID and the field, never by its amount, label or
   note.
 
+### Fixed items
+
+The old version had recurring expenses: a series with an amount, a category
+and a schedule, and the occurrences it stored for it. Each series moves as a
+fixed item of the plan, after the budgets, and its old ID maps to the item.
+
+- A series must be active and its amount below zero: it becomes a fixed
+  expense with the amount without its sign.
+- Its category maps as for a part and must be of expense and take parts; in a
+  category that takes labels it needs a label, which gets a capital first
+  letter and the spelling its category uses; a label anywhere else is
+  dropped. Its account, if it has one, must be migrated and of the currency
+  of the series.
+- Its frequency (weekly, monthly or yearly), interval (1 to 120), anchor date
+  (the start) and end date move as they are; its description, trimmed,
+  becomes the name, and its note stays (a blank one gives none). The item
+  gets one set of terms from the month of its start.
+- The stored occurrences are not moved: a fixed item works out its
+  occurrences from its schedule. Each one must belong to a migrated series,
+  fall on one of its due dates, still be planned, be matched to no
+  transaction and copy the series (amount, currency, account, category,
+  label, reporting class and description); it is then counted as skipped.
+  Any other stops the run, and a problem names the series or occurrence by
+  its old ID and the field, never by its amount, label or description.
+
 Besides the accounts and categories, with the built-in categories, their
 positions among the migrated roots and any new name, the summary counts the
 old subcategories gathered into the refunds, the labels they became, their
@@ -477,7 +522,8 @@ the number of accounts and the first and last month, and the merged accounts
 whose balance of a month was skipped, with those months. For the budgets it
 gives their number, the number of items, the items of gathered subcategories,
 the labels dropped and the planned refunds with the number of budgets that
-have them. It prints counts
+have them; for the fixed items, their number, the labels dropped and the
+old occurrences skipped. It prints counts
 only, no descriptions, notes or amounts, and its last line says that the migration was recorded as one entry in the
 history of decisions.
 
@@ -495,7 +541,7 @@ history of decisions.
 | `npm run verify`               | Run lint, build, unit, database and browser tests in order            |
 | `npm run db:migrate`           | Apply pending migrations to `DATABASE_URL`                            |
 | `npm run db:generate`          | Write a migration for changes in the schema                           |
-| `npm run legacy:migrate`       | Move the data of the old version, budgets included                    |
+| `npm run legacy:migrate`       | Move the data of the old version, budgets and fixed items included    |
 | `npm run report:months`        | Print the month totals of `DATABASE_URL` as CSV                       |
 | `npm run catalog:unify-labels` | Give each label of a category one spelling, once after an update      |
 | `npm run bank:scheduler`       | Download from the banks at 8:00, 15:30 and 23:00 until stopped        |

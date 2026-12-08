@@ -22,6 +22,8 @@ import {
   budgetPlanningMethod,
   categoryKind,
   categoryType,
+  fixedPlanDirection,
+  fixedPlanFrequency,
   historyEntryKind,
   historySource,
   openingBalanceSource,
@@ -37,6 +39,7 @@ import {
   BankSyncRunIdSchema,
   BudgetIdSchema,
   CategoryIdSchema,
+  FixedPlanItemIdSchema,
   type HistoryBatchId,
   PersonIdSchema,
   type TransactionId,
@@ -96,6 +99,10 @@ export const LegacyDataMigratedDetailsSchema = z.strictObject({
   budgetItems: z.int().nonnegative().optional(),
   /** Old negative items of expense moved over as planned income in the refunds (optional, as `people`). */
   plannedRefunds: z.int().nonnegative().optional(),
+  /** The recurring series of the old version moved over as fixed items (optional, as `people`). */
+  fixedItems: z.int().nonnegative().optional(),
+  /** The occurrences the old version stored for them, checked and left out (optional, as `people`). */
+  skippedOccurrences: z.int().nonnegative().optional(),
 });
 export type LegacyDataMigratedDetails = z.output<typeof LegacyDataMigratedDetailsSchema>;
 
@@ -201,7 +208,9 @@ export const TransactionAccountChangedDetailsSchema = z.strictObject({
  * deleted; an entry written before has no such fields. Since the connections
  * to banks, also the accounts of banks that were assigned to the source and
  * download into the target from then on (`bankMappingsMoved`; an entry
- * written before has none).
+ * written before has none). Since the fixed items of the plan, also the terms
+ * of fixed items moved to the target (`fixedPlanTerms`), written only when
+ * the source had any.
  */
 export const AccountMergedDetailsSchema = z.strictObject({
   sourceId: AccountIdSchema,
@@ -212,6 +221,7 @@ export const AccountMergedDetailsSchema = z.strictObject({
   openingBalancesSummed: z.int().nonnegative().optional(),
   openingBalancesDropped: z.int().nonnegative().optional(),
   bankMappingsMoved: z.int().nonnegative().optional(),
+  fixedPlanTerms: z.int().nonnegative().optional(),
 });
 
 /** A date as `YYYY-MM-DD`. */
@@ -388,8 +398,10 @@ export const CategoryMovedDetailsSchema = z.strictObject({
  * and after when the parts took another kind from the target (null when both
  * had the same), and how many items of budgets moved over and how many of
  * them were summed into an item of the target (`budgetItems`,
- * `budgetItemsJoined`, written when the source had items). One entry for the
- * whole merge, none for each transaction.
+ * `budgetItemsJoined`, written when the source had items), and how many
+ * terms of fixed items of the plan moved over (`fixedPlanTerms`, written when
+ * the source had any). One entry for the whole merge, none for each
+ * transaction.
  */
 export const CategoryMergedDetailsSchema = z.strictObject({
   sourceId: CategoryIdSchema,
@@ -408,6 +420,8 @@ export const CategoryMergedDetailsSchema = z.strictObject({
   /** Absent before the budgets, and for a source without items of budgets. */
   budgetItems: z.int().nonnegative().optional(),
   budgetItemsJoined: z.int().nonnegative().optional(),
+  /** Absent before the fixed items, and for a source without terms of fixed items. */
+  fixedPlanTerms: z.int().nonnegative().optional(),
 });
 export type CategoryMergedDetails = z.output<typeof CategoryMergedDetailsSchema>;
 
@@ -631,6 +645,123 @@ export const BudgetSavedDetailsSchema = z.strictObject({
 });
 export type BudgetSavedDetails = z.output<typeof BudgetSavedDetailsSchema>;
 
+/**
+ * The schedule of a fixed item of the plan: how often it comes back, every
+ * how many of that, its first due date and the last day a due date may fall
+ * on (null for none).
+ */
+export const FixedPlanScheduleSnapshotSchema = z.strictObject({
+  frequency: z.enum(fixedPlanFrequency.enumValues),
+  interval: z.int().min(1).max(120),
+  startDate: IsoDateSchema,
+  endDate: IsoDateSchema.nullable(),
+});
+export type FixedPlanScheduleSnapshot = z.output<typeof FixedPlanScheduleSnapshotSchema>;
+
+/**
+ * The terms of a fixed item from a month on (`effectiveFrom`, its first day):
+ * the amount without a sign, the category with its label, the reporting class
+ * and the account (null for none).
+ */
+export const FixedPlanTermsSnapshotSchema = z.strictObject({
+  effectiveFrom: IsoDateSchema,
+  amountMinor: AmountMinorSchema,
+  categoryId: CategoryIdSchema,
+  label: z.string().nullable(),
+  reportingClass: z.enum(reportingClass.enumValues),
+  accountId: AccountIdSchema.nullable(),
+});
+export type FixedPlanTermsSnapshot = z.output<typeof FixedPlanTermsSnapshotSchema>;
+
+/**
+ * A fixed item added: its direction, currency, schedule and the terms it
+ * starts with. Never its name or note: the history shows the name the item
+ * has now.
+ */
+export const FixedItemCreatedDetailsSchema = z.strictObject({
+  itemId: FixedPlanItemIdSchema,
+  direction: z.enum(fixedPlanDirection.enumValues),
+  currency: CurrencySchema,
+  schedule: FixedPlanScheduleSnapshotSchema,
+  terms: FixedPlanTermsSnapshotSchema,
+});
+export type FixedItemCreatedDetails = z.output<typeof FixedItemCreatedDetailsSchema>;
+
+/**
+ * A fixed item changed from a month on (`fromMonth`): its currency, the terms
+ * in force in that month before and after the change, how many terms planned for later
+ * months it replaced, whether its name and its note changed (never their
+ * text) and, when its schedule changed, the schedule before and after.
+ */
+export const FixedItemChangedDetailsSchema = z.strictObject({
+  itemId: FixedPlanItemIdSchema,
+  currency: CurrencySchema,
+  fromMonth: MonthSchema,
+  before: FixedPlanTermsSnapshotSchema,
+  after: FixedPlanTermsSnapshotSchema,
+  replacedLaterTerms: z.int().nonnegative(),
+  nameChanged: z.boolean(),
+  noteChanged: z.boolean(),
+  schedule: z
+    .strictObject({
+      before: FixedPlanScheduleSnapshotSchema,
+      after: FixedPlanScheduleSnapshotSchema,
+    })
+    .optional(),
+});
+export type FixedItemChangedDetails = z.output<typeof FixedItemChangedDetailsSchema>;
+
+/**
+ * A fixed item ended: its end date before (null for none) and after, how
+ * many decisions about occurrences after the new end were deleted with it,
+ * and the category and account of the terms in force on the end date.
+ */
+export const FixedItemEndedDetailsSchema = z.strictObject({
+  itemId: FixedPlanItemIdSchema,
+  endDate: z.strictObject({
+    before: IsoDateSchema.nullable(),
+    after: IsoDateSchema,
+  }),
+  removedEvents: z.int().nonnegative(),
+  categoryId: CategoryIdSchema,
+  accountId: AccountIdSchema.nullable(),
+});
+export type FixedItemEndedDetails = z.output<typeof FixedItemEndedDetailsSchema>;
+
+/**
+ * A fixed item deleted, with a snapshot of its name (the record is gone) and
+ * the terms it had, whose categories and accounts the entry is about too.
+ */
+export const FixedItemDeletedDetailsSchema = z.strictObject({
+  itemId: FixedPlanItemIdSchema,
+  removedName: z.string(),
+  terms: z.array(FixedPlanTermsSnapshotSchema),
+});
+export type FixedItemDeletedDetails = z.output<typeof FixedItemDeletedDetailsSchema>;
+
+/** What was decided about one occurrence: skipped, or another amount (null for that of the terms). */
+const FixedOccurrenceStateSchema = z.strictObject({
+  skipped: z.boolean(),
+  amountMinor: AmountMinorSchema.nullable(),
+});
+export type FixedOccurrenceState = z.output<typeof FixedOccurrenceStateSchema>;
+
+/**
+ * One occurrence of a fixed item skipped, given another amount or put back
+ * to the terms: its due date, the currency of the item, its state before and
+ * after, and the category and account of the terms of its month.
+ */
+export const FixedOccurrenceSetDetailsSchema = z.strictObject({
+  itemId: FixedPlanItemIdSchema,
+  currency: CurrencySchema,
+  dueDate: IsoDateSchema,
+  before: FixedOccurrenceStateSchema,
+  after: FixedOccurrenceStateSchema,
+  categoryId: CategoryIdSchema,
+  accountId: AccountIdSchema.nullable(),
+});
+export type FixedOccurrenceSetDetails = z.output<typeof FixedOccurrenceSetDetailsSchema>;
+
 /** The details schema of every kind; a kind without one does not compile. */
 export const historyDetailsSchemas = {
   classification_assigned: ClassificationChangeDetailsSchema,
@@ -680,6 +811,11 @@ export const historyDetailsSchemas = {
   bank_connection_removed: BankConnectionRemovedDetailsSchema,
   bank_connection_renewed: BankConnectionRenewedDetailsSchema,
   budget_saved: BudgetSavedDetailsSchema,
+  fixed_item_created: FixedItemCreatedDetailsSchema,
+  fixed_item_changed: FixedItemChangedDetailsSchema,
+  fixed_item_ended: FixedItemEndedDetailsSchema,
+  fixed_item_deleted: FixedItemDeletedDetailsSchema,
+  fixed_occurrence_set: FixedOccurrenceSetDetailsSchema,
 } satisfies Record<HistoryEntryKind, z.ZodType>;
 
 /** The details of an entry of kind `K`, as code works with them. */

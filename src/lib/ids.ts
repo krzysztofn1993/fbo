@@ -66,6 +66,10 @@ export type BudgetId = z.infer<typeof BudgetIdSchema>;
 export const BudgetItemIdSchema = z.uuid({ version: "v7" }).brand<"BudgetItemId">();
 export type BudgetItemId = z.infer<typeof BudgetItemIdSchema>;
 
+/** A fixed item of the plan: an income or an expense that comes back on a schedule, or once. */
+export const FixedPlanItemIdSchema = z.uuid({ version: "v7" }).brand<"FixedPlanItemId">();
+export type FixedPlanItemId = z.infer<typeof FixedPlanItemIdSchema>;
+
 // The old columns are of type `uuid`, which accepts any 8-4-4-4-12 hex value
 // regardless of version or variant, so old IDs are checked for that form only.
 
@@ -94,6 +98,18 @@ export type LegacyBudgetId = z.infer<typeof LegacyBudgetIdSchema>;
 /** A line of a budget of the old version (its `budget_allocations`), moved over as a budget item. */
 export const LegacyBudgetAllocationIdSchema = z.guid().brand<"LegacyBudgetAllocationId">();
 export type LegacyBudgetAllocationId = z.infer<typeof LegacyBudgetAllocationIdSchema>;
+
+/** A recurring series of the old version (`recurring_expenses`), moved over as a fixed item. */
+export const LegacyRecurringExpenseIdSchema = z.guid().brand<"LegacyRecurringExpenseId">();
+export type LegacyRecurringExpenseId = z.infer<typeof LegacyRecurringExpenseIdSchema>;
+
+/**
+ * An occurrence of a series of the old version (`planned_transactions`):
+ * checked by the migration and not moved over, since the occurrences of a
+ * fixed item are worked out from it.
+ */
+export const LegacyPlannedTransactionIdSchema = z.guid().brand<"LegacyPlannedTransactionId">();
+export type LegacyPlannedTransactionId = z.infer<typeof LegacyPlannedTransactionIdSchema>;
 
 // Old IDs of records that are not migrated: they stay in the `legacy_*` tables
 // without a foreign key, for the changes that move those records later.

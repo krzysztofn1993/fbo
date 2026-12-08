@@ -13,12 +13,15 @@
 // with their label gets, and an item that lands on a label the target has in
 // the same budget is summed into it (`mergeBudgetItems` in
 // `src/lib/budget/catalog-write.ts`, a `custom` rule of the registry). The
+// terms of fixed items of the plan take the label a part with their label
+// gets too (`repoint-label` with `labels: "like-parts"`), never summed. The
 // version of every transaction with a part moved, and of every budget with an
 // item moved, moves on.
 //
 // The merge is one decision about the categories, not about each transaction:
 // it appends one history entry (`category_merged`) with the numbers of the
-// preview (the items of budgets only when there were any) and a snapshot of the name of the source, which is gone, and no
+// preview (the items of budgets and the terms of fixed items only when there
+// were any) and a snapshot of the name of the source, which is gone, and no
 // entry for each transaction. The history shows the target in place of the
 // source from then on (`listMergeRedirects` in `src/lib/history/queries.ts`).
 //
@@ -244,6 +247,7 @@ export async function mergeCategories(
               budgetItems: plan.counts.budgetItems,
               budgetItemsJoined: plan.counts.budgetItemsJoined,
             }),
+        ...(plan.counts.fixedPlanTerms === 0 ? {} : { fixedPlanTerms: plan.counts.fixedPlanTerms }),
       },
     });
     return { ok: true, ...plan.counts };

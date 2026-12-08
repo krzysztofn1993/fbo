@@ -398,7 +398,10 @@ describe("a rename of a label", () => {
       {
         kind: "label_renamed",
         details: expect.objectContaining({
-          references: [{ table: "budget_items", updated: 1, merged: 0 }],
+          references: [
+            { table: "budget_items", updated: 1, merged: 0 },
+            { table: "fixed_plan_item_terms", updated: 0, merged: 0 },
+          ],
         }),
       },
     ]);
@@ -460,7 +463,10 @@ describe("a rename of a label", () => {
       {
         kind: "label_renamed",
         details: expect.objectContaining({
-          references: [{ table: "budget_items", updated: 1, merged: 1 }],
+          references: [
+            { table: "budget_items", updated: 1, merged: 1 },
+            { table: "fixed_plan_item_terms", updated: 0, merged: 0 },
+          ],
         }),
       },
     ]);

@@ -10,6 +10,8 @@ import {
   accounts,
   bankConnectionAccounts,
   bankConnections,
+  fixedPlanItems,
+  fixedPlanItemTerms,
   historyEntries,
   historyEntrySubjects,
   legacyAccountMap,
@@ -17,7 +19,12 @@ import {
   transactions,
 } from "@/lib/db/schema";
 import { testDatabaseUrl, truncateTables } from "@/lib/db/test-database";
-import { insertAccount, insertPerson, starterPersonId } from "@/lib/db/test-rows";
+import {
+  insertAccount,
+  insertPerson,
+  insertRootCategory,
+  starterPersonId,
+} from "@/lib/db/test-rows";
 import {
   AccountIdSchema,
   type AccountId,
@@ -81,6 +88,28 @@ async function insertTransaction(
     reportingScopeOverride,
     personOverrideId,
     origin: "legacy_migration",
+  });
+}
+
+/** A made-up monthly fixed expense with one term on the account, from March 2026. */
+async function insertFixedTerm(accountId: AccountId) {
+  const categoryId = await insertRootCategory(db, { name: "Kategoria A", kind: "expense" });
+  const [item] = await db
+    .insert(fixedPlanItems)
+    .values({
+      name: "Czynsz testowy",
+      direction: "expense",
+      currency: "PLN",
+      frequency: "monthly",
+      startDate: "2026-03-10",
+    })
+    .returning({ id: fixedPlanItems.id });
+  await db.insert(fixedPlanItemTerms).values({
+    itemId: item.id,
+    effectiveFrom: "2026-03-01",
+    amountMinor: 10_000n,
+    categoryId,
+    accountId,
   });
 }
 
@@ -376,6 +405,33 @@ describe("updateAccount", () => {
     expect(await entries()).toEqual([]);
   });
 
+  it("locks the currency of an account a term of a fixed item names, with nothing else", async () => {
+    const personId = await starterPersonId(db);
+    const id = await insertAccount(db, { name: "bank 1" });
+    await insertFixedTerm(id);
+    expect(await accountEditImpact(db, id)).toMatchObject({
+      transactions: 0,
+      openingBalances: 0,
+      fixedPlanTerms: 1,
+      references: 1,
+    });
+    const before = await db.select().from(accounts);
+
+    expect(
+      await updateAccount(db, {
+        id,
+        name: "bank 1",
+        type: "bank",
+        currency: "EUR",
+        reportingScope: "personal",
+        personId,
+      }),
+    ).toEqual({ ok: false, reason: "currency-locked" });
+
+    expect(await db.select().from(accounts)).toEqual(before);
+    expect(await entries()).toEqual([]);
+  });
+
   it("locks the currency of an account a live connection to a bank downloads into", async () => {
     const personId = await starterPersonId(db);
     const id = await insertAccount(db, { name: "bank 1" });
@@ -481,7 +537,7 @@ describe("deleteAccount", () => {
     ]);
   });
 
-  it("refuses an account with a transaction, one made from an old account, one with an opening balance and an unknown one", async () => {
+  it("refuses an account with a transaction, one made from an old account, one with an opening balance, one a fixed item names and an unknown one", async () => {
     const withTransaction = await insertAccount(db, { name: "bank 1" });
     await insertTransaction(withTransaction);
     const migrated = await insertAccount(db, { name: "bank 2" });
@@ -496,6 +552,8 @@ describe("deleteAccount", () => {
       amountMinor: 1000n,
       source: "manual",
     });
+    const withFixedTerm = await insertAccount(db, { name: "bank 4" });
+    await insertFixedTerm(withFixedTerm);
     const before = await db.select().from(accounts).orderBy(asc(accounts.id));
 
     expect(await deleteAccount(db, { id: withTransaction })).toEqual({
@@ -504,6 +562,10 @@ describe("deleteAccount", () => {
     });
     expect(await deleteAccount(db, { id: migrated })).toEqual({ ok: false, reason: "in-use" });
     expect(await deleteAccount(db, { id: withBalance })).toEqual({ ok: false, reason: "in-use" });
+    expect(await deleteAccount(db, { id: withFixedTerm })).toEqual({
+      ok: false,
+      reason: "in-use",
+    });
     expect(await deleteAccount(db, { id: UNKNOWN_ACCOUNT })).toEqual({
       ok: false,
       reason: "not-found",
@@ -547,6 +609,7 @@ describe("the account queries", () => {
     expect(await accountEditImpact(db, id)).toEqual({
       transactions: 4,
       openingBalances: 0,
+      fixedPlanTerms: 0,
       followingScope: 3,
       followingPerson: 3,
       references: 5,
@@ -554,6 +617,7 @@ describe("the account queries", () => {
     expect(await accountEditImpact(db, empty)).toEqual({
       transactions: 0,
       openingBalances: 0,
+      fixedPlanTerms: 0,
       followingScope: 0,
       followingPerson: 0,
       references: 0,

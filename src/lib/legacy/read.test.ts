@@ -44,6 +44,8 @@ const NO_TRANSACTIONS = {
   balanceSnapshots: [],
   budgets: [],
   budgetAllocations: [],
+  recurringExpenses: [],
+  plannedTransactions: [],
 };
 
 describe("parseLegacyRecords", () => {
@@ -97,6 +99,8 @@ describe("parseLegacyRecords", () => {
         balanceSnapshots: [],
         budgets: [],
         budgetAllocations: [],
+        recurringExpenses: [],
+        plannedTransactions: [],
       },
     });
   });
@@ -222,7 +226,9 @@ function records(
       | "classificationResults"
       | "balanceSnapshots"
       | "budgets"
-      | "budgetAllocations",
+      | "budgetAllocations"
+      | "recurringExpenses"
+      | "plannedTransactions",
       unknown[]
     >
   >,
@@ -237,6 +243,8 @@ function records(
     balanceSnapshots: [],
     budgets: [],
     budgetAllocations: [],
+    recurringExpenses: [],
+    plannedTransactions: [],
     ...overrides,
   };
 }
@@ -608,6 +616,140 @@ describe("parseLegacyRecords for budgets", () => {
       expect(result.problems[index]).toContain(column);
     });
     for (const value of ["03.2024", "kategoria-1", "12.50"]) {
+      expect(result.problems.join("\n")).not.toContain(value);
+    }
+  });
+});
+
+const SERIES_ID = "9c000000-0000-4000-8000-000000000001";
+const OCCURRENCE_ID = "9d000000-0000-4000-8000-000000000001";
+
+/** A row as `pg` returns it for the recurring series query: text amount and dates. */
+function seriesRecord(overrides: Record<string, unknown> = {}) {
+  return {
+    id: SERIES_ID,
+    description: "Subskrypcja",
+    amount_minor: "-12345678901234567",
+    currency: "PLN",
+    account_id: ACCOUNT_ID,
+    category_id: CHILD_ID,
+    label: "etykieta 1",
+    reporting_class: "standard",
+    frequency: "monthly",
+    interval: 1,
+    anchor_date: "2024-01-31",
+    end_date: null,
+    is_active: true,
+    note: "notatka 1",
+    created_at: CREATED,
+    updated_at: UPDATED,
+    ...overrides,
+  };
+}
+
+/** A row as `pg` returns it for the planned transactions query. */
+function occurrenceRecord(overrides: Record<string, unknown> = {}) {
+  return {
+    id: OCCURRENCE_ID,
+    account_id: ACCOUNT_ID,
+    category_id: CHILD_ID,
+    expected_date: "2024-02-29",
+    amount_minor: "-1500",
+    currency: "PLN",
+    description: "Subskrypcja",
+    label: "etykieta 1",
+    note: null,
+    recurring_expense_id: SERIES_ID,
+    scheduled_occurrence_date: "2024-02-29",
+    reporting_class: "standard",
+    status: "planned",
+    matched_transaction_id: null,
+    created_at: CREATED,
+    updated_at: UPDATED,
+    ...overrides,
+  };
+}
+
+describe("parseLegacyRecords for recurring series", () => {
+  it("parses the amounts to bigint, keeps dates and enum values as text and brands the old IDs", () => {
+    const result = parseLegacyRecords(
+      records({
+        recurringExpenses: [seriesRecord()],
+        plannedTransactions: [occurrenceRecord({ status: "cancelled" })],
+      }),
+    );
+    expect(result.ok).toBe(true);
+    if (!result.ok) {
+      return;
+    }
+    expect(result.snapshot.recurringExpenses).toEqual([
+      {
+        id: SERIES_ID,
+        description: "Subskrypcja",
+        // Beyond Number.MAX_SAFE_INTEGER, so it must never pass through a number.
+        amountMinor: -12345678901234567n,
+        currency: "PLN",
+        accountId: ACCOUNT_ID,
+        categoryId: CHILD_ID,
+        label: "etykieta 1",
+        reportingClass: "standard",
+        frequency: "monthly",
+        interval: 1,
+        anchorDate: "2024-01-31",
+        endDate: null,
+        isActive: true,
+        note: "notatka 1",
+        createdAt: CREATED,
+        updatedAt: UPDATED,
+      },
+    ]);
+    expect(result.snapshot.plannedTransactions).toEqual([
+      {
+        id: OCCURRENCE_ID,
+        accountId: ACCOUNT_ID,
+        categoryId: CHILD_ID,
+        expectedDate: "2024-02-29",
+        amountMinor: -1500n,
+        currency: "PLN",
+        description: "Subskrypcja",
+        label: "etykieta 1",
+        note: null,
+        recurringExpenseId: SERIES_ID,
+        scheduledOccurrenceDate: "2024-02-29",
+        reportingClass: "standard",
+        status: "cancelled",
+        matchedTransactionId: null,
+        createdAt: CREATED,
+        updatedAt: UPDATED,
+      },
+    ]);
+  });
+
+  it("reports a row of an unexpected shape by query, row and column, never the value", () => {
+    const result = parseLegacyRecords(
+      records({
+        recurringExpenses: [seriesRecord({ interval: "co miesiąc" })],
+        plannedTransactions: [
+          occurrenceRecord(),
+          occurrenceRecord({ id: "zdarzenie-1", expected_date: "29.02.2024" }),
+        ],
+      }),
+    );
+
+    expect(result.ok).toBe(false);
+    if (result.ok) {
+      return;
+    }
+    expect(result.problems).toHaveLength(3);
+    const columns = [
+      'recurring series row 1, column "interval"',
+      'planned transactions row 2, column "id"',
+      'planned transactions row 2, column "expected_date"',
+    ];
+    columns.forEach((column, index) => {
+      expect(result.problems[index]).toContain(column);
+    });
+    for (const value of ["co miesiąc", "zdarzenie-1", "29.02.2024"]) {
       expect(result.problems.join("\n")).not.toContain(value);
     }
   });

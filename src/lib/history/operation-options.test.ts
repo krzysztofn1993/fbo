@@ -95,7 +95,15 @@ describe("historyOperationOptions", () => {
       },
       {
         heading: "Planowanie",
-        labels: ["Wszystkie w tym obszarze", "Zapisano plan budżetu"],
+        labels: [
+          "Wszystkie w tym obszarze",
+          "Zapisano plan budżetu",
+          "Dodano stałą pozycję",
+          "Zmieniono stałą pozycję",
+          "Zakończono stałą pozycję",
+          "Usunięto stałą pozycję",
+          "Zmieniono wystąpienie stałej pozycji",
+        ],
       },
       {
         heading: "Migracja",

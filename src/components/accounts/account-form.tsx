@@ -133,7 +133,10 @@ function AccountFieldsForm({
   const shown = pending ? initialAccountActionState : state;
   const typed = shown.status === "error" ? shown.values : undefined;
   const currencyLocked =
-    edit !== undefined && (edit.impact.transactions > 0 || edit.impact.openingBalances > 0);
+    edit !== undefined &&
+    (edit.impact.transactions > 0 ||
+      edit.impact.openingBalances > 0 ||
+      edit.impact.fixedPlanTerms > 0);
   return (
     <form
       action={submit.action}
@@ -224,7 +227,11 @@ function AccountFieldsForm({
           error={fieldError(shown, "currency")}
           note={
             edit !== undefined && currencyLocked
-              ? accountCurrencyLockedText(edit.impact.transactions)
+              ? accountCurrencyLockedText(
+                  edit.impact.transactions,
+                  edit.impact.openingBalances,
+                  edit.impact.fixedPlanTerms,
+                )
               : "Kod z trzech liter, np. PLN albo EUR."
           }
         >
@@ -534,7 +541,11 @@ function DeleteAccountCard({
         {inUse ? (
           <>
             <p id={inUseId} className="text-sm text-muted-foreground">
-              {accountInUseText(impact.transactions, impact.openingBalances)}
+              {accountInUseText(
+                impact.transactions,
+                impact.openingBalances,
+                impact.fixedPlanTerms,
+              )}
             </p>
             <Button
               type="button"

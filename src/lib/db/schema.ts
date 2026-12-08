@@ -1,5 +1,6 @@
 // Database schema of the new version: people, accounts, categories, transactions and
-// their parts, the history of decisions about them, and the tables that map rows of the old version to the records
+// their parts, the history of decisions about them, the connections to banks with
+// their downloads, and the tables that map rows of the old version to the records
 // created from them or keep old data that has no target model yet.
 //
 // Loaded by the Next server, by plain `node` scripts and by drizzle-kit, so it
@@ -33,6 +34,11 @@ import {
 
 import type {
   AccountId,
+  BankAuthorizationId,
+  BankConnectionAccountId,
+  BankConnectionId,
+  BankHeldRecordId,
+  BankSyncRunId,
   CategoryId,
   HistoryBatchId,
   HistoryEntryId,
@@ -53,6 +59,7 @@ import type {
   TransactionId,
   TransactionPartId,
 } from "../ids.ts";
+import type { BankEntryMetadata } from "../banking/entries.ts";
 
 export const accountType = pgEnum("account_type", [
   "bank",
@@ -125,8 +132,12 @@ export const historyEntryKind = pgEnum("history_entry_kind", [
   "opening_balance_deleted",
 ]);
 
-/** Who or what made the decision a history entry records. */
-export const historySource = pgEnum("history_entry_source", ["manual", "migration"]);
+/**
+ * Who or what made the decision a history entry records. `bank` is a download
+ * from a bank, started by the button or by the scheduler: the source says
+ * where the data came from, not who clicked.
+ */
+export const historySource = pgEnum("history_entry_source", ["manual", "migration", "bank"]);
 
 /**
  * The kind of record a history entry is about besides its transaction. An
@@ -139,11 +150,74 @@ export const historySubjectKind = pgEnum("history_subject_kind", [
 ]);
 
 /**
- * Where a transaction came from: moved over from the old version, or added by
- * hand. Only a transaction added by hand may have its date, amount and
- * description corrected, or be deleted.
+ * Where a transaction came from: moved over from the old version, added by
+ * hand, or downloaded from a bank. Only a transaction added by hand may have
+ * its date, amount and description corrected, or be deleted.
  */
-export const transactionOrigin = pgEnum("transaction_origin", ["legacy_migration", "manual"]);
+export const transactionOrigin = pgEnum("transaction_origin", [
+  "legacy_migration",
+  "manual",
+  "bank",
+]);
+
+/**
+ * The state of a connection to a bank: `active` downloads, `reconnect_required`
+ * waits for a new sign-in at the bank (the consent expired or the bank
+ * refused it), `revocation_failed` was deleted by the user but the bank
+ * intermediary did not confirm the end of the consent, and `deleted` is gone,
+ * with its transactions and trace kept.
+ */
+export const bankConnectionStatus = pgEnum("bank_connection_status", [
+  "active",
+  "reconnect_required",
+  "revocation_failed",
+  "deleted",
+]);
+
+/** Whom an account of a bank is for, as the bank says: a business account is never downloaded. */
+export const bankAccountUsage = pgEnum("bank_account_usage", ["private", "business", "unknown"]);
+
+/**
+ * What the user chose for an account of a bank: not yet (`unassigned`), an
+ * account to download into (`assigned`), or no download (`ignored`).
+ */
+export const bankAccountMapping = pgEnum("bank_account_mapping", [
+  "unassigned",
+  "assigned",
+  "ignored",
+]);
+
+/** What started a download: the button of the page or the scheduler. */
+export const bankSyncTrigger = pgEnum("bank_sync_trigger", ["manual", "scheduled"]);
+
+/** How a download ended; `running` while it runs. */
+export const bankSyncOutcome = pgEnum("bank_sync_outcome", [
+  "running",
+  "succeeded",
+  "rate_limited",
+  "reconnect_required",
+  "failed",
+]);
+
+/**
+ * Why a transaction of a bank waits for a decision: the bank changed a known
+ * one (`changed`), it is not recognised and not later than the last migrated
+ * one (`uncertain`), or it looks like a transaction added by hand
+ * (`manual_match`).
+ */
+export const bankHeldReason = pgEnum("bank_held_reason", ["changed", "uncertain", "manual_match"]);
+
+/**
+ * The state of a held transaction: waiting (`open`), taken in (`accepted`),
+ * turned down (`rejected`), or replaced by a newer version of the same
+ * transaction of the bank (`superseded`, a technical state, not a decision).
+ */
+export const bankHeldStatus = pgEnum("bank_held_status", [
+  "open",
+  "accepted",
+  "rejected",
+  "superseded",
+]);
 
 /**
  * Where a stored opening balance came from: moved over from the old version,
@@ -327,6 +401,12 @@ export const transactions = pgTable(
     comment: text("comment"),
     /** Where the transaction came from; set when it is written, never changed. */
     origin: transactionOrigin("origin").notNull(),
+    /**
+     * The name of the other party as the bank gives it (the creditor of an
+     * outflow, the debtor of an inflow); null when the bank gave none. Not
+     * normalised, and not part of the comparison of a known bank transaction.
+     */
+    counterpartyName: text("counterparty_name"),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -390,37 +470,46 @@ export const legacyTransactionMap = pgTable("legacy_transaction_map", {
  * bank connection it pointed at. One row per migrated transaction. The old IDs
  * have no foreign key, since those records are not migrated.
  */
-export const legacyTransactionSources = pgTable("legacy_transaction_sources", {
-  transactionId: uuid("transaction_id")
-    .$type<TransactionId>()
-    .primaryKey()
-    .references(() => transactions.id, { onDelete: "cascade" }),
-  sourceKind: legacySourceKind("source_kind").notNull(),
-  legacyMerchantId: uuid("legacy_merchant_id").$type<LegacyMerchantId>(),
-  legacyImportRunId: uuid("legacy_import_run_id").$type<LegacyImportRunId>(),
-  importerType: text("importer_type"),
-  importerVersion: text("importer_version"),
-  legacySourceFileId: uuid("legacy_source_file_id").$type<LegacySourceFileId>(),
-  sourceFileName: text("source_file_name"),
-  sourceFileSha256: text("source_file_sha256"),
-  sourceFileMimeType: text("source_file_mime_type"),
-  sourceFileSizeBytes: bigint("source_file_size_bytes", { mode: "bigint" }),
-  sourceSheet: text("source_sheet"),
-  sourceCell: text("source_cell"),
-  sourceRecordIndex: integer("source_record_index"),
-  rawSourceValue: text("raw_source_value"),
-  rawRecordHash: text("raw_record_hash"),
-  normalizedRecordHash: text("normalized_record_hash"),
-  bankRecordIdHash: text("bank_record_id_hash"),
-  legacyBankConnectionId: uuid("legacy_bank_connection_id").$type<LegacyBankConnectionId>(),
-  bankProvider: text("bank_provider"),
-  /** The old `aspsp_name`. */
-  bankName: text("bank_name"),
-  bankCountry: text("bank_country"),
-  legacyBankSyncRunId: uuid("legacy_bank_sync_run_id").$type<LegacyBankSyncRunId>(),
-  bankSyncStartedAt: timestamp("bank_sync_started_at", { withTimezone: true }),
-  providerSourceMetadata: jsonb("provider_source_metadata").$type<Record<string, unknown>>(),
-});
+export const legacyTransactionSources = pgTable(
+  "legacy_transaction_sources",
+  {
+    transactionId: uuid("transaction_id")
+      .$type<TransactionId>()
+      .primaryKey()
+      .references(() => transactions.id, { onDelete: "cascade" }),
+    sourceKind: legacySourceKind("source_kind").notNull(),
+    legacyMerchantId: uuid("legacy_merchant_id").$type<LegacyMerchantId>(),
+    legacyImportRunId: uuid("legacy_import_run_id").$type<LegacyImportRunId>(),
+    importerType: text("importer_type"),
+    importerVersion: text("importer_version"),
+    legacySourceFileId: uuid("legacy_source_file_id").$type<LegacySourceFileId>(),
+    sourceFileName: text("source_file_name"),
+    sourceFileSha256: text("source_file_sha256"),
+    sourceFileMimeType: text("source_file_mime_type"),
+    sourceFileSizeBytes: bigint("source_file_size_bytes", { mode: "bigint" }),
+    sourceSheet: text("source_sheet"),
+    sourceCell: text("source_cell"),
+    sourceRecordIndex: integer("source_record_index"),
+    rawSourceValue: text("raw_source_value"),
+    rawRecordHash: text("raw_record_hash"),
+    normalizedRecordHash: text("normalized_record_hash"),
+    bankRecordIdHash: text("bank_record_id_hash"),
+    legacyBankConnectionId: uuid("legacy_bank_connection_id").$type<LegacyBankConnectionId>(),
+    bankProvider: text("bank_provider"),
+    /** The old `aspsp_name`. */
+    bankName: text("bank_name"),
+    bankCountry: text("bank_country"),
+    legacyBankSyncRunId: uuid("legacy_bank_sync_run_id").$type<LegacyBankSyncRunId>(),
+    bankSyncStartedAt: timestamp("bank_sync_started_at", { withTimezone: true }),
+    providerSourceMetadata: jsonb("provider_source_metadata").$type<Record<string, unknown>>(),
+  },
+  (t) => [
+    // A download from a bank looks a known transaction up by the hash of its
+    // entry, among the migrated ones as well (`entryHash` in
+    // `src/lib/banking/entries.ts`, the same formula as the old version).
+    index("legacy_transaction_sources_bank_record_id_hash_idx").on(t.bankRecordIdHash),
+  ],
+);
 
 /**
  * Classification results of the old version (suggestions of its classifiers),
@@ -622,3 +711,307 @@ export const historyEntrySubjects = pgTable(
     ),
   ],
 );
+
+// The connections to banks. A connection is one consent at one bank through
+// the bank intermediary (Enable Banking); its accounts are assigned to
+// accounts of the app, and each download is a run. No row here holds a
+// password of a bank, a number of an account in full, a description of a
+// transaction outside the held ones, or a response of the intermediary.
+
+/**
+ * A connection to a bank. `session_id` is the session of the intermediary,
+ * null once the connection is deleted. `sync_run_id` and `sync_started_at`
+ * are the lock of a download: the run that holds it, taken by a conditional
+ * update (no foreign key, since the runs point at the connection). At most one
+ * connection that is not deleted per bank.
+ */
+export const bankConnections = pgTable(
+  "bank_connections",
+  {
+    id: uuid("id").$type<BankConnectionId>().primaryKey().default(sql`uuidv7()`),
+    /** The intermediary, `enable_banking`. */
+    provider: text("provider").notNull(),
+    /** The name of the bank as the intermediary gives it (its `aspsp_name`). */
+    aspspName: text("aspsp_name").notNull(),
+    /** ISO 3166 code in capitals, for example "PL". */
+    aspspCountry: text("aspsp_country").notNull(),
+    /** `personal` or `business`, as the session of the intermediary says. */
+    psuType: text("psu_type").notNull(),
+    /**
+     * The headers about the user present that the bank requires, from the
+     * list of banks: a download started by the user sends all of them or none.
+     */
+    requiredPsuHeaders: text("required_psu_headers").array().notNull().default(sql`'{}'::text[]`),
+    sessionId: text("session_id"),
+    status: bankConnectionStatus("status").notNull(),
+    consentValidUntil: timestamp("consent_valid_until", { withTimezone: true }).notNull(),
+    authorizedAt: timestamp("authorized_at", { withTimezone: true }).notNull(),
+    deletedAt: timestamp("deleted_at", { withTimezone: true }),
+    syncRunId: uuid("sync_run_id").$type<BankSyncRunId>(),
+    syncStartedAt: timestamp("sync_started_at", { withTimezone: true }),
+    lastAttemptedSyncAt: timestamp("last_attempted_sync_at", { withTimezone: true }),
+    lastSuccessfulSyncAt: timestamp("last_successful_sync_at", { withTimezone: true }),
+    /** A code only (`[a-z0-9_-]`, at most 40 characters), never a message of the intermediary. */
+    lastErrorCode: text("last_error_code"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    check("bank_connections_aspsp_country_check", sql`${t.aspspCountry} ~ '^[A-Z]{2}$'`),
+    // The status is of a type created in the same migration, so its values may
+    // be used in its SQL (only a value added to an existing type may not).
+    uniqueIndex("bank_connections_bank_key")
+      .on(t.provider, t.aspspName, t.aspspCountry)
+      .where(sql`${t.status} <> 'deleted'`),
+  ],
+);
+
+/**
+ * A sign-in at a bank between its start and the return from the bank. The
+ * `state` sent to the bank is kept as its hash only. `connection_id` is set
+ * when the sign-in renews a connection, null for a new one.
+ */
+export const bankAuthorizations = pgTable(
+  "bank_authorizations",
+  {
+    id: uuid("id").$type<BankAuthorizationId>().primaryKey().default(sql`uuidv7()`),
+    stateHash: text("state_hash").notNull(),
+    aspspName: text("aspsp_name").notNull(),
+    aspspCountry: text("aspsp_country").notNull(),
+    connectionId: uuid("connection_id")
+      .$type<BankConnectionId>()
+      .references(() => bankConnections.id, { onDelete: "restrict" }),
+    /** Ten minutes after the start. */
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    consumedAt: timestamp("consumed_at", { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique("bank_authorizations_state_hash_key").on(t.stateHash),
+    index("bank_authorizations_connection_id_idx").on(t.connectionId),
+  ],
+);
+
+/**
+ * An account of a bank as a connection sees it. The same account keeps its
+ * `identification_hash` across sessions of the intermediary, while its
+ * `provider_account_uid` changes with each session (null when the current
+ * session does not have the account). `fetched_through` is the last day the
+ * account was downloaded in full in its current assignment: null until the
+ * first download, set by the write of a download, cleared by a change of the
+ * assignment.
+ */
+export const bankConnectionAccounts = pgTable(
+  "bank_connection_accounts",
+  {
+    id: uuid("id").$type<BankConnectionAccountId>().primaryKey().default(sql`uuidv7()`),
+    connectionId: uuid("connection_id")
+      .$type<BankConnectionId>()
+      .notNull()
+      .references(() => bankConnections.id, { onDelete: "restrict" }),
+    identificationHash: text("identification_hash").notNull(),
+    providerAccountUid: text("provider_account_uid"),
+    /** The name the bank gives the account; null when it gives none. */
+    name: text("name"),
+    /** The last four characters of the account number only: "**** **** **** 1234". */
+    maskedNumber: text("masked_number"),
+    /** ISO 4217 code in capitals, for example "PLN". */
+    currency: text("currency").notNull(),
+    usage: bankAccountUsage("usage").notNull(),
+    mapping: bankAccountMapping("mapping").notNull().default("unassigned"),
+    /** The account downloaded into; set exactly when the mapping is `assigned`. */
+    accountId: uuid("account_id")
+      .$type<AccountId>()
+      .references(() => accounts.id, { onDelete: "restrict" }),
+    /** `YYYY-MM-DD`; transactions booked earlier are skipped. Null takes all the bank gives. */
+    fetchFrom: date("fetch_from", { mode: "string" }),
+    fetchedThrough: date("fetched_through", { mode: "string" }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    unique("bank_connection_accounts_connection_id_identification_hash_key").on(
+      t.connectionId,
+      t.identificationHash,
+    ),
+    index("bank_connection_accounts_account_id_idx").on(t.accountId),
+    check("bank_connection_accounts_currency_check", sql`${t.currency} ~ '^[A-Z]{3}$'`),
+    check(
+      "bank_connection_accounts_assigned_check",
+      sql`(${t.mapping} = 'assigned') = (${t.accountId} IS NOT NULL)`,
+    ),
+    check(
+      "bank_connection_accounts_business_check",
+      sql`${t.usage} <> 'business' OR ${t.mapping} <> 'assigned'`,
+    ),
+  ],
+);
+
+/**
+ * One download of a connection: what started it, how it ended and what it
+ * counted, with an error code at most. A technical record, not a decision:
+ * a download that changed data also appends its history entry. Holds no
+ * description and no amount.
+ */
+export const bankSyncRuns = pgTable(
+  "bank_sync_runs",
+  {
+    id: uuid("id").$type<BankSyncRunId>().primaryKey().default(sql`uuidv7()`),
+    connectionId: uuid("connection_id")
+      .$type<BankConnectionId>()
+      .notNull()
+      .references(() => bankConnections.id, { onDelete: "restrict" }),
+    trigger: bankSyncTrigger("trigger").notNull(),
+    outcome: bankSyncOutcome("outcome").notNull().default("running"),
+    startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
+    finishedAt: timestamp("finished_at", { withTimezone: true }),
+    fetched: integer("fetched").notNull().default(0),
+    inserted: integer("inserted").notNull().default(0),
+    alreadyPresent: integer("already_present").notNull().default(0),
+    alreadyDecided: integer("already_decided").notNull().default(0),
+    held: integer("held").notNull().default(0),
+    counterpartiesFilled: integer("counterparties_filled").notNull().default(0),
+    skippedPending: integer("skipped_pending").notNull().default(0),
+    skippedNoReference: integer("skipped_no_reference").notNull().default(0),
+    skippedNoDate: integer("skipped_no_date").notNull().default(0),
+    skippedZeroAmount: integer("skipped_zero_amount").notNull().default(0),
+    skippedCurrency: integer("skipped_currency").notNull().default(0),
+    skippedBeforeStart: integer("skipped_before_start").notNull().default(0),
+    /** Whether the download sent the headers about the user present to the bank. */
+    psuHeadersSent: boolean("psu_headers_sent").notNull().default(false),
+    /** A code only (`[a-z0-9_-]`, at most 40 characters). */
+    errorCode: text("error_code"),
+  },
+  (t) => [index("bank_sync_runs_connection_id_started_at_idx").on(t.connectionId, t.startedAt.desc())],
+);
+
+/**
+ * Where a transaction downloaded from a bank came from: its connection, the
+ * account of the bank, the first download that brought it and the hash of its
+ * entry. A transaction of a bank is known by that hash within its
+ * `dedupe_account_id`, the account it was inserted into, which a move of the
+ * transaction to another account does not change and a merge of accounts
+ * repoints. The data compared with a later download is the current row of the
+ * transaction, so there is no version here. `metadata` holds the direction,
+ * the status and the merchant category code, never an ID of the intermediary.
+ */
+export const transactionBankSources = pgTable(
+  "transaction_bank_sources",
+  {
+    transactionId: uuid("transaction_id")
+      .$type<TransactionId>()
+      .primaryKey()
+      .references(() => transactions.id, { onDelete: "cascade" }),
+    dedupeAccountId: uuid("dedupe_account_id")
+      .$type<AccountId>()
+      .notNull()
+      .references(() => accounts.id, { onDelete: "restrict" }),
+    connectionId: uuid("connection_id")
+      .$type<BankConnectionId>()
+      .notNull()
+      .references(() => bankConnections.id, { onDelete: "restrict" }),
+    connectionAccountId: uuid("connection_account_id")
+      .$type<BankConnectionAccountId>()
+      .notNull()
+      .references(() => bankConnectionAccounts.id, { onDelete: "restrict" }),
+    firstSyncRunId: uuid("first_sync_run_id")
+      .$type<BankSyncRunId>()
+      .notNull()
+      .references(() => bankSyncRuns.id, { onDelete: "restrict" }),
+    entryHash: text("entry_hash").notNull(),
+    metadata: jsonb("metadata").$type<BankEntryMetadata>().notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique("transaction_bank_sources_dedupe_account_id_entry_hash_key").on(
+      t.dedupeAccountId,
+      t.entryHash,
+    ),
+    index("transaction_bank_sources_connection_id_idx").on(t.connectionId),
+    index("transaction_bank_sources_connection_account_id_idx").on(t.connectionAccountId),
+    index("transaction_bank_sources_first_sync_run_id_idx").on(t.firstSyncRunId),
+  ],
+);
+
+/**
+ * A transaction of a bank that waits for a decision, with the data the bank
+ * gave for this version of it (`version_hash`, `versionHash` in
+ * `src/lib/banking/entries.ts`). A decision taken on a version is kept, so
+ * the same version never waits again; a newer version of the same entry
+ * supersedes the open one, and at most one version of an entry is open.
+ * `existing_transaction_id` is the transaction it may duplicate: the known one
+ * the bank changed, or the one added by hand it looks like.
+ */
+export const bankHeldRecords = pgTable(
+  "bank_held_records",
+  {
+    id: uuid("id").$type<BankHeldRecordId>().primaryKey().default(sql`uuidv7()`),
+    accountId: uuid("account_id")
+      .$type<AccountId>()
+      .notNull()
+      .references(() => accounts.id, { onDelete: "restrict" }),
+    connectionAccountId: uuid("connection_account_id")
+      .$type<BankConnectionAccountId>()
+      .notNull()
+      .references(() => bankConnectionAccounts.id, { onDelete: "restrict" }),
+    entryHash: text("entry_hash").notNull(),
+    versionHash: text("version_hash").notNull(),
+    reason: bankHeldReason("reason").notNull(),
+    status: bankHeldStatus("status").notNull().default("open"),
+    existingTransactionId: uuid("existing_transaction_id")
+      .$type<TransactionId>()
+      .references(() => transactions.id, { onDelete: "set null" }),
+    /** `YYYY-MM-DD`. */
+    bookingDate: date("booking_date", { mode: "string" }).notNull(),
+    operationDate: date("operation_date", { mode: "string" }),
+    /** In the smallest unit of the account currency; inflows positive, outflows negative. */
+    amountMinor: bigint("amount_minor", { mode: "bigint" }).notNull(),
+    description: text("description").notNull(),
+    counterpartyName: text("counterparty_name"),
+    metadata: jsonb("metadata").$type<BankEntryMetadata>().notNull(),
+    firstSeenRunId: uuid("first_seen_run_id")
+      .$type<BankSyncRunId>()
+      .notNull()
+      .references(() => bankSyncRuns.id, { onDelete: "restrict" }),
+    lastSeenRunId: uuid("last_seen_run_id")
+      .$type<BankSyncRunId>()
+      .notNull()
+      .references(() => bankSyncRuns.id, { onDelete: "restrict" }),
+    decidedAt: timestamp("decided_at", { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique("bank_held_records_account_id_entry_hash_version_hash_key").on(
+      t.accountId,
+      t.entryHash,
+      t.versionHash,
+    ),
+    // The status is of a type created in the same migration (see `bank_connections_bank_key`).
+    uniqueIndex("bank_held_records_open_key")
+      .on(t.accountId, t.entryHash)
+      .where(sql`${t.status} = 'open'`),
+    index("bank_held_records_connection_account_id_idx").on(t.connectionAccountId),
+    index("bank_held_records_existing_transaction_id_idx").on(t.existingTransactionId),
+    index("bank_held_records_first_seen_run_id_idx").on(t.firstSeenRunId),
+    index("bank_held_records_last_seen_run_id_idx").on(t.lastSeenRunId),
+  ],
+);
+
+/**
+ * The balance of an account of a bank as the bank gave it at the last
+ * download started by the user, with its type and date. Shown next to the
+ * account of the bank only; it never enters reports or opening balances.
+ */
+export const bankAccountBalances = pgTable("bank_account_balances", {
+  connectionAccountId: uuid("connection_account_id")
+    .$type<BankConnectionAccountId>()
+    .primaryKey()
+    .references(() => bankConnectionAccounts.id, { onDelete: "cascade" }),
+  /** In the smallest unit of `currency`; negative for a debt. */
+  amountMinor: bigint("amount_minor", { mode: "bigint" }).notNull(),
+  currency: text("currency").notNull(),
+  /** The type of the balance as the bank names it, for example "CLBD". */
+  balanceType: text("balance_type").notNull(),
+  referenceDate: date("reference_date", { mode: "string" }),
+  fetchedAt: timestamp("fetched_at", { withTimezone: true }).notNull(),
+});

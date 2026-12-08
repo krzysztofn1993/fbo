@@ -1,0 +1,518 @@
+// A fake bank intermediary in memory, for the tests: it implements
+// `BankProvider` on data the test gives (banks, accounts, transactions,
+// balances), lets the test make the next calls fail (a 429, a 5xx, a session
+// that ended) and records every call with the headers about the user present
+// it received. The fake HTTP intermediary of the browser tests
+// (`e2e/fake-bank-provider.ts`) serves the same fake, so both behave alike.
+//
+// Named scenarios of made-up data (`FAKE_BANK_SCENARIOS`) serve the browser
+// tests and the manual checks; a later change adds its own scenario there.
+// Only made-up names, numbers and amounts: "bank 1", "konto 1".
+//
+// Loaded by plain `node` (the fake HTTP intermediary), so it imports only
+// packages and relative `.ts` paths and uses erasable syntax only.
+
+import { randomBytes, randomUUID } from "node:crypto";
+
+import { bookingDate } from "./entries.ts";
+import type {
+  AccountRequestOptions,
+  BankBalance,
+  BankListing,
+  BankProvider,
+  BankTransaction,
+  CreatedSession,
+  ListTransactionsOptions,
+  ProviderAccount,
+  PsuHeaders,
+  PsuType,
+  SessionInfo,
+  SessionStatus,
+  StartAuthorizationInput,
+} from "./provider.ts";
+import { BankProviderError, providerErrorOfResponse } from "./provider-errors.ts";
+
+/** An account of a fake bank. */
+export type FakeBankAccount = {
+  /** Stays the same across sessions, as at the intermediary. */
+  identificationHash: string;
+  name: string | null;
+  accountNumber: string | null;
+  currency: string;
+  usage: ProviderAccount["usage"];
+  transactions: BankTransaction[];
+  balances: BankBalance[];
+};
+
+export type FakeBank = BankListing & { accounts: FakeBankAccount[] };
+
+/** The methods of the intermediary, as the fake names its calls and failures. */
+export type FakeOperation = keyof BankProvider;
+
+/** A refusal of the intermediary: an HTTP status and its code (`error` of the body). */
+export type FakeFailure = { status: number; code: string };
+
+export type FakeBankData = {
+  banks: FakeBank[];
+  /** Refusals of the first calls of each operation, one call each, in order. */
+  failures?: Partial<Record<FakeOperation, FakeFailure[]>>;
+};
+
+/** A call the fake received. */
+export type FakeCall = {
+  operation: FakeOperation;
+  accountUid?: string;
+  psuHeaders?: PsuHeaders;
+  dateFrom?: string;
+  dateTo?: string;
+};
+
+export type FakeBankProviderOptions = {
+  now?: () => Date;
+  /** Transactions per page of the API; the fake HTTP intermediary pages by it. */
+  pageSize?: number;
+};
+
+type FakeAuthorization = {
+  bank: FakeBank;
+  state: string;
+  redirectUrl: string;
+  validUntil: string;
+  code: string;
+  used: boolean;
+};
+
+type FakeSession = {
+  bank: FakeBank;
+  psuType: PsuType;
+  validUntil: string;
+  closed: boolean;
+  /** The accounts by their `uid` in this session; a new session gives new ones. */
+  accounts: Map<string, FakeBankAccount>;
+};
+
+/** A page of the transactions of an account, as the API gives it. */
+export type FakeTransactionsPage = { transactions: BankTransaction[]; continuationKey: string | null };
+
+/** Where the fake sends the user to sign in at the bank, unless set otherwise. */
+export const DEFAULT_FAKE_AUTHORIZATION_PAGE_URL = "https://fake-bank.invalid/authorize";
+
+const CONTINUATION_PREFIX = "page-";
+
+function listing(bank: FakeBank): BankListing {
+  return {
+    name: bank.name,
+    country: bank.country,
+    maximumConsentValiditySeconds: bank.maximumConsentValiditySeconds,
+    requiredPsuHeaders: [...bank.requiredPsuHeaders],
+    psuTypes: [...bank.psuTypes],
+    beta: bank.beta,
+  };
+}
+
+function providerAccount(uid: string, account: FakeBankAccount): ProviderAccount {
+  return {
+    uid,
+    identificationHash: account.identificationHash,
+    name: account.name,
+    accountNumber: account.accountNumber,
+    currency: account.currency,
+    usage: account.usage,
+  };
+}
+
+export class FakeBankProvider implements BankProvider {
+  /** Every call received, in order. */
+  readonly calls: FakeCall[] = [];
+  /** The page the user is sent to; the fake HTTP intermediary points it at itself. */
+  authorizationPageUrl = DEFAULT_FAKE_AUTHORIZATION_PAGE_URL;
+
+  readonly data: FakeBankData;
+  private readonly now: () => Date;
+  private readonly pageSize: number;
+  private readonly failures = new Map<FakeOperation, FakeFailure[]>();
+  private readonly authorizations = new Map<string, FakeAuthorization>();
+  private readonly sessions = new Map<string, FakeSession>();
+
+  constructor(data: FakeBankData, options: FakeBankProviderOptions = {}) {
+    this.data = data;
+    this.now = options.now ?? (() => new Date());
+    this.pageSize = options.pageSize ?? 50;
+    for (const [operation, failures] of Object.entries(data.failures ?? {})) {
+      this.failures.set(operation as FakeOperation, [...(failures ?? [])]);
+    }
+  }
+
+  /** Makes the next `times` calls of `operation` fail with `failure`. */
+  failNext(operation: FakeOperation, failure: FakeFailure, times = 1): void {
+    const queue = this.failures.get(operation) ?? [];
+    for (let i = 0; i < times; i += 1) {
+      queue.push(failure);
+    }
+    this.failures.set(operation, queue);
+  }
+
+  /** The calls of `operation` received so far. */
+  callsOf(operation: FakeOperation): FakeCall[] {
+    return this.calls.filter((call) => call.operation === operation);
+  }
+
+  private receive(call: FakeCall): void {
+    this.calls.push(call);
+    const failure = this.failures.get(call.operation)?.shift();
+    if (failure !== undefined) {
+      throw providerErrorOfResponse(failure.status, failure.code);
+    }
+  }
+
+  private findBank(name: string, country: string): FakeBank | undefined {
+    return this.data.banks.find((bank) => bank.name === name && bank.country === country);
+  }
+
+  private sessionStatus(session: FakeSession): SessionStatus {
+    if (session.closed) {
+      return "CLOSED";
+    }
+    return Date.parse(session.validUntil) <= this.now().getTime() ? "EXPIRED" : "AUTHORIZED";
+  }
+
+  /** The account of `uid` in an authorized session; a refusal like the intermediary's otherwise. */
+  private account(uid: string): FakeBankAccount {
+    for (const session of this.sessions.values()) {
+      const account = session.accounts.get(uid);
+      if (account !== undefined) {
+        if (this.sessionStatus(session) !== "AUTHORIZED") {
+          throw providerErrorOfResponse(401, "EXPIRED_SESSION");
+        }
+        return account;
+      }
+    }
+    throw providerErrorOfResponse(404, "ACCOUNT_NOT_FOUND");
+  }
+
+  async listBanks(country: string): Promise<BankListing[]> {
+    this.receive({ operation: "listBanks" });
+    return this.data.banks.filter((bank) => bank.country === country).map(listing);
+  }
+
+  async startAuthorization(input: StartAuthorizationInput): Promise<{ url: string }> {
+    this.receive({ operation: "startAuthorization" });
+    const bank = this.findBank(input.bank.name, input.bank.country);
+    if (bank === undefined) {
+      throw providerErrorOfResponse(400, "ASPSP_NOT_FOUND");
+    }
+    const longest = this.now().getTime() + bank.maximumConsentValiditySeconds * 1000;
+    if (!(Date.parse(input.validUntil) <= longest)) {
+      throw providerErrorOfResponse(422, "WRONG_VALID_UNTIL");
+    }
+    const id = randomUUID();
+    this.authorizations.set(id, {
+      bank,
+      state: input.state,
+      redirectUrl: input.redirectUrl,
+      validUntil: input.validUntil,
+      code: randomBytes(16).toString("base64url"),
+      used: false,
+    });
+    return { url: `${this.authorizationPageUrl}/${id}` };
+  }
+
+  /**
+   * What the bank does at `url` (from `startAuthorization`): gives the address
+   * it returns the user to, with the code and the state, or with an error
+   * when the user refuses (`deny`).
+   */
+  authorize(url: string, outcome: "approve" | "deny" = "approve"): string {
+    const id = url.slice(url.lastIndexOf("/") + 1);
+    const authorization = this.authorizations.get(id);
+    if (authorization === undefined) {
+      throw new Error("The fake bank has no sign-in at this address.");
+    }
+    const back = new URL(authorization.redirectUrl);
+    if (outcome === "deny") {
+      back.searchParams.set("error", "access_denied");
+    } else {
+      back.searchParams.set("code", authorization.code);
+    }
+    back.searchParams.set("state", authorization.state);
+    return back.toString();
+  }
+
+  async createSession(code: string): Promise<CreatedSession> {
+    this.receive({ operation: "createSession" });
+    const authorization = [...this.authorizations.values()].find((entry) => entry.code === code);
+    if (authorization === undefined || authorization.used) {
+      throw providerErrorOfResponse(400, "WRONG_CODE");
+    }
+    authorization.used = true;
+    const sessionId = randomUUID();
+    const accounts = new Map(authorization.bank.accounts.map((account) => [randomUUID(), account]));
+    this.sessions.set(sessionId, {
+      bank: authorization.bank,
+      psuType: "personal",
+      validUntil: authorization.validUntil,
+      closed: false,
+      accounts,
+    });
+    return {
+      sessionId,
+      bank: { name: authorization.bank.name, country: authorization.bank.country },
+      psuType: "personal",
+      validUntil: authorization.validUntil,
+      accounts: [...accounts].map(([uid, account]) => providerAccount(uid, account)),
+    };
+  }
+
+  async getSession(sessionId: string): Promise<SessionInfo> {
+    this.receive({ operation: "getSession" });
+    const session = this.sessions.get(sessionId);
+    if (session === undefined) {
+      throw providerErrorOfResponse(404, "SESSION_NOT_FOUND");
+    }
+    return {
+      status: this.sessionStatus(session),
+      bank: { name: session.bank.name, country: session.bank.country },
+      psuType: session.psuType,
+      validUntil: session.validUntil,
+      accounts: [...session.accounts].map(([uid, account]) => ({
+        uid,
+        identificationHash: account.identificationHash,
+      })),
+    };
+  }
+
+  async deleteSession(sessionId: string): Promise<void> {
+    this.receive({ operation: "deleteSession" });
+    const session = this.sessions.get(sessionId);
+    if (session === undefined || session.closed) {
+      throw providerErrorOfResponse(404, "SESSION_NOT_FOUND");
+    }
+    session.closed = true;
+  }
+
+  /**
+   * One page of the transactions of an account from `continuationKey`, as the
+   * API gives it, filtered by the booking date; for the fake HTTP intermediary.
+   */
+  transactionsPage(
+    accountUid: string,
+    options: { dateFrom?: string; dateTo?: string; continuationKey?: string },
+  ): FakeTransactionsPage {
+    const all = this.account(accountUid).transactions.filter((tx) => {
+      const date = bookingDate(tx);
+      return (
+        date === null ||
+        ((options.dateFrom === undefined || date >= options.dateFrom) &&
+          (options.dateTo === undefined || date <= options.dateTo))
+      );
+    });
+    const key = options.continuationKey;
+    const start = key === undefined ? 0 : Number(key.slice(CONTINUATION_PREFIX.length));
+    if (key !== undefined && (!key.startsWith(CONTINUATION_PREFIX) || !Number.isInteger(start))) {
+      throw new BankProviderError("failed", "wrong_continuation_key", { status: 400 });
+    }
+    const end = start + this.pageSize;
+    return {
+      transactions: all.slice(start, end),
+      continuationKey: end < all.length ? `${CONTINUATION_PREFIX}${end}` : null,
+    };
+  }
+
+  /** Records a call of `listTransactions` that the fake HTTP intermediary received for one page. */
+  receiveTransactionsPage(accountUid: string, options: ListTransactionsOptions): void {
+    this.receive({ operation: "listTransactions", accountUid, ...options });
+  }
+
+  async listTransactions(
+    accountUid: string,
+    options: ListTransactionsOptions = {},
+  ): Promise<BankTransaction[]> {
+    this.receiveTransactionsPage(accountUid, options);
+    const transactions: BankTransaction[] = [];
+    let continuationKey: string | undefined;
+    do {
+      const page = this.transactionsPage(accountUid, { ...options, continuationKey });
+      transactions.push(...page.transactions);
+      continuationKey = page.continuationKey ?? undefined;
+    } while (continuationKey !== undefined);
+    return transactions;
+  }
+
+  async getBalances(accountUid: string, options: AccountRequestOptions = {}): Promise<BankBalance[]> {
+    this.receive({ operation: "getBalances", accountUid, ...options });
+    return this.account(accountUid).balances;
+  }
+
+  async getAccountDetails(
+    accountUid: string,
+    options: AccountRequestOptions = {},
+  ): Promise<ProviderAccount> {
+    this.receive({ operation: "getAccountDetails", accountUid, ...options });
+    return providerAccount(accountUid, this.account(accountUid));
+  }
+}
+
+/**
+ * A booked outflow of a made-up transaction, with `fields` over it: the
+ * shorthand of the scenarios and the tests.
+ */
+export function fakeTransaction(fields: Partial<BankTransaction> = {}): BankTransaction {
+  return {
+    entryReference: "fake-entry-1",
+    amount: { currency: "PLN", amount: "10.00" },
+    creditDebit: "DBIT",
+    status: "BOOK",
+    bookingDate: "2025-03-03",
+    valueDate: null,
+    transactionDate: null,
+    remittanceInformation: [],
+    creditorName: null,
+    debtorName: null,
+    referenceNumber: null,
+    merchantCategoryCode: null,
+    ...fields,
+  };
+}
+
+/** A closing booked balance of `amount`. */
+function fakeBalance(amount: string, currency = "PLN"): BankBalance {
+  return {
+    name: "saldo",
+    amount: { currency, amount },
+    balanceType: "CLBD",
+    referenceDate: "2025-03-31",
+    lastChangeDateTime: null,
+  };
+}
+
+/** 180 days, the longest consent of most banks. */
+const CONSENT_180_DAYS = 180 * 24 * 60 * 60;
+/** 90 days. */
+const CONSENT_90_DAYS = 90 * 24 * 60 * 60;
+
+/**
+ * Bank 1 asks for the headers about the user present and has a private and a
+ * business account; bank 2 asks for none and has accounts in PLN and EUR. The
+ * transactions are booked in March 2025, a month no other browser test books
+ * in.
+ */
+function defaultScenario(): FakeBankData {
+  return {
+    banks: [
+      {
+        name: "bank 1",
+        country: "PL",
+        maximumConsentValiditySeconds: CONSENT_180_DAYS,
+        requiredPsuHeaders: ["psu-ip-address", "psu-user-agent"],
+        psuTypes: ["personal", "business"],
+        beta: false,
+        accounts: [
+          {
+            identificationHash: "fake-bank-1-account-1",
+            name: "konto 1",
+            accountNumber: "TEST 0000 0000 0000 0001",
+            currency: "PLN",
+            usage: "private",
+            transactions: [
+              fakeTransaction({
+                entryReference: "fake-bank-1-entry-1",
+                amount: { currency: "PLN", amount: "42.50" },
+                bookingDate: "2025-03-03",
+                transactionDate: "2025-03-02",
+                remittanceInformation: ["zakupy 1"],
+                creditorName: "sklep 1",
+              }),
+              fakeTransaction({
+                entryReference: "fake-bank-1-entry-2",
+                amount: { currency: "PLN", amount: "1500.00" },
+                creditDebit: "CRDT",
+                bookingDate: "2025-03-05",
+                remittanceInformation: ["wpływ 1"],
+                debtorName: "nadawca 1",
+              }),
+              // Skipped: not booked yet, and without an ID of the entry.
+              fakeTransaction({
+                entryReference: "fake-bank-1-entry-3",
+                status: "PDNG",
+                bookingDate: null,
+                transactionDate: "2025-03-07",
+              }),
+              fakeTransaction({
+                entryReference: null,
+                amount: { currency: "PLN", amount: "5.00" },
+                bookingDate: "2025-03-06",
+              }),
+            ],
+            balances: [fakeBalance("1234.56")],
+          },
+          {
+            identificationHash: "fake-bank-1-account-2",
+            name: "konto firmowe 1",
+            accountNumber: "TEST 0000 0000 0000 0002",
+            currency: "PLN",
+            usage: "business",
+            transactions: [],
+            balances: [fakeBalance("100.00")],
+          },
+        ],
+      },
+      {
+        name: "bank 2",
+        country: "PL",
+        maximumConsentValiditySeconds: CONSENT_90_DAYS,
+        requiredPsuHeaders: [],
+        psuTypes: ["personal"],
+        beta: false,
+        accounts: [
+          {
+            identificationHash: "fake-bank-2-account-1",
+            name: "konto 2",
+            accountNumber: "TEST 0000 0000 0000 0003",
+            currency: "PLN",
+            usage: "private",
+            transactions: [
+              fakeTransaction({
+                entryReference: "fake-bank-2-entry-1",
+                amount: { currency: "PLN", amount: "19.99" },
+                bookingDate: "2025-03-10",
+                remittanceInformation: ["zakupy 2"],
+                creditorName: "sklep 2",
+              }),
+            ],
+            balances: [fakeBalance("250.00")],
+          },
+          {
+            identificationHash: "fake-bank-2-account-2",
+            name: "konto 3",
+            accountNumber: "TEST 0000 0000 0000 0004",
+            currency: "EUR",
+            usage: "unknown",
+            transactions: [
+              fakeTransaction({
+                entryReference: "fake-bank-2-entry-2",
+                amount: { currency: "EUR", amount: "7.00" },
+                bookingDate: "2025-03-11",
+              }),
+            ],
+            balances: [fakeBalance("70.00", "EUR")],
+          },
+        ],
+      },
+    ],
+  };
+}
+
+/**
+ * The scenarios of made-up data by name, each a function so every fake starts
+ * from its own copy. `FAKE_BANK_SCENARIO` of the fake HTTP intermediary picks
+ * one; `default` without it.
+ */
+export const FAKE_BANK_SCENARIOS = {
+  default: defaultScenario,
+} satisfies Record<string, () => FakeBankData>;
+
+export type FakeBankScenarioName = keyof typeof FAKE_BANK_SCENARIOS;
+
+export function isFakeBankScenarioName(value: string): value is FakeBankScenarioName {
+  return Object.hasOwn(FAKE_BANK_SCENARIOS, value);
+}

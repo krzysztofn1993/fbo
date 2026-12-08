@@ -4,10 +4,17 @@
 // here fails the type check.
 
 import type { OpeningBalanceStatus } from "@/lib/balances/opening-balances";
+import type { SkipReason } from "@/lib/banking/entries";
 import { UNLABELED_PART_LABEL } from "@/lib/catalog/labels";
 import { formatMonthGenitiveName } from "@/lib/dates/format";
 import type {
   accountType,
+  bankAccountMapping,
+  bankAccountUsage,
+  bankConnectionStatus,
+  bankHeldReason,
+  bankSyncOutcome,
+  bankSyncTrigger,
   categoryKind,
   categoryType,
   historyEntryKind,
@@ -108,6 +115,7 @@ export const manualDirectionNames: Record<ManualDirection, string> = {
 export const transactionOriginNames: Record<EnumValue<typeof transactionOrigin>, string> = {
   legacy_migration: "Przeniesiona ze starej wersji",
   manual: "Dodana ręcznie",
+  bank: "Pobrana z banku",
 };
 
 /** The badge of a transaction that may be a duplicate of another one. */
@@ -251,6 +259,61 @@ export const unreadableHistoryEntryName = "Nie można odczytać wpisu";
 export const historySourceNames: Record<EnumValue<typeof historySource>, string> = {
   manual: "Ręcznie",
   migration: "Migracja",
+  bank: "Bank",
+};
+
+/** The state of a connection to a bank. */
+export const bankConnectionStatusNames: Record<EnumValue<typeof bankConnectionStatus>, string> = {
+  active: "Aktywne",
+  reconnect_required: "Wymaga ponownego połączenia",
+  revocation_failed: "Odwołanie zgody nie powiodło się",
+  deleted: "Usunięte",
+};
+
+/** What started a download from a bank. */
+export const bankSyncTriggerNames: Record<EnumValue<typeof bankSyncTrigger>, string> = {
+  manual: "Przycisk",
+  scheduled: "Automat",
+};
+
+/** How a download from a bank ended. */
+export const bankSyncOutcomeNames: Record<EnumValue<typeof bankSyncOutcome>, string> = {
+  running: "W toku",
+  succeeded: "Udane",
+  rate_limited: "Bank chwilowo odmawia pobrań",
+  reconnect_required: "Wymaga ponownego połączenia",
+  failed: "Nieudane",
+};
+
+/** Why a transaction of a bank waits for a decision. */
+export const bankHeldReasonNames: Record<EnumValue<typeof bankHeldReason>, string> = {
+  changed: "Zmieniona przez bank",
+  uncertain: "Niepewna",
+  manual_match: "Podobna do ręcznej",
+};
+
+/** What is chosen for an account of a bank. */
+export const bankAccountMappingNames: Record<EnumValue<typeof bankAccountMapping>, string> = {
+  unassigned: "Nie przypisano",
+  assigned: "Pobieraj na konto",
+  ignored: "Nie pobieraj",
+};
+
+/** Whom an account of a bank is for, as the bank says. */
+export const bankAccountUsageNames: Record<EnumValue<typeof bankAccountUsage>, string> = {
+  private: "Prywatne",
+  business: "Firmowe",
+  unknown: "Nieznane",
+};
+
+/** Why a download skipped a transaction of a bank, in its summary. */
+export const bankSkipReasonNames: Record<SkipReason, string> = {
+  pending: "Oczekujące",
+  no_reference: "Bez identyfikatora",
+  no_date: "Bez daty",
+  currency: "Inna waluta",
+  zero_amount: "Kwota 0",
+  before_start: "Sprzed „Pobieraj od”",
 };
 
 /** The areas of the app whose decisions the history shows, as groups of the "Operacja" field. */

@@ -34,7 +34,8 @@ the sign-in screen requires the configuration described below.
 The instance has one administrator account. Its credentials and the session
 secret come from environment variables, as does everything else the app and
 its commands need; variables marked "migration" are read only by
-`npm run legacy:migrate`:
+`npm run legacy:migrate`, and those marked "bank" only by the connection to
+banks (see [Connection to banks](#connection-to-banks) below):
 
 | Variable                      | Required  | Meaning                                                                                |
 | ----------------------------- | --------- | -------------------------------------------------------------------------------------- |
@@ -45,6 +46,10 @@ its commands need; variables marked "migration" are read only by
 | `DATABASE_URL`                | yes       | PostgreSQL connection URL; see [Database](#database) below                             |
 | `LEGACY_DATABASE_URL`         | migration | URL of the restored old database; see [Moving data](#moving-data-from-the-old-version) |
 | `LEGACY_CATEGORY_LAYOUT_FILE` | migration | Path to the layout file (categories and accounts), kept outside the repository         |
+| `ENABLE_BANKING_APP_ID`       | bank      | ID of the application registered at Enable Banking (a UUID)                            |
+| `ENABLE_BANKING_KEY_FILE`     | bank      | Path to the private key of that application in PEM format, kept outside the repository |
+| `ENABLE_BANKING_REDIRECT_URL` | bank      | Address the bank returns to: `https://<host>/bank-connections/callback`                |
+| `ENABLE_BANKING_BASE_URL`     | no        | Address of the Enable Banking API; `https://api.enablebanking.com` by default          |
 
 Generate the password hash and the secret:
 
@@ -74,6 +79,26 @@ administrator waiting by sending a wrong password about once a minute. Put the
 instance behind an access gateway that admits only people you know (for
 example an identity-aware proxy or a VPN), and make sure the app cannot be
 reached around it.
+
+### Connection to banks
+
+The app downloads transactions from banks through Enable Banking, with
+read-only access to the user's own accounts. It never sees a password of a
+bank: the user signs in at the bank, which returns to
+`ENABLE_BANKING_REDIRECT_URL`. Register an application at Enable Banking with
+that return address, keep its private key outside the repository and set the
+variables, for example (placeholders):
+
+```bash
+ENABLE_BANKING_APP_ID=00000000-0000-0000-0000-000000000000
+ENABLE_BANKING_KEY_FILE=/path/to/enable-banking-app.pem
+ENABLE_BANKING_REDIRECT_URL=https://fbo.example.com/bank-connections/callback
+```
+
+The return address must use HTTPS, except `http://localhost` for
+development, and end in `/bank-connections/callback`. Without these variables
+the rest of the app works as before. A key file that cannot be read is
+reported by the name of its variable, never by its path or content.
 
 ### HTTPS
 

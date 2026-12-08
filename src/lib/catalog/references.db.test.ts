@@ -12,9 +12,12 @@ import {
 } from "@/lib/catalog/references";
 import {
   accounts,
+  bankConnectionAccounts,
+  bankHeldRecords,
   legacyAccountMap,
   legacyOpeningBalanceSources,
   openingBalances,
+  transactionBankSources,
   transactions,
 } from "@/lib/db/schema";
 import { testDatabaseUrl, truncateTables } from "@/lib/db/test-database";
@@ -148,6 +151,9 @@ describe("repointReferences", () => {
       { column: legacyAccountMap.accountId, rows: 1 },
       { column: openingBalances.accountId, rows: 0 },
       { column: legacyOpeningBalanceSources.accountId, rows: 0 },
+      { column: bankConnectionAccounts.accountId, rows: 0 },
+      { column: transactionBankSources.dedupeAccountId, rows: 0 },
+      { column: bankHeldRecords.accountId, rows: 0 },
     ]);
     const onSource = await db.execute<{ rows: number }>(sql`
       SELECT (SELECT count(*) FROM ${transactions} WHERE ${transactions.accountId} = ${source})

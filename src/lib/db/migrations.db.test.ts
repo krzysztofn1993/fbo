@@ -324,3 +324,52 @@ describe("the migration of the category kinds and the built-in refunds", () => {
     expect(await rootCategories()).toEqual(fresh);
   });
 });
+
+/** The last migration before the connections to banks. */
+const BEFORE_BANK_CONNECTION = "0029_opening_balances";
+
+describe("the migration of the connections to banks", () => {
+  it("keeps a transaction migrated from a bank and its trace, without a counterparty, and indexes the hash of its entry", async () => {
+    await prepareTestDatabase(url, { untilMigration: BEFORE_BANK_CONNECTION });
+    const db = connect();
+    await db.query(
+      "INSERT INTO accounts (name, type, currency, reporting_scope, person_id)" +
+        " SELECT 'bank 1', 'bank', 'PLN', 'personal', id FROM persons",
+    );
+    await db.query(
+      "INSERT INTO transactions (account_id, booking_date, operation_date, amount_minor, description, origin)" +
+        " SELECT id, '2026-03-01', '2026-02-28', -1250, 'opis 1', 'legacy_migration' FROM accounts",
+    );
+    await db.query(
+      "INSERT INTO legacy_transaction_sources" +
+        " (transaction_id, source_kind, bank_record_id_hash, bank_provider, bank_name, bank_country, bank_sync_started_at)" +
+        " SELECT id, 'bank_api', repeat('a1', 32), 'enable_banking', 'bank 1', 'PL', '2026-03-02T08:00:00Z'" +
+        " FROM transactions",
+    );
+    const snapshot = async () => ({
+      transactions: (await connect().query("SELECT to_jsonb(t) AS row FROM transactions t")).rows,
+      sources: (await connect().query("SELECT to_jsonb(s) AS row FROM legacy_transaction_sources s"))
+        .rows,
+    });
+    const before = await snapshot();
+    await pool?.end();
+    pool = undefined;
+
+    await applyMigrations(url);
+
+    const after = await snapshot();
+    const [transaction] = after.transactions.map(({ row }) => row as Record<string, unknown>);
+    expect(transaction.counterparty_name).toBeNull();
+    // The other columns stay as they were (`toEqual` passes over an undefined property).
+    expect({ ...transaction, counterparty_name: undefined }).toEqual(before.transactions[0].row);
+    expect(after.sources).toEqual(before.sources);
+    const index = await connect().query<{ indexdef: string }>(
+      "SELECT indexdef FROM pg_indexes" +
+        " WHERE tablename = 'legacy_transaction_sources'" +
+        " AND indexname = 'legacy_transaction_sources_bank_record_id_hash_idx'",
+    );
+    expect(index.rows.map((row) => row.indexdef)).toEqual([
+      expect.stringContaining("(bank_record_id_hash)"),
+    ]);
+  });
+});

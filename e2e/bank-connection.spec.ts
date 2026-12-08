@@ -27,7 +27,8 @@ import { e2eDatabaseUrl } from "./global-setup";
 // browser on to `/bank-connections/authorize` on the app's own site, where the
 // cookie is sent again. The fixtures connect "bank 1"; these tests connect
 // "bank 2", download its one operation, booked in March 2025, a month no other
-// spec opens, and delete what they added afterwards (the downloaded
+// spec opens, remove the connection of "bank 2" (never the one of the
+// fixtures), and delete what they added afterwards (the downloaded
 // transaction with its source, the transaction added by hand, the operations
 // waiting for a decision, the downloads, its connection, the accounts of the
 // bank and the sign-ins), so the other specs and the screenshots see the
@@ -57,7 +58,10 @@ test.afterAll(async () => {
 });
 
 /** Tells the fake intermediary to change its data, as `e2e/fake-bank-provider.ts` reads it. */
-async function controlFake(path: "transactions" | "reset", body: unknown = {}): Promise<void> {
+async function controlFake(
+  path: "transactions" | "fail" | "reset",
+  body: unknown = {},
+): Promise<void> {
   const response = await fetch(`${FAKE_BANK_URL}/fake-bank/${path}`, {
     method: "POST",
     headers: { "content-type": "application/json" },
@@ -430,4 +434,116 @@ test("an operation like one added by hand replaces it and takes its category", a
   await expect(
     page.getByRole("definition").filter({ hasText: /^Połączenie z bankiem$/ }),
   ).toBeVisible();
+});
+
+/** Today in Poland as the pages show a date: "DD.MM.YYYY". */
+function todayShown(): string {
+  return new Intl.DateTimeFormat("pl-PL", {
+    timeZone: "Europe/Warsaw",
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+  }).format(new Date());
+}
+
+/** The rows of the list of the history of decisions. */
+function historyRows(page: Page) {
+  return page
+    .getByRole("table")
+    .filter({ has: page.getByRole("columnheader", { name: "Zmiana", exact: true }) })
+    .locator("tbody tr");
+}
+
+/** The section "Usunięte" of the page of banks, unfolded, with `bank` in it. */
+async function expectDeleted(page: Page, bank: string): Promise<void> {
+  await expect(page).toHaveURL("/bank-connections");
+  await expect(page.getByRole("link", { name: `Konta banku: ${bank}` })).toHaveCount(0);
+  await page.getByRole("button", { name: /^Usunięte \(\d+\)$/ }).click();
+  const item = page.getByTestId("deleted-connection").filter({ hasText: bank });
+  await expect(item).toHaveCount(1);
+  await expect(item).toContainText(`Usunięte ${todayShown()}`);
+}
+
+test("removes a connection after a question in its card, and the trace keeps the day", async ({
+  page,
+}) => {
+  await signIn(page);
+  const connectionPage = await connectBank2(page);
+  await syncNow(page, "Pobrano: 1 nowa, 0 już było, 0 do decyzji, 0 pominiętych");
+
+  // The first button only asks, in the same card; the question can be taken back.
+  const card = page.getByTestId("disconnect-card");
+  const ask = card.getByRole("button", { name: `Usuń połączenie: ${BANK}` });
+  await ask.click();
+  const confirm = card.getByRole("button", { name: "Tak, usuń połączenie" });
+  await expect(confirm).toBeFocused();
+  await expect(card.getByRole("group", { name: `Usunąć połączenie z bankiem „${BANK}”?` })).toBeVisible();
+  await expect(confirm).toHaveAccessibleDescription("Transakcje i ich kategorie zostaną.");
+  await card.getByRole("button", { name: "Nie usuwaj" }).click();
+  await expect(confirm).toHaveCount(0);
+  await expect(ask).toBeFocused();
+
+  await ask.click();
+  await confirm.click();
+  await expectDeleted(page, BANK);
+  // The bank can be connected again.
+  await page.getByRole("combobox", { name: /^Bank/ }).click();
+  await page.getByRole("combobox", { name: "Szukaj banku" }).fill("2");
+  await expect(page.getByRole("option", { name: BANK, exact: true })).toHaveCount(1);
+  await page.keyboard.press("Escape");
+
+  // The page of the deleted connection stays, without anything that changes it.
+  await page.goto(connectionPage);
+  await expect(page.getByRole("heading", { level: 2, name: BANK })).toBeVisible();
+  await expect(page.getByTestId("connection-deleted-at")).toHaveText(todayShown());
+  await expect(page.getByRole("button", { name: `Pobierz teraz: ${BANK}` })).toHaveCount(0);
+  await expect(page.getByTestId("disconnect-card")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Zapisz przypisanie" })).toHaveCount(0);
+
+  // The downloaded transaction stays, and its trace names the day of the removal.
+  await page.goto("/transactions?from=2025-03-01&to=2025-03-31");
+  const link = page.getByRole("link", { name: "zakupy 2 · sklep 2" }).filter({ visible: true });
+  await expect(link).toHaveCount(1);
+  await link.click();
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  await page.getByRole("button", { name: "Szczegóły techniczne" }).click();
+  await expect(page.getByTestId("bank-source-deleted")).toHaveText(
+    `${BANK} (usunięte ${todayShown()})`,
+  );
+
+  // One entry in the history, with the name of the bank and about "Dom".
+  await page.goto("/history?kind=bank_connection_removed");
+  const rows = historyRows(page);
+  await expect(rows.first()).toContainText(`Usunięto połączenie z bankiem: ${BANK}`);
+  await expect(rows.first()).toContainText("Dom");
+});
+
+test("a removal the intermediary did not confirm waits for a retry", async ({ page }) => {
+  await signIn(page);
+  await connectBank2(page);
+  await controlFake("fail", {
+    operation: "deleteSession",
+    status: 400,
+    code: "WRONG_REQUEST_PARAMETERS",
+  });
+
+  const card = page.getByTestId("disconnect-card");
+  await card.getByRole("button", { name: `Usuń połączenie: ${BANK}` }).click();
+  await card.getByRole("button", { name: "Tak, usuń połączenie" }).click();
+  await expect(card.getByTestId("revocation-failed")).toContainText(
+    "Odwołanie zgody nie powiodło się",
+  );
+  // The connection is not used any more.
+  await expect(page.getByRole("button", { name: `Pobierz teraz: ${BANK}` })).toHaveCount(0);
+
+  await card.getByRole("button", { name: `Spróbuj ponownie: ${BANK}` }).click();
+  await expectDeleted(page, BANK);
+
+  // Two entries: the try the intermediary did not confirm, then the removal.
+  await page.goto("/history?kind=bank_connection_removed");
+  const rows = historyRows(page);
+  await expect(rows.nth(0)).toContainText(`Usunięto połączenie z bankiem: ${BANK}`);
+  await expect(rows.nth(1)).toContainText(
+    "Nie udało się odwołać zgody — połączenie nie jest używane",
+  );
 });

@@ -532,6 +532,31 @@ export const BankRecordResolvedDetailsSchema = z.strictObject({
 });
 export type BankRecordResolvedDetails = z.output<typeof BankRecordResolvedDetailsSchema>;
 
+/**
+ * A connection to a bank removed by the user, and the accounts of the app its
+ * accounts of the bank were assigned to (the subjects of the entry; none when
+ * no account was assigned). When the intermediary confirmed the end of the
+ * consent, or the session was already gone (`consentRevoked: true`), the
+ * connection is deleted, so the entry keeps a snapshot of the name of its bank
+ * (`bankName`). When it did not (`consentRevoked: false`), the connection
+ * stays, unused, until a retry deletes it with an entry of its own; then no
+ * name is kept.
+ */
+export const BankConnectionRemovedDetailsSchema = z.discriminatedUnion("consentRevoked", [
+  z.strictObject({
+    connectionId: BankConnectionIdSchema,
+    consentRevoked: z.literal(true),
+    bankName: z.string().min(1),
+    accountIds: z.array(AccountIdSchema),
+  }),
+  z.strictObject({
+    connectionId: BankConnectionIdSchema,
+    consentRevoked: z.literal(false),
+    accountIds: z.array(AccountIdSchema),
+  }),
+]);
+export type BankConnectionRemovedDetails = z.output<typeof BankConnectionRemovedDetailsSchema>;
+
 /** The details schema of every kind; a kind without one does not compile. */
 export const historyDetailsSchemas = {
   classification_assigned: ClassificationChangeDetailsSchema,
@@ -578,6 +603,7 @@ export const historyDetailsSchemas = {
   bank_accounts_assigned: BankAccountsAssignedDetailsSchema,
   bank_sync_completed: BankSyncCompletedDetailsSchema,
   bank_record_resolved: BankRecordResolvedDetailsSchema,
+  bank_connection_removed: BankConnectionRemovedDetailsSchema,
 } satisfies Record<HistoryEntryKind, z.ZodType>;
 
 /** The details of an entry of kind `K`, as code works with them. */

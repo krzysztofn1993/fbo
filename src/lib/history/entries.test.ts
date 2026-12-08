@@ -878,4 +878,28 @@ describe("the entries of the connections to banks", () => {
       }),
     ).toThrow("change.before.amountMinor: invalid_type");
   });
+
+  it("reads a removed connection with the name of its bank only when the consent was revoked", () => {
+    const deleted = {
+      connectionId: CONNECTION,
+      consentRevoked: true,
+      bankName: "bank 1",
+      accountIds: [ACCOUNT_ID],
+    };
+    expect(parseHistoryDetails("bank_connection_removed", deleted)).toEqual(deleted);
+    const kept = { connectionId: CONNECTION, consentRevoked: false, accountIds: [] };
+    expect(parseHistoryDetails("bank_connection_removed", kept)).toEqual(kept);
+    expect(() =>
+      parseHistoryDetails("bank_connection_removed", { ...kept, bankName: "bank 1" }),
+    ).toThrow("(root): unrecognized_keys");
+    expect(() =>
+      parseHistoryDetails("bank_connection_removed", { ...deleted, bankName: undefined }),
+    ).toThrow("bankName: invalid_type");
+    expect(() =>
+      parseHistoryDetails("bank_connection_removed", { ...deleted, sessionId: "session-1" }),
+    ).toThrow("(root): unrecognized_keys");
+    expect(() =>
+      parseHistoryDetails("bank_connection_removed", { ...deleted, consentRevoked: "yes" }),
+    ).toThrow();
+  });
 });

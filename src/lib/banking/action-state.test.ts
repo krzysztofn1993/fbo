@@ -5,6 +5,9 @@ import {
   authorizationErrorMessages,
   BANK_DENIED_MESSAGE,
   connectErrorState,
+  DISCONNECT_FAILED_AGAIN_MESSAGE,
+  DISCONNECT_RUNNING_MESSAGE,
+  disconnectErrorState,
   heldDecidedState,
   heldDecisionErrorState,
   type MappingActionProblem,
@@ -183,5 +186,19 @@ describe("a decision about a transaction of a bank", () => {
     expect(heldDecisionErrorState("stale").message).toMatch(/wybierz jeszcze raz/);
     expect(heldDecisionErrorState("manual-gone").message).toMatch(/Wybierz jeszcze raz/);
     expect(heldDecisionErrorState("already-decided").status).toBe("error");
+  });
+});
+
+describe("the removal of a connection", () => {
+  it("says why a removal did not delete the connection", () => {
+    expect(disconnectErrorState("running")).toEqual({
+      status: "error",
+      message: DISCONNECT_RUNNING_MESSAGE,
+    });
+    expect(disconnectErrorState("revocation-failed-again")).toEqual({
+      status: "error",
+      message: DISCONNECT_FAILED_AGAIN_MESSAGE,
+    });
+    expect(disconnectErrorState("not-found").status).toBe("error");
   });
 });

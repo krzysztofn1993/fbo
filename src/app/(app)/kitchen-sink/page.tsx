@@ -22,10 +22,12 @@ import {
   BankConnectionList,
   BankConnectionsSkeleton,
   BankListError,
+  DeletedBankConnections,
   NoBankConnections,
   ProviderNotConfigured,
 } from "@/components/banking/bank-connection-list";
 import { ConnectBankFormPreview } from "@/components/banking/connect-bank-form";
+import { DisconnectCardPreview } from "@/components/banking/disconnect-card";
 import { HeldRecordsPreview } from "@/components/banking/held-records";
 import { SyncNowFormPreview } from "@/components/banking/sync-now-form";
 import { SyncRunList } from "@/components/banking/sync-run-list";
@@ -119,6 +121,7 @@ import { balanceErrorState, balanceSavedState } from "@/lib/balances/balance-act
 import type { OpeningBalancesSummary } from "@/lib/balances/opening-balances";
 import {
   type BankSyncResultCounts,
+  disconnectErrorState,
   connectErrorState,
   heldDecidedState,
   heldDecisionErrorState,
@@ -129,6 +132,7 @@ import type {
   BankConnectionDetails,
   BankConnectionListItem,
   BankSyncRunItem,
+  DeletedBankConnectionItem,
   HeldRecordItem,
   MappingTarget,
 } from "@/lib/banking/queries";
@@ -192,6 +196,7 @@ import {
   sampleAccountEntryHistoryItems,
   sampleAccountHistoryItem,
   sampleBankHistoryItems,
+  sampleBankRemovedHistoryItems,
   sampleBankResolvedHistoryItems,
   sampleBatchHistoryItems,
   sampleHistoryAccount,
@@ -218,6 +223,7 @@ import {
   sampleApprovedSplitClassification,
   sampleApprovedTransactionDetails,
   sampleBankTransactionDetails,
+  sampleDeletedConnectionTransactionDetails,
   sampleBareTransactionDetails,
   sampleLabeledClassification,
   sampleLongLabelClassification,
@@ -2725,6 +2731,74 @@ export default function KitchenSinkPage() {
           />
         </FilteredHistory>
       </Section>
+
+      <Section title="Połączenie z bankiem — usuwanie, pytanie w karcie">
+        <div className="flex flex-col gap-6">
+          <DisconnectCardPreview bankName="bank 1" status="active" />
+          <DisconnectCardPreview bankName="bank 1" status="active" confirming />
+          <DisconnectCardPreview
+            bankName="bank 1"
+            status="active"
+            state={disconnectErrorState("running")}
+          />
+        </div>
+      </Section>
+
+      <Section title="Połączenie z bankiem — odwołanie zgody nie powiodło się">
+        <div className="flex flex-col gap-6">
+          <ConnectionSummary connection={sampleRevocationFailedConnection} now={SAMPLE_NOW} />
+          <DisconnectCardPreview bankName="bank 1" status="revocation_failed" />
+          <DisconnectCardPreview
+            bankName="bank 1"
+            status="revocation_failed"
+            state={disconnectErrorState("revocation-failed-again")}
+          />
+          <DisconnectCardPreview bankName="bank 1" status="revocation_failed" pending />
+        </div>
+      </Section>
+
+      <Section title="Banki — sekcja „Usunięte”">
+        <div className="flex flex-col gap-6">
+          <BankConnectionList
+            connections={[
+              { ...sampleBankConnections[1], status: "revocation_failed", lastErrorCode: "failed" },
+            ]}
+            now={SAMPLE_NOW}
+          />
+          <DeletedBankConnections connections={sampleDeletedBankConnections} />
+          <DeletedBankConnections connections={sampleDeletedBankConnections} open />
+        </div>
+      </Section>
+
+      <Section title="Połączenie z bankiem — usunięte">
+        <ConnectionSummary connection={sampleDeletedConnection} now={SAMPLE_NOW} />
+      </Section>
+
+      <Section title="Szczegóły transakcji — pobrana przez usunięte połączenie">
+        <TransactionDetailsView
+          transaction={sampleDeletedConnectionTransactionDetails}
+          sourceTraceOpen
+          classification={
+            <ClassificationFormPreview
+              transaction={sampleDeletedConnectionTransactionDetails}
+              options={sampleApprovalOptions}
+            />
+          }
+        />
+      </Section>
+
+      <Section title="Historia zmian — usunięte połączenia z bankami">
+        <FilteredHistory filters={{}}>
+          <HistoryList
+            items={sampleBankRemovedHistoryItems}
+            total={sampleBankRemovedHistoryItems.length}
+            page={1}
+            pageCount={1}
+            filters={{}}
+            categoryPaths={sampleHistoryCategoryPaths}
+          />
+        </FilteredHistory>
+      </Section>
     </>
   );
 }
@@ -2772,7 +2846,38 @@ const sampleBankConnections: BankConnectionListItem[] = [
 const sampleBankConnection: Omit<BankConnectionDetails, "accounts"> = {
   ...sampleBankConnections[0],
   authorizedAt: new Date("2026-03-05T10:00:00Z"),
+  deletedAt: null,
 };
+
+/** "bank 1" removed, but the intermediary did not confirm the end of its consent. */
+const sampleRevocationFailedConnection: Omit<BankConnectionDetails, "accounts"> = {
+  ...sampleBankConnection,
+  status: "revocation_failed",
+  lastErrorCode: "service_unavailable",
+};
+
+/** "bank 1" deleted. */
+const sampleDeletedConnection: Omit<BankConnectionDetails, "accounts"> = {
+  ...sampleBankConnection,
+  status: "deleted",
+  deletedAt: new Date("2026-03-14T09:05:00Z"),
+};
+
+/** The deleted connections: one with transactions still waiting for a decision. */
+const sampleDeletedBankConnections: DeletedBankConnectionItem[] = [
+  {
+    id: sampleBankConnectionId(3),
+    aspspName: "bank 3",
+    deletedAt: new Date("2026-03-14T09:05:00Z"),
+    heldRecords: 2,
+  },
+  {
+    id: sampleBankConnectionId(4),
+    aspspName: "bank 4",
+    deletedAt: new Date("2026-01-20T08:00:00Z"),
+    heldRecords: 0,
+  },
+];
 
 const MAPPING_BANK_1 = sampleMappingAccountId(1);
 const MAPPING_DOM = sampleMappingAccountId(2);

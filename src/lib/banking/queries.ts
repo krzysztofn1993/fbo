@@ -88,6 +88,42 @@ export async function listBankConnections(
   return rows;
 }
 
+/** A deleted connection as the section "Usunięte" of the page of banks shows it. */
+export type DeletedBankConnectionItem = Pick<BankConnectionRow, "id" | "aspspName"> & {
+  deletedAt: Date;
+  /** Transactions of its bank that still wait for a decision. */
+  heldRecords: number;
+};
+
+/** The deleted connections, the latest deleted first. */
+export async function listDeletedBankConnections(
+  db: NodePgDatabase,
+): Promise<DeletedBankConnectionItem[]> {
+  const rows = await db
+    .select({
+      id: bankConnections.id,
+      aspspName: bankConnections.aspspName,
+      deletedAt: bankConnections.deletedAt,
+      heldRecords: sql<number>`(count(${bankHeldRecords.id}))::int`,
+    })
+    .from(bankConnections)
+    .leftJoin(bankConnectionAccounts, eq(bankConnectionAccounts.connectionId, bankConnections.id))
+    .leftJoin(
+      bankHeldRecords,
+      and(
+        eq(bankHeldRecords.connectionAccountId, bankConnectionAccounts.id),
+        eq(bankHeldRecords.status, "open"),
+      ),
+    )
+    .where(eq(bankConnections.status, "deleted"))
+    .groupBy(bankConnections.id)
+    .orderBy(desc(bankConnections.deletedAt), desc(bankConnections.id));
+  // A deleted connection always has the moment it was deleted.
+  return rows.flatMap((row) =>
+    row.deletedAt === null ? [] : [{ ...row, deletedAt: row.deletedAt }],
+  );
+}
+
 /** An account of a bank as the page of its connection shows it. */
 export type BankConnectionAccountItem = Pick<
   BankConnectionAccountRow,
@@ -103,13 +139,16 @@ export type BankConnectionDetails = Pick<
   | "status"
   | "consentValidUntil"
   | "authorizedAt"
+  | "deletedAt"
   | "lastSuccessfulSyncAt"
   | "lastErrorCode"
 > & { accounts: BankConnectionAccountItem[] };
 
 /**
  * The connection `id` with the accounts of its bank, the private ones first,
- * then by name; null when there is none, or it is deleted.
+ * then by name; null when there is none. A deleted connection is given too,
+ * for the transactions of its bank that still wait for a decision and its
+ * last downloads.
  */
 export async function getBankConnection(
   db: NodePgDatabase,
@@ -123,11 +162,12 @@ export async function getBankConnection(
       status: bankConnections.status,
       consentValidUntil: bankConnections.consentValidUntil,
       authorizedAt: bankConnections.authorizedAt,
+      deletedAt: bankConnections.deletedAt,
       lastSuccessfulSyncAt: bankConnections.lastSuccessfulSyncAt,
       lastErrorCode: bankConnections.lastErrorCode,
     })
     .from(bankConnections)
-    .where(and(eq(bankConnections.id, id), ne(bankConnections.status, "deleted")));
+    .where(eq(bankConnections.id, id));
   if (connection === undefined) {
     return null;
   }

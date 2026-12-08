@@ -1405,3 +1405,43 @@ export const sampleBankResolvedHistoryItems: HistoryListItem[] = [
     transaction: null,
   },
 ];
+
+/**
+ * A connection to "bank 1" removed, newest first: deleted after a retry, with
+ * the name of its bank, and before it the first try, which the intermediary
+ * did not confirm, so the connection was kept unused and no name was kept.
+ * Both are about the accounts of the app its accounts were assigned to.
+ */
+export const sampleBankRemovedHistoryItems: HistoryListItem[] = [
+  {
+    id: entryId(34),
+    batch: null,
+    subjects: [BANK_1_SUBJECT, { kind: "account", id: accountId(2), name: "Dom" }],
+    recordedAt: new Date("2026-03-17T09:05:00Z"),
+    kind: "bank_connection_removed",
+    source: "manual",
+    details: {
+      connectionId: SAMPLE_CONNECTION,
+      consentRevoked: true,
+      bankName: "bank 1",
+      accountIds: [SAMPLE_ACCOUNT, accountId(2)],
+    },
+    transactionId: null,
+    transaction: null,
+  },
+  {
+    id: entryId(33),
+    batch: null,
+    subjects: [BANK_1_SUBJECT, { kind: "account", id: accountId(2), name: "Dom" }],
+    recordedAt: new Date("2026-03-17T09:00:00Z"),
+    kind: "bank_connection_removed",
+    source: "manual",
+    details: {
+      connectionId: SAMPLE_CONNECTION,
+      consentRevoked: false,
+      accountIds: [SAMPLE_ACCOUNT, accountId(2)],
+    },
+    transactionId: null,
+    transaction: null,
+  },
+];

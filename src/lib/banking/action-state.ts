@@ -373,3 +373,38 @@ export function heldDecisionErrorState(
   };
   return { status: "error", message: messages[problem] };
 }
+
+// The removal of a connection. A removal that deleted the connection leaves
+// its page for the page of banks, so there is no state of success; one the
+// intermediary did not confirm shows its state on the page itself, so only a
+// retry that failed again, and a refusal, have a message.
+
+export type DisconnectActionState = { status: "idle" } | { status: "error"; message: string };
+
+export const initialDisconnectActionState: DisconnectActionState = { status: "idle" };
+
+/** Why a removal did not delete the connection, and is not shown by the page itself. */
+export type DisconnectActionProblem =
+  | "not-found"
+  | "running"
+  | "revocation-failed-again"
+  | "provider-not-configured"
+  | "database-not-configured"
+  | "write-failed";
+
+export const DISCONNECT_RUNNING_MESSAGE =
+  "Trwa pobieranie z tego banku. Usuń połączenie, gdy się skończy.";
+export const DISCONNECT_FAILED_AGAIN_MESSAGE =
+  "Pośrednik banków znowu nie potwierdził odwołania zgody. Spróbuj ponownie za chwilę.";
+
+export function disconnectErrorState(problem: DisconnectActionProblem): DisconnectActionState {
+  const messages: Record<DisconnectActionProblem, string> = {
+    "not-found": "Tego połączenia już nie ma albo jest usunięte. Odśwież stronę.",
+    running: DISCONNECT_RUNNING_MESSAGE,
+    "revocation-failed-again": DISCONNECT_FAILED_AGAIN_MESSAGE,
+    "provider-not-configured": PROVIDER_NOT_CONFIGURED_MESSAGE,
+    "database-not-configured": DATABASE_NOT_CONFIGURED_MESSAGE,
+    "write-failed": WRITE_FAILED_MESSAGE,
+  };
+  return { status: "error", message: messages[problem] };
+}

@@ -9,8 +9,11 @@
 // user present, for a test to check. A test changes the data while the fake
 // runs: `POST /fake-bank/transactions` gives an account other transactions
 // (`{ identificationHash, transactions, wholeHistory }`, `wholeHistory` for
-// every transaction whatever dates are asked), and `POST /fake-bank/reset`
-// takes back those of the scenario. The server listens on 127.0.0.1 only.
+// every transaction whatever dates are asked), `POST /fake-bank/fail` makes
+// the next calls of a method fail (`{ operation, status, code, times }`, as
+// `failNext` of the fake), and `POST /fake-bank/reset` takes back the
+// transactions of the scenario and the failures not yet used. The server
+// listens on 127.0.0.1 only.
 //
 // Run with plain `node e2e/fake-bank-provider.ts`: the port comes from
 // `FAKE_BANK_PORT` and the scenario of made-up data from `FAKE_BANK_SCENARIO`
@@ -63,6 +66,23 @@ const ReplaceTransactionsSchema = z.strictObject({
       merchantCategoryCode: z.string().nullable(),
     }),
   ),
+});
+
+/** The next calls of a method of the fake that fail, as a test asks for them. */
+const FailNextSchema = z.strictObject({
+  operation: z.enum([
+    "listBanks",
+    "startAuthorization",
+    "createSession",
+    "getSession",
+    "deleteSession",
+    "listTransactions",
+    "getBalances",
+    "getAccountDetails",
+  ]),
+  status: z.int().min(400).max(599),
+  code: z.string().min(1).max(64),
+  times: z.int().min(1).max(10).default(1),
 });
 
 /** Where the user is sent to sign in at a fake bank. */
@@ -220,6 +240,16 @@ async function handle(
     send(response, 200, { message: "OK" });
     return;
   }
+  if (method === "POST" && path === "/fake-bank/fail") {
+    const body = FailNextSchema.safeParse(await readJson(request));
+    if (!body.success) {
+      throw new HttpError(422, "WRONG_REQUEST_PARAMETERS");
+    }
+    const { operation, status, code, times } = body.data;
+    fake.failNext(operation, { status, code }, times);
+    send(response, 200, { message: "OK" });
+    return;
+  }
   if (method === "POST" && path === "/fake-bank/reset") {
     reset();
     send(response, 200, { message: "OK" });
@@ -335,7 +365,10 @@ export function startFakeBankServer(options: {
 }): Promise<FakeBankServer> {
   const scenario = FAKE_BANK_SCENARIOS[options.scenario ?? "default"];
   const fake = new FakeBankProvider(scenario());
-  const reset = () => fake.resetTransactions(scenario());
+  const reset = () => {
+    fake.resetTransactions(scenario());
+    fake.clearFailures();
+  };
   const server = createServer((request, response) => {
     handle(fake, reset, request, response).catch((error: unknown) => {
       if (error instanceof HttpError) {

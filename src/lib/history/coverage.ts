@@ -46,6 +46,7 @@ const SYNC_RUN_WRITE = "src/lib/banking/sync-run-write.ts";
 const SYNC_WRITE = "src/lib/banking/sync-write.ts";
 const BANK_TRANSACTION_WRITE = "src/lib/banking/bank-transaction-write.ts";
 const HELD_RECORD_WRITE = "src/lib/banking/held-record-write.ts";
+const DISCONNECT_WRITE = "src/lib/banking/disconnect-write.ts";
 
 export const historyCoverage: readonly HistoryCoverage[] = [
   {
@@ -179,6 +180,10 @@ export const historyCoverage: readonly HistoryCoverage[] = [
     fn: "resolveHeldRecord",
     kinds: ["bank_record_resolved", "transaction_deleted"],
   },
+  // One entry for a connection removed: deleted, or kept unused when the
+  // intermediary did not confirm the end of the consent; a retry that deletes
+  // it appends a second one, and a retry that fails again appends none.
+  { module: DISCONNECT_WRITE, fn: "recordDisconnect", kinds: ["bank_connection_removed"] },
   {
     module: "src/lib/legacy/write.ts",
     fn: "writeMigrationPlan",

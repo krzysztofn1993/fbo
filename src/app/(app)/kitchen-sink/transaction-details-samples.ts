@@ -311,6 +311,24 @@ export const sampleBankTransactionDetails: TransactionDetails = {
   version: "1775000000000000",
 };
 
+/**
+ * A transaction downloaded from a bank through a connection deleted since:
+ * its trace names the day the connection was deleted.
+ */
+export const sampleDeletedConnectionTransactionDetails: TransactionDetails = {
+  ...sampleBankTransactionDetails,
+  id: transactionId(19),
+  bankSource: {
+    bankName: "bank 1",
+    bankCountry: "PL",
+    provider: "enable_banking",
+    firstSyncedAt: new Date("2026-03-15T07:00:00Z"),
+    connectionStatus: "deleted",
+    connectionDeletedAt: new Date("2026-03-17T09:05:00Z"),
+  },
+  version: "1775000000000001",
+};
+
 /** A cash payment added by hand: its date, amount and description can be corrected. */
 export const sampleAddedByHandTransactionDetails: TransactionDetails = {
   id: transactionId(17),

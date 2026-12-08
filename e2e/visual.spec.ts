@@ -418,17 +418,22 @@ for (const [name, viewport] of [
       await expect(page).toHaveScreenshot(`people-${name}.png`, { fullPage: true });
     });
 
-    // The days of the consent and of the last download are counted by the
-    // server from its own clock, so they are masked.
+    // The days of the consent, of the last download and of the next automatic
+    // one are counted by the server from its own clock, so they are masked.
     test("the banks", async ({ page }) => {
       await signIn(page);
       await page.goto("/bank-connections");
       await settled(page, "Banki", "Banki");
       await expect(page.getByRole("link", { name: "Konta banku: bank 1" })).toBeVisible();
       await expect(page.getByRole("button", { name: "Połącz bank" })).toBeVisible();
+      await expect(page.getByTestId("next-sync-at")).toBeVisible();
       await expect(page).toHaveScreenshot(`bank-connections-${name}.png`, {
         fullPage: true,
-        mask: [page.getByTestId("consent-valid-until"), page.getByTestId("last-successful-sync")],
+        mask: [
+          page.getByTestId("consent-valid-until"),
+          page.getByTestId("last-successful-sync"),
+          page.getByTestId("next-sync-at"),
+        ],
       });
     });
 

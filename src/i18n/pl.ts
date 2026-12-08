@@ -6,6 +6,7 @@
 import type { OpeningBalanceStatus } from "@/lib/balances/opening-balances";
 import type { BankSyncResultCounts } from "@/lib/banking/action-state";
 import type { SkipReason } from "@/lib/banking/entries";
+import type { SyncErrorKind } from "@/lib/banking/sync-error";
 import { UNLABELED_PART_LABEL } from "@/lib/catalog/labels";
 import { formatDateTime, formatMonthGenitiveName } from "@/lib/dates/format";
 import type {
@@ -888,6 +889,26 @@ export const bankDeletedConnectionsTexts = {
 export function bankHeldOnDeletedText(count: number): string {
   return `${count} do decyzji`;
 }
+
+/** The terms of a connection in the list of the page of banks. */
+export const bankConnectionListTexts = {
+  lastError: "Ostatni błąd",
+  nextSync: "Następne automatyczne pobranie",
+} as const;
+
+/** The last error of a connection, by its kind, without the code or anything technical. */
+export const bankSyncErrorNames: Record<SyncErrorKind, string> = {
+  rate_limited: "Bank chwilowo nie pozwolił na kolejne pobranie",
+  reconnect: "Bank wymaga ponownego połączenia",
+  unavailable: "Pośrednik banków nie odpowiedział",
+  invalid_response: "Pośrednik banków odpowiedział w nieoczekiwany sposób",
+  too_many_transactions: "Bank podał zbyt wiele operacji naraz",
+  time_budget: "Pobieranie trwało zbyt długo",
+  lock_lost: "Pobieranie zostało przejęte przez inne pobieranie",
+  assignment_changed: "W trakcie pobierania zmieniło się przypisanie kont",
+  entry_conflict: "Ta sama operacja z banku jest zapisana dwa razy na jednym koncie",
+  other: "Nieoczekiwany błąd",
+};
 
 /** The headings of the list of the last downloads of a connection. */
 export const bankSyncRunListTexts = {

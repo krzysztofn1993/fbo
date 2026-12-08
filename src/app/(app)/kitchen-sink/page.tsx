@@ -2621,6 +2621,10 @@ export default function KitchenSinkPage() {
         />
       </Section>
 
+      <Section title="Banki — ostatnie pobranie, ostatni błąd i następne automatyczne pobranie">
+        <BankConnectionList connections={sampleSyncStateConnections} now={SAMPLE_NOW} />
+      </Section>
+
       <Section title="Połączenie z bankiem — pobrano, z pominiętymi">
         <ConnectionSummary connection={sampleBankConnection} now={SAMPLE_NOW}>
           <SyncNowFormPreview
@@ -2761,7 +2765,12 @@ export default function KitchenSinkPage() {
         <div className="flex flex-col gap-6">
           <BankConnectionList
             connections={[
-              { ...sampleBankConnections[1], status: "revocation_failed", lastErrorCode: "failed" },
+              {
+                ...sampleBankConnections[1],
+                status: "revocation_failed",
+                lastErrorCode: "failed",
+                nextSyncAt: null,
+              },
             ]}
             now={SAMPLE_NOW}
           />
@@ -2828,6 +2837,8 @@ const sampleBankConnections: BankConnectionListItem[] = [
     accounts: 4,
     assignedAccounts: 2,
     unassignedAccounts: 1,
+    // 15:30 in Poland, the next hour of the automatic downloads after `SAMPLE_NOW`.
+    nextSyncAt: new Date("2026-03-15T14:30:00Z"),
   },
   {
     id: sampleBankConnectionId(2),
@@ -2840,6 +2851,27 @@ const sampleBankConnections: BankConnectionListItem[] = [
     accounts: 2,
     assignedAccounts: 0,
     unassignedAccounts: 2,
+    nextSyncAt: new Date("2026-03-15T14:30:00Z"),
+  },
+];
+
+/**
+ * The downloads of two connections: "bank 1" refused by the bank for now at
+ * 8:00, with an earlier download that worked, and "bank 2" waiting for a new
+ * sign-in, which has no next automatic download.
+ */
+const sampleSyncStateConnections: BankConnectionListItem[] = [
+  {
+    ...sampleBankConnections[0],
+    lastSuccessfulSyncAt: new Date("2026-03-14T22:00:00Z"),
+    lastErrorCode: "aspsp_rate_limit_exceeded",
+  },
+  {
+    ...sampleBankConnections[1],
+    status: "reconnect_required",
+    lastSuccessfulSyncAt: new Date("2026-03-09T07:00:00Z"),
+    lastErrorCode: "consent_expired",
+    nextSyncAt: null,
   },
 ];
 

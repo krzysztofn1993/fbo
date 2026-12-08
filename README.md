@@ -100,6 +100,11 @@ development, and end in `/bank-connections/callback`. Without these variables
 the rest of the app works as before. A key file that cannot be read is
 reported by the name of its variable, never by its path or content.
 
+The automatic downloads run in a process of their own, next to the app:
+`npm run bank:scheduler` (see [Scripts](#scripts)). It needs `DATABASE_URL`
+and the same `ENABLE_BANKING_*` variables, with the key file outside the
+repository, and keeps running until it is stopped.
+
 ### HTTPS
 
 By default the session cookie is `Secure` and named `__Host-fbo_session`, so
@@ -423,6 +428,7 @@ history of decisions.
 | `npm run legacy:migrate`       | Move accounts, categories, transactions, balances of the old version  |
 | `npm run report:months`        | Print the month totals of `DATABASE_URL` as CSV                       |
 | `npm run catalog:unify-labels` | Give each label of a category one spelling, once after an update      |
+| `npm run bank:scheduler`       | Download from the banks at 8:00, 15:30 and 23:00 until stopped        |
 | `npm run auth:hash-password`   | Print the `ADMIN_PASSWORD_HASH` line                                  |
 
 `npm run test:e2e` starts the production build on port 3100 (or the port in
@@ -451,6 +457,25 @@ classification results and the version of every changed transaction change in
 one database transaction, with one entry in the history of decisions for each
 category that changed. It prints how many categories, labels and parts
 changed, never the labels, and a second run changes nothing.
+
+`npm run bank:scheduler` is the process of the automatic downloads from
+banks. Run it all the time next to the app, with `DATABASE_URL` and the
+`ENABLE_BANKING_*` variables of the app (from the environment or
+`.env.local`): it waits for the next of 8:00, 15:30 and 23:00 in Poland
+(Europe/Warsaw, following the change of time), downloads every active
+connection in turn, as "Pobierz teraz" does but without the headers that say
+the user is present, and waits again. When a bank refuses more downloads for
+now (HTTP 429), that connection waits for the next hour and the others go on;
+an hour the process missed is not made up for. Each download that changed the
+data is one entry of the history of decisions with the source "Bank". A
+missing or invalid variable stops it at once, before it connects to the
+database, with a message that names the variable. On stdout it logs only
+times, the number of connections, the numbers of each download and codes of
+errors, never descriptions, amounts, names of banks or IDs. `SIGTERM` or
+Ctrl+C ends it after the current run (a second one ends it at once).
+`npm run bank:scheduler -- --once` downloads once at once and ends, with a
+non-zero exit code when a download ended in an error of the app or the
+database.
 
 ## Stack
 

@@ -1,0 +1,238 @@
+import { eq } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/node-postgres";
+import pg from "pg";
+import { afterAll, beforeEach, describe, expect, it } from "vitest";
+
+import { type BudgetLine, readMonthBudget } from "@/lib/budget/month-budget";
+import { budgetVersion } from "@/lib/budget/version-sql";
+import { UNLABELED_PART_LABEL } from "@/lib/catalog/labels";
+import { budgetItems, budgets, categories, transactionParts, transactions } from "@/lib/db/schema";
+import { testDatabaseUrl, truncateTables } from "@/lib/db/test-database";
+import { insertAccount, insertRootCategory, insertSubcategory } from "@/lib/db/test-rows";
+import type { AccountId, BudgetId, CategoryId } from "@/lib/ids";
+import { monthTotals } from "@/lib/reporting/month-totals";
+
+// The budget of a month with its execution, on made-up data: the items
+// entered by hand and the approved parts of the month in the view `all`,
+// joined by category and label key, and the execution in agreement with the
+// income and expense of the month totals.
+
+const pool = new pg.Pool({ connectionString: testDatabaseUrl(), max: 1 });
+const db = drizzle({ client: pool });
+
+beforeEach(async () => {
+  await truncateTables(pool);
+});
+
+afterAll(async () => {
+  await pool.end();
+});
+
+type NewPart = Omit<typeof transactionParts.$inferInsert, "transactionId">;
+
+/** An approved part in `categoryId`. */
+function part(categoryId: CategoryId, amountMinor: bigint, values: Partial<NewPart> = {}): NewPart {
+  return { categoryId, amountMinor, approved: true, ...values };
+}
+
+/** One transaction for the sum of its parts, booked on 2026-03-15 unless given. */
+async function insertTransaction(
+  accountId: AccountId,
+  parts: NewPart[],
+  bookingDate = "2026-03-15",
+): Promise<void> {
+  const amountMinor = parts.reduce((sum, { amountMinor }) => sum + amountMinor, 0n);
+  const [row] = await db
+    .insert(transactions)
+    .values({ accountId, amountMinor, bookingDate, origin: "manual" })
+    .returning({ id: transactions.id });
+  for (const values of parts) {
+    await db.insert(transactionParts).values({ transactionId: row.id, ...values });
+  }
+}
+
+async function insertBudget(month: string, currency = "PLN"): Promise<BudgetId> {
+  const [row] = await db
+    .insert(budgets)
+    .values({ month: `${month}-01`, currency })
+    .returning({ id: budgets.id });
+  return row.id;
+}
+
+async function insertItem(
+  budgetId: BudgetId,
+  categoryId: CategoryId,
+  plannedAmountMinor: bigint,
+  label: string | null = null,
+): Promise<void> {
+  await db.insert(budgetItems).values({ budgetId, categoryId, plannedAmountMinor, label });
+}
+
+/** What a line says, in a form a test reads at a glance. */
+function summary(line: BudgetLine) {
+  return {
+    categoryId: line.categoryId,
+    rootCategoryId: line.rootCategoryId,
+    categoryKind: line.categoryKind,
+    labelKey: line.labelKey,
+    label: line.label,
+    hasItem: line.item !== null,
+    itemProblem: line.itemProblem,
+    plannedManual: line.plannedManual,
+    executed: line.executed,
+  };
+}
+
+describe("readMonthBudget", () => {
+  it("joins the items and the execution of the month by category and label key", async () => {
+    const personal = await insertAccount(db, { name: "bank 1", reportingScope: "personal" });
+    const business = await insertAccount(db, { name: "bank 2", reportingScope: "business" });
+    const excluded = await insertAccount(db, { name: "bank 3", reportingScope: "excluded" });
+    const euro = await insertAccount(db, { name: "bank 4", currency: "EUR" });
+
+    const income = await insertRootCategory(db, { name: "Kategoria 1", kind: "income" });
+    const home = await insertRootCategory(db, { name: "Kategoria 2", kind: "expense" });
+    const homeFood = await insertSubcategory(db, home, { name: "Kategoria 2a", kind: "expense" });
+    const car = await insertRootCategory(db, {
+      name: "Kategoria 3",
+      kind: "expense",
+      type: "labeled",
+    });
+    const transfer = await insertRootCategory(db, { name: "Kategoria 4", kind: "transfer" });
+    const becomesTransfer = await insertRootCategory(db, { name: "Kategoria 5", kind: "expense" });
+    const unplanned = await insertRootCategory(db, { name: "Kategoria 6", kind: "expense" });
+
+    const march = await insertBudget("2026-03");
+    await insertItem(march, income, 10_000n);
+    // A root with subcategories takes no part, so it is no category to plan.
+    await insertItem(march, home, 20n);
+    await insertItem(march, homeFood, 1_000n);
+    await insertItem(march, car, 50n);
+    await insertItem(march, car, 500n, "Paliwo");
+    // The same label as the parts "Serwis", in another case and with spaces at its ends.
+    await insertItem(march, car, 800n, " serwis ");
+    await insertItem(march, becomesTransfer, 70n);
+    await db.update(categories).set({ kind: "transfer" }).where(eq(categories.id, becomesTransfer));
+    // A budget of another currency and of another month.
+    await insertItem(await insertBudget("2026-03", "EUR"), homeFood, 9n);
+    await insertItem(await insertBudget("2026-04"), homeFood, 9n);
+
+    await insertTransaction(personal, [part(income, 12_000n)]);
+    await insertTransaction(personal, [part(homeFood, -400n)]);
+    await insertTransaction(business, [part(homeFood, -300n)]);
+    // A positive part in an expense category lowers the expense.
+    await insertTransaction(personal, [part(homeFood, 100n)]);
+    await insertTransaction(personal, [
+      part(car, -200n, { label: "paliwo" }),
+      part(car, -100n, { label: "Paliwo" }),
+    ]);
+    await insertTransaction(business, [part(car, -250n, { label: "Serwis" })]);
+    await insertTransaction(personal, [part(car, -40n)]);
+    await insertTransaction(personal, [part(unplanned, -90n)]);
+    // None of these counts: a transfer, a transaction not approved, an
+    // account outside every view, another currency, another month.
+    await insertTransaction(personal, [part(transfer, -1_000n)]);
+    await insertTransaction(personal, [
+      part(homeFood, -5n),
+      part(homeFood, -6n, { approved: false }),
+    ]);
+    await insertTransaction(excluded, [part(homeFood, -9_000n)]);
+    await insertTransaction(euro, [part(homeFood, -77n)]);
+    await insertTransaction(personal, [part(homeFood, -33n)], "2026-04-02");
+
+    const result = await readMonthBudget(db, { month: "2026-03", currency: "PLN" });
+
+    const [stored] = await db
+      .select({ version: budgetVersion })
+      .from(budgets)
+      .where(eq(budgets.id, march));
+    expect(result.budget).toEqual({ id: march, version: stored.version });
+    const line = (
+      categoryId: CategoryId,
+      rootCategoryId: CategoryId,
+      values: Partial<ReturnType<typeof summary>>,
+    ) => ({
+      categoryId,
+      rootCategoryId,
+      categoryKind: "expense",
+      labelKey: null,
+      label: null,
+      hasItem: true,
+      itemProblem: null,
+      plannedManual: 0n,
+      executed: 0n,
+      ...values,
+    });
+    expect(result.lines.map(summary)).toEqual([
+      line(income, income, { categoryKind: "income", plannedManual: 10_000n, executed: 12_000n }),
+      line(home, home, { itemProblem: "category-not-plannable", plannedManual: 20n }),
+      line(homeFood, home, { plannedManual: 1_000n, executed: 600n }),
+      line(car, car, { itemProblem: "label-required", plannedManual: 50n }),
+      line(car, car, {
+        labelKey: "bez etykiety",
+        label: UNLABELED_PART_LABEL,
+        hasItem: false,
+        executed: 40n,
+      }),
+      line(car, car, { labelKey: "paliwo", label: "Paliwo", plannedManual: 500n, executed: 300n }),
+      line(car, car, {
+        labelKey: "serwis",
+        label: " serwis ",
+        plannedManual: 800n,
+        executed: 250n,
+      }),
+      line(becomesTransfer, becomesTransfer, {
+        categoryKind: "transfer",
+        itemProblem: "category-not-plannable",
+        plannedManual: 70n,
+      }),
+      line(unplanned, unplanned, { hasItem: false, executed: 90n }),
+    ]);
+    expect(result.lines.find((row) => row.labelKey === "paliwo")?.item).toEqual({
+      id: expect.any(String),
+      label: "Paliwo",
+      plannedAmountMinor: 500n,
+      reportingClass: "standard",
+      planningMethod: "manual",
+      lookbackMonths: null,
+      note: null,
+    });
+
+    // The execution agrees with the month totals of the same selection.
+    const [totals] = await monthTotals(db, { month: "2026-03", currency: "PLN", view: "all" });
+    const sum = (kind: BudgetLine["categoryKind"]) =>
+      result.lines
+        .filter((row) => row.categoryKind === kind)
+        .reduce((total, row) => total + row.executed, 0n);
+    expect(sum("income")).toBe(totals.income);
+    expect(sum("expense")).toBe(totals.expense);
+    expect([totals.income, totals.expense]).toEqual([12_000n, 1_280n]);
+  });
+
+  it("gives the execution outside the plan of a month without a budget", async () => {
+    const account = await insertAccount(db);
+    const category = await insertRootCategory(db, { name: "Kategoria 1", kind: "expense" });
+    await insertTransaction(account, [part(category, -100n)]);
+
+    expect(await readMonthBudget(db, { month: "2026-03", currency: "PLN" })).toEqual({
+      budget: null,
+      lines: [
+        {
+          categoryId: category,
+          rootCategoryId: category,
+          categoryKind: "expense",
+          labelKey: null,
+          label: null,
+          item: null,
+          itemProblem: null,
+          plannedManual: 0n,
+          executed: 100n,
+        },
+      ],
+    });
+    expect(await readMonthBudget(db, { month: "2026-02", currency: "PLN" })).toEqual({
+      budget: null,
+      lines: [],
+    });
+  });
+});

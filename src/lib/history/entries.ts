@@ -376,9 +376,12 @@ export const CategoryMovedDetailsSchema = z.strictObject({
  * record is gone), the number of parts and old classification results moved
  * over, how many of those parts got a label from the name of the category
  * gone (a category without labels merged into one with labels) and how many
- * took the spelling a label already has in the target, and the kind before
+ * took the spelling a label already has in the target, the kind before
  * and after when the parts took another kind from the target (null when both
- * had the same). One entry for the whole merge, none for each transaction.
+ * had the same), and how many items of budgets moved over and how many of
+ * them were summed into an item of the target (`budgetItems`,
+ * `budgetItemsJoined`, written when the source had items). One entry for the
+ * whole merge, none for each transaction.
  */
 export const CategoryMergedDetailsSchema = z.strictObject({
   sourceId: CategoryIdSchema,
@@ -394,6 +397,9 @@ export const CategoryMergedDetailsSchema = z.strictObject({
       after: z.enum(categoryKind.enumValues),
     })
     .nullable(),
+  /** Absent before the budgets, and for a source without items of budgets. */
+  budgetItems: z.int().nonnegative().optional(),
+  budgetItemsJoined: z.int().nonnegative().optional(),
 });
 export type CategoryMergedDetails = z.output<typeof CategoryMergedDetailsSchema>;
 

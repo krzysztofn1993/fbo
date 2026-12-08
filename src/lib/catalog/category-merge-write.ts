@@ -9,12 +9,16 @@
 // (`categoryMergePlan` in `merge-queries.ts`, which the preview shows); the
 // rows of the old-version map take the label the same way (`repoint-label`),
 // so later data of an old category without labels lands on the target with
-// the source's name as its label. The version of every transaction with a
-// part moved moves on.
+// the source's name as its label. The items of budgets take the label a part
+// with their label gets, and an item that lands on a label the target has in
+// the same budget is summed into it (`mergeBudgetItems` in
+// `src/lib/budget/catalog-write.ts`, a `custom` rule of the registry). The
+// version of every transaction with a part moved, and of every budget with an
+// item moved, moves on.
 //
 // The merge is one decision about the categories, not about each transaction:
 // it appends one history entry (`category_merged`) with the numbers of the
-// preview and a snapshot of the name of the source, which is gone, and no
+// preview (the items of budgets only when there were any) and a snapshot of the name of the source, which is gone, and no
 // entry for each transaction. The history shows the target in place of the
 // source from then on (`listMergeRedirects` in `src/lib/history/queries.ts`).
 //
@@ -205,6 +209,7 @@ export async function mergeCategories(
       sourceId,
       targetId,
       relabels: plan.legacyMapRelabels,
+      labelOf: plan.labelOf,
     });
     await tx.delete(categories).where(eq(categories.id, sourceId));
     await renumberSiblings(
@@ -232,6 +237,13 @@ export async function mergeCategories(
         labelsUnified: plan.counts.labelsUnified,
         kindChanged:
           source.kind === target.kind ? null : { before: source.kind, after: target.kind },
+        // Only for a source with items of budgets, as entries written before had none.
+        ...(plan.counts.budgetItems === 0
+          ? {}
+          : {
+              budgetItems: plan.counts.budgetItems,
+              budgetItemsJoined: plan.counts.budgetItemsJoined,
+            }),
       },
     });
     return { ok: true, ...plan.counts };

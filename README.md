@@ -151,6 +151,13 @@ is a trusted extension, so the database user needs no superuser rights, only
 the `CREATE` privilege on the database, which its owner has. The data lives in
 a named Docker volume: `docker compose down` keeps it, `docker compose down -v`
 deletes it.
+
+The schema also holds the budget of a month in a currency, with the items
+planned by hand, one per category and label; there is no page for it yet.
+What was spent and earned against the plan is never stored: it is counted on
+every read from the approved transactions, by the same rule as the month
+totals. A merge of categories and a rename of a label take the items along,
+and two items that end up on the same label of one month are summed into one.
 The Compose project is always called `fbo-dev`, whatever the directory is
 named; `COMPOSE_PROJECT_NAME` or `docker compose -p <name>` still override it,
 for example to give parallel worktrees separate stacks; only one of them can

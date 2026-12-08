@@ -12,7 +12,7 @@ import { and, count, eq, getTableColumns, getTableName, isNull } from "drizzle-o
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
 
 import type { DbTransaction } from "../db/transaction.ts";
-import type { MergedRecords, RecordReference } from "./references.ts";
+import type { MergedRecords, MergeRelabel, RecordReference } from "./references.ts";
 
 /** A column of the registry and how many of its rows a merge moved. */
 export type RepointedReference = { column: AnyPgColumn; rows: number };
@@ -34,12 +34,38 @@ function columnKey(column: AnyPgColumn): string {
 }
 
 /**
+ * The labels the rows of the source in a `repoint-label` column take: those
+ * of `records.relabels`, or with `labels: "like-parts"` the label
+ * `records.labelOf` gives each label the rows of the source have.
+ */
+async function relabelsOf(
+  tx: DbTransaction,
+  reference: Extract<RecordReference, { rule: "repoint-label" }>,
+  records: MergedRecords,
+): Promise<readonly MergeRelabel[]> {
+  const { labelOf } = records;
+  if (reference.labels !== "like-parts" || labelOf === undefined) {
+    return records.relabels ?? [];
+  }
+  const rows = await tx
+    .selectDistinct({ label: reference.labelColumn })
+    .from(reference.column.table)
+    .where(eq(reference.column, records.sourceId));
+  return rows.flatMap(({ label }) => {
+    const from = typeof label === "string" ? label : null;
+    const to = labelOf(from);
+    return to === null || to === from ? [] : [{ from, to }];
+  });
+}
+
+/**
  * Moves every row of the columns of `references` (a list of `references.ts`)
  * that points at `sourceId` to `targetId`, inside the open database
  * transaction `tx`, and gives how many rows of each column it moved, in the
  * order of the list. A `repoint` column is updated in place; a `repoint-label`
  * one too, after its rows of the source take the labels of
- * `records.relabels`; a `custom` one is merged by its own function. A `block-delete` column is never moved, so a row
+ * `records.relabels` (or of `records.labelOf`, `labels: "like-parts"`); a
+ * `custom` one is merged by its own function. A `block-delete` column is never moved, so a row
  * of one that points at the source stops the merge with an `Error` that names
  * the column, and the transaction, rolled back by the throw, keeps nothing.
  */
@@ -75,7 +101,7 @@ export async function repointReferences(
       }
       case "repoint-label": {
         const label = reference.labelColumn;
-        for (const { from, to } of records.relabels ?? []) {
+        for (const { from, to } of await relabelsOf(tx, reference, records)) {
           await tx
             .update(column.table)
             .set({ [columnKey(label)]: to })

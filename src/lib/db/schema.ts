@@ -1,7 +1,8 @@
 // Database schema of the new version: people, accounts, categories, transactions and
-// their parts, the history of decisions about them, the connections to banks with
-// their downloads, and the tables that map rows of the old version to the records
-// created from them or keep old data that has no target model yet.
+// their parts, the budgets of the months, the history of decisions about them, the
+// connections to banks with their downloads, and the tables that map rows of the old
+// version to the records created from them or keep old data that has no target model
+// yet.
 //
 // Loaded by the Next server, by plain `node` scripts and by drizzle-kit, so it
 // imports only from packages, plus types through relative `.ts` paths. Enum
@@ -39,6 +40,8 @@ import type {
   BankConnectionId,
   BankHeldRecordId,
   BankSyncRunId,
+  BudgetId,
+  BudgetItemId,
   CategoryId,
   HistoryBatchId,
   HistoryEntryId,
@@ -46,6 +49,8 @@ import type {
   LegacyBalanceSnapshotId,
   LegacyBankConnectionId,
   LegacyBankSyncRunId,
+  LegacyBudgetAllocationId,
+  LegacyBudgetId,
   LegacyCategoryId,
   LegacyClassificationResultId,
   LegacyClassificationRuleId,
@@ -238,6 +243,17 @@ export const bankHeldStatus = pgEnum("bank_held_status", [
  * or entered by hand (also a moved one someone corrected).
  */
 export const openingBalanceSource = pgEnum("opening_balance_source", ["migrated", "manual"]);
+
+/**
+ * How the amount of a budget item was arrived at: typed by hand, or taken
+ * from the average or the median of the months before the month of the
+ * budget (`lookback_months` of them).
+ */
+export const budgetPlanningMethod = pgEnum("budget_planning_method", [
+  "manual",
+  "historical_average",
+  "historical_median",
+]);
 
 /** Where a transaction of the old version came from. */
 export const legacySourceKind = pgEnum("legacy_source_kind", [
@@ -663,6 +679,129 @@ export const legacyOpeningBalanceSources = pgTable(
       t.monthStart,
     ),
   ],
+);
+
+// The budget: one plan per month and currency, shared by the personal and the
+// business part, with the items entered by hand. What was spent and earned is
+// never stored here: it is counted from the approved transactions on every
+// read (`src/lib/budget/month-budget.ts`).
+
+/**
+ * The plan of one month in one currency, created by its first save. Its
+ * `updated_at` is its version, which a save compares and moves on, and so
+ * does a write of the catalog that changes its items.
+ */
+export const budgets = pgTable(
+  "budgets",
+  {
+    id: uuid("id").$type<BudgetId>().primaryKey().default(sql`uuidv7()`),
+    /** `YYYY-MM-01`. */
+    month: date("month", { mode: "string" }).notNull(),
+    /** ISO 4217 code in capitals, for example "PLN". */
+    currency: text("currency").notNull(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    unique("budgets_month_currency_key").on(t.month, t.currency),
+    check("budgets_month_check", sql`extract(day from ${t.month}) = 1`),
+    check("budgets_currency_check", sql`${t.currency} ~ '^[A-Z]{3}$'`),
+  ],
+);
+
+/**
+ * An item of a budget entered by hand: a category of income or expense, with
+ * a label in a labeled category, and the amount planned, without a sign (the
+ * kind of the category gives the direction). One item per category and label
+ * in a budget, labels compared by their key (`labelKey`): Drizzle cannot
+ * declare that expression index with NULLS NOT DISTINCT, so
+ * `budget_items_budget_id_category_id_label_key` on (budget_id, category_id,
+ * `labelKeySql(label)`) lives in a custom migration in drizzle/. A category
+ * with items is not deleted; a merge of categories moves them, summing the
+ * items that meet on one label (`mergeBudgetItems` in
+ * `src/lib/budget/catalog-write.ts`).
+ */
+export const budgetItems = pgTable(
+  "budget_items",
+  {
+    id: uuid("id").$type<BudgetItemId>().primaryKey().default(sql`uuidv7()`),
+    budgetId: uuid("budget_id")
+      .$type<BudgetId>()
+      .notNull()
+      .references(() => budgets.id, { onDelete: "cascade" }),
+    categoryId: uuid("category_id")
+      .$type<CategoryId>()
+      .notNull()
+      .references(() => categories.id, { onDelete: "restrict" }),
+    /** Set in a `labeled` category. */
+    label: text("label"),
+    /** In the smallest unit of the currency of the budget; never below zero. */
+    plannedAmountMinor: bigint("planned_amount_minor", { mode: "bigint" }).notNull(),
+    reportingClass: reportingClass("reporting_class").notNull().default("standard"),
+    planningMethod: budgetPlanningMethod("planning_method").notNull().default("manual"),
+    /** The months of history an average or a median took; null for `manual`. */
+    lookbackMonths: integer("lookback_months"),
+    /** A note of the user, at most 1000 characters; none is null, never blank text. */
+    note: text("note"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    index("budget_items_budget_id_idx").on(t.budgetId),
+    index("budget_items_category_id_idx").on(t.categoryId),
+    check("budget_items_planned_amount_check", sql`${t.plannedAmountMinor} >= 0`),
+    check(
+      "budget_items_label_check",
+      sql`${t.label} IS NULL OR (char_length(${t.label}) <= 200 AND btrim(${t.label}) <> '')`,
+    ),
+    // The method is of a type created in the same migration, so its values may
+    // be used in its SQL (see `bank_connections_bank_key`).
+    check(
+      "budget_items_lookback_months_check",
+      sql`(${t.planningMethod} = 'manual') = (${t.lookbackMonths} IS NULL) AND (${t.lookbackMonths} IS NULL OR ${t.lookbackMonths} BETWEEN 1 AND 24)`,
+    ),
+    check(
+      "budget_items_note_check",
+      sql`${t.note} IS NULL OR (char_length(${t.note}) <= 1000 AND btrim(${t.note}) <> '')`,
+    ),
+  ],
+);
+
+/** Old budget ID → budget created from it, one to one. */
+export const legacyBudgetMap = pgTable("legacy_budget_map", {
+  legacyId: uuid("legacy_id").$type<LegacyBudgetId>().primaryKey(),
+  budgetId: uuid("budget_id")
+    .$type<BudgetId>()
+    .notNull()
+    .references(() => budgets.id, { onDelete: "restrict" }),
+  migratedAt: timestamp("migrated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/**
+ * Where a migrated budget item came from: the old item (its
+ * `budget_allocations` row) with the cell of the spreadsheet it was read
+ * from. Several rows may point at one item: two items joined into one (a
+ * rename of a label, a merge of categories) keep both traces. `planned_refund`
+ * marks an old negative item of an expense category moved over as planned
+ * income in the built-in refunds. The old source file ID has no foreign key,
+ * since the file is not migrated.
+ */
+export const legacyBudgetItems = pgTable(
+  "legacy_budget_items",
+  {
+    legacyId: uuid("legacy_id").$type<LegacyBudgetAllocationId>().primaryKey(),
+    budgetItemId: uuid("budget_item_id")
+      .$type<BudgetItemId>()
+      .notNull()
+      .references(() => budgetItems.id, { onDelete: "cascade" }),
+    legacySourceFileId: uuid("legacy_source_file_id").$type<LegacySourceFileId>(),
+    sourceFileName: text("source_file_name"),
+    sourceSheet: text("source_sheet"),
+    sourceCell: text("source_cell"),
+    plannedRefund: boolean("planned_refund").notNull().default(false),
+    migratedAt: timestamp("migrated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("legacy_budget_items_budget_item_id_idx").on(t.budgetItemId)],
 );
 
 /**

@@ -1,6 +1,9 @@
-// The fixed hours of the automatic downloads from banks, in Poland: after a
-// refusal of the bank for now (429) the next try waits for the next of them,
-// and the page says when that is.
+// The fixed hours of the automatic downloads from banks, in Poland: the
+// scheduler (`scripts/bank-scheduler.ts`) runs at each of them and never
+// makes up for one it missed, after a refusal of the bank for now (429) the
+// next try waits for the next of them, and the page of banks says when that
+// is. The hours follow the change of time: 8:00 is 8:00 on the clock in
+// Poland in winter and in summer.
 //
 // Imports only relative `.ts` paths, so plain `node` (the scheduler), the
 // tests and the pages load it alike.

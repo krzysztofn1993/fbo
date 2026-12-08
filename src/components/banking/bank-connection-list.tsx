@@ -1,5 +1,6 @@
 // The page of banks without its form: the connections with their state, the
-// day their consent ends and the last download, the empty state, the states
+// day their consent ends, the last download, the last error and the next
+// automatic download, the empty state, the states
 // of a missing configuration of the intermediary and of a list of banks that
 // could not be read, the message of a return from a bank that did not end in
 // a connection, and the skeleton. Takes the data and the current moment
@@ -37,9 +38,11 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   bankAccountsSummaryText,
+  bankConnectionListTexts,
   bankConnectionStatusNames,
   bankDeletedConnectionsTexts,
   bankHeldOnDeletedText,
+  bankSyncErrorNames,
 } from "@/i18n/pl";
 import { type AuthorizationError, authorizationErrorMessages } from "@/lib/banking/action-state";
 import type {
@@ -47,6 +50,7 @@ import type {
   BankConnectionListItem,
   DeletedBankConnectionItem,
 } from "@/lib/banking/queries";
+import { syncErrorKind } from "@/lib/banking/sync-error";
 import { dayInWarsaw } from "@/lib/dates/day";
 
 /** The address of the page of a connection. */
@@ -94,13 +98,16 @@ export function ConnectionStatusBadge({
 
 /**
  * The day the consent of a connection ends and its last download, as terms,
- * and the day a deleted one was deleted.
+ * the day a deleted one was deleted, and after them `children`, more terms.
  */
 export function ConnectionDates({
   connection,
+  children,
 }: {
   connection: Pick<BankConnectionDetails, "consentValidUntil" | "lastSuccessfulSyncAt"> &
     Partial<Pick<BankConnectionDetails, "deletedAt">>;
+  /** More `<dt>`/`<dd>` pairs. */
+  children?: ReactNode;
 }) {
   return (
     <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
@@ -124,7 +131,39 @@ export function ConnectionDates({
           <DateTimeText value={connection.lastSuccessfulSyncAt} />
         )}
       </dd>
+      {children}
     </dl>
+  );
+}
+
+/**
+ * The last error of a connection in words, without its code, and when it
+ * downloads next by itself: only an active connection does.
+ */
+export function ConnectionSyncState({
+  connection,
+}: {
+  connection: Pick<BankConnectionListItem, "lastErrorCode" | "nextSyncAt">;
+}) {
+  return (
+    <>
+      {connection.lastErrorCode !== null && (
+        <>
+          <dt className="text-muted-foreground">{bankConnectionListTexts.lastError}</dt>
+          <dd data-testid="last-sync-error">
+            {bankSyncErrorNames[syncErrorKind(connection.lastErrorCode)]}
+          </dd>
+        </>
+      )}
+      {connection.nextSyncAt !== null && (
+        <>
+          <dt className="text-muted-foreground">{bankConnectionListTexts.nextSync}</dt>
+          <dd data-testid="next-sync-at">
+            <DateTimeText value={connection.nextSyncAt} />
+          </dd>
+        </>
+      )}
+    </>
   );
 }
 
@@ -156,7 +195,9 @@ export function BankConnectionList({
               <ConnectionStatusBadge connection={connection} now={now} />
             </CardHeader>
             <CardContent className="flex flex-col gap-4">
-              <ConnectionDates connection={connection} />
+              <ConnectionDates connection={connection}>
+                <ConnectionSyncState connection={connection} />
+              </ConnectionDates>
               <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <p className="text-sm text-muted-foreground">
                   {bankAccountsSummaryText(connection.accounts, connection.unassignedAccounts)}

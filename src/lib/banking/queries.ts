@@ -33,6 +33,7 @@ import type {
 } from "../ids.ts";
 import { transactionVersion } from "../transactions/approval-sql.ts";
 import type { BankRef } from "./provider.ts";
+import { nextSyncSlot } from "./schedule.ts";
 
 type Handle = NodePgDatabase | DbTransaction;
 
@@ -56,17 +57,19 @@ export type BankConnectionListItem = Pick<
   assignedAccounts: number;
   /** Those that wait for a choice. */
   unassignedAccounts: number;
+  /** The next hour of the automatic downloads (`nextSyncSlot`); null for a connection that is not active. */
+  nextSyncAt: Date | null;
 };
 
 /**
  * The connections that are not deleted, by bank. `now` is the time the page
- * is shown at, which the states that depend on the date will read.
+ * is shown at: an active connection downloads next at the first hour of the
+ * automatic downloads after it.
  */
 export async function listBankConnections(
   db: NodePgDatabase,
   now: Date,
 ): Promise<BankConnectionListItem[]> {
-  void now;
   const rows = await db
     .select({
       id: bankConnections.id,
@@ -85,7 +88,11 @@ export async function listBankConnections(
     .where(ne(bankConnections.status, "deleted"))
     .groupBy(bankConnections.id)
     .orderBy(asc(bankConnections.aspspName), asc(bankConnections.id));
-  return rows;
+  const nextSyncAt = nextSyncSlot(now);
+  return rows.map((row) => ({
+    ...row,
+    nextSyncAt: row.status === "active" ? nextSyncAt : null,
+  }));
 }
 
 /** A deleted connection as the section "Usunięte" of the page of banks shows it. */

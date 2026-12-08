@@ -17,6 +17,7 @@ import {
   BankConnectionIdSchema,
   BankHeldRecordIdSchema,
   BankSyncRunIdSchema,
+  BudgetIdSchema,
   type CategoryId,
   CategoryIdSchema,
   type PersonId,
@@ -41,6 +42,17 @@ const SYNC_RUN = BankSyncRunIdSchema.parse("019a1b2c-3d4e-7f00-8a00-0000000000b4
 const HELD_RECORD = BankHeldRecordIdSchema.parse("019a1b2c-3d4e-7f00-8a00-0000000000b5");
 const CATEGORY = CategoryIdSchema.parse(CATEGORY_ID);
 const OTHER_CATEGORY = CategoryIdSchema.parse("019a1b2c-3d4e-7f00-8a00-0000000000c2");
+const BUDGET = BudgetIdSchema.parse("019a1b2c-3d4e-7f00-8a00-0000000000f1");
+
+/** An item of a budget in the details of a save of a plan. */
+const BUDGET_ITEM = {
+  categoryId: CATEGORY,
+  label: null,
+  amountMinor: 10000n,
+  reportingClass: "standard",
+  planningMethod: "manual",
+  lookbackMonths: null,
+} as const;
 
 const PART = {
   categoryId: CategoryIdSchema.parse(CATEGORY_ID),
@@ -427,6 +439,26 @@ const ENTRIES: { [K in NewHistoryEntry["kind"]]: Extract<NewHistoryEntry, { kind
       accountIds: [ACCOUNT, OTHER_ACCOUNT],
     },
   },
+  budget_saved: {
+    kind: "budget_saved",
+    source: "manual",
+    transactionId: null,
+    details: {
+      budgetId: BUDGET,
+      month: "2026-03",
+      currency: "PLN",
+      created: false,
+      added: [{ ...BUDGET_ITEM, categoryId: OTHER_CATEGORY, label: "Etykieta 1" }],
+      removed: [],
+      changed: [
+        {
+          before: BUDGET_ITEM,
+          after: { ...BUDGET_ITEM, amountMinor: 15000n },
+          noteChanged: true,
+        },
+      ],
+    },
+  },
 };
 
 /** The kinds whose entries are about one person, named in their details. */
@@ -473,6 +505,7 @@ const KINDS_WITH_SUBJECTS: readonly string[] = [
   "bank_record_resolved",
   "bank_connection_removed",
   "bank_connection_renewed",
+  "budget_saved",
 ];
 
 describe("historyKinds", () => {
@@ -533,6 +566,7 @@ describe("historyKinds", () => {
       bank_record_resolved: "bank",
       bank_connection_removed: "bank",
       bank_connection_renewed: "bank",
+      budget_saved: "planning",
     });
   });
 });
@@ -698,6 +732,24 @@ describe("subjectsOf", () => {
         details: { ...ENTRIES.bank_connection_renewed.details, accountIds: [] },
       }),
     ).toEqual([]);
+  });
+
+  it("gives the categories of the items a save of a plan added, removed or changed, once each", () => {
+    expect(subjectsOf(ENTRIES.budget_saved)).toEqual([
+      { kind: "category", id: OTHER_CATEGORY },
+      { kind: "category", id: CATEGORY },
+    ]);
+    expect(
+      subjectsOf({
+        ...ENTRIES.budget_saved,
+        details: {
+          ...ENTRIES.budget_saved.details,
+          added: [],
+          removed: [BUDGET_ITEM],
+          changed: [],
+        },
+      }),
+    ).toEqual([{ kind: "category", id: CATEGORY }]);
   });
 
   it("gives no subject for a new connection to a bank", () => {

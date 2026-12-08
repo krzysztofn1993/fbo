@@ -3,7 +3,9 @@
 // execution) with links to them, the plan entered by hand with its execution
 // in the sections "Wpływy" and "Wydatki", the rows outside the plan, and the
 // items to fix. A month without items says so and still shows its execution
-// as outside the plan. Takes the data as props and reads nothing, so the
+// as outside the plan. With the data of the editor, the plan can be edited in
+// place, or a month without one planned or copied from the month before
+// (`budget-editor.tsx`). Takes the data as props and reads nothing, so the
 // kitchen sink can show it with made-up numbers.
 
 import { CircleHelp, ClipboardList, SearchCheck, TriangleAlert } from "lucide-react";
@@ -27,15 +29,24 @@ import {
   unapprovedTransactionsNote,
   unapprovedTransactionsText,
 } from "@/i18n/pl";
-import { budgetSections } from "@/lib/budget/budget-groups";
+import { type BudgetSections, budgetSections } from "@/lib/budget/budget-groups";
 import type { MonthBudget } from "@/lib/budget/month-budget";
+import { NEW_BUDGET_VERSION } from "@/lib/budget/plan-rules";
+import type { CategoryApprovalOption } from "@/lib/catalog/category-options";
 import type { CategoryTreeRoot } from "@/lib/catalog/queries";
 import { formatMonthName } from "@/lib/dates/format";
+import { formatAmountInput } from "@/lib/money/parse";
 import { type Month, monthBounds, monthLastDay } from "@/lib/reporting/month";
 import type { MonthTotals } from "@/lib/reporting/month-totals";
 import type { ClassificationState } from "@/lib/transactions/classification-state";
 import { transactionsHref } from "@/lib/transactions/filters";
 
+import {
+  BudgetPlanArea,
+  BudgetPlanAreaPreview,
+  type BudgetPlanPreview,
+  type PlanSeed,
+} from "./budget-editor";
 import { BudgetSectionCard, BudgetToFix } from "./budget-lines";
 
 /** The transactions of the month that are not approved, from the month totals of the view `all`. */
@@ -53,7 +64,58 @@ export type BudgetViewData = {
   /** The category tree, for the names and the order of the groups. */
   tree: readonly CategoryTreeRoot[];
   pending: BudgetPending;
+  /** What the editor of the plan needs; without it the plan is read only. */
+  editor?: BudgetEditorInput;
 };
+
+/** What the page gives the editor of the plan besides the budget of the month. */
+export type BudgetEditorInput = {
+  /** The categories an item can plan (`plannableCategoryOptions`), with their labels. */
+  options: readonly CategoryApprovalOption[];
+  /** The month before with its budget, read when this month has no plan, for a copy. */
+  previous: { month: Month; budget: MonthBudget } | null;
+  /** A made-up state for the kitchen sink, which never saves. */
+  preview?: BudgetPlanPreview;
+};
+
+/**
+ * The items of a month as the editor starts from them: income and expense in
+ * the order of the page, then the items to fix with their reason.
+ */
+function planSeeds(sections: BudgetSections, currency: string): PlanSeed[] {
+  const seed = (
+    section: PlanSeed["section"],
+    line: BudgetSections["toFix"][number]["line"],
+  ): PlanSeed[] => {
+    const { item } = line;
+    if (item === null) {
+      return [];
+    }
+    return [
+      {
+        section,
+        categoryId: line.categoryId,
+        label: item.label ?? "",
+        amount: formatAmountInput(item.plannedAmountMinor, currency),
+        reportingClass: item.reportingClass,
+        planningMethod: item.planningMethod,
+        lookbackMonths: item.lookbackMonths,
+        note: item.note ?? "",
+      },
+    ];
+  };
+  return [
+    ...(["income", "expense"] as const).flatMap((side) =>
+      sections[side].groups.flatMap((group) => group.rows.flatMap((row) => seed(side, row.line))),
+    ),
+    ...sections.toFix.flatMap((row) =>
+      seed("toFix", row.line).map((planned) => ({
+        ...planned,
+        problem: { reason: row.problem, categoryPath: row.categoryPath },
+      })),
+    ),
+  ];
+}
 
 /**
  * The list of the month in the currency, both views together, in one state.
@@ -135,13 +197,59 @@ function NoPlan({ month, hasExecution }: { month: Month; hasExecution: boolean }
   );
 }
 
-export function BudgetView({ month, currency, currencies, budget, tree, pending }: BudgetViewData) {
+export function BudgetView({
+  month,
+  currency,
+  currencies,
+  budget,
+  tree,
+  pending,
+  editor,
+}: BudgetViewData) {
   const sections = budgetSections(budget.lines, tree);
   const hasExecution = sections.income.groups.length > 0 || sections.expense.groups.length > 0;
   // Without a plan a side without execution has nothing to show.
   const shown = [sections.income, sections.expense].filter(
     (section) => sections.hasPlan || section.groups.length > 0,
   );
+  const plan = (
+    <>
+      {!sections.hasPlan && <NoPlan month={month} hasExecution={hasExecution} />}
+
+      {shown.map((section) => (
+        <BudgetSectionCard key={section.side} section={section} currency={currency} />
+      ))}
+
+      <BudgetToFix rows={sections.toFix} currency={currency} />
+    </>
+  );
+  let planArea = plan;
+  if (editor !== undefined) {
+    const data = {
+      month,
+      currency,
+      version: budget.budget?.version ?? NEW_BUDGET_VERSION,
+      options: editor.options,
+      seeds: planSeeds(sections, currency),
+      copy:
+        editor.previous === null
+          ? null
+          : {
+              month: editor.previous.month,
+              seeds: planSeeds(budgetSections(editor.previous.budget.lines, tree), currency),
+            },
+    };
+    planArea =
+      editor.preview === undefined ? (
+        <BudgetPlanArea data={data} hasPlan={sections.hasPlan}>
+          {plan}
+        </BudgetPlanArea>
+      ) : (
+        <BudgetPlanAreaPreview data={data} hasPlan={sections.hasPlan} preview={editor.preview}>
+          {plan}
+        </BudgetPlanAreaPreview>
+      );
+  }
   return (
     <div className="flex flex-col gap-6">
       <SelectionForm action="/budget" month={month} currency={currency} currencies={currencies} />
@@ -155,13 +263,7 @@ export function BudgetView({ month, currency, currencies, budget, tree, pending 
 
       <PendingWarning month={month} currency={currency} pending={pending} />
 
-      {!sections.hasPlan && <NoPlan month={month} hasExecution={hasExecution} />}
-
-      {shown.map((section) => (
-        <BudgetSectionCard key={section.side} section={section} currency={currency} />
-      ))}
-
-      <BudgetToFix rows={sections.toFix} currency={currency} />
+      {planArea}
     </div>
   );
 }

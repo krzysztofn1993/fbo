@@ -929,3 +929,51 @@ describe("the entries of the connections to banks", () => {
     ).toThrow("accountsNew");
   });
 });
+
+describe("the entry of a saved plan of a month", () => {
+  const item = {
+    categoryId: CATEGORY_ID,
+    label: "Etykieta 1",
+    amountMinor: "15000",
+    reportingClass: "standard",
+    planningMethod: "historical_median",
+    lookbackMonths: 12,
+  };
+  const saved = {
+    budgetId: "019a1b2c-3d4e-7f00-8a00-0000000000f1",
+    month: "2026-03",
+    currency: "PLN",
+    created: true,
+    added: [item],
+    removed: [],
+    changed: [
+      {
+        before: { ...item, label: null, planningMethod: "manual", lookbackMonths: null },
+        after: { ...item, label: null, amountMinor: "20000", planningMethod: "manual", lookbackMonths: null },
+        noteChanged: true,
+      },
+    ],
+  };
+
+  it("reads the items added, removed and changed with their amounts as bigint", () => {
+    const details = parseHistoryDetails("budget_saved", saved);
+    expect(details.added[0].amountMinor).toBe(15000n);
+    expect(details.changed[0].after.amountMinor).toBe(20000n);
+    expect(details.changed[0].noteChanged).toBe(true);
+  });
+
+  it("refuses a note, an unknown field and months of history out of range", () => {
+    expect(() =>
+      parseHistoryDetails("budget_saved", { ...saved, added: [{ ...item, note: "Notatka 1" }] }),
+    ).toThrow("added.0: unrecognized_keys");
+    expect(() => parseHistoryDetails("budget_saved", { ...saved, description: "x" })).toThrow(
+      "(root): unrecognized_keys",
+    );
+    expect(() =>
+      parseHistoryDetails("budget_saved", { ...saved, added: [{ ...item, lookbackMonths: 25 }] }),
+    ).toThrow("added.0.lookbackMonths");
+    expect(() => parseHistoryDetails("budget_saved", { ...saved, month: "2026-03-01" })).toThrow(
+      "month",
+    );
+  });
+});

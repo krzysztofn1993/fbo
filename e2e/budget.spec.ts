@@ -3,12 +3,15 @@ import type { Locator, Page } from "@playwright/test";
 
 import { password, username } from "./fixtures/test-account";
 
-// The budget page, read only, on the made-up data of e2e/fixtures/: the
-// budgets of PLN in March and February 2026 (e2e/fixtures/budget.ts) and the
-// transactions of e2e/fixtures/transactions.ts. The expected amounts are
-// worked out by hand from those fixtures, as in month-overview.spec.ts. No
-// test here writes. Only correct sign-ins here: the sign-in throttle is
-// shared by the server.
+// The budget page on the made-up data of e2e/fixtures/: the budgets of PLN in
+// March and February 2026 (e2e/fixtures/budget.ts) and the transactions of
+// e2e/fixtures/transactions.ts. The expected amounts are worked out by hand
+// from those fixtures, as in month-overview.spec.ts. The tests of the editor
+// write only in months no other spec or screenshot opens (February, March
+// and May 2025; April 2025 is the fixture the copy reads); the budgets of
+// 2026 are only read, the one of March 2026 opened in the editor without a
+// save. Only correct sign-ins here: the sign-in throttle is shared by the
+// server.
 
 // Polish amounts group digits and separate the currency with a no-break space.
 const NBSP = " ";
@@ -16,6 +19,9 @@ const NBSP = " ";
 function zl(amount: string): string {
   return `${amount.replaceAll(" ", NBSP)}${NBSP}zł`;
 }
+
+/** The answer to a save from a plan another tab has changed. */
+const STALE = "Plan zmienił się w międzyczasie. Odśwież stronę, żeby zobaczyć aktualny.";
 
 function euro(amount: string): string {
   return `${amount.replaceAll(" ", NBSP)}${NBSP}€`;
@@ -196,4 +202,173 @@ test("the form changes the currency and the links the month", async ({ page }) =
     zl("0,00"),
     zl("5 000,00"),
   ]);
+});
+
+/** The editor of the plan, once open. */
+function editor(page: Page): Locator {
+  return budget(page).getByRole("form", { name: "Edycja planu" });
+}
+
+/** An item of the editor, by its place in the draft. */
+function item(page: Page, number: number): Locator {
+  return editor(page).getByRole("group", { name: `Pozycja ${number}`, exact: true });
+}
+
+/** Chooses `option` in the category field of `row`, found by typing `fragment` into its search. */
+async function chooseCategory(row: Locator, fragment: string, option: string): Promise<void> {
+  const page = row.page();
+  await row.getByRole("combobox", { name: /^Kategoria/ }).click();
+  await page.getByRole("combobox", { name: "Szukaj kategorii" }).fill(fragment);
+  await page.getByRole("option", { name: option, exact: true }).click();
+  await expect(row.getByRole("combobox", { name: /^Kategoria/ })).toContainText(option);
+}
+
+/** Adds an item in the section `name` of the editor: the next number in the draft. */
+async function addItem(page: Page, name: "Wpływy" | "Wydatki"): Promise<void> {
+  await editor(page)
+    .getByRole("region", { name, exact: true })
+    .getByRole("button", { name: "Dodaj pozycję" })
+    .click();
+}
+
+test("a plan is entered, saved, changed and recorded in the history", async ({ page }) => {
+  await signIn(page);
+  await page.goto("/budget?month=2025-02&currency=PLN");
+  await expect(budget(page).getByText("Brak planu na luty 2025", { exact: true })).toBeVisible();
+  // January 2025 has no plan to copy.
+  await expect(budget(page).getByRole("button", { name: /^Skopiuj z/ })).toHaveCount(0);
+  await budget(page).getByRole("button", { name: "Zaplanuj" }).click();
+  await expect(editor(page).getByRole("heading", { name: "Edycja planu" })).toBeFocused();
+
+  await addItem(page, "Wydatki");
+  await chooseCategory(item(page, 1), "kategoria a", "Kategoria A");
+  await item(page, 1).getByLabel("Etykieta", { exact: true }).fill("etykieta 3");
+  await item(page, 1).getByLabel("Kwota planu").fill("120,00");
+  await addItem(page, "Wydatki");
+  await chooseCategory(item(page, 2), "podkategoria 1", "Kategoria B / Podkategoria 1");
+  await item(page, 2).getByLabel("Kwota planu").fill("300");
+  // The sum of the section follows the typing.
+  await expect(
+    editor(page).getByRole("region", { name: "Wydatki", exact: true }).getByRole("status"),
+  ).toContainText(zl("420,00"));
+  await editor(page).getByRole("button", { name: "Zapisz plan" }).click();
+
+  await expect(budget(page).getByRole("status").filter({ hasText: "Plan zapisany." })).toBeVisible();
+  await expect(editor(page)).toHaveCount(0);
+  await page.reload();
+  const expense = section(page, "Wydatki");
+  await expectAmounts(row(expense, "Etykieta 3"), [zl("120,00"), zl("0,00"), zl("120,00")]);
+  await expectAmounts(row(expense, "Podkategoria 1"), [zl("300,00"), zl("0,00"), zl("300,00")]);
+
+  // Change one amount and remove the labeled item.
+  await budget(page).getByRole("button", { name: "Edytuj plan" }).click();
+  await expect(item(page, 1)).toContainText("Kategoria B / Podkategoria 1");
+  await item(page, 1).getByLabel("Kwota planu").fill("350,00");
+  await item(page, 2).getByRole("button", { name: "Usuń pozycję: Pozycja 2" }).click();
+  await expect(item(page, 2)).toHaveCount(0);
+  await editor(page).getByRole("button", { name: "Zapisz plan" }).click();
+  await expect(budget(page).getByRole("status").filter({ hasText: "Plan zapisany." })).toBeVisible();
+
+  await page.reload();
+  await expect(section(page, "Wydatki").getByRole("rowheader")).toHaveText([
+    "Kategoria B",
+    /^Podkategoria 1/,
+    "Razem",
+  ]);
+  await expectAmounts(row(section(page, "Wydatki"), "Podkategoria 1"), [
+    zl("350,00"),
+    zl("0,00"),
+    zl("350,00"),
+  ]);
+
+  // Both saves are decisions of the planning area, newest first.
+  await page.goto("/history?area=planning");
+  const saves = page
+    .getByRole("row")
+    .filter({ hasText: "Zapisano plan budżetu" })
+    .filter({ hasText: "luty 2025, PLN" })
+    .filter({ visible: true });
+  await expect(saves).toHaveCount(2);
+  await expect(saves.first()).toContainText("Usunięto: Kategoria A (Etykieta 3)");
+  await expect(saves.first()).toContainText(
+    `Zmieniono: Kategoria B / Podkategoria 1 ${zl("300,00")} → ${zl("350,00")}`,
+  );
+  await expect(saves.last()).toContainText("nowy budżet");
+  await expect(saves.last()).toContainText(`Dodano: Kategoria A (Etykieta 3) ${zl("120,00")}`);
+});
+
+test("the plan of the month before is copied into the draft and saved", async ({ page }) => {
+  await signIn(page);
+  await page.goto("/budget?month=2025-05&currency=PLN");
+  await budget(page).getByRole("button", { name: "Skopiuj z kwietnia 2025" }).click();
+
+  // Nothing is saved yet: the draft holds the items of April.
+  await expect(item(page, 1)).toContainText("Kategoria C / Podkategoria 3");
+  await expect(item(page, 1).getByLabel("Kwota planu")).toHaveValue("6000,00");
+  await expect(item(page, 2)).toContainText("Kategoria B / Podkategoria 2");
+  await expect(item(page, 2).getByLabel("Notatka")).toHaveValue("Notatka 2");
+  await expect(item(page, 2)).toContainText("średnia z 6 mies.");
+  await editor(page).getByRole("button", { name: "Zapisz plan" }).click();
+  await expect(budget(page).getByRole("status").filter({ hasText: "Plan zapisany." })).toBeVisible();
+
+  await page.reload();
+  await expectAmounts(row(section(page, "Wpływy"), "Podkategoria 3"), [
+    zl("6 000,00"),
+    zl("0,00"),
+    zl("6 000,00"),
+  ]);
+  const copied = row(section(page, "Wydatki"), "Podkategoria 2");
+  await expectAmounts(copied, [zl("250,00"), zl("0,00"), zl("250,00")]);
+  await expect(copied.getByText("średnia z 6 mies.", { exact: true })).toBeVisible();
+});
+
+test("a save from a plan changed in another tab is refused and overwrites nothing", async ({
+  page,
+  context,
+}) => {
+  await signIn(page);
+  // The refused draft keeps its changes, so a reload asks first: leave it.
+  page.on("dialog", (dialog) => void dialog.accept());
+  const other = await context.newPage();
+  for (const tab of [page, other]) {
+    await tab.goto("/budget?month=2025-03&currency=PLN");
+    await budget(tab).getByRole("button", { name: "Zaplanuj" }).click();
+    await addItem(tab, "Wydatki");
+  }
+
+  // Both tabs plan the empty month; the second tab saves first.
+  await chooseCategory(item(other, 1), "podkategoria 2", "Kategoria B / Podkategoria 2");
+  await item(other, 1).getByLabel("Kwota planu").fill("40,00");
+  await editor(other).getByRole("button", { name: "Zapisz plan" }).click();
+  await expect(budget(other).getByRole("status").filter({ hasText: "Plan zapisany." })).toBeVisible();
+
+  await chooseCategory(item(page, 1), "podkategoria 1", "Kategoria B / Podkategoria 1");
+  await item(page, 1).getByLabel("Kwota planu").fill("50,00");
+  await editor(page).getByRole("button", { name: "Zapisz plan" }).click();
+  await expect(editor(page).getByText(STALE)).toBeVisible();
+  // The draft stays as typed.
+  await expect(item(page, 1).getByLabel("Kwota planu")).toHaveValue("50,00");
+
+  // The same for a plan that exists: the other tab changes it first.
+  await other.reload();
+  await budget(other).getByRole("button", { name: "Edytuj plan" }).click();
+  await page.reload();
+  await budget(page).getByRole("button", { name: "Edytuj plan" }).click();
+  await item(other, 1).getByLabel("Kwota planu").fill("45,00");
+  await editor(other).getByRole("button", { name: "Zapisz plan" }).click();
+  await expect(budget(other).getByRole("status").filter({ hasText: "Plan zapisany." })).toBeVisible();
+  await item(page, 1).getByLabel("Kwota planu").fill("60,00");
+  await editor(page).getByRole("button", { name: "Zapisz plan" }).click();
+  await expect(editor(page).getByText(STALE)).toBeVisible();
+
+  await page.reload();
+  await expect(section(page, "Wydatki").getByRole("rowheader")).toHaveText([
+    "Kategoria B",
+    /^Podkategoria 2/,
+    "Razem",
+  ]);
+  await expect(row(section(page, "Wydatki"), "Podkategoria 2").getByRole("cell").first()).toHaveText(
+    zl("45,00"),
+  );
+  await other.close();
 });

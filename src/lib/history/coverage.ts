@@ -41,6 +41,7 @@ const CATEGORY_MERGE_WRITE = "src/lib/catalog/category-merge-write.ts";
 const OPENING_BALANCE_WRITE = "src/lib/balances/opening-balance-write.ts";
 const BALANCE_ACCOUNT_MERGE_WRITE = "src/lib/balances/account-merge-write.ts";
 const BUDGET_CATALOG_WRITE = "src/lib/budget/catalog-write.ts";
+const BUDGET_PLAN_WRITE = "src/lib/budget/plan-write.ts";
 const AUTHORIZATION_WRITE = "src/lib/banking/authorization-write.ts";
 const ACCOUNT_MAPPING_WRITE = "src/lib/banking/account-mapping-write.ts";
 const SYNC_RUN_WRITE = "src/lib/banking/sync-run-write.ts";
@@ -188,6 +189,9 @@ export const historyCoverage: readonly HistoryCoverage[] = [
   // One entry for a consent renewed by a new sign-in at the bank, with the
   // accounts of the bank matched by their `identification_hash`.
   { module: AUTHORIZATION_WRITE, fn: "renewBankConnection", kinds: ["bank_connection_renewed"] },
+  // One entry for a save of the plan of a month that added, removed or
+  // changed an item; a save that changes nothing writes nothing.
+  { module: BUDGET_PLAN_WRITE, fn: "saveBudgetPlan", kinds: ["budget_saved"] },
   {
     module: "src/lib/legacy/write.ts",
     fn: "writeMigrationPlan",

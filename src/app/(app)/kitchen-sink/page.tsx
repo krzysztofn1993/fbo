@@ -196,6 +196,7 @@ import type { MoveGroup } from "@/lib/transactions/move-impact";
 import type { TransactionListItem } from "@/lib/transactions/queries";
 import { settingsErrorState, settingsSavedState } from "@/lib/transactions/settings-action-state";
 import { splitProblemsState, splitSavedState } from "@/lib/transactions/split-action-state";
+import { plannableCategoryOptions } from "@/lib/budget/plan-rules";
 
 import {
   sampleAccountEntryHistoryItems,
@@ -205,6 +206,7 @@ import {
   sampleBankRenewedHistoryItems,
   sampleBankResolvedHistoryItems,
   sampleBatchHistoryItems,
+  sampleBudgetSavedHistoryItems,
   sampleHistoryAccount,
   sampleHistoryBatch,
   sampleHistoryCategory,
@@ -226,10 +228,14 @@ import { sampleMatrices, sampleRefund } from "./annual-matrix-samples";
 import {
   sampleBudget,
   sampleBudgetEmpty,
+  sampleBudgetLabels,
   sampleBudgetNothingPending,
   sampleBudgetPending,
   sampleBudgetUnclassified,
   sampleBudgetWithoutPlan,
+  sampleRefusedDraft,
+  sampleRefusedDraftState,
+  sampleStaleState,
 } from "./budget-samples";
 import {
   sampleAddedByHandTransactionDetails,
@@ -776,6 +782,9 @@ const sampleTree: CategoryTreeRoot[] = [
     children: [],
   },
 ];
+
+/** The categories of `sampleTree` an item of a budget can plan, with their labels. */
+const sampleBudgetOptions = plannableCategoryOptions(sampleTree, sampleBudgetLabels);
 
 // A made-up root with subcategories and its edit page, a subcategory and the
 // labels of a labeled category.
@@ -2992,6 +3001,94 @@ export default function KitchenSinkPage() {
 
       <Section title="Budżet — ładowanie">
         <BudgetSkeleton />
+      </Section>
+
+      <Section title="Budżet — edytor planu z pozycją z historii i pozycjami do poprawy">
+        <BudgetView
+          month="2026-03"
+          currency="PLN"
+          currencies={sampleCurrencies}
+          budget={sampleBudget}
+          tree={sampleTree}
+          pending={sampleBudgetNothingPending}
+          editor={{
+            options: sampleBudgetOptions,
+            previous: null,
+            preview: { editing: true },
+          }}
+        />
+      </Section>
+
+      <Section title="Budżet — edytor z odmową przy polach">
+        <BudgetView
+          month="2026-03"
+          currency="PLN"
+          currencies={sampleCurrencies}
+          budget={sampleBudget}
+          tree={sampleTree}
+          pending={sampleBudgetNothingPending}
+          editor={{
+            options: sampleBudgetOptions,
+            previous: null,
+            preview: { editing: true, seeds: sampleRefusedDraft, state: sampleRefusedDraftState },
+          }}
+        />
+      </Section>
+
+      <Section title="Budżet — plan zmieniony w międzyczasie w innej karcie">
+        <BudgetView
+          month="2026-03"
+          currency="PLN"
+          currencies={sampleCurrencies}
+          budget={sampleBudget}
+          tree={sampleTree}
+          pending={sampleBudgetNothingPending}
+          editor={{
+            options: sampleBudgetOptions,
+            previous: null,
+            preview: { editing: true, seeds: sampleRefusedDraft.slice(0, 1), state: sampleStaleState },
+          }}
+        />
+      </Section>
+
+      <Section title="Budżet — plan do edycji i miesiąc bez planu z „Skopiuj z…”">
+        <div className="flex flex-col gap-10">
+          <BudgetView
+            month="2026-03"
+            currency="PLN"
+            currencies={sampleCurrencies}
+            budget={sampleBudget}
+            tree={sampleTree}
+            pending={sampleBudgetNothingPending}
+            editor={{ options: sampleBudgetOptions, previous: null, preview: {} }}
+          />
+          <BudgetView
+            month="2026-04"
+            currency="PLN"
+            currencies={sampleCurrencies}
+            budget={sampleBudgetWithoutPlan}
+            tree={sampleTree}
+            pending={sampleBudgetNothingPending}
+            editor={{
+              options: sampleBudgetOptions,
+              previous: { month: "2026-03", budget: sampleBudget },
+              preview: {},
+            }}
+          />
+        </div>
+      </Section>
+
+      <Section title="Historia zmian — zapisany plan miesiąca">
+        <FilteredHistory filters={{}}>
+          <HistoryList
+            items={sampleBudgetSavedHistoryItems}
+            total={sampleBudgetSavedHistoryItems.length}
+            page={1}
+            pageCount={1}
+            filters={{}}
+            categoryPaths={sampleHistoryCategoryPaths}
+          />
+        </FilteredHistory>
       </Section>
     </>
   );

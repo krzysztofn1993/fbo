@@ -163,6 +163,15 @@ function bankSyncCompletedSubjects(
   return details.accountIds.map((id) => ({ kind: "account" as const, id }));
 }
 
+/** A save of the plan of a month is about the categories of the items it added, removed or changed. */
+function budgetSavedSubjects(details: HistoryDetails<"budget_saved">): HistorySubject[] {
+  return [
+    ...details.added,
+    ...details.removed,
+    ...details.changed.flatMap((change) => [change.before, change.after]),
+  ].map((item) => ({ kind: "category" as const, id: item.categoryId }));
+}
+
 export const historyKinds: { [K in HistoryEntryKind]: HistoryKindDefinition<K> } = {
   classification_assigned: { area: "classification", subjects: noSubjects },
   classification_changed: { area: "classification", subjects: noSubjects },
@@ -210,6 +219,7 @@ export const historyKinds: { [K in HistoryEntryKind]: HistoryKindDefinition<K> }
   bank_record_resolved: { area: "bank", subjects: accountSubject },
   bank_connection_removed: { area: "bank", subjects: bankConnectionRemovedSubjects },
   bank_connection_renewed: { area: "bank", subjects: bankConnectionRenewedSubjects },
+  budget_saved: { area: "planning", subjects: budgetSavedSubjects },
 };
 
 /**

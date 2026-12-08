@@ -9,7 +9,12 @@ import {
   transactions,
 } from "@/lib/db/schema";
 import { testDatabaseUrl, truncateTables } from "@/lib/db/test-database";
-import { insertAccount, insertRootCategory, insertSubcategory } from "@/lib/db/test-rows";
+import {
+  insertAccount,
+  insertRootCategory,
+  insertSubcategory,
+  refundsCategoryId,
+} from "@/lib/db/test-rows";
 import type { AccountId, CategoryId, TransactionId } from "@/lib/ids";
 import { type Month, monthLastDay } from "@/lib/reporting/month";
 import {
@@ -167,6 +172,68 @@ describe("monthTotals", () => {
         "personal",
         "2026-04",
       ),
+    );
+  });
+
+  it("counts a refund in the refunds category as income and as its refunds share", async () => {
+    const account = await insertAccount(db);
+    const refunds = await refundsCategoryId(db);
+    const income = await insertCategory("income");
+    const expense = await insertCategory("expense");
+    await insertApproved(account, income, 5000n);
+    await insertApproved(account, expense, -1000n);
+    await insertApproved(account, refunds, 300n, {}, { label: "Zwrot 1" });
+    // Split between the refunds and other income.
+    await insertTransaction(account, 700n, [
+      part(refunds, 200n, { label: "Zwrot 2" }),
+      part(income, 500n),
+    ]);
+    // Not approved: counts in neither.
+    await insertTransaction(account, 900n, [part(refunds, 900n, { approved: false })]);
+
+    expect(await totalsOf()).toEqual(
+      expected({
+        income: 6000n,
+        incomeRefunds: 500n,
+        expense: 1000n,
+        expenseWithoutBusinessTax: 1000n,
+        expenseWithoutBusinessTaxAndSavings: 1000n,
+        net: 5000n,
+        pendingAmountMinor: 900n,
+        transactionCount: 5,
+        approvedCount: 4,
+        needsReviewCount: 1,
+        approvedBps: 8000,
+      }),
+    );
+  });
+
+  it("counts a subcategory of the refunds category as refunds", async () => {
+    const account = await insertAccount(db);
+    const child = await insertCategory("income", await refundsCategoryId(db));
+    await insertApproved(account, child, 400n);
+
+    expect(await totalsOf()).toMatchObject({ income: 400n, incomeRefunds: 400n });
+  });
+
+  it("counts no positive part in an expense category as refunds", async () => {
+    const account = await insertAccount(db);
+    const expense = await insertCategory("expense");
+    const income = await insertCategory("income");
+    await insertApproved(account, expense, -1000n);
+    await insertApproved(account, expense, 300n);
+    await insertApproved(account, income, 2000n);
+
+    expect(await totalsOf()).toEqual(
+      expected({
+        income: 2000n,
+        expense: 700n,
+        expenseWithoutBusinessTax: 700n,
+        expenseWithoutBusinessTaxAndSavings: 700n,
+        net: 1300n,
+        transactionCount: 3,
+        approvedCount: 3,
+      }),
     );
   });
 
@@ -360,6 +427,7 @@ describe("monthTotals", () => {
       month: "2026-03",
       currency: "EUR",
       income: 0n,
+      incomeRefunds: 0n,
       expense: 0n,
       businessTax: 0n,
       savingsInvestment: 0n,
@@ -427,6 +495,61 @@ describe("monthTotals", () => {
     ]);
     expect(rows.find((row) => row.view === "all" && row.month === "2026-03" && row.currency === "EUR"))
       .toMatchObject({ transactionCount: 2, unclassifiedCount: 2, approvedBps: 0 });
+  });
+  it("gives for a range of months exactly the rows of its single months", async () => {
+    const personal = await insertAccount(db, { name: "bank 1" });
+    const business = await insertAccount(db, { name: "bank 2", reportingScope: "business" });
+    const euro = await insertAccount(db, { name: "bank 3", currency: "EUR" });
+    const income = await insertCategory("income");
+    const expense = await insertCategory("expense");
+    // Just outside the range on both sides.
+    await insertApproved(personal, income, 1n, { bookingDate: "2025-12-31" });
+    await insertApproved(personal, income, 2n, { bookingDate: "2027-01-01" });
+    // Inside it: its first and last day, several months, views and currencies.
+    await insertApproved(personal, income, 1000n, { bookingDate: "2026-01-01" });
+    await insertApproved(business, expense, -300n, { bookingDate: "2026-01-20" });
+    await insertTransaction(personal, -50n, [], { bookingDate: "2026-02-28" });
+    await insertApproved(euro, expense, -70n, { bookingDate: "2026-07-04" });
+    await insertApproved(personal, expense, -200n, { bookingDate: "2026-12-31" });
+
+    const range = await monthTotals(db, { fromMonth: "2026-01", toMonth: "2026-12" });
+    const singles: MonthTotals[] = [];
+    for (const month of ["2026-01", "2026-02", "2026-07", "2026-12"]) {
+      singles.push(...(await monthTotals(db, { month })));
+    }
+    // The same rows, in the order of the query: by view, then month, then currency.
+    expect(range).toHaveLength(singles.length);
+    expect(range).toEqual(expect.arrayContaining(singles));
+    expect(range.map((row) => row.month)).not.toContain("2025-12");
+    expect(range.map((row) => row.month)).not.toContain("2027-01");
+
+    // With a currency and a view, as the annual report asks.
+    expect(
+      await monthTotals(db, {
+        fromMonth: "2026-01",
+        toMonth: "2026-12",
+        currency: "PLN",
+        view: "personal",
+      }),
+    ).toEqual(range.filter((row) => row.view === "personal" && row.currency === "PLN"));
+
+    // An open end reaches every month on that side.
+    expect((await monthTotals(db, { fromMonth: "2026-12" })).map((row) => row.month)).toEqual([
+      "2026-12",
+      "2027-01",
+      "2026-12",
+      "2027-01",
+    ]);
+    expect(
+      (await monthTotals(db, { toMonth: "2026-01", view: "all" })).map((row) => row.month),
+    ).toEqual(["2025-12", "2026-01"]);
+  });
+
+  it("refuses a month together with a range", async () => {
+    const filter = { month: "2026-03", fromMonth: "2026-01" } as unknown as Parameters<
+      typeof monthTotals
+    >[1];
+    await expect(monthTotals(db, filter)).rejects.toThrow(RangeError);
   });
 });
 

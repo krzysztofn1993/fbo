@@ -1,5 +1,6 @@
 // Reads what the migration needs from the old database: accounts, categories,
-// transactions with their source trace, parts and classification results. One
+// transactions with their source trace, parts and classification results, and
+// the balance snapshots of the accounts. One
 // read-only REPEATABLE READ transaction, so every query sees the same
 // snapshot, and nothing but SELECT statements.
 //
@@ -19,6 +20,7 @@ import { z } from "zod";
 import {
   type LegacyAccountId,
   LegacyAccountIdSchema,
+  LegacyBalanceSnapshotIdSchema,
   LegacyBankConnectionIdSchema,
   LegacyBankSyncRunIdSchema,
   LegacyCategoryIdSchema,
@@ -31,6 +33,7 @@ import {
   LegacyTransactionIdSchema,
 } from "../ids.ts";
 import type { LegacyAccountRow, LegacyCategoryRow } from "./accounts-categories.ts";
+import type { LegacyBalanceSnapshotRow } from "./balances.ts";
 import type {
   LegacyClassificationResultRow,
   LegacyTransactionPartRow,
@@ -44,6 +47,7 @@ export type LegacySnapshot = {
   transactions: LegacyTransactionRow[];
   parts: LegacyTransactionPartRow[];
   classificationResults: LegacyClassificationResultRow[];
+  balanceSnapshots: LegacyBalanceSnapshotRow[];
 };
 
 export type LegacySnapshotResult =
@@ -58,6 +62,7 @@ export type LegacyRecords = {
   transactions: readonly unknown[];
   parts: readonly unknown[];
   classificationResults: readonly unknown[];
+  balanceSnapshots: readonly unknown[];
 };
 
 /** Old tables with an `account_id` column. */
@@ -129,6 +134,13 @@ const CLASSIFICATION_RESULTS_SQL = `
          historical_proposal_id::text AS historical_proposal_id, provenance,
          status::text AS status, created_at, updated_at
   FROM classification_results
+  ORDER BY id`;
+
+const BALANCE_SNAPSHOTS_SQL = `
+  SELECT id::text AS id, account_id::text AS account_id, balance_date::text AS balance_date,
+         balance_minor::text AS balance_minor, currency, source_file_id::text AS source_file_id,
+         source_sheet, source_cell
+  FROM account_balance_snapshots
   ORDER BY id`;
 
 /** A whole number of minor units, as `bigint::text` gives it. */
@@ -337,6 +349,30 @@ const ClassificationResultRecordSchema = z
     }),
   );
 
+const BalanceSnapshotRecordSchema = z
+  .object({
+    id: LegacyBalanceSnapshotIdSchema,
+    account_id: LegacyAccountIdSchema,
+    balance_date: DateSchema,
+    balance_minor: AmountSchema,
+    currency: z.string(),
+    source_file_id: LegacySourceFileIdSchema.nullable(),
+    source_sheet: z.string().nullable(),
+    source_cell: z.string().nullable(),
+  })
+  .transform(
+    (row): LegacyBalanceSnapshotRow => ({
+      id: row.id,
+      accountId: row.account_id,
+      balanceDate: row.balance_date,
+      balanceMinor: row.balance_minor,
+      currency: row.currency,
+      sourceFileId: row.source_file_id,
+      sourceSheet: row.source_sheet,
+      sourceCell: row.source_cell,
+    }),
+  );
+
 /** One problem per issue: the query, the row number in its order and the column. */
 function describeIssues(query: string, error: z.ZodError): string[] {
   return error.issues.map((issue) => {
@@ -347,7 +383,7 @@ function describeIssues(query: string, error: z.ZodError): string[] {
   });
 }
 
-/** Parses the rows of the six queries; reports every row that does not fit. */
+/** Parses the rows of the seven queries; reports every row that does not fit. */
 export function parseLegacyRecords(records: LegacyRecords): LegacySnapshotResult {
   const accounts = z.array(AccountRecordSchema).safeParse(records.accounts);
   const referenced = z.array(ReferencedRecordSchema).safeParse(records.referencedInactive);
@@ -357,6 +393,9 @@ export function parseLegacyRecords(records: LegacyRecords): LegacySnapshotResult
   const results = z
     .array(ClassificationResultRecordSchema)
     .safeParse(records.classificationResults);
+  const balanceSnapshots = z
+    .array(BalanceSnapshotRecordSchema)
+    .safeParse(records.balanceSnapshots);
 
   if (
     !accounts.success ||
@@ -364,7 +403,8 @@ export function parseLegacyRecords(records: LegacyRecords): LegacySnapshotResult
     !categories.success ||
     !transactions.success ||
     !parts.success ||
-    !results.success
+    !results.success ||
+    !balanceSnapshots.success
   ) {
     return {
       ok: false,
@@ -375,6 +415,9 @@ export function parseLegacyRecords(records: LegacyRecords): LegacySnapshotResult
         ...(transactions.success ? [] : describeIssues("transactions", transactions.error)),
         ...(parts.success ? [] : describeIssues("transaction parts", parts.error)),
         ...(results.success ? [] : describeIssues("classification results", results.error)),
+        ...(balanceSnapshots.success
+          ? []
+          : describeIssues("balance snapshots", balanceSnapshots.error)),
       ],
     };
   }
@@ -387,6 +430,7 @@ export function parseLegacyRecords(records: LegacyRecords): LegacySnapshotResult
       transactions: transactions.data,
       parts: parts.data,
       classificationResults: results.data,
+      balanceSnapshots: balanceSnapshots.data,
     },
   };
 }
@@ -402,6 +446,7 @@ export async function readLegacySnapshot(client: pg.ClientBase): Promise<LegacyS
     const transactions = await client.query(TRANSACTIONS_SQL);
     const parts = await client.query(PARTS_SQL);
     const classificationResults = await client.query(CLASSIFICATION_RESULTS_SQL);
+    const balanceSnapshots = await client.query(BALANCE_SNAPSHOTS_SQL);
     await client.query("COMMIT");
     records = {
       accounts: accounts.rows,
@@ -410,6 +455,7 @@ export async function readLegacySnapshot(client: pg.ClientBase): Promise<LegacyS
       transactions: transactions.rows,
       parts: parts.rows,
       classificationResults: classificationResults.rows,
+      balanceSnapshots: balanceSnapshots.rows,
     };
   } catch (error) {
     await client.query("ROLLBACK").catch(() => undefined);

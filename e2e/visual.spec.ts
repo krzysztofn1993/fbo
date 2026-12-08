@@ -1,3 +1,6 @@
+import { readdirSync } from "node:fs";
+import { basename, dirname } from "node:path";
+
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { and, eq, isNotNull } from "drizzle-orm";
@@ -12,7 +15,7 @@ import { e2eDatabaseUrl } from "./global-setup";
 // The visual gate of the UI contract: the kitchen sink (every component and
 // state of the views on the theme, made-up data), the transaction list (also
 // filtered), the history (also of one transaction and of one batch), the month overview, the
-// accounts (also the forms of a new and of an edited account, and the preview of a merge), the 404 of a transaction, an account, a category and a person, the people and the category tree (also the forms of a new and of an edited category, the labels of one with the preview of a rename, and the previews of a move and of a merge of a category) with the E2E data, on a desktop and on a phone, plus hover and keyboard focus (on the
+// annual report (with its category matrices unfolded), the accounts (also the forms of a new and of an edited account, and the preview of a merge), the 404 of a transaction, an account, a category and a person, the people and the category tree (also the forms of a new and of an edited category, the labels of one with the preview of a rename, and the previews of a move and of a merge of a category) with the E2E data, on a desktop and on a phone, plus hover and keyboard focus (on the
 // category tree with a folded group), and at the narrowest tablet width (next
 // to the sidebar) the month overview and the parts table of the details; also
 // the form of a new transaction and the details of one added by hand, which
@@ -32,6 +35,8 @@ const TABLET = { width: 768, height: 1024 };
 // The screenshots of these states compare colours more strictly; no pixel may
 // differ, as everywhere else.
 const STATE = { threshold: 0.05 };
+// The height of the window the kitchen sink is shot in, one slice at a time.
+const KITCHEN_SINK_SLICE = 6000;
 
 async function signIn(page: Page): Promise<void> {
   await page.goto("/login");
@@ -122,16 +127,44 @@ for (const [name, viewport] of [
       test.use({ viewport });
     }
 
-    test("the kitchen sink shows every state", async ({ page }) => {
+    test("the kitchen sink shows every state", async ({ page }, testInfo) => {
+      // Up to some 25 tall slices, each allowed 20 s: more than the default
+      // 30 s of a test on a slow runner.
+      test.slow();
       await signIn(page);
       await page.goto("/kitchen-sink");
       await settled(page, "Stany komponentów");
-      // The longest page of the gate: a CI runner needs more than the default
-      // 5 s to take it whole.
-      await expect(page).toHaveScreenshot(`kitchen-sink-${name}.png`, {
-        fullPage: true,
-        timeout: 20_000,
-      });
+      // The longest page of the gate, far taller than Chromium paints in one
+      // full-page capture: past some height whole columns and controls are
+      // left out, and not the same ones each time. It is shot in slices of a
+      // tall window instead, scrolled one slice at a time, which together
+      // cover the whole page; the last slice ends at the bottom of the page.
+      const width = page.viewportSize()?.width ?? 1280;
+      await page.setViewportSize({ width, height: KITCHEN_SINK_SLICE });
+      const height = await page.evaluate(() => document.documentElement.scrollHeight);
+      const slices = Math.ceil(height / KITCHEN_SINK_SLICE);
+      const shot: string[] = [];
+      for (let slice = 0; slice < slices; slice += 1) {
+        const top = Math.max(0, Math.min(slice * KITCHEN_SINK_SLICE, height - KITCHEN_SINK_SLICE));
+        await page.evaluate((y) => window.scrollTo({ top: y, behavior: "instant" }), top);
+        await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(top);
+        const number = String(slice + 1).padStart(2, "0");
+        const sliceName = `kitchen-sink-${name}-${number}.png`;
+        shot.push(basename(testInfo.snapshotPath(sliceName)));
+        // A CI runner needs more than the default 5 s for a slice this tall.
+        await expect(page).toHaveScreenshot(sliceName, {
+          timeout: 20_000,
+        });
+      }
+      // The number of slices follows the height of the page: once it is
+      // shorter, the baselines of the slices it no longer has must go too, or
+      // they would stay in the repository compared with nothing.
+      const baselines = readdirSync(dirname(testInfo.snapshotPath(`kitchen-sink-${name}-01.png`)))
+        .filter((file) => file.startsWith(`kitchen-sink-${name}-`))
+        .sort();
+      expect(baselines, "delete the baselines of slices the page no longer has").toEqual(
+        shot.sort(),
+      );
     });
 
     test("the transaction list", async ({ page }) => {
@@ -305,6 +338,24 @@ for (const [name, viewport] of [
       await settled(page, "Pulpit miesiąca", "Pulpit");
       await expect(page.getByText("Transakcje z możliwym duplikatem: 2")).toBeVisible();
       await expect(page).toHaveScreenshot(`month-overview-${name}.png`, { fullPage: true });
+    });
+
+    test("the annual report", async ({ page }) => {
+      await signIn(page);
+      // A fixed year: the default one follows the clock.
+      await page.goto("/annual-report?year=2026&currency=PLN&scope=all");
+      await settled(page, "Raport roczny", "Raport roczny");
+      await expect(page.getByText("Nie wszystkie transakcje roku są zatwierdzone.")).toBeVisible();
+      // Both category matrices unfolded, with their subcategories and labels.
+      const unfold = page.getByRole("button", { name: "Rozwiń wszystkie" });
+      await expect(unfold).toHaveCount(2);
+      await unfold.first().click();
+      await expect(unfold).toHaveCount(1);
+      await unfold.click();
+      await expect(page.getByRole("button", { name: "Zwiń wszystkie" })).toHaveCount(2);
+      // Away from the buttons just clicked, so nothing under the pointer shows a hover state.
+      await page.mouse.move(0, 0);
+      await expect(page).toHaveScreenshot(`annual-report-${name}.png`, { fullPage: true });
     });
 
     test("the accounts", async ({ page }) => {

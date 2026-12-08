@@ -72,6 +72,16 @@ describe("historyOperationOptions", () => {
         ],
       },
       {
+        heading: "Salda",
+        labels: [
+          "Wszystkie w tym obszarze",
+          "Wpisano saldo otwarcia",
+          "Przyjęto wyliczone saldo",
+          "Zostawiono wpisane saldo",
+          "Usunięto saldo otwarcia",
+        ],
+      },
+      {
         heading: "Migracja",
         labels: ["Wszystkie w tym obszarze", "Przeniesiono dane ze starej wersji"],
       },
@@ -83,7 +93,7 @@ describe("historyOperationOptions", () => {
   });
 
   it("gives the values the filters read, and names a chosen area by the area", () => {
-    const [classification, , , migration] = groups;
+    const [classification, , , , migration] = groups;
     expect(classification.options[0]).toEqual({
       value: "area:classification",
       label: "Wszystkie w tym obszarze",

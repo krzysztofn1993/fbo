@@ -8,6 +8,7 @@
 
 import {
   ArrowLeftRight,
+  CalendarRange,
   History,
   LayoutGrid,
   type LucideIcon,
@@ -23,13 +24,21 @@ import { cn } from "@/lib/utils";
 type NavItem = {
   /** The first segment below the app layout; null for the home page. */
   segment: string | null;
-  href: "/" | "/transactions" | "/history" | "/accounts" | "/people" | "/categories";
+  href:
+    | "/"
+    | "/annual-report"
+    | "/transactions"
+    | "/history"
+    | "/accounts"
+    | "/people"
+    | "/categories";
   label: string;
   icon: LucideIcon;
 };
 
 const NAV_ITEMS: readonly NavItem[] = [
   { segment: null, href: "/", label: "Pulpit", icon: LayoutGrid },
+  { segment: "annual-report", href: "/annual-report", label: "Raport roczny", icon: CalendarRange },
   { segment: "transactions", href: "/transactions", label: "Transakcje", icon: ArrowLeftRight },
   { segment: "history", href: "/history", label: "Historia zmian", icon: History },
   { segment: "accounts", href: "/accounts", label: "Konta", icon: WalletCards },

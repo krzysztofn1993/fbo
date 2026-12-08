@@ -11,6 +11,7 @@ import {
   historyEntries,
   historyEntrySubjects,
   legacyAccountMap,
+  openingBalances,
   transactions,
 } from "@/lib/db/schema";
 import { testDatabaseUrl, truncateTables } from "@/lib/db/test-database";
@@ -349,6 +350,30 @@ describe("updateAccount", () => {
     expect(await entries()).toEqual([]);
   });
 
+  it("locks the currency of an account with a stored opening balance and no transaction", async () => {
+    const personId = await starterPersonId(db);
+    const id = await insertAccount(db, { name: "bank 1" });
+    await db
+      .insert(openingBalances)
+      .values({ accountId: id, monthStart: "2026-03-01", amountMinor: 1000n, source: "manual" });
+    expect((await accountEditImpact(db, id)).openingBalances).toBe(1);
+    const before = await db.select().from(accounts);
+
+    expect(
+      await updateAccount(db, {
+        id,
+        name: "bank 1",
+        type: "bank",
+        currency: "EUR",
+        reportingScope: "personal",
+        personId,
+      }),
+    ).toEqual({ ok: false, reason: "currency-locked" });
+
+    expect(await db.select().from(accounts)).toEqual(before);
+    expect(await entries()).toEqual([]);
+  });
+
   it("refuses a bad field and an unknown account or person, writing nothing", async () => {
     const personId = await starterPersonId(db);
     const id = await insertAccount(db, { name: "bank 1" });
@@ -408,13 +433,20 @@ describe("deleteAccount", () => {
     ]);
   });
 
-  it("refuses an account with a transaction, one made from an old account and an unknown one", async () => {
+  it("refuses an account with a transaction, one made from an old account, one with an opening balance and an unknown one", async () => {
     const withTransaction = await insertAccount(db, { name: "bank 1" });
     await insertTransaction(withTransaction);
     const migrated = await insertAccount(db, { name: "bank 2" });
     await db.insert(legacyAccountMap).values({
       legacyId: LegacyAccountIdSchema.parse("a0000000-0000-4000-8000-000000000001"),
       accountId: migrated,
+    });
+    const withBalance = await insertAccount(db, { name: "bank 3" });
+    await db.insert(openingBalances).values({
+      accountId: withBalance,
+      monthStart: "2026-03-01",
+      amountMinor: 1000n,
+      source: "manual",
     });
     const before = await db.select().from(accounts).orderBy(asc(accounts.id));
 
@@ -423,6 +455,7 @@ describe("deleteAccount", () => {
       reason: "in-use",
     });
     expect(await deleteAccount(db, { id: migrated })).toEqual({ ok: false, reason: "in-use" });
+    expect(await deleteAccount(db, { id: withBalance })).toEqual({ ok: false, reason: "in-use" });
     expect(await deleteAccount(db, { id: UNKNOWN_ACCOUNT })).toEqual({
       ok: false,
       reason: "not-found",
@@ -465,12 +498,14 @@ describe("the account queries", () => {
     expect(await getAccount(db, UNKNOWN_ACCOUNT)).toBeNull();
     expect(await accountEditImpact(db, id)).toEqual({
       transactions: 4,
+      openingBalances: 0,
       followingScope: 3,
       followingPerson: 3,
       references: 5,
     });
     expect(await accountEditImpact(db, empty)).toEqual({
       transactions: 0,
+      openingBalances: 0,
       followingScope: 0,
       followingPerson: 0,
       references: 0,

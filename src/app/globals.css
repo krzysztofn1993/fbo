@@ -73,6 +73,12 @@
   --budget-over-foreground: oklch(0.34 0.06 45);
   --budget-under: oklch(0.9 0.03 220);
   --budget-under-foreground: oklch(0.3 0.04 220);
+  --balance-migrated: oklch(0.9 0.012 240);
+  --balance-migrated-foreground: oklch(0.3 0.014 240);
+  --balance-manual: oklch(0.9 0.035 175);
+  --balance-manual-foreground: oklch(0.3 0.045 175);
+  --balance-computed: oklch(0.92 0.025 250);
+  --balance-computed-foreground: oklch(0.32 0.045 250);
   --radius: 0.25rem;
 }
 
@@ -134,6 +140,12 @@
   --budget-over-foreground: oklch(0.91 0.055 65);
   --budget-under: oklch(0.26 0.03 220);
   --budget-under-foreground: oklch(0.88 0.045 220);
+  --balance-migrated: oklch(0.32 0.016 240);
+  --balance-migrated-foreground: oklch(0.9 0.01 240);
+  --balance-manual: oklch(0.3 0.035 175);
+  --balance-manual-foreground: oklch(0.9 0.045 175);
+  --balance-computed: oklch(0.27 0.03 250);
+  --balance-computed-foreground: oklch(0.87 0.045 250);
   --radius: 0.25rem;
 }
 
@@ -196,6 +208,12 @@
   --color-budget-over-foreground: var(--budget-over-foreground);
   --color-budget-under: var(--budget-under);
   --color-budget-under-foreground: var(--budget-under-foreground);
+  --color-balance-migrated: var(--balance-migrated);
+  --color-balance-migrated-foreground: var(--balance-migrated-foreground);
+  --color-balance-manual: var(--balance-manual);
+  --color-balance-manual-foreground: var(--balance-manual-foreground);
+  --color-balance-computed: var(--balance-computed);
+  --color-balance-computed-foreground: var(--balance-computed-foreground);
   --radius-sm: calc(var(--radius) * 0.6);
   --radius-md: calc(var(--radius) * 0.8);
   --radius-lg: var(--radius);
@@ -238,6 +256,14 @@
   min-width: 0;
   white-space: normal;
   overflow-wrap: anywhere;
+}
+
+/* A name in a column that may grow to its longest word, as the first column
+   of a table that scrolls sideways: with `overflow-wrap: anywhere` the table
+   shrank the column until a name broke mid-word ("TELEKOMUNIKA CJA"); this
+   one wraps only between words or after a "/". */
+.fbo-label-words {
+  overflow-wrap: break-word;
 }
 
 /* Changed from the theme's `overflow-wrap: anywhere`, which let a table

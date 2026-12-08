@@ -8,12 +8,22 @@
 // one in the order of the plan, so their UUIDv7 IDs follow it. The rows that
 // hang off the transactions, the pairs of possible duplicates last, go in
 // batches, since PostgreSQL takes at most 65 535 parameters per statement.
+// The opening balances of the accounts go in after the transactions, with the
+// old snapshots they were made from as their source trace, all moved over as
+// kept: one update then remembers with each the balance computed for its
+// month at this moment, from the balance of the account before it and the
+// transactions in between (`storedOpeningBalanceChain`, the rule of the
+// computed balances), so a difference between the two needs attention only
+// once the computed balance changes; the first balance of an account has no
+// computed one. No entry per balance: their number goes to the entry of the
+// migration.
+//
 // The history of decisions starts with the migration: its entry, with the
-// counts of the accounts, categories and transactions moved, is the last
-// insert of the same transaction, so it never exists without the data. The
-// tables of the history, its entries and their subjects, are locked and
-// checked with the others, so any trace of history alone also refuses a
-// second run.
+// counts of the accounts, categories, transactions and opening balances
+// moved, is the last insert of the same transaction, so it never exists
+// without the data. The tables of the history, its entries and their
+// subjects, are locked and checked with the others, so any trace of history
+// alone also refuses a second run.
 //
 // The built-in categories (refunds) that a fresh database has are the one
 // exception to empty tables: they stay, and under the lock they move to the
@@ -55,13 +65,16 @@ import {
   legacyAccountMap,
   legacyCategoryMap,
   legacyClassificationResults,
+  legacyOpeningBalanceSources,
   legacyTransactionMap,
   legacyTransactionSources,
+  openingBalances,
   persons,
   possibleDuplicates,
   transactionParts,
   transactions,
 } from "../db/schema.ts";
+import { storedOpeningBalanceChain } from "../balances/opening-balance-chain-sql.ts";
 import { unifyLabelSpellings } from "../catalog/label-write.ts";
 import { appendHistoryEntry } from "../history/write.ts";
 import type {
@@ -74,17 +87,20 @@ import type {
   TransactionId,
 } from "../ids.ts";
 import type { MigrationPlan, NewCategory, PlanCategoryKey } from "./accounts-categories.ts";
+import type { NewOpeningBalance } from "./balances.ts";
 import { type PeopleReport, resolveLayoutPeople } from "./category-layout.ts";
 import type { NewDuplicatePair } from "./duplicates.ts";
 import type { NewTransaction } from "./transactions.ts";
 
 /**
  * The accounts and categories of the old version with the transactions on
- * them and the pairs of possible duplicates among those transactions.
+ * them, the pairs of possible duplicates among those transactions and the
+ * opening balances of the accounts.
  */
 export type MigrationWritePlan = MigrationPlan & {
   transactions: readonly NewTransaction[];
   duplicates: readonly NewDuplicatePair[];
+  openingBalances: readonly NewOpeningBalance[];
 };
 
 /**
@@ -181,6 +197,8 @@ export async function writeMigrationPlan(
       legacyTransactionSources,
       legacyClassificationResults,
       possibleDuplicates,
+      openingBalances,
+      legacyOpeningBalanceSources,
       historyEntries,
       historyEntrySubjects,
     ];
@@ -473,6 +491,36 @@ export async function writeMigrationPlan(
       await tx.insert(possibleDuplicates).values(batch);
     }
 
+    // The opening balances, moved over, with the old snapshots they were made from.
+    const balanceRows = plan.openingBalances.map((balance) => ({
+      accountId: lookup(accountIds, balance.accountKey, "account"),
+      monthStart: balance.monthStart,
+      amountMinor: balance.amountMinor,
+      source: "migrated" as const,
+    }));
+    for (const batch of batches(balanceRows)) {
+      await tx.insert(openingBalances).values(batch);
+    }
+    const balanceSources = plan.openingBalances.flatMap((balance, index) =>
+      balance.sources.map((source) => ({
+        ...source,
+        accountId: balanceRows[index].accountId,
+        monthStart: balance.monthStart,
+      })),
+    );
+    for (const batch of batches(balanceSources)) {
+      await tx.insert(legacyOpeningBalanceSources).values(batch);
+    }
+    // Moved over as kept: each remembers the balance computed for its month
+    // now; null for the first balance of an account, which has none.
+    if (balanceRows.length > 0) {
+      await tx
+        .update(openingBalances)
+        .set({ keptComputedMinor: sql`chain.computed_minor::bigint` })
+        .from(sql`${storedOpeningBalanceChain()} AS chain`)
+        .where(sql`chain.id = ${openingBalances.id}`);
+    }
+
     // The same counts as the report: categories are the roots and the subcategories.
     await appendHistoryEntry(tx, {
       kind: "legacy_data_migrated",
@@ -485,6 +533,7 @@ export async function writeMigrationPlan(
         labelSpellingsUnified: unified.labels,
         people: people.create.length,
         builtinRenamed: builtinCategories.some((builtin) => builtin.renamedFrom !== null),
+        openingBalances: plan.openingBalances.length,
       },
     });
     return {

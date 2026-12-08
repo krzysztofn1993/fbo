@@ -20,9 +20,11 @@ import {
   categoryType,
   historyEntryKind,
   historySource,
+  openingBalanceSource,
   reportingClass,
   reportingScope,
 } from "../db/schema.ts";
+import { MonthSchema } from "../reporting/month.ts";
 import {
   AccountIdSchema,
   CategoryIdSchema,
@@ -76,6 +78,8 @@ export const LegacyDataMigratedDetailsSchema = z.strictObject({
   people: z.int().nonnegative().optional(),
   /** Whether the layout file gave a built-in category another name (optional, as `people`). */
   builtinRenamed: z.boolean().optional(),
+  /** The opening balances of the accounts moved over (optional, as `people`). */
+  openingBalances: z.int().nonnegative().optional(),
 });
 export type LegacyDataMigratedDetails = z.output<typeof LegacyDataMigratedDetailsSchema>;
 
@@ -175,7 +179,10 @@ export const TransactionAccountChangedDetailsSchema = z.strictObject({
  * away and the one that took its rows, a snapshot of the name of the one that
  * went away (the record is gone), and the number of rows moved over: its
  * transactions and the old accounts of the previous version it was made from.
- * One entry for the whole merge, none for each transaction moved.
+ * One entry for the whole merge, none for each transaction moved. Since the
+ * opening balances, also the months whose stored balances of the two
+ * accounts were summed and those whose balance of the source alone was
+ * deleted; an entry written before has no such fields.
  */
 export const AccountMergedDetailsSchema = z.strictObject({
   sourceId: AccountIdSchema,
@@ -183,6 +190,8 @@ export const AccountMergedDetailsSchema = z.strictObject({
   removedName: z.string(),
   transactions: z.int().nonnegative(),
   legacyMapRows: z.int().nonnegative(),
+  openingBalancesSummed: z.int().nonnegative().optional(),
+  openingBalancesDropped: z.int().nonnegative().optional(),
 });
 
 /** A date as `YYYY-MM-DD`. */
@@ -376,6 +385,34 @@ export const CategoryMergedDetailsSchema = z.strictObject({
 });
 export type CategoryMergedDetails = z.output<typeof CategoryMergedDetailsSchema>;
 
+/**
+ * A stored opening balance as it was before or after a decision: its amount,
+ * where it came from and the computed balance remembered with it (null for
+ * none).
+ */
+export const OpeningBalanceSnapshotSchema = z.strictObject({
+  amountMinor: AmountMinorSchema,
+  source: z.enum(openingBalanceSource.enumValues),
+  keptComputedMinor: AmountMinorSchema.nullable(),
+});
+export type OpeningBalanceSnapshot = z.output<typeof OpeningBalanceSnapshotSchema>;
+
+/**
+ * A decision about the opening balance of an account on the first day of a
+ * month: the account, the month, the currency of the account and the stored
+ * balance before and after; `before` is null when there was none (a balance
+ * entered for the first time), `after` when the balance was deleted. The name
+ * of the account is no field: the history shows the name it has now.
+ */
+export const OpeningBalanceChangeDetailsSchema = z.strictObject({
+  accountId: AccountIdSchema,
+  month: MonthSchema,
+  currency: CurrencySchema,
+  before: OpeningBalanceSnapshotSchema.nullable(),
+  after: OpeningBalanceSnapshotSchema.nullable(),
+});
+export type OpeningBalanceChangeDetails = z.output<typeof OpeningBalanceChangeDetailsSchema>;
+
 /** The details schema of every kind; a kind without one does not compile. */
 export const historyDetailsSchemas = {
   classification_assigned: ClassificationChangeDetailsSchema,
@@ -410,6 +447,14 @@ export const historyDetailsSchemas = {
   label_renamed: LabelRenamedDetailsSchema,
   category_moved: CategoryMovedDetailsSchema,
   category_merged: CategoryMergedDetailsSchema,
+  // A balance entered or corrected by hand.
+  opening_balance_set: OpeningBalanceChangeDetailsSchema,
+  // The computed balance taken as the stored one.
+  opening_balance_computed_accepted: OpeningBalanceChangeDetailsSchema,
+  // The stored balance kept, the computed balance remembered with it.
+  opening_balance_difference_kept: OpeningBalanceChangeDetailsSchema,
+  // A balance entered by hand deleted: the month is computed again.
+  opening_balance_deleted: OpeningBalanceChangeDetailsSchema,
 } satisfies Record<HistoryEntryKind, z.ZodType>;
 
 /** The details of an entry of kind `K`, as code works with them. */

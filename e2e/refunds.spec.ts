@@ -123,15 +123,19 @@ function metric(page: Page, name: "Przychody" | "Wydatki" | "Wynik"): Locator {
   return overview(page)
     .locator("dl > div")
     .filter({ has: page.locator("dt").getByText(name, { exact: true }) })
-    .locator("dd");
+    .locator("dd")
+    .first();
 }
 
 async function expectMonth(
   page: Page,
-  expected: { income: string; expenses: string; result: string },
+  expected: { income: string; refunds: string; expenses: string; result: string },
 ): Promise<void> {
   await expect(overview(page).getByText(MONTH_CAPTION, { exact: true })).toBeVisible();
   await expect(metric(page, "Przychody")).toHaveText(expected.income);
+  await expect(overview(page).getByText(/^w tym zwroty:/)).toHaveText(
+    `w tym zwroty: ${expected.refunds}`,
+  );
   await expect(metric(page, "Wydatki")).toHaveText(expected.expenses);
   await expect(metric(page, "Wynik")).toHaveText(expected.result);
 }
@@ -160,7 +164,14 @@ test("an inflow moved from an expense category to the refunds counts as income",
 
   // A refund in an expense category lowers the expenses, here below zero.
   await page.goto(OVERVIEW_URL);
-  await expectMonth(page, { income: ZERO, expenses: `-${AMOUNT}`, result: AMOUNT });
+  await expectMonth(page, {
+    income: ZERO,
+    refunds: ZERO,
+    expenses: `-${AMOUNT}`,
+    result: AMOUNT,
+  });
+  // The month asks for it to be moved, and leads to the list that finds it.
+  await expect(overview(page).getByText("Wpływy w kategoriach wydatku: 1")).toBeVisible();
 
   await page.goto(ATTENTION_LIST_URL);
   await page.getByRole("link", { name: DESCRIPTION, exact: true }).click();
@@ -188,7 +199,8 @@ test("an inflow moved from an expense category to the refunds counts as income",
 
   // The amount left the expenses for the income; the result stays.
   await page.goto(OVERVIEW_URL);
-  await expectMonth(page, { income: AMOUNT, expenses: ZERO, result: AMOUNT });
+  await expectMonth(page, { income: AMOUNT, refunds: AMOUNT, expenses: ZERO, result: AMOUNT });
+  await expect(overview(page).getByText(/^Wpływy w kategoriach wydatku/)).toHaveCount(0);
 
   await page.goto(ATTENTION_LIST_URL);
   await expect(page.getByText("Brak transakcji dla tych filtrów")).toBeVisible();

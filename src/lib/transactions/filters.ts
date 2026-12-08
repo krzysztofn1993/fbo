@@ -50,6 +50,11 @@ export type TransactionFilters = {
   person?: PersonId;
   /** A category; a root category also matches its subcategories. */
   category?: CategoryId;
+  /**
+   * A label of a part, trimmed, never empty, whatever its case; with a
+   * category, the label of a part in that category.
+   */
+  label?: string;
   /** `income` is a positive amount, `expense` a negative one. */
   direction?: Direction;
   reportingClass?: ReportingClass;
@@ -83,6 +88,7 @@ const ParamsSchema = z.object({
   account: optional(AccountIdSchema),
   person: optional(PersonIdSchema),
   category: optional(CategoryIdSchema),
+  label: optional(z.string().trim().min(1)),
   direction: optional(z.enum(DIRECTIONS)),
   class: optional(z.enum(reportingClass.enumValues)),
   currency: optional(z.string().regex(/^[A-Z]{3}$/)),
@@ -101,6 +107,7 @@ export function parseTransactionFilters(params: SearchParamValues): TransactionF
     account: params.account,
     person: params.person,
     category: params.category,
+    label: params.label,
     direction: params.direction,
     class: params.class,
     currency: params.currency,
@@ -116,6 +123,7 @@ export function parseTransactionFilters(params: SearchParamValues): TransactionF
     account: parsed.account,
     person: parsed.person,
     category: parsed.category,
+    label: parsed.label,
     direction: parsed.direction,
     reportingClass: parsed.class,
     currency: parsed.currency,
@@ -162,6 +170,7 @@ export function transactionsQuery(filters: TransactionFilters, page?: number): s
     ["account", filters.account],
     ["person", filters.person],
     ["category", filters.category],
+    ["label", filters.label],
     ["direction", filters.direction],
     ["class", filters.reportingClass],
     ["currency", filters.currency],

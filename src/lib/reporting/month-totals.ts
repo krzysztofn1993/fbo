@@ -1,7 +1,8 @@
 // Month totals from approved transactions: income, expense and its subsets,
 // net, and how complete the classification is, per reporting view, month and
-// currency. The overview page asks for one selection, the CSV report for all
-// of them, so both count with this one query.
+// currency. The overview page asks for one selection, the annual report for
+// the months of a year, the CSV report for all of them, so all count with this
+// one query.
 //
 // The rules:
 // - A transaction belongs to the month of its booking date and to the
@@ -13,7 +14,14 @@
 //   (`classification-state-sql.ts`); only `approved` ones add to the amounts.
 // - A part adds by the kind of its own category, never by the kind of the
 //   root: `income` adds its amount to income, `expense` adds minus its amount
-//   to expense (so a refund lowers expense), `transfer` adds nothing.
+//   to expense, `transfer` adds nothing (`part-rules-sql.ts`, shared with the
+//   category totals). So a positive part in an expense category lowers
+//   expense: that is how the old version recorded refunds, and its migrated
+//   refunds keep counting so. A new refund is income in the built-in refunds
+//   category.
+// - Of the income, `incomeRefunds` is the share of the parts in the built-in
+//   refunds category or a subcategory of it (`refunds-sql.ts`); a positive
+//   part in an expense category is none of it.
 // - Business tax and savings/investment are the parts counted as expense with
 //   that reporting class; a class on any other part has no effect.
 //
@@ -39,6 +47,8 @@ import {
 } from "../transactions/classification-state-sql.ts";
 import { hasPossibleDuplicate } from "../transactions/possible-duplicate-sql.ts";
 import { type Month, monthBounds } from "./month.ts";
+import { approvedTransaction, countsAsExpense, countsAsIncome } from "./part-rules-sql.ts";
+import { inRefundsCategory } from "./refunds-sql.ts";
 import { inView } from "./view-sql.ts";
 
 export const REPORTING_VIEWS = ["all", "personal", "business"] as const;
@@ -50,6 +60,8 @@ export type MonthTotals = {
   month: Month;
   currency: string;
   income: bigint;
+  /** The share of `income` from the parts in the built-in refunds category. */
+  incomeRefunds: bigint;
   expense: bigint;
   businessTax: bigint;
   savingsInvestment: bigint;
@@ -69,7 +81,15 @@ export type MonthTotals = {
   approvedBps: number;
 };
 
-export type MonthTotalsFilter = { month?: Month; currency?: string; view?: ReportingView };
+/**
+ * Either one month, or a range from `fromMonth` to `toMonth`, both inclusive
+ * and each optional; never both.
+ */
+type MonthRange =
+  | { month?: Month; fromMonth?: never; toMonth?: never }
+  | { month?: never; fromMonth?: Month; toMonth?: Month };
+
+export type MonthTotalsFilter = MonthRange & { currency?: string; view?: ReportingView };
 
 export type Selection = { month: Month; currency: string; view: ReportingView };
 
@@ -80,6 +100,7 @@ export function emptyMonthTotals(view: ReportingView, month: Month, currency: st
     month,
     currency,
     income: 0n,
+    incomeRefunds: 0n,
     expense: 0n,
     businessTax: 0n,
     savingsInvestment: 0n,
@@ -95,9 +116,6 @@ export function emptyMonthTotals(view: ReportingView, month: Month, currency: st
   };
 }
 
-const countsAsIncome = sql`${categories.kind} = 'income'`;
-const countsAsExpense = sql`${categories.kind} = 'expense'`;
-
 /**
  * What the parts of each transaction would add to the amounts, as `numeric`;
  * one row per transaction with parts, so joining it does not repeat a
@@ -108,6 +126,8 @@ const partTotals = new QueryBuilder()
     transactionId: transactionParts.transactionId,
     income: sql`coalesce(sum(${transactionParts.amountMinor})
       FILTER (WHERE ${countsAsIncome}), 0)`.as("income"),
+    incomeRefunds: sql`coalesce(sum(${transactionParts.amountMinor})
+      FILTER (WHERE ${countsAsIncome} AND ${inRefundsCategory}), 0)`.as("income_refunds"),
     expense: sql`-coalesce(sum(${transactionParts.amountMinor})
       FILTER (WHERE ${countsAsExpense}), 0)`.as("expense"),
     businessTax: sql`-coalesce(sum(${transactionParts.amountMinor})
@@ -125,11 +145,19 @@ const partTotals = new QueryBuilder()
   .as("part_totals");
 
 /** Conditions on the transaction month and the account currency, when given. */
-function monthAndCurrency(filter: { month?: Month; currency?: string }): SQL[] {
+function monthAndCurrency(filter: MonthRange & { currency?: string }): SQL[] {
+  const range = filter.fromMonth !== undefined || filter.toMonth !== undefined;
+  if (filter.month !== undefined && range) {
+    throw new RangeError("A month filter takes either a month or a range, not both.");
+  }
   const conditions: SQL[] = [];
-  if (filter.month !== undefined) {
-    const { from, to } = monthBounds(filter.month);
-    conditions.push(gte(transactions.bookingDate, from), lt(transactions.bookingDate, to));
+  const fromMonth = filter.month ?? filter.fromMonth;
+  const toMonth = filter.month ?? filter.toMonth;
+  if (fromMonth !== undefined) {
+    conditions.push(gte(transactions.bookingDate, monthBounds(fromMonth).from));
+  }
+  if (toMonth !== undefined) {
+    conditions.push(lt(transactions.bookingDate, monthBounds(toMonth).to));
   }
   if (filter.currency !== undefined) {
     conditions.push(eq(accounts.currency, filter.currency));
@@ -145,12 +173,12 @@ const reportingViews = sql`(VALUES ${sql.join(
 const viewName = sql`reporting_views.view_name`;
 const viewOrder = sql`reporting_views.view_order`;
 
-const approved = sql`${classificationStateColumn} = 'approved'`;
-
 /** Sum of a `part_totals` column over the approved transactions, as bigint. */
 function approvedSum(column: SQL.Aliased): SQL<bigint> {
   const qualified = subqueryColumn(partTotals, column);
-  return sql`coalesce(sum(${qualified}) FILTER (WHERE ${approved}), 0)::text`.mapWith(BigInt);
+  return sql`coalesce(sum(${qualified}) FILTER (WHERE ${approvedTransaction}), 0)::text`.mapWith(
+    BigInt,
+  );
 }
 
 function countWhere(condition: SQL): SQL<number> {
@@ -178,13 +206,14 @@ export async function monthTotals(
       month,
       currency: accounts.currency,
       income: approvedSum(partTotals.income),
+      incomeRefunds: approvedSum(partTotals.incomeRefunds),
       expense: approvedSum(partTotals.expense),
       businessTax: approvedSum(partTotals.businessTax),
       savingsInvestment: approvedSum(partTotals.savingsInvestment),
       pendingAmountMinor: sql`coalesce(sum(${transactions.amountMinor})
-        FILTER (WHERE NOT ${approved}), 0)::text`.mapWith(BigInt),
+        FILTER (WHERE NOT ${approvedTransaction}), 0)::text`.mapWith(BigInt),
       transactionCount: sql`count(*)`.mapWith(Number),
-      approvedCount: countWhere(approved),
+      approvedCount: countWhere(approvedTransaction),
       needsReviewCount: countWhere(sql`${classificationStateColumn} = 'needs_review'`),
       unclassifiedCount: countWhere(sql`${classificationStateColumn} = 'unclassified'`),
     })

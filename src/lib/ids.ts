@@ -32,6 +32,10 @@ export type HistoryEntryId = z.infer<typeof HistoryEntryIdSchema>;
 export const HistoryBatchIdSchema = z.uuid({ version: "v7" }).brand<"HistoryBatchId">();
 export type HistoryBatchId = z.infer<typeof HistoryBatchIdSchema>;
 
+/** A stored opening balance of an account on the first day of a month. */
+export const OpeningBalanceIdSchema = z.uuid({ version: "v7" }).brand<"OpeningBalanceId">();
+export type OpeningBalanceId = z.infer<typeof OpeningBalanceIdSchema>;
+
 // The old columns are of type `uuid`, which accepts any 8-4-4-4-12 hex value
 // regardless of version or variant, so old IDs are checked for that form only.
 
@@ -48,6 +52,10 @@ export const LegacyClassificationResultIdSchema = z
   .guid()
   .brand<"LegacyClassificationResultId">();
 export type LegacyClassificationResultId = z.infer<typeof LegacyClassificationResultIdSchema>;
+
+/** A balance snapshot of an old account, moved over as an opening balance. */
+export const LegacyBalanceSnapshotIdSchema = z.guid().brand<"LegacyBalanceSnapshotId">();
+export type LegacyBalanceSnapshotId = z.infer<typeof LegacyBalanceSnapshotIdSchema>;
 
 // Old IDs of records that are not migrated: they stay in the `legacy_*` tables
 // without a foreign key, for the changes that move those records later.

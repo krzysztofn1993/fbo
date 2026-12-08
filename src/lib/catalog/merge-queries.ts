@@ -10,7 +10,10 @@
 // (`account-move-write.ts`): a transaction with a reporting scope or person set
 // by hand keeps it, every other one takes the scope and person of the target.
 // Only the effective scope of an approved transaction changes the totals of
-// the month overview.
+// the month overview. The stored opening balances of the source follow the
+// rule of `mergeOpeningBalances` (`src/lib/balances/account-merge-write.ts`):
+// a month with a balance on both accounts sums them on the target, a balance
+// of the source alone is deleted (`accountMergeBalanceCounts`).
 //
 // Categories: a merge moves every part, old classification result and old
 // category of the previous version from the category that goes away (the
@@ -34,6 +37,10 @@
 import { and, count, eq, isNotNull, sql } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 
+import {
+  type AccountMergeBalanceCounts,
+  accountMergeBalanceCounts,
+} from "../balances/account-merge-counts.ts";
 import {
   categories,
   legacyCategoryMap,
@@ -61,8 +68,8 @@ import { LABEL_REFERENCES, type MergeRelabel } from "./references.ts";
 /** An account of a merge, as far as the merge changes its transactions. */
 export type MergedAccount = Pick<AccountListItem, "id" | "reportingScope" | "personId">;
 
-/** What a merge does to the transactions of the source. */
-export type AccountMergeCounts = {
+/** What a merge does to the transactions and stored opening balances of the source. */
+export type AccountMergeCounts = AccountMergeBalanceCounts & {
   /** Every transaction of the source, all of which move to the target. */
   transactions: number;
   /** The approved ones among them. */
@@ -89,8 +96,9 @@ export type AccountMergePreview =
   | { ok: false; reason: AccountMergeRefusal };
 
 /**
- * What merging `source` into `target` does to the transactions of `source`.
- * Takes an open transaction too, so the merge counts under its own locks.
+ * What merging `source` into `target` does to the transactions and stored
+ * opening balances of `source`. Takes an open transaction too, so the merge
+ * counts under its own locks.
  */
 export async function accountMergeCounts(
   db: NodePgDatabase | DbTransaction,
@@ -118,6 +126,11 @@ export async function accountMergeCounts(
     approvedFollowingScope: 0,
     followingPerson: 0,
   };
+  // After the query above: an open transaction runs one query at a time.
+  const balances = await accountMergeBalanceCounts(db, {
+    sourceId: source.id,
+    targetId: target.id,
+  });
   const scopeDiffers = source.reportingScope !== target.reportingScope;
   return {
     transactions: counted.transactions,
@@ -125,6 +138,7 @@ export async function accountMergeCounts(
     scopeChanges: scopeDiffers ? counted.followingScope : 0,
     approvedScopeChanges: scopeDiffers ? counted.approvedFollowingScope : 0,
     personChanges: source.personId !== target.personId ? counted.followingPerson : 0,
+    ...balances,
   };
 }
 

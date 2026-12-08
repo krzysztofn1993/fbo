@@ -1,7 +1,8 @@
 // One run of the migration from the old version: read the layout file and the
 // old database, translate the accounts and categories, then the transactions
-// that refer to them and the pairs of possible duplicates among those, and the
-// balance snapshots of the accounts, in memory, and write everything to the new
+// that refer to them and the pairs of possible duplicates among those, the
+// balance snapshots of the accounts and the budgets with their items, in
+// memory, and write everything to the new
 // database in one transaction. Any problem stops the run before the write, and
 // a failed write is rolled back, so nothing is left half-written.
 //
@@ -16,6 +17,7 @@ import {
   translateAccountsAndCategories,
 } from "./accounts-categories.ts";
 import { type BalanceReport, translateBalances } from "./balances.ts";
+import { type BudgetReport, translateBudgets } from "./budgets.ts";
 import { type PeopleReport, readCategoryLayoutFile } from "./category-layout.ts";
 import { type LegacySnapshotResult, readLegacySnapshot } from "./read.ts";
 import { type TransactionReport, translateTransactions } from "./transactions.ts";
@@ -29,7 +31,7 @@ import {
 
 /**
  * What a run moved: the accounts and categories, the transactions on them,
- * the opening balances of the accounts, and the people of the accounts; the
+ * the opening balances of the accounts, the budgets, and the people of the accounts; the
  * built-in categories of the database after the roots, and the number of
  * labels given one spelling.
  */
@@ -37,6 +39,7 @@ export type MigrationReport = AccountsCategoriesReport &
   Omit<MigrationWriteReport, "people"> & {
     transactions: TransactionReport;
     balances: BalanceReport;
+    budgets: BudgetReport;
     people: PeopleReport;
   };
 
@@ -157,6 +160,14 @@ export async function runLegacyMigration(options: MigrationOptions): Promise<Mig
   if (!balances.ok) {
     return { status: "invalid", problems: balances.problems };
   }
+  const budgets = translateBudgets({
+    snapshot: read.snapshot,
+    plan: translation.plan,
+    layout: layout.layout,
+  });
+  if (!budgets.ok) {
+    return { status: "invalid", problems: budgets.problems };
+  }
 
   const pool = new pg.Pool({ connectionString: options.newDatabaseUrl, max: 1 });
   const writeErrors = connectionErrorTrap();
@@ -171,6 +182,7 @@ export async function runLegacyMigration(options: MigrationOptions): Promise<Mig
       transactions: transactions.transactions,
       duplicates: transactions.duplicates,
       openingBalances: balances.balances,
+      budgets: budgets.budgets,
     });
   } catch (error) {
     if (error instanceof AlreadyMigratedError) {
@@ -198,6 +210,7 @@ export async function runLegacyMigration(options: MigrationOptions): Promise<Mig
       ...translation.report,
       transactions: transactions.report,
       balances: balances.report,
+      budgets: budgets.report,
       ...written,
     },
   };

@@ -88,6 +88,12 @@ export const LegacyDataMigratedDetailsSchema = z.strictObject({
   builtinRenamed: z.boolean().optional(),
   /** The opening balances of the accounts moved over (optional, as `people`). */
   openingBalances: z.int().nonnegative().optional(),
+  /** The budgets moved over (optional, as `people`). */
+  budgets: z.int().nonnegative().optional(),
+  /** Their items, the planned refunds among them (optional, as `people`). */
+  budgetItems: z.int().nonnegative().optional(),
+  /** Old negative items of expense moved over as planned income in the refunds (optional, as `people`). */
+  plannedRefunds: z.int().nonnegative().optional(),
 });
 export type LegacyDataMigratedDetails = z.output<typeof LegacyDataMigratedDetailsSchema>;
 

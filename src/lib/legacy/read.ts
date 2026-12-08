@@ -1,6 +1,6 @@
 // Reads what the migration needs from the old database: accounts, categories,
-// transactions with their source trace, parts and classification results, and
-// the balance snapshots of the accounts. One
+// transactions with their source trace, parts and classification results,
+// the balance snapshots of the accounts, and the budgets with their items. One
 // read-only REPEATABLE READ transaction, so every query sees the same
 // snapshot, and nothing but SELECT statements.
 //
@@ -23,6 +23,8 @@ import {
   LegacyBalanceSnapshotIdSchema,
   LegacyBankConnectionIdSchema,
   LegacyBankSyncRunIdSchema,
+  LegacyBudgetAllocationIdSchema,
+  LegacyBudgetIdSchema,
   LegacyCategoryIdSchema,
   LegacyClassificationResultIdSchema,
   LegacyClassificationRuleIdSchema,
@@ -34,6 +36,7 @@ import {
 } from "../ids.ts";
 import type { LegacyAccountRow, LegacyCategoryRow } from "./accounts-categories.ts";
 import type { LegacyBalanceSnapshotRow } from "./balances.ts";
+import type { LegacyBudgetAllocationRow, LegacyBudgetRow } from "./budgets.ts";
 import type {
   LegacyClassificationResultRow,
   LegacyTransactionPartRow,
@@ -48,6 +51,8 @@ export type LegacySnapshot = {
   parts: LegacyTransactionPartRow[];
   classificationResults: LegacyClassificationResultRow[];
   balanceSnapshots: LegacyBalanceSnapshotRow[];
+  budgets: LegacyBudgetRow[];
+  budgetAllocations: LegacyBudgetAllocationRow[];
 };
 
 export type LegacySnapshotResult =
@@ -63,6 +68,8 @@ export type LegacyRecords = {
   parts: readonly unknown[];
   classificationResults: readonly unknown[];
   balanceSnapshots: readonly unknown[];
+  budgets: readonly unknown[];
+  budgetAllocations: readonly unknown[];
 };
 
 /** Old tables with an `account_id` column. */
@@ -142,6 +149,22 @@ const BALANCE_SNAPSHOTS_SQL = `
          source_sheet, source_cell
   FROM account_balance_snapshots
   ORDER BY id`;
+
+const BUDGETS_SQL = `
+  SELECT id::text AS id, month::text AS month, currency, created_at, updated_at
+  FROM budgets
+  ORDER BY id`;
+
+const BUDGET_ALLOCATIONS_SQL = `
+  SELECT ba.id::text AS id, ba.budget_id::text AS budget_id, ba.category_id::text AS category_id,
+         ba.label, ba.planned_amount_minor::text AS planned_amount_minor,
+         ba.reporting_class::text AS reporting_class, ba.planning_method::text AS planning_method,
+         ba.lookback_months, ba.note, ba.source_file_id::text AS source_file_id,
+         sf.original_name AS source_file_name, ba.source_sheet, ba.source_cell,
+         ba.created_at, ba.updated_at
+  FROM budget_allocations ba
+  LEFT JOIN source_files sf ON sf.id = ba.source_file_id
+  ORDER BY ba.id`;
 
 /** A whole number of minor units, as `bigint::text` gives it. */
 const AmountSchema = z
@@ -373,6 +396,62 @@ const BalanceSnapshotRecordSchema = z
     }),
   );
 
+const BudgetRecordSchema = z
+  .object({
+    id: LegacyBudgetIdSchema,
+    month: DateSchema,
+    currency: z.string(),
+    created_at: z.date(),
+    updated_at: z.date(),
+  })
+  .transform(
+    (row): LegacyBudgetRow => ({
+      id: row.id,
+      month: row.month,
+      currency: row.currency,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+    }),
+  );
+
+const BudgetAllocationRecordSchema = z
+  .object({
+    id: LegacyBudgetAllocationIdSchema,
+    budget_id: LegacyBudgetIdSchema,
+    category_id: LegacyCategoryIdSchema,
+    label: z.string().nullable(),
+    planned_amount_minor: AmountSchema,
+    reporting_class: z.string(),
+    planning_method: z.string(),
+    lookback_months: z.number().int().nullable(),
+    note: z.string().nullable(),
+    source_file_id: LegacySourceFileIdSchema.nullable(),
+    source_file_name: z.string().nullable(),
+    source_sheet: z.string().nullable(),
+    source_cell: z.string().nullable(),
+    created_at: z.date(),
+    updated_at: z.date(),
+  })
+  .transform(
+    (row): LegacyBudgetAllocationRow => ({
+      id: row.id,
+      budgetId: row.budget_id,
+      categoryId: row.category_id,
+      label: row.label,
+      plannedAmountMinor: row.planned_amount_minor,
+      reportingClass: row.reporting_class,
+      planningMethod: row.planning_method,
+      lookbackMonths: row.lookback_months,
+      note: row.note,
+      sourceFileId: row.source_file_id,
+      sourceFileName: row.source_file_name,
+      sourceSheet: row.source_sheet,
+      sourceCell: row.source_cell,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+    }),
+  );
+
 /** One problem per issue: the query, the row number in its order and the column. */
 function describeIssues(query: string, error: z.ZodError): string[] {
   return error.issues.map((issue) => {
@@ -383,7 +462,7 @@ function describeIssues(query: string, error: z.ZodError): string[] {
   });
 }
 
-/** Parses the rows of the seven queries; reports every row that does not fit. */
+/** Parses the rows of the nine queries; reports every row that does not fit. */
 export function parseLegacyRecords(records: LegacyRecords): LegacySnapshotResult {
   const accounts = z.array(AccountRecordSchema).safeParse(records.accounts);
   const referenced = z.array(ReferencedRecordSchema).safeParse(records.referencedInactive);
@@ -396,6 +475,10 @@ export function parseLegacyRecords(records: LegacyRecords): LegacySnapshotResult
   const balanceSnapshots = z
     .array(BalanceSnapshotRecordSchema)
     .safeParse(records.balanceSnapshots);
+  const budgets = z.array(BudgetRecordSchema).safeParse(records.budgets);
+  const budgetAllocations = z
+    .array(BudgetAllocationRecordSchema)
+    .safeParse(records.budgetAllocations);
 
   if (
     !accounts.success ||
@@ -404,7 +487,9 @@ export function parseLegacyRecords(records: LegacyRecords): LegacySnapshotResult
     !transactions.success ||
     !parts.success ||
     !results.success ||
-    !balanceSnapshots.success
+    !balanceSnapshots.success ||
+    !budgets.success ||
+    !budgetAllocations.success
   ) {
     return {
       ok: false,
@@ -418,6 +503,10 @@ export function parseLegacyRecords(records: LegacyRecords): LegacySnapshotResult
         ...(balanceSnapshots.success
           ? []
           : describeIssues("balance snapshots", balanceSnapshots.error)),
+        ...(budgets.success ? [] : describeIssues("budgets", budgets.error)),
+        ...(budgetAllocations.success
+          ? []
+          : describeIssues("budget items", budgetAllocations.error)),
       ],
     };
   }
@@ -431,6 +520,8 @@ export function parseLegacyRecords(records: LegacyRecords): LegacySnapshotResult
       parts: parts.data,
       classificationResults: results.data,
       balanceSnapshots: balanceSnapshots.data,
+      budgets: budgets.data,
+      budgetAllocations: budgetAllocations.data,
     },
   };
 }
@@ -447,6 +538,8 @@ export async function readLegacySnapshot(client: pg.ClientBase): Promise<LegacyS
     const parts = await client.query(PARTS_SQL);
     const classificationResults = await client.query(CLASSIFICATION_RESULTS_SQL);
     const balanceSnapshots = await client.query(BALANCE_SNAPSHOTS_SQL);
+    const budgets = await client.query(BUDGETS_SQL);
+    const budgetAllocations = await client.query(BUDGET_ALLOCATIONS_SQL);
     await client.query("COMMIT");
     records = {
       accounts: accounts.rows,
@@ -456,6 +549,8 @@ export async function readLegacySnapshot(client: pg.ClientBase): Promise<LegacyS
       parts: parts.rows,
       classificationResults: classificationResults.rows,
       balanceSnapshots: balanceSnapshots.rows,
+      budgets: budgets.rows,
+      budgetAllocations: budgetAllocations.rows,
     };
   } catch (error) {
     await client.query("ROLLBACK").catch(() => undefined);

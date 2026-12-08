@@ -42,6 +42,10 @@ import {
   ACCOUNT_CASH_1,
   ACCOUNT_INACTIVE,
   BANK_SYNC_RUN_1,
+  BUDGET_APRIL,
+  BUDGET_LAYOUT,
+  BUDGET_MARCH,
+  BUDGET_MARCH_EUR,
   createLegacySchema,
   DUP_BANK_CONTESTED,
   DUP_BANK_OPERATION_DATE,
@@ -55,10 +59,21 @@ import {
   insertLegacyAccounts,
   insertLegacyBalanceSnapshots,
   insertLegacyCategories,
+  ITEM_APRIL,
+  ITEM_GATHERED,
+  ITEM_LABELED_NEW,
+  ITEM_LABELED_PARTS,
+  ITEM_MERGED,
+  ITEM_REFUND_APRIL,
+  ITEM_REFUND_MARCH,
+  ITEM_SUBCATEGORY,
   LEGACY_ACCOUNT_BANK_2,
   LEGACY_BALANCE_SNAPSHOTS,
   LEGACY_BANK_2_BALANCE_SNAPSHOTS,
+  LEGACY_BUDGET_ITEMS,
+  LEGACY_BUDGETS,
   LEGACY_LAYOUT,
+  LEGACY_REFUND_TRANSACTIONS,
   LEGACY_TRANSACTIONS,
   MERCHANT_1,
   PROPOSAL_1,
@@ -76,6 +91,7 @@ import {
   SECOND_KEY_BANK_ONE,
   SECOND_KEY_SHEET_EARLY,
   SECOND_KEY_SHEET_LATE,
+  seedLegacyBudgets,
   seedLegacyDatabase,
   seedLegacyDuplicates,
   seedLegacyMergedBalances,
@@ -161,6 +177,10 @@ async function rowCounts() {
            (SELECT count(*)::int FROM possible_duplicates) AS possible_duplicates,
            (SELECT count(*)::int FROM opening_balances) AS opening_balances,
            (SELECT count(*)::int FROM legacy_opening_balance_sources) AS opening_balance_sources,
+           (SELECT count(*)::int FROM budgets) AS budgets,
+           (SELECT count(*)::int FROM budget_items) AS budget_items,
+           (SELECT count(*)::int FROM legacy_budget_map) AS budget_map,
+           (SELECT count(*)::int FROM legacy_budget_items) AS budget_item_sources,
            (SELECT count(*)::int FROM history_entries) AS history_entries,
            (SELECT count(*)::int FROM history_entry_subjects) AS history_entry_subjects,
            (SELECT count(*)::int FROM persons) AS persons`);
@@ -181,6 +201,10 @@ const NO_ROWS = {
   possible_duplicates: 0,
   opening_balances: 0,
   opening_balance_sources: 0,
+  budgets: 0,
+  budget_items: 0,
+  budget_map: 0,
+  budget_item_sources: 0,
   history_entries: 0,
   history_entry_subjects: 0,
   // The starter person of a fresh database.
@@ -337,6 +361,9 @@ describe("runLegacyMigration", () => {
       people: outcome.report.people.created.length,
       builtinRenamed: false,
       openingBalances: outcome.report.balances.migrated,
+      budgets: outcome.report.budgets.budgets,
+      budgetItems: outcome.report.budgets.items,
+      plannedRefunds: outcome.report.budgets.plannedRefunds,
     });
     // The made-up old database: two active accounts, 3 + 5 categories, a
     // label of one spelling each, and a balance per snapshot; the layout file
@@ -349,6 +376,9 @@ describe("runLegacyMigration", () => {
       people: 0,
       builtinRenamed: false,
       openingBalances: LEGACY_BALANCE_SNAPSHOTS.length,
+      budgets: 0,
+      budgetItems: 0,
+      plannedRefunds: 0,
     });
 
     // The entry is about the data as a whole: no subjects and no batch.
@@ -379,6 +409,10 @@ describe("runLegacyMigration", () => {
       possible_duplicates: 1,
       opening_balances: LEGACY_BALANCE_SNAPSHOTS.length,
       opening_balance_sources: LEGACY_BALANCE_SNAPSHOTS.length,
+      budgets: 0,
+      budget_items: 0,
+      budget_map: 0,
+      budget_item_sources: 0,
       history_entries: 1,
       history_entry_subjects: 0,
       persons: 1,
@@ -773,6 +807,10 @@ describe("runLegacyMigration", () => {
       possible_duplicates: 1,
       opening_balances: LEGACY_BALANCE_SNAPSHOTS.length,
       opening_balance_sources: LEGACY_BALANCE_SNAPSHOTS.length,
+      budgets: 0,
+      budget_items: 0,
+      budget_map: 0,
+      budget_item_sources: 0,
       history_entries: 1,
       history_entry_subjects: 0,
       persons: 1,
@@ -1800,6 +1838,261 @@ describe("runLegacyMigration", () => {
       } finally {
         await newPool.query("DROP TRIGGER fail_on_insert ON legacy_opening_balance_sources");
         await newPool.query("DROP FUNCTION fail_on_insert()");
+      }
+      expect(await rowCounts()).toEqual(NO_ROWS);
+    });
+  });
+
+  describe("with the budgets of the old version", () => {
+    beforeEach(async () => {
+      await seedLegacyBudgets(legacyPool);
+      await writeFile(layoutFile, JSON.stringify(BUDGET_LAYOUT));
+    });
+
+    /** The migrated items by old ID: budget, category, label, amount and trace. */
+    async function migratedItems() {
+      const rows = await newPool.query<{
+        legacy_id: string;
+        legacy_budget_id: string;
+        month: string;
+        currency: string;
+        category: string;
+        builtin_role: string | null;
+        label: string | null;
+        planned_amount_minor: string;
+        reporting_class: string;
+        planning_method: string;
+        lookback_months: number | null;
+        note: string | null;
+        source_file_name: string | null;
+        source_sheet: string | null;
+        source_cell: string | null;
+        planned_refund: boolean;
+      }>(`
+        SELECT s.legacy_id::text AS legacy_id, m.legacy_id::text AS legacy_budget_id,
+               b.month::text AS month, b.currency, c.name AS category,
+               c.builtin_role::text AS builtin_role, i.label,
+               i.planned_amount_minor::text AS planned_amount_minor,
+               i.reporting_class::text AS reporting_class,
+               i.planning_method::text AS planning_method, i.lookback_months, i.note,
+               s.source_file_name, s.source_sheet, s.source_cell, s.planned_refund
+        FROM budget_items i
+        JOIN budgets b ON b.id = i.budget_id
+        JOIN legacy_budget_map m ON m.budget_id = b.id
+        JOIN categories c ON c.id = i.category_id
+        JOIN legacy_budget_items s ON s.budget_item_id = i.id
+        ORDER BY s.legacy_id`);
+      return new Map(rows.rows.map((row) => [row.legacy_id, row]));
+    }
+
+    it("moves every budget and item with the map of old IDs and the trace to the spreadsheet", async () => {
+      const outcome = await migrate();
+      expect(outcome.status).toBe("migrated");
+      if (outcome.status !== "migrated") {
+        return;
+      }
+
+      const counts = await rowCounts();
+      expect(counts).toMatchObject({
+        budgets: LEGACY_BUDGETS.length,
+        budget_items: LEGACY_BUDGET_ITEMS.length,
+        budget_map: LEGACY_BUDGETS.length,
+        budget_item_sources: LEGACY_BUDGET_ITEMS.length,
+        history_entries: 1,
+      });
+      const budgetRows = await newPool.query<{ legacy_id: string; month: string; currency: string }>(`
+        SELECT m.legacy_id::text AS legacy_id, b.month::text AS month, b.currency
+        FROM budgets b JOIN legacy_budget_map m ON m.budget_id = b.id ORDER BY b.id`);
+      // In the order of month and currency, so the IDs follow it.
+      expect(budgetRows.rows).toEqual([
+        { legacy_id: BUDGET_MARCH_EUR, month: "2024-03-01", currency: "EUR" },
+        { legacy_id: BUDGET_MARCH, month: "2024-03-01", currency: "PLN" },
+        { legacy_id: BUDGET_APRIL, month: "2024-04-01", currency: "PLN" },
+      ]);
+
+      const items = await migratedItems();
+      const trace = (cell: string | null) => ({
+        source_file_name: cell === null ? null : "plik 1.xlsx",
+        source_sheet: cell === null ? null : "Budżet",
+        source_cell: cell,
+      });
+      expect(items.get(ITEM_SUBCATEGORY)).toEqual({
+        legacy_id: ITEM_SUBCATEGORY,
+        legacy_budget_id: BUDGET_MARCH,
+        month: "2024-03-01",
+        currency: "PLN",
+        category: "Podkategoria 1",
+        builtin_role: null,
+        label: null,
+        planned_amount_minor: "30000",
+        reporting_class: "standard",
+        planning_method: "manual",
+        lookback_months: null,
+        // A note of nothing but spaces is none.
+        note: null,
+        ...trace("C2"),
+        planned_refund: false,
+      });
+      expect(items.get(ITEM_LABELED_PARTS)).toMatchObject({
+        category: "Kategoria C",
+        // The spelling its parts use, not the capitals of the old item.
+        label: "Etykieta 1",
+        planned_amount_minor: "20000",
+        reporting_class: "business_expense",
+      });
+      expect(items.get(ITEM_LABELED_NEW)).toMatchObject({
+        category: "Kategoria C",
+        label: "Etykieta 5",
+      });
+      expect(items.get(ITEM_MERGED)).toMatchObject({
+        category: "Premia",
+        // A label outside a labeled category is dropped.
+        label: null,
+        planning_method: "historical_median",
+        lookback_months: 12,
+      });
+      expect(items.get(ITEM_GATHERED)).toMatchObject({
+        builtin_role: "refunds",
+        label: "Podatek",
+        planned_amount_minor: "4000",
+        planned_refund: false,
+      });
+      // The negative expense items: planned income in the refunds, without the sign.
+      expect(items.get(ITEM_REFUND_MARCH)).toEqual({
+        legacy_id: ITEM_REFUND_MARCH,
+        legacy_budget_id: BUDGET_MARCH,
+        month: "2024-03-01",
+        currency: "PLN",
+        category: "Zwroty",
+        builtin_role: "refunds",
+        label: "Subskrypcja 1",
+        planned_amount_minor: "1500",
+        reporting_class: "standard",
+        planning_method: "manual",
+        lookback_months: null,
+        note: "notatka 1",
+        ...trace("C7"),
+        planned_refund: true,
+      });
+      expect(items.get(ITEM_REFUND_APRIL)).toMatchObject({
+        legacy_budget_id: BUDGET_APRIL,
+        builtin_role: "refunds",
+        label: "Subskrypcja 1",
+        planned_amount_minor: "900",
+        planned_refund: true,
+      });
+      expect(items.get(ITEM_APRIL)).toMatchObject({
+        category: "Podkategoria 2",
+        planning_method: "historical_average",
+        lookback_months: 3,
+        note: "notatka 2",
+        ...trace(null),
+        planned_refund: false,
+      });
+
+      expect(outcome.report.budgets).toEqual({
+        budgets: 3,
+        items: 8,
+        gatheredLabels: 1,
+        labelsDropped: 1,
+        plannedRefunds: 2,
+        plannedRefundBudgets: 2,
+      });
+      const [entry] = await db.select().from(historyEntries);
+      expect(entry.kind).toBe("legacy_data_migrated");
+      expect(entry.details).toEqual({
+        accounts: 2,
+        categories: 8,
+        transactions: LEGACY_TRANSACTIONS.length + LEGACY_REFUND_TRANSACTIONS.length,
+        labelSpellingsUnified: 0,
+        people: 0,
+        builtinRenamed: false,
+        openingBalances: LEGACY_BALANCE_SNAPSHOTS.length,
+        budgets: 3,
+        budgetItems: 8,
+        plannedRefunds: 2,
+      });
+      // Written after the budgets, so its UUIDv7 ID is past theirs.
+      const order = await newPool.query<{ entry_is_latest: boolean }>(`
+        SELECT (SELECT id FROM history_entries) >
+               (SELECT id FROM budget_items ORDER BY id DESC LIMIT 1) AS entry_is_latest`);
+      expect(order.rows[0].entry_is_latest).toBe(true);
+    });
+
+    it("gives the label of an item the spelling its category's parts end up with", async () => {
+      // Two more parts spell the label of the labeled row in capitals, so the
+      // parts end up with "ETYKIETA 1"; the item spells it in small letters.
+      await legacyPool.query(
+        `WITH copied AS (
+           INSERT INTO transactions
+           SELECT (jsonb_populate_record(NULL::transactions,
+                     to_jsonb(t) || jsonb_build_object('id', gen_random_uuid()))).*
+           FROM transactions t, generate_series(1, 2)
+           WHERE t.id = $1
+           RETURNING id
+         )
+         INSERT INTO transaction_splits
+           (transaction_id, category_id, amount_minor, label, reporting_class, manually_approved,
+            created_at, updated_at)
+         SELECT c.id, $2, s.amount_minor, 'ETYKIETA 1', s.reporting_class, s.manually_approved,
+                s.created_at, s.updated_at
+         FROM copied c CROSS JOIN transaction_splits s
+         WHERE s.transaction_id = $1`,
+        [TX_SHEET_CASH, ROOT_C],
+      );
+      await legacyPool.query("UPDATE budget_allocations SET label = 'etykieta 1' WHERE id = $1", [
+        ITEM_LABELED_PARTS,
+      ]);
+
+      const outcome = await migrate();
+      expect(outcome.status).toBe("migrated");
+      expect((await migratedItems()).get(ITEM_LABELED_PARTS)?.label).toBe("ETYKIETA 1");
+    });
+
+    it("refuses a second run and leaves the budgets as they are", async () => {
+      expect((await migrate()).status).toBe("migrated");
+      const before = await rowCounts();
+      expect(before.budget_items).toBe(LEGACY_BUDGET_ITEMS.length);
+
+      const second = await migrate();
+      expect(second.status).toBe("refused");
+      expect(await rowCounts()).toEqual(before);
+    });
+
+    it("refuses when only a budget is in the database", async () => {
+      await newPool.query("INSERT INTO budgets (month, currency) VALUES ('2024-01-01', 'PLN')");
+      const before = await rowCounts();
+
+      const outcome = await migrate();
+      expect(outcome.status).toBe("refused");
+      expect(await rowCounts()).toEqual(before);
+    });
+
+    it("writes nothing, accounts and transactions included, when a budget breaks a rule", async () => {
+      // Without the "builtin" entry the write would not know the refunds.
+      await writeFile(layoutFile, JSON.stringify({ ...LEGACY_LAYOUT, budget: BUDGET_LAYOUT.budget }));
+
+      const outcome = await migrate();
+      expect(outcome.status).toBe("invalid");
+      if (outcome.status === "invalid") {
+        expect(outcome.problems).toEqual([
+          expect.stringContaining(`Budget item (old ID ${ITEM_REFUND_MARCH})`),
+          expect.stringContaining(`Budget item (old ID ${ITEM_REFUND_APRIL})`),
+        ]);
+        // By old ID and field, never by an amount, a label or a note.
+        expect(outcome.problems.join("\n")).not.toMatch(/1500|900|Subskrypcja|notatka/i);
+      }
+      expect(await rowCounts()).toEqual(NO_ROWS);
+    });
+
+    it("writes nothing when a negative expense item has no rule in the layout file", async () => {
+      await writeFile(layoutFile, JSON.stringify(REFUNDS_LAYOUT));
+
+      const outcome = await migrate();
+      expect(outcome.status).toBe("invalid");
+      if (outcome.status === "invalid") {
+        expect(outcome.problems).toHaveLength(2);
+        expect(outcome.problems[0]).toContain("need budget.plannedRefunds");
       }
       expect(await rowCounts()).toEqual(NO_ROWS);
     });

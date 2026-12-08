@@ -682,11 +682,16 @@ const entryChangeRenderers: {
     <ClassificationChange details={details} context={context} />
   ),
   // An entry written before the migration counted the labels it unified, the
-  // people it created, a new name of a built-in category or the opening
-  // balances it moved has no such field.
+  // people it created, a new name of a built-in category, the opening
+  // balances or the budgets it moved has no such field.
   legacy_data_migrated: (details) =>
     `Konta: ${details.accounts}, kategorie: ${details.categories}, transakcje: ${details.transactions}` +
     (details.openingBalances === undefined ? "" : `, salda: ${details.openingBalances}`) +
+    (details.budgets === undefined ? "" : `, budżety: ${details.budgets}`) +
+    (details.budgetItems === undefined ? "" : `, pozycje budżetu: ${details.budgetItems}`) +
+    (details.plannedRefunds === undefined
+      ? ""
+      : `, planowane zwroty: ${details.plannedRefunds}`) +
     (details.labelSpellingsUnified === undefined
       ? ""
       : `, ujednolicone etykiety: ${details.labelSpellingsUnified}`) +

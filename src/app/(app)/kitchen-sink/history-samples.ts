@@ -789,7 +789,8 @@ const LABELS_BATCH: HistoryBatch = { id: batchId(3), size: 2 };
  * The labels of categories given one spelling: several old spellings of a
  * label and a small first letter alone, in a category with a name and in one
  * deleted since, as one batch; and a migration from the old version that gave
- * labels one spelling and counted them.
+ * labels one spelling and counted them, with the budgets, their items and the
+ * planned refunds it moved.
  */
 export const sampleLabelSpellingsHistoryItems: HistoryListItem[] = [
   {
@@ -838,6 +839,9 @@ export const sampleLabelSpellingsHistoryItems: HistoryListItem[] = [
       people: 2,
       builtinRenamed: true,
       openingBalances: 48,
+      budgets: 6,
+      budgetItems: 84,
+      plannedRefunds: 2,
     },
     transactionId: null,
     transaction: null,

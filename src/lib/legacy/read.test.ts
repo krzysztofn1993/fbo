@@ -42,6 +42,8 @@ const NO_TRANSACTIONS = {
   parts: [],
   classificationResults: [],
   balanceSnapshots: [],
+  budgets: [],
+  budgetAllocations: [],
 };
 
 describe("parseLegacyRecords", () => {
@@ -93,6 +95,8 @@ describe("parseLegacyRecords", () => {
         parts: [],
         classificationResults: [],
         balanceSnapshots: [],
+        budgets: [],
+        budgetAllocations: [],
       },
     });
   });
@@ -212,7 +216,15 @@ function resultRecord(overrides: Record<string, unknown> = {}) {
 
 function records(
   overrides: Partial<
-    Record<"transactions" | "parts" | "classificationResults" | "balanceSnapshots", unknown[]>
+    Record<
+      | "transactions"
+      | "parts"
+      | "classificationResults"
+      | "balanceSnapshots"
+      | "budgets"
+      | "budgetAllocations",
+      unknown[]
+    >
   >,
 ) {
   return {
@@ -223,6 +235,8 @@ function records(
     parts: [],
     classificationResults: [],
     balanceSnapshots: [],
+    budgets: [],
+    budgetAllocations: [],
     ...overrides,
   };
 }
@@ -443,6 +457,157 @@ describe("parseLegacyRecords for balance snapshots", () => {
       expect(result.problems[index]).toContain(column);
     });
     for (const value of ["konto-1", "01.03.2024", "1250"]) {
+      expect(result.problems.join("\n")).not.toContain(value);
+    }
+  });
+});
+
+const BUDGET_ID = "9a000000-0000-4000-8000-000000000001";
+const BUDGET_ITEM_ID = "9b000000-0000-4000-8000-000000000001";
+
+/** A row as `pg` returns it for the budgets query: the month as text. */
+function budgetRecord(overrides: Record<string, unknown> = {}) {
+  return {
+    id: BUDGET_ID,
+    month: "2024-03-01",
+    currency: "PLN",
+    created_at: CREATED,
+    updated_at: UPDATED,
+    ...overrides,
+  };
+}
+
+/** A row as `pg` returns it for the budget items query: text amount, the file name joined. */
+function budgetItemRecord(overrides: Record<string, unknown> = {}) {
+  return {
+    id: BUDGET_ITEM_ID,
+    budget_id: BUDGET_ID,
+    category_id: CHILD_ID,
+    label: "etykieta 1",
+    planned_amount_minor: "12345678901234567",
+    reporting_class: "standard",
+    planning_method: "historical_median",
+    lookback_months: 12,
+    note: "notatka 1",
+    source_file_id: SOURCE_FILE_ID,
+    source_file_name: "plik 1.xlsx",
+    source_sheet: "Budżet",
+    source_cell: "D4",
+    created_at: CREATED,
+    updated_at: UPDATED,
+    ...overrides,
+  };
+}
+
+describe("parseLegacyRecords for budgets", () => {
+  it("parses the amount to bigint, keeps the month as text and brands the old IDs", () => {
+    const result = parseLegacyRecords(
+      records({
+        budgets: [budgetRecord()],
+        budgetAllocations: [
+          budgetItemRecord(),
+          budgetItemRecord({
+            id: "9b000000-0000-4000-8000-000000000002",
+            label: null,
+            planning_method: "manual",
+            lookback_months: null,
+            note: null,
+            source_file_id: null,
+            source_file_name: null,
+            source_sheet: null,
+            source_cell: null,
+          }),
+        ],
+      }),
+    );
+    expect(result.ok).toBe(true);
+    if (!result.ok) {
+      return;
+    }
+    expect(result.snapshot.budgets).toEqual([
+      { id: BUDGET_ID, month: "2024-03-01", currency: "PLN", createdAt: CREATED, updatedAt: UPDATED },
+    ]);
+    expect(result.snapshot.budgetAllocations).toEqual([
+      {
+        id: BUDGET_ITEM_ID,
+        budgetId: BUDGET_ID,
+        categoryId: CHILD_ID,
+        label: "etykieta 1",
+        // Beyond Number.MAX_SAFE_INTEGER, so it must never pass through a number.
+        plannedAmountMinor: 12345678901234567n,
+        reportingClass: "standard",
+        planningMethod: "historical_median",
+        lookbackMonths: 12,
+        note: "notatka 1",
+        sourceFileId: SOURCE_FILE_ID,
+        sourceFileName: "plik 1.xlsx",
+        sourceSheet: "Budżet",
+        sourceCell: "D4",
+        createdAt: CREATED,
+        updatedAt: UPDATED,
+      },
+      {
+        id: "9b000000-0000-4000-8000-000000000002",
+        budgetId: BUDGET_ID,
+        categoryId: CHILD_ID,
+        label: null,
+        plannedAmountMinor: 12345678901234567n,
+        reportingClass: "standard",
+        planningMethod: "manual",
+        lookbackMonths: null,
+        note: null,
+        sourceFileId: null,
+        sourceFileName: null,
+        sourceSheet: null,
+        sourceCell: null,
+        createdAt: CREATED,
+        updatedAt: UPDATED,
+      },
+    ]);
+  });
+
+  it("leaves the enum values, the currency and the day of the month for the translation", () => {
+    const result = parseLegacyRecords(
+      records({
+        budgets: [budgetRecord({ month: "2024-03-15", currency: "zł" })],
+        budgetAllocations: [
+          budgetItemRecord({ reporting_class: "other", planning_method: "guess", lookback_months: 99 }),
+        ],
+      }),
+    );
+    expect(result.ok).toBe(true);
+  });
+
+  it("reports a row of an unexpected shape by query, row and column, never the value", () => {
+    const result = parseLegacyRecords(
+      records({
+        budgets: [budgetRecord({ month: "03.2024" })],
+        budgetAllocations: [
+          budgetItemRecord(),
+          budgetItemRecord({
+            category_id: "kategoria-1",
+            planned_amount_minor: "12.50",
+            lookback_months: "12",
+          }),
+        ],
+      }),
+    );
+
+    expect(result.ok).toBe(false);
+    if (result.ok) {
+      return;
+    }
+    expect(result.problems).toHaveLength(4);
+    const columns = [
+      'budgets row 1, column "month"',
+      'budget items row 2, column "category_id"',
+      'budget items row 2, column "planned_amount_minor"',
+      'budget items row 2, column "lookback_months"',
+    ];
+    columns.forEach((column, index) => {
+      expect(result.problems[index]).toContain(column);
+    });
+    for (const value of ["03.2024", "kategoria-1", "12.50"]) {
       expect(result.problems.join("\n")).not.toContain(value);
     }
   });

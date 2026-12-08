@@ -703,3 +703,69 @@ function toCategory(group: Group, name: string, position: number, type: Category
     updatedAt: group.updatedAt,
   };
 }
+
+/**
+ * Where data of an old category lands in the plan: the key of its category,
+ * the type and kind of that category, whether a part or a budget item may be
+ * put in it (`isSelectableCategory`: a subcategory, or a root without
+ * subcategories), and, for an old subcategory the layout file gathers into a
+ * built-in category, the label it gives and, to tell a label of its own from
+ * its name, its old name.
+ */
+export type LegacyCategoryTarget = {
+  key: PlanCategoryKey;
+  type: CategoryType;
+  kind: CategoryKind;
+  selectable: boolean;
+  gathered?: { label: string; name: string };
+};
+
+/**
+ * Old category ID → where its data lands in the plan: merged old categories
+ * share one target, and the old subcategories gathered into a built-in
+ * category land on it (keyed by its role) with their label. The built-in
+ * refunds are a labeled root of income without subcategories. Shared by the
+ * translations of the transactions and of the budgets, so both move data of
+ * one old category to the same place.
+ */
+export function legacyCategoryTarget(
+  plan: Pick<MigrationPlan, "rootCategories" | "subcategories" | "builtin">,
+): Map<LegacyCategoryId, LegacyCategoryTarget> {
+  const parents = new Set(plan.subcategories.map((subcategory) => subcategory.parentKey));
+  const targets = new Map<LegacyCategoryId, LegacyCategoryTarget>();
+  for (const root of plan.rootCategories) {
+    for (const legacyId of root.legacyIds) {
+      targets.set(legacyId, {
+        key: root.key,
+        type: root.type,
+        kind: root.kind,
+        selectable: !parents.has(root.key),
+      });
+    }
+  }
+  for (const subcategory of plan.subcategories) {
+    for (const legacyId of subcategory.legacyIds) {
+      targets.set(legacyId, {
+        key: subcategory.key,
+        type: subcategory.type,
+        kind: subcategory.kind,
+        selectable: true,
+      });
+    }
+  }
+  const builtin = plan.builtin;
+  if (builtin !== null) {
+    for (const subcategory of builtin.gathered) {
+      for (const legacyId of subcategory.legacyIds) {
+        targets.set(legacyId, {
+          key: builtin.role,
+          type: "labeled",
+          kind: "income",
+          selectable: true,
+          gathered: { label: subcategory.label, name: subcategory.name },
+        });
+      }
+    }
+  }
+  return targets;
+}

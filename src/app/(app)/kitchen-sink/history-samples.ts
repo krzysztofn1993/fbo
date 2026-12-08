@@ -16,7 +16,10 @@
 // one spelling, two categories in a batch, and a migration that counted them.
 // Then the tree of categories. Last of all, the decisions about opening
 // balances: one entered, a migrated one corrected, a computed one accepted, a
-// stored one kept and one deleted, a negative balance among them.
+// stored one kept and one deleted, a negative balance among them. Then the
+// connections to banks: a bank connected, the accounts of its bank assigned
+// (to an account, from a first day, not downloaded, moved to another account)
+// and a merge of accounts that moved the assignment of a bank.
 
 import type { CategoryPaths } from "@/components/history/entry-change";
 import type { PartSnapshot } from "@/lib/history/entries";
@@ -24,6 +27,8 @@ import type { HistorySubject } from "@/lib/history/kinds";
 import type { HistoryBatch, HistoryListItem, HistoryTransaction } from "@/lib/history/queries";
 import {
   AccountIdSchema,
+  BankConnectionAccountIdSchema,
+  BankConnectionIdSchema,
   CategoryIdSchema,
   HistoryBatchIdSchema,
   HistoryEntryIdSchema,
@@ -1108,6 +1113,79 @@ export const sampleOpeningBalanceHistoryItems: HistoryListItem[] = [
       before: null,
       after: { amountMinor: 450000n, source: "manual", keptComputedMinor: 448000n },
     },
+    transactionId: null,
+    transaction: null,
+  },
+];
+
+const SAMPLE_CONNECTION = BankConnectionIdSchema.parse("01900000-0000-7000-8000-000000000701");
+const bankAccountId = (n: number) =>
+  BankConnectionAccountIdSchema.parse(`01900000-0000-7000-8000-0000000007${String(10 + n)}`);
+
+/**
+ * The decisions about the connections to banks, newest first: a merge of
+ * accounts that moved the assignment of a bank to the target, the accounts of
+ * a bank assigned (one to an account from a first day, one moved to another
+ * account, one not downloaded), and the bank connected with a business
+ * account among its accounts.
+ */
+export const sampleBankHistoryItems: HistoryListItem[] = [
+  {
+    id: entryId(95),
+    batch: null,
+    subjects: [{ kind: "account", id: SAMPLE_ACCOUNT, name: "bank 1", mergedIds: [accountId(7)] }],
+    recordedAt: new Date("2026-03-14T09:00:00Z"),
+    kind: "account_merged",
+    source: "manual",
+    details: {
+      sourceId: accountId(7),
+      targetId: SAMPLE_ACCOUNT,
+      removedName: "konto 4",
+      transactions: 3,
+      legacyMapRows: 0,
+      openingBalancesSummed: 0,
+      openingBalancesDropped: 0,
+      bankMappingsMoved: 1,
+    },
+    transactionId: null,
+    transaction: null,
+  },
+  {
+    id: entryId(94),
+    batch: null,
+    subjects: [
+      { kind: "account", id: SAMPLE_ACCOUNT, name: "bank 1" },
+      { kind: "account", id: accountId(2), name: "Dom" },
+    ],
+    recordedAt: new Date("2026-03-13T10:01:00Z"),
+    kind: "bank_accounts_assigned",
+    source: "manual",
+    details: {
+      connectionId: SAMPLE_CONNECTION,
+      changes: [
+        {
+          connectionAccountId: bankAccountId(1),
+          before: { mapping: "unassigned" },
+          after: { mapping: "assigned", accountId: SAMPLE_ACCOUNT, fetchFrom: "2026-03-01" },
+        },
+        {
+          connectionAccountId: bankAccountId(2),
+          before: { mapping: "assigned", accountId: accountId(2) },
+          after: { mapping: "ignored" },
+        },
+      ],
+    },
+    transactionId: null,
+    transaction: null,
+  },
+  {
+    id: entryId(93),
+    batch: null,
+    subjects: [],
+    recordedAt: new Date("2026-03-13T10:00:00Z"),
+    kind: "bank_connected",
+    source: "manual",
+    details: { connectionId: SAMPLE_CONNECTION, accounts: 3, businessAccounts: 1 },
     transactionId: null,
     transaction: null,
   },

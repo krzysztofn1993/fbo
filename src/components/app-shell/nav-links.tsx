@@ -10,6 +10,7 @@ import {
   ArrowLeftRight,
   CalendarRange,
   History,
+  Landmark,
   LayoutGrid,
   type LucideIcon,
   Tag,
@@ -30,6 +31,7 @@ type NavItem = {
     | "/transactions"
     | "/history"
     | "/accounts"
+    | "/bank-connections"
     | "/people"
     | "/categories";
   label: string;
@@ -42,6 +44,7 @@ const NAV_ITEMS: readonly NavItem[] = [
   { segment: "transactions", href: "/transactions", label: "Transakcje", icon: ArrowLeftRight },
   { segment: "history", href: "/history", label: "Historia zmian", icon: History },
   { segment: "accounts", href: "/accounts", label: "Konta", icon: WalletCards },
+  { segment: "bank-connections", href: "/bank-connections", label: "Banki", icon: Landmark },
   { segment: "people", href: "/people", label: "Osoby", icon: Users },
   { segment: "categories", href: "/categories", label: "Kategorie", icon: Tag },
 ];

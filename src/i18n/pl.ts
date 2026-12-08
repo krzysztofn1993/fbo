@@ -203,6 +203,8 @@ export const historyEntryKindNames: Record<EnumValue<typeof historyEntryKind>, s
   opening_balance_computed_accepted: "Przyjęto wyliczone saldo",
   opening_balance_difference_kept: "Zostawiono wpisane saldo",
   opening_balance_deleted: "Usunięto saldo otwarcia",
+  bank_connected: "Połączono bank",
+  bank_accounts_assigned: "Przypisano konta banku",
 };
 
 /** Where a stored opening balance came from. */
@@ -654,4 +656,29 @@ export function categoryUndeletableText(category: {
 /** What a rename of a label to the name of another label of the category does. */
 export function labelJoinText(joined: { label: string; parts: number }, parts: number): string {
   return `Połączy z etykietą „${joined.label}” (${partCountName(joined.parts)}) — razem ${parts} + ${joined.parts}.`;
+}
+
+/**
+ * What an account of the app holds from a bank, in the form of a connection:
+ * "Ma 1 przeniesioną operację z tego banku (ostatnia 10.03.2025)", "Ma 2
+ * przeniesione operacje…", "Ma 5 przeniesionych operacji…". `lastDate` is
+ * already formatted.
+ */
+export function bankOperationsHintText(count: number, lastDate: string | null): string {
+  const forms: Partial<Record<Intl.LDMLPluralRule, string>> = {
+    one: "przeniesioną operację",
+    few: "przeniesione operacje",
+  };
+  const operations = `${count} ${forms[polishPlural.select(count)] ?? "przeniesionych operacji"}`;
+  return `Ma ${operations} z tego banku${lastDate === null ? "" : ` (ostatnia ${lastDate})`}.`;
+}
+
+/**
+ * The accounts of a bank in the list of connections: "1 konto", "2 konta",
+ * "5 kont", with how many wait for a choice.
+ */
+export function bankAccountsSummaryText(accounts: number, unassigned: number): string {
+  const forms: Partial<Record<Intl.LDMLPluralRule, string>> = { one: "konto", few: "konta" };
+  const total = `${accounts} ${forms[polishPlural.select(accounts)] ?? "kont"}`;
+  return unassigned === 0 ? total : `${total}, ${unassigned} do przypisania`;
 }

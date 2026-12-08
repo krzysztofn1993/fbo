@@ -8,10 +8,16 @@ import { mergeAccounts } from "@/lib/catalog/account-merge-write";
 import { type AccountMergeCounts, previewAccountMerge } from "@/lib/catalog/merge-queries";
 import {
   accounts,
+  bankConnectionAccounts,
+  bankConnections,
+  bankHeldRecords,
+  bankSyncRuns,
   historyEntries,
   historyEntrySubjects,
   legacyAccountMap,
+  legacyTransactionSources,
   openingBalances,
+  transactionBankSources,
   transactionParts,
   transactions,
 } from "@/lib/db/schema";
@@ -20,6 +26,8 @@ import { insertAccount, insertPerson, insertRootCategory } from "@/lib/db/test-r
 import {
   type AccountId,
   AccountIdSchema,
+  type BankConnectionAccountId,
+  type BankConnectionId,
   LegacyAccountIdSchema,
   type PersonId,
   type TransactionId,
@@ -526,5 +534,211 @@ describe("mergeAccounts", () => {
       await mergeAccounts(db, { sourceId: source, targetId: target, expected: counts }),
     ).toEqual({ ok: false, reason: "count-changed" });
     await expectNothingWritten(before);
+  });
+});
+
+// The connections to banks: an account of a bank assigned to an account of the
+// app, and the operations of banks an account knows by the hash of their entry.
+
+const BANK_NOW = new Date("2026-05-04T10:00:00Z");
+
+async function insertConnection(
+  bank: string,
+  status: "active" | "deleted" = "active",
+): Promise<BankConnectionId> {
+  const [row] = await db
+    .insert(bankConnections)
+    .values({
+      provider: "enable_banking",
+      aspspName: bank,
+      aspspCountry: "PL",
+      psuType: "personal",
+      sessionId: `session-${bank}-${status}`,
+      status,
+      consentValidUntil: new Date("2026-10-31T10:00:00Z"),
+      authorizedAt: BANK_NOW,
+      ...(status === "deleted" ? { deletedAt: BANK_NOW } : {}),
+    })
+    .returning({ id: bankConnections.id });
+  return row.id;
+}
+
+async function insertAssigned(
+  connectionId: BankConnectionId,
+  accountId: AccountId,
+  identificationHash: string,
+): Promise<BankConnectionAccountId> {
+  const [row] = await db
+    .insert(bankConnectionAccounts)
+    .values({
+      connectionId,
+      identificationHash,
+      currency: "PLN",
+      usage: "private",
+      mapping: "assigned",
+      accountId,
+    })
+    .returning({ id: bankConnectionAccounts.id });
+  return row.id;
+}
+
+async function syncRun(connectionId: BankConnectionId) {
+  const [run] = await db
+    .insert(bankSyncRuns)
+    .values({ connectionId, trigger: "manual", outcome: "succeeded" })
+    .returning({ id: bankSyncRuns.id });
+  return run.id;
+}
+
+const METADATA = { direction: "DBIT", status: "BOOK", merchantCategoryCode: null } as const;
+
+/** A transaction downloaded into `accountId` from the account of a bank, known by `entryHash`. */
+async function insertDownloaded(
+  accountId: AccountId,
+  connectionId: BankConnectionId,
+  connectionAccountId: BankConnectionAccountId,
+  entryHash: string,
+): Promise<void> {
+  const transactionId = await insertTransaction(accountId);
+  await db.insert(transactionBankSources).values({
+    transactionId,
+    dedupeAccountId: accountId,
+    connectionId,
+    connectionAccountId,
+    firstSyncRunId: await syncRun(connectionId),
+    entryHash,
+    metadata: METADATA,
+  });
+}
+
+/** A transaction moved over from the old version that it downloaded from `bank 1`. */
+async function insertMigratedFromBank(accountId: AccountId, entryHash: string): Promise<void> {
+  const transactionId = await insertTransaction(accountId);
+  await db.insert(legacyTransactionSources).values({
+    transactionId,
+    sourceKind: "bank_api",
+    bankName: "bank 1",
+    bankCountry: "PL",
+    bankRecordIdHash: entryHash,
+  });
+}
+
+describe("merging accounts with connections to banks", () => {
+  it("refuses two accounts that both download from a bank, in the preview and the write", async () => {
+    const source = await insertAccount(db, { name: "bank 1" });
+    const target = await insertAccount(db, { name: "bank 2" });
+    await insertAssigned(await insertConnection("bank 1"), source, "hash-1");
+    await insertAssigned(await insertConnection("bank 2"), target, "hash-2");
+
+    expect(await previewAccountMerge(db, source, target)).toEqual({
+      ok: false,
+      reason: "bank-mapped-both",
+    });
+    expect(
+      await mergeAccounts(db, { sourceId: source, targetId: target, expected: NO_COUNTS }),
+    ).toEqual({ ok: false, reason: "bank-mapped-both" });
+    expect(await accountIds()).toHaveLength(2);
+    expect(await entries()).toEqual([]);
+  });
+
+  it("moves the assignments of the source alone to the target and counts them in the entry", async () => {
+    const source = await insertAccount(db, { name: "bank 1" });
+    const target = await insertAccount(db, { name: "bank 2" });
+    const live = await insertAssigned(await insertConnection("bank 1"), source, "hash-1");
+    // An assignment of a deleted connection of the target keeps nothing apart.
+    const old = await insertAssigned(await insertConnection("bank 2", "deleted"), target, "hash-2");
+    const oldOfSource = await insertAssigned(
+      await insertConnection("bank 3", "deleted"),
+      source,
+      "hash-3",
+    );
+
+    expect(await previewCounts(source, target)).toEqual(NO_COUNTS);
+    expect(
+      await mergeAccounts(db, { sourceId: source, targetId: target, expected: NO_COUNTS }),
+    ).toMatchObject({ ok: true });
+
+    const rows = await db
+      .select({ id: bankConnectionAccounts.id, accountId: bankConnectionAccounts.accountId })
+      .from(bankConnectionAccounts)
+      .where(inArray(bankConnectionAccounts.id, [live, old, oldOfSource]));
+    expect(rows.map((row) => row.accountId)).toEqual([target, target, target]);
+    const [entry] = await entries();
+    expect(entry.details).toMatchObject({ bankMappingsMoved: 2 });
+  });
+
+  it("leaves bankMappingsMoved out of the entry when the source has no assignment", async () => {
+    const source = await insertAccount(db, { name: "bank 1" });
+    const target = await insertAccount(db, { name: "bank 2" });
+    await insertAssigned(await insertConnection("bank 1"), target, "hash-1");
+    expect(
+      await mergeAccounts(db, { sourceId: source, targetId: target, expected: NO_COUNTS }),
+    ).toMatchObject({ ok: true });
+    const [entry] = await entries();
+    expect(entry.details).not.toHaveProperty("bankMappingsMoved");
+  });
+
+  it("refuses two accounts that know the same operation of a bank, in the preview and the write", async () => {
+    const source = await insertAccount(db, { name: "bank 1" });
+    const target = await insertAccount(db, { name: "bank 2" });
+    const connection = await insertConnection("bank 1", "deleted");
+    const bankAccount = await insertAssigned(connection, source, "hash-1");
+    await insertDownloaded(source, connection, bankAccount, "entry-1");
+    await insertMigratedFromBank(target, "entry-1");
+    expect(await previewAccountMerge(db, source, target)).toEqual({
+      ok: false,
+      reason: "bank-entry-conflict",
+    });
+    expect(await previewAccountMerge(db, target, source)).toEqual({
+      ok: false,
+      reason: "bank-entry-conflict",
+    });
+    expect(
+      await mergeAccounts(db, {
+        sourceId: source,
+        targetId: target,
+        expected: { ...NO_COUNTS, transactions: 1 },
+      }),
+    ).toEqual({ ok: false, reason: "bank-entry-conflict" });
+    expect(await accountIds()).toHaveLength(2);
+    expect(await entries()).toEqual([]);
+  });
+
+  it("refuses an operation of a bank that waits for a decision on the other account", async () => {
+    const source = await insertAccount(db, { name: "bank 1" });
+    const target = await insertAccount(db, { name: "bank 2" });
+    const connection = await insertConnection("bank 1", "deleted");
+    const bankAccount = await insertAssigned(connection, target, "hash-1");
+    const run = await syncRun(connection);
+    await db.insert(bankHeldRecords).values({
+      accountId: target,
+      connectionAccountId: bankAccount,
+      entryHash: "entry-1",
+      versionHash: "version-1",
+      reason: "uncertain",
+      bookingDate: "2026-03-01",
+      amountMinor: -1250n,
+      description: "zakupy 1",
+      metadata: METADATA,
+      firstSeenRunId: run,
+      lastSeenRunId: run,
+    });
+    await insertMigratedFromBank(source, "entry-1");
+
+    expect(await previewAccountMerge(db, source, target)).toEqual({
+      ok: false,
+      reason: "bank-entry-conflict",
+    });
+  });
+
+  it("merges accounts whose operations of banks differ", async () => {
+    const source = await insertAccount(db, { name: "bank 1" });
+    const target = await insertAccount(db, { name: "bank 2" });
+    await insertMigratedFromBank(source, "entry-1");
+    await insertMigratedFromBank(target, "entry-2");
+    const expected = await previewCounts(source, target);
+    expect(
+      await mergeAccounts(db, { sourceId: source, targetId: target, expected }),
+    ).toMatchObject({ ok: true });
   });
 });

@@ -8,6 +8,8 @@ import { accountEditImpact, countReferences, getAccount } from "@/lib/catalog/qu
 import { ACCOUNT_REFERENCES } from "@/lib/catalog/references";
 import {
   accounts,
+  bankConnectionAccounts,
+  bankConnections,
   historyEntries,
   historyEntrySubjects,
   legacyAccountMap,
@@ -372,6 +374,52 @@ describe("updateAccount", () => {
 
     expect(await db.select().from(accounts)).toEqual(before);
     expect(await entries()).toEqual([]);
+  });
+
+  it("locks the currency of an account a live connection to a bank downloads into", async () => {
+    const personId = await starterPersonId(db);
+    const id = await insertAccount(db, { name: "bank 1" });
+    const [connection] = await db
+      .insert(bankConnections)
+      .values({
+        provider: "enable_banking",
+        aspspName: "bank 1",
+        aspspCountry: "PL",
+        psuType: "personal",
+        sessionId: "session-1",
+        status: "active",
+        consentValidUntil: new Date("2026-10-31T10:00:00Z"),
+        authorizedAt: new Date("2026-05-04T10:00:00Z"),
+      })
+      .returning({ id: bankConnections.id });
+    await db.insert(bankConnectionAccounts).values({
+      connectionId: connection.id,
+      identificationHash: "hash-1",
+      currency: "PLN",
+      usage: "private",
+      mapping: "assigned",
+      accountId: id,
+    });
+    const fields = {
+      id,
+      name: "bank 1",
+      type: "bank",
+      currency: "EUR",
+      reportingScope: "personal",
+      personId,
+    } as const;
+    const before = await db.select().from(accounts);
+
+    expect(await updateAccount(db, fields)).toEqual({ ok: false, reason: "currency-bank-mapped" });
+    expect(await db.select().from(accounts)).toEqual(before);
+    expect(await entries()).toEqual([]);
+
+    // A deleted connection downloads nothing, so the currency is free again.
+    await db
+      .update(bankConnections)
+      .set({ status: "deleted", deletedAt: new Date("2026-05-05T10:00:00Z") })
+      .where(eq(bankConnections.id, connection.id));
+    expect(await updateAccount(db, fields)).toEqual({ ok: true, changed: true });
   });
 
   it("refuses a bad field and an unknown account or person, writing nothing", async () => {

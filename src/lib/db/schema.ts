@@ -130,6 +130,8 @@ export const historyEntryKind = pgEnum("history_entry_kind", [
   "opening_balance_computed_accepted",
   "opening_balance_difference_kept",
   "opening_balance_deleted",
+  "bank_connected",
+  "bank_accounts_assigned",
 ]);
 
 /**

@@ -13,6 +13,20 @@ import { EditAccountFormsPreview, NewAccountFormPreview } from "@/components/acc
 import { AccountFormSkeleton } from "@/components/accounts/account-form-skeleton";
 import { AccountList, AccountListSkeleton } from "@/components/accounts/account-list";
 import {
+  AccountMappingFormPreview,
+  type MappingAccount,
+} from "@/components/banking/account-mapping-form";
+import { BankConnectionSkeleton, ConnectionSummary } from "@/components/banking/bank-connection";
+import {
+  AuthorizationErrorAlert,
+  BankConnectionList,
+  BankConnectionsSkeleton,
+  BankListError,
+  NoBankConnections,
+  ProviderNotConfigured,
+} from "@/components/banking/bank-connection-list";
+import { ConnectBankFormPreview } from "@/components/banking/connect-bank-form";
+import {
   AccountMergeFormPreview,
   AccountMergeSkeleton,
   NoMergeTargets,
@@ -100,6 +114,12 @@ import { Card, CardContent } from "@/components/ui/card";
 import { categoryMatrixTexts } from "@/i18n/pl";
 import { balanceErrorState, balanceSavedState } from "@/lib/balances/balance-action-state";
 import type { OpeningBalancesSummary } from "@/lib/balances/opening-balances";
+import { connectErrorState, mappingErrorState } from "@/lib/banking/action-state";
+import type {
+  BankConnectionDetails,
+  BankConnectionListItem,
+  MappingTarget,
+} from "@/lib/banking/queries";
 import { accountErrorState } from "@/lib/catalog/account-action-state";
 import {
   CATEGORY_NOT_FOUND_MESSAGE,
@@ -129,6 +149,8 @@ import type { HistoryFilters } from "@/lib/history/filters";
 import type { HistoryTransactionLookup } from "@/lib/history/queries";
 import {
   AccountIdSchema,
+  BankConnectionAccountIdSchema,
+  BankConnectionIdSchema,
   CategoryIdSchema,
   PersonIdSchema,
   TransactionIdSchema,
@@ -155,6 +177,7 @@ import { splitProblemsState, splitSavedState } from "@/lib/transactions/split-ac
 import {
   sampleAccountEntryHistoryItems,
   sampleAccountHistoryItem,
+  sampleBankHistoryItems,
   sampleBatchHistoryItems,
   sampleHistoryAccount,
   sampleHistoryBatch,
@@ -2471,6 +2494,240 @@ export default function KitchenSinkPage() {
       <Section title="Scalanie kategorii — ładowanie">
         <CategoryPlaceSkeleton label="Ładowanie scalania" />
       </Section>
+
+      <Section title="Banki — pośrednik nieskonfigurowany">
+        <ProviderNotConfigured
+          missing={["ENABLE_BANKING_APP_ID", "ENABLE_BANKING_KEY_FILE"]}
+          invalid={["ENABLE_BANKING_REDIRECT_URL"]}
+        />
+      </Section>
+
+      <Section title="Banki — brak połączeń">
+        <div className="flex flex-col gap-6">
+          <ConnectBankFormPreview banks={SAMPLE_BANKS} />
+          <NoBankConnections />
+        </div>
+      </Section>
+
+      <Section title="Banki — połączone banki, zgoda jednego wygasła">
+        <div className="flex flex-col gap-6">
+          <ConnectBankFormPreview banks={SAMPLE_BANKS.slice(2)} />
+          <BankConnectionList connections={sampleBankConnections} now={SAMPLE_NOW} />
+        </div>
+      </Section>
+
+      <Section title="Banki — błąd listy banków">
+        <div className="flex flex-col gap-6">
+          <BankListError />
+          <BankConnectionList connections={sampleBankConnections.slice(0, 1)} now={SAMPLE_NOW} />
+        </div>
+      </Section>
+
+      <Section title="Banki — bank nie potwierdził połączenia, bank już połączony">
+        <div className="flex flex-col gap-6">
+          <AuthorizationErrorAlert error="bank-denied" />
+          <ConnectBankFormPreview
+            banks={SAMPLE_BANKS.slice(2)}
+            state={connectErrorState("bank-already-connected")}
+          />
+        </div>
+      </Section>
+
+      <Section title="Banki — ładowanie">
+        <BankConnectionsSkeleton />
+      </Section>
+
+      <Section title="Połączenie z bankiem — konta banku">
+        <div className="flex flex-col gap-6">
+          <ConnectionSummary connection={sampleBankConnection} now={SAMPLE_NOW} />
+          <AccountMappingFormPreview accounts={sampleBankAccounts} targets={sampleMappingTargets} />
+        </div>
+      </Section>
+
+      <Section title="Połączenie z bankiem — wymagane „Pobieraj od”">
+        <AccountMappingFormPreview
+          accounts={sampleBankAccounts.slice(1, 2)}
+          targets={sampleMappingTargets}
+          state={mappingErrorState("start-date-required", sampleBankAccounts[1].id, {
+            [sampleBankAccounts[1].id]: { choice: MAPPING_DOM, fetchFrom: "" },
+          })}
+        />
+      </Section>
+
+      <Section title="Połączenie z bankiem — ładowanie">
+        <BankConnectionSkeleton />
+      </Section>
+
+      <Section title="Scalanie kont — oba konta pobierają operacje z banku">
+        <AccountMergeFormPreview
+          source={sampleMergeSource}
+          targets={sampleMergeTargets}
+          chosenId={sampleAccounts[2].id}
+          preview={{ ok: false, reason: "bank-mapped-both" }}
+        />
+      </Section>
+
+      <Section title="Scalanie kont — te same operacje z banku na obu kontach">
+        <AccountMergeFormPreview
+          source={sampleMergeSource}
+          targets={sampleMergeTargets}
+          chosenId={sampleAccounts[2].id}
+          preview={{ ok: false, reason: "bank-entry-conflict" }}
+        />
+      </Section>
+
+      <Section title="Historia zmian — połączenia z bankami">
+        <FilteredHistory filters={{}}>
+          <HistoryList
+            items={sampleBankHistoryItems}
+            total={sampleBankHistoryItems.length}
+            page={1}
+            pageCount={1}
+            filters={{}}
+            categoryPaths={sampleHistoryCategoryPaths}
+          />
+        </FilteredHistory>
+      </Section>
     </>
   );
 }
+
+// The connections to banks, seen at a fixed moment, so the expired consent
+// and the days shown never change.
+const SAMPLE_NOW = new Date("2026-03-15T12:00:00Z");
+
+const SAMPLE_BANKS = ["bank 1", "bank 2", "bank 3", "bank 4"];
+
+const sampleBankConnectionId = (n: number) =>
+  BankConnectionIdSchema.parse(`01900000-0000-7000-8000-00000000090${n}`);
+const sampleBankAccountId = (n: number) =>
+  BankConnectionAccountIdSchema.parse(`01900000-0000-7000-8000-00000000091${n}`);
+const sampleMappingAccountId = (n: number) =>
+  AccountIdSchema.parse(`01900000-0000-7000-8000-00000000092${n}`);
+
+const sampleBankConnections: BankConnectionListItem[] = [
+  {
+    id: sampleBankConnectionId(1),
+    aspspName: "bank 1",
+    aspspCountry: "PL",
+    status: "active",
+    consentValidUntil: new Date("2026-09-01T10:00:00Z"),
+    lastSuccessfulSyncAt: new Date("2026-03-15T05:00:00Z"),
+    lastErrorCode: null,
+    accounts: 4,
+    assignedAccounts: 2,
+    unassignedAccounts: 1,
+  },
+  {
+    id: sampleBankConnectionId(2),
+    aspspName: "bank 2",
+    aspspCountry: "PL",
+    status: "active",
+    consentValidUntil: new Date("2026-03-10T10:00:00Z"),
+    lastSuccessfulSyncAt: null,
+    lastErrorCode: null,
+    accounts: 2,
+    assignedAccounts: 0,
+    unassignedAccounts: 2,
+  },
+];
+
+const sampleBankConnection: Omit<BankConnectionDetails, "accounts"> = {
+  ...sampleBankConnections[0],
+  authorizedAt: new Date("2026-03-05T10:00:00Z"),
+};
+
+const MAPPING_BANK_1 = sampleMappingAccountId(1);
+const MAPPING_DOM = sampleMappingAccountId(2);
+
+const NO_BANK_HISTORY = {
+  migratedTransactions: 0,
+  lastMigratedDate: null,
+  bankOperations: 0,
+  lastBankOperationDate: null,
+  startDateRequired: false,
+  suggestedFetchFrom: null,
+};
+
+/** Accounts of the app: one with old operations of the bank, one with sheet entries only. */
+const sampleMappingTargets: MappingTarget[] = [
+  {
+    ...NO_BANK_HISTORY,
+    id: MAPPING_BANK_1,
+    name: "bank 1",
+    currency: "PLN",
+    migratedTransactions: 80,
+    lastMigratedDate: "2026-02-27",
+    bankOperations: 80,
+    lastBankOperationDate: "2026-02-27",
+  },
+  { ...NO_BANK_HISTORY, id: sampleMappingAccountId(3), name: "Cyfrowe konto", currency: "PLN" },
+  { ...NO_BANK_HISTORY, id: sampleMappingAccountId(4), name: "Ćwiczebne konto", currency: "EUR" },
+  {
+    ...NO_BANK_HISTORY,
+    id: MAPPING_DOM,
+    name: "Dom",
+    currency: "PLN",
+    migratedTransactions: 120,
+    lastMigratedDate: "2026-02-28",
+    startDateRequired: true,
+    suggestedFetchFrom: "2026-03-01",
+  },
+];
+
+/**
+ * The accounts of a bank: one suggested (old operations of the bank), one
+ * assigned from a first day, one in another currency without a choice, and a
+ * business one.
+ */
+const sampleBankAccounts: MappingAccount[] = [
+  {
+    id: sampleBankAccountId(1),
+    name: "konto 1",
+    maskedNumber: "**** **** **** 0001",
+    currency: "PLN",
+    usage: "private",
+    mapping: "unassigned",
+    accountId: null,
+    fetchFrom: null,
+    suggestion: {
+      reason: "migrated",
+      accountId: MAPPING_BANK_1,
+      bankOperations: 80,
+      lastBankOperationDate: "2026-02-27",
+    },
+  },
+  {
+    id: sampleBankAccountId(2),
+    name: "konto 2",
+    maskedNumber: "**** **** **** 0002",
+    currency: "PLN",
+    usage: "private",
+    mapping: "assigned",
+    accountId: MAPPING_DOM,
+    fetchFrom: "2026-03-01",
+    suggestion: null,
+  },
+  {
+    id: sampleBankAccountId(3),
+    name: "konto 3",
+    maskedNumber: "**** **** **** 0003",
+    currency: "EUR",
+    usage: "unknown",
+    mapping: "unassigned",
+    accountId: null,
+    fetchFrom: null,
+    suggestion: null,
+  },
+  {
+    id: sampleBankAccountId(4),
+    name: "konto firmowe 1",
+    maskedNumber: "**** **** **** 0004",
+    currency: "PLN",
+    usage: "business",
+    mapping: "ignored",
+    accountId: null,
+    fetchFrom: null,
+    suggestion: null,
+  },
+];

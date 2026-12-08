@@ -13,6 +13,8 @@ import {
 import {
   type AccountId,
   AccountIdSchema,
+  BankConnectionAccountIdSchema,
+  BankConnectionIdSchema,
   type CategoryId,
   CategoryIdSchema,
   type PersonId,
@@ -28,6 +30,11 @@ const OTHER_PERSON = PersonIdSchema.parse("019a1b2c-3d4e-7f00-8a00-0000000000e2"
 const ACCOUNT = AccountIdSchema.parse(ACCOUNT_ID);
 const OTHER_ACCOUNT = AccountIdSchema.parse("019a1b2c-3d4e-7f00-8a00-0000000000a2");
 const TRANSACTION_ID = TransactionIdSchema.parse("019a1b2c-3d4e-7f00-8a00-0000000000d1");
+const CONNECTION = BankConnectionIdSchema.parse("019a1b2c-3d4e-7f00-8a00-0000000000b1");
+const BANK_ACCOUNT = BankConnectionAccountIdSchema.parse("019a1b2c-3d4e-7f00-8a00-0000000000b2");
+const OTHER_BANK_ACCOUNT = BankConnectionAccountIdSchema.parse(
+  "019a1b2c-3d4e-7f00-8a00-0000000000b3",
+);
 const CATEGORY = CategoryIdSchema.parse(CATEGORY_ID);
 const OTHER_CATEGORY = CategoryIdSchema.parse("019a1b2c-3d4e-7f00-8a00-0000000000c2");
 
@@ -336,6 +343,32 @@ const ENTRIES: { [K in NewHistoryEntry["kind"]]: Extract<NewHistoryEntry, { kind
       after: null,
     },
   },
+  bank_connected: {
+    kind: "bank_connected",
+    source: "manual",
+    transactionId: null,
+    details: { connectionId: CONNECTION, accounts: 2, businessAccounts: 1 },
+  },
+  bank_accounts_assigned: {
+    kind: "bank_accounts_assigned",
+    source: "manual",
+    transactionId: null,
+    details: {
+      connectionId: CONNECTION,
+      changes: [
+        {
+          connectionAccountId: BANK_ACCOUNT,
+          before: { mapping: "unassigned" },
+          after: { mapping: "assigned", accountId: ACCOUNT, fetchFrom: "2026-03-01" },
+        },
+        {
+          connectionAccountId: OTHER_BANK_ACCOUNT,
+          before: { mapping: "assigned", accountId: OTHER_ACCOUNT },
+          after: { mapping: "ignored" },
+        },
+      ],
+    },
+  },
 };
 
 /** The kinds whose entries are about one person, named in their details. */
@@ -377,6 +410,7 @@ const KINDS_WITH_SUBJECTS: readonly string[] = [
   "transaction_created",
   "transaction_deleted",
   "category_merged",
+  "bank_accounts_assigned",
 ];
 
 describe("historyKinds", () => {
@@ -431,6 +465,8 @@ describe("historyKinds", () => {
       opening_balance_computed_accepted: "balances",
       opening_balance_difference_kept: "balances",
       opening_balance_deleted: "balances",
+      bank_connected: "bank",
+      bank_accounts_assigned: "bank",
     });
   });
 });
@@ -538,6 +574,31 @@ describe("subjectsOf", () => {
     for (const kind of CATEGORY_KINDS) {
       expect(subjectsOf(ENTRIES[kind]), kind).toEqual([{ kind: "category", id: CATEGORY }]);
     }
+  });
+
+  it("gives the accounts of the app chosen for the accounts of a bank before and after", () => {
+    expect(subjectsOf(ENTRIES.bank_accounts_assigned)).toEqual([
+      { kind: "account", id: ACCOUNT },
+      { kind: "account", id: OTHER_ACCOUNT },
+    ]);
+    const unchosen: NewHistoryEntry = {
+      ...ENTRIES.bank_accounts_assigned,
+      details: {
+        connectionId: CONNECTION,
+        changes: [
+          {
+            connectionAccountId: BANK_ACCOUNT,
+            before: { mapping: "unassigned" },
+            after: { mapping: "ignored" },
+          },
+        ],
+      },
+    };
+    expect(subjectsOf(unchosen)).toEqual([]);
+  });
+
+  it("gives no subject for a new connection to a bank", () => {
+    expect(subjectsOf(ENTRIES.bank_connected)).toEqual([]);
   });
 
   it("gives the category merged away and the category it went into", () => {

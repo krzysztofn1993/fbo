@@ -16,6 +16,7 @@ import { z } from "zod";
 
 import {
   accountType,
+  bankAccountMapping,
   categoryKind,
   categoryType,
   historyEntryKind,
@@ -27,6 +28,8 @@ import {
 import { MonthSchema } from "../reporting/month.ts";
 import {
   AccountIdSchema,
+  BankConnectionAccountIdSchema,
+  BankConnectionIdSchema,
   CategoryIdSchema,
   type HistoryBatchId,
   PersonIdSchema,
@@ -182,7 +185,10 @@ export const TransactionAccountChangedDetailsSchema = z.strictObject({
  * One entry for the whole merge, none for each transaction moved. Since the
  * opening balances, also the months whose stored balances of the two
  * accounts were summed and those whose balance of the source alone was
- * deleted; an entry written before has no such fields.
+ * deleted; an entry written before has no such fields. Since the connections
+ * to banks, also the accounts of banks that were assigned to the source and
+ * download into the target from then on (`bankMappingsMoved`; an entry
+ * written before has none).
  */
 export const AccountMergedDetailsSchema = z.strictObject({
   sourceId: AccountIdSchema,
@@ -192,6 +198,7 @@ export const AccountMergedDetailsSchema = z.strictObject({
   legacyMapRows: z.int().nonnegative(),
   openingBalancesSummed: z.int().nonnegative().optional(),
   openingBalancesDropped: z.int().nonnegative().optional(),
+  bankMappingsMoved: z.int().nonnegative().optional(),
 });
 
 /** A date as `YYYY-MM-DD`. */
@@ -413,6 +420,48 @@ export const OpeningBalanceChangeDetailsSchema = z.strictObject({
 });
 export type OpeningBalanceChangeDetails = z.output<typeof OpeningBalanceChangeDetailsSchema>;
 
+/**
+ * A bank connected: the new connection and how many accounts of the bank it
+ * brought, the business ones (never downloaded) among them. The name of the
+ * bank is no field: only the deletion of a connection keeps it.
+ */
+export const BankConnectedDetailsSchema = z.strictObject({
+  connectionId: BankConnectionIdSchema,
+  accounts: z.int().nonnegative(),
+  businessAccounts: z.int().nonnegative(),
+});
+
+/**
+ * What was chosen for an account of a bank on one side of a change: not yet
+ * (`unassigned`), no download (`ignored`), or an account to download into
+ * with the first day to take (`fetchFrom`, left out for all the bank gives).
+ */
+const BankAccountMappingSnapshotSchema = z.strictObject({
+  mapping: z.enum(bankAccountMapping.enumValues),
+  accountId: AccountIdSchema.optional(),
+  fetchFrom: IsoDateSchema.optional(),
+});
+export type BankAccountMappingSnapshot = z.output<typeof BankAccountMappingSnapshotSchema>;
+
+/**
+ * The accounts of a bank assigned to accounts of the app, or not downloaded:
+ * for each account of the bank whose choice changed, the choice before and
+ * after. One entry for the whole save of the page of the connection.
+ */
+export const BankAccountsAssignedDetailsSchema = z.strictObject({
+  connectionId: BankConnectionIdSchema,
+  changes: z
+    .array(
+      z.strictObject({
+        connectionAccountId: BankConnectionAccountIdSchema,
+        before: BankAccountMappingSnapshotSchema,
+        after: BankAccountMappingSnapshotSchema,
+      }),
+    )
+    .min(1),
+});
+export type BankAccountsAssignedDetails = z.output<typeof BankAccountsAssignedDetailsSchema>;
+
 /** The details schema of every kind; a kind without one does not compile. */
 export const historyDetailsSchemas = {
   classification_assigned: ClassificationChangeDetailsSchema,
@@ -455,6 +504,8 @@ export const historyDetailsSchemas = {
   opening_balance_difference_kept: OpeningBalanceChangeDetailsSchema,
   // A balance entered by hand deleted: the month is computed again.
   opening_balance_deleted: OpeningBalanceChangeDetailsSchema,
+  bank_connected: BankConnectedDetailsSchema,
+  bank_accounts_assigned: BankAccountsAssignedDetailsSchema,
 } satisfies Record<HistoryEntryKind, z.ZodType>;
 
 /** The details of an entry of kind `K`, as code works with them. */

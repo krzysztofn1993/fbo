@@ -52,6 +52,8 @@ export const ACCOUNT_NAME_TOO_LONG_MESSAGE = `Nazwa może mieć najwyżej ${ACCO
 export const CURRENCY_INVALID_MESSAGE = "Podaj kod waluty z trzech liter, np. PLN albo EUR.";
 export const CURRENCY_LOCKED_MESSAGE =
   "Konto ma transakcje albo zapisane saldo otwarcia, więc waluty nie można zmienić.";
+export const CURRENCY_BANK_MAPPED_MESSAGE =
+  "Konto pobiera operacje z banku w tej walucie, więc waluty nie można zmienić. Najpierw ustaw temu kontu banku „Nie pobieraj” na stronie połączenia.";
 export const ACCOUNT_TYPE_INVALID_MESSAGE = "Wybierz typ konta z listy.";
 export const ACCOUNT_SCOPE_INVALID_MESSAGE = "Wybierz zakres z listy.";
 export const ACCOUNT_PERSON_REQUIRED_MESSAGE = "Wybierz osobę konta.";
@@ -80,6 +82,8 @@ function describeProblem(problem: AccountActionProblem): {
       return { message: CURRENCY_INVALID_MESSAGE, field: "currency" };
     case "currency-locked":
       return { message: CURRENCY_LOCKED_MESSAGE, field: "currency" };
+    case "currency-bank-mapped":
+      return { message: CURRENCY_BANK_MAPPED_MESSAGE, field: "currency" };
     case "type-invalid":
       return { message: ACCOUNT_TYPE_INVALID_MESSAGE, field: "type" };
     case "scope-invalid":

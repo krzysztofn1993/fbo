@@ -1,6 +1,7 @@
 // The page of banks without its form: the connections with their state, the
-// day their consent ends, the last download, the last error and the next
-// automatic download, the empty state, the states
+// day their consent ends (with a warning `CONSENT_WARNING_DAYS` before the
+// end, and "Połącz ponownie" then and once a new sign-in is needed), the last
+// download, the last error and the next automatic download, the empty state, the states
 // of a missing configuration of the intermediary and of a list of banks that
 // could not be read, the message of a return from a bank that did not end in
 // a connection, and the skeleton. Takes the data and the current moment
@@ -8,6 +9,7 @@
 // with made-up rows and a fixed moment.
 
 import {
+  CalendarClock,
   ChevronDown,
   ChevronRight,
   ChevronUp,
@@ -39,12 +41,14 @@ import { Skeleton } from "@/components/ui/skeleton";
 import {
   bankAccountsSummaryText,
   bankConnectionListTexts,
+  bankConsentTexts,
   bankConnectionStatusNames,
   bankDeletedConnectionsTexts,
   bankHeldOnDeletedText,
   bankSyncErrorNames,
 } from "@/i18n/pl";
 import { type AuthorizationError, authorizationErrorMessages } from "@/lib/banking/action-state";
+import { consentAttention } from "@/lib/banking/attention";
 import type {
   BankConnectionDetails,
   BankConnectionListItem,
@@ -168,19 +172,66 @@ export function ConnectionSyncState({
 }
 
 /**
+ * What the consent of a connection needs at `now` (`consentAttention`): the
+ * day it ends with "połącz ponownie" when it ends within
+ * `CONSENT_WARNING_DAYS`, or why a new sign-in is needed once it is; and
+ * under it "Połącz ponownie" from `reconnectForm`. Nothing for a consent far
+ * from its end.
+ */
+export function ConsentAttention({
+  connection,
+  now,
+  reconnectForm,
+}: {
+  connection: Pick<BankConnectionListItem, "status" | "consentValidUntil">;
+  now: Date;
+  reconnectForm?: ReactNode;
+}) {
+  const attention = consentAttention(connection, now);
+  if (attention === null) {
+    return null;
+  }
+  const texts = bankConsentTexts;
+  return (
+    <div className="flex flex-col gap-3" data-testid="consent-attention">
+      {attention === "expiring" ? (
+        <p
+          data-testid="consent-warning"
+          className="flex items-start gap-2 rounded-lg bg-warning px-4 py-3 text-sm font-medium text-warning-foreground"
+        >
+          <CalendarClock aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+          <span>
+            {texts.expiringBefore} <DateText value={dayInWarsaw(connection.consentValidUntil)} />{" "}
+            {texts.expiringAfter}
+          </span>
+        </p>
+      ) : (
+        <p className="text-sm text-muted-foreground" data-testid="reconnect-required">
+          {texts.reconnectDescription}
+        </p>
+      )}
+      {reconnectForm}
+    </div>
+  );
+}
+
+/**
  * The connections that are not deleted, one card each with a link to its
- * page, and under it "Pobierz teraz" from `syncForm` for an active one (the
- * page gives the form that downloads, the kitchen sink one that never
- * submits).
+ * page, and under it "Połącz ponownie" from `reconnectForm` for one whose
+ * consent ends soon or ended, and "Pobierz teraz" from `syncForm` for an
+ * active one (the page gives the forms that act, the kitchen sink ones that
+ * never submit).
  */
 export function BankConnectionList({
   connections,
   now,
   syncForm,
+  reconnectForm,
 }: {
   connections: readonly BankConnectionListItem[];
   now: Date;
   syncForm?: (connection: BankConnectionListItem) => ReactNode;
+  reconnectForm?: (connection: BankConnectionListItem) => ReactNode;
 }) {
   return (
     <ul className="grid gap-4 lg:grid-cols-2">
@@ -198,6 +249,11 @@ export function BankConnectionList({
               <ConnectionDates connection={connection}>
                 <ConnectionSyncState connection={connection} />
               </ConnectionDates>
+              <ConsentAttention
+                connection={connection}
+                now={now}
+                reconnectForm={reconnectForm?.(connection)}
+              />
               <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <p className="text-sm text-muted-foreground">
                   {bankAccountsSummaryText(connection.accounts, connection.unassignedAccounts)}

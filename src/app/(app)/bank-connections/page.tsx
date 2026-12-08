@@ -11,6 +11,7 @@ import {
   ProviderNotConfigured,
 } from "@/components/banking/bank-connection-list";
 import { ConnectBankForm } from "@/components/banking/connect-bank-form";
+import { ReconnectForm } from "@/components/banking/reconnect-form";
 import { SyncNowForm } from "@/components/banking/sync-now-form";
 import { DatabaseNotConfigured } from "@/components/database-not-configured";
 import { verifySession } from "@/lib/auth/dal";
@@ -91,6 +92,9 @@ async function BankConnections({ searchParams }: { searchParams: SearchParams })
           now={now}
           syncForm={(connection) => (
             <SyncNowForm connectionId={connection.id} bankName={connection.aspspName} />
+          )}
+          reconnectForm={(connection) => (
+            <ReconnectForm connectionId={connection.id} bankName={connection.aspspName} />
           )}
         />
       )}

@@ -2,7 +2,7 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import pg from "pg";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 
-import { bankAttention } from "@/lib/banking/attention";
+import { bankAttention, consentAttention } from "@/lib/banking/attention";
 import {
   bankConnectionAccounts,
   bankConnections,
@@ -110,6 +110,53 @@ describe("bankAttention", () => {
       status: "deleted",
       consentValidUntil: new Date(NOW.getTime() + DAY),
     });
+    expect(await bankAttention(db, NOW)).toEqual({
+      heldRecords: 0,
+      expiringConsents: 1,
+      reconnectRequired: 2,
+    });
+  });
+
+  it("counts no connection deleted or waiting for its removal, whatever its consent", async () => {
+    await insertConnection("bank 1", {
+      status: "revocation_failed",
+      consentValidUntil: new Date(NOW.getTime() + DAY),
+    });
+    await insertConnection("bank 2", {
+      status: "revocation_failed",
+      consentValidUntil: new Date(NOW.getTime() - DAY),
+    });
+    await insertConnection("bank 3", {
+      status: "deleted",
+      consentValidUntil: new Date(NOW.getTime() - DAY),
+    });
+    expect(await bankAttention(db, NOW)).toEqual({
+      heldRecords: 0,
+      expiringConsents: 0,
+      reconnectRequired: 0,
+    });
+  });
+
+  it("decides each connection as consentAttention does for the page of banks", async () => {
+    const cases = [
+      { status: "active", consentValidUntil: new Date(NOW.getTime() + 14 * DAY) },
+      { status: "active", consentValidUntil: new Date(NOW.getTime() + 15 * DAY) },
+      { status: "active", consentValidUntil: NOW },
+      { status: "reconnect_required", consentValidUntil: new Date(NOW.getTime() + 100 * DAY) },
+      { status: "revocation_failed", consentValidUntil: new Date(NOW.getTime() + DAY) },
+      { status: "deleted", consentValidUntil: new Date(NOW.getTime() - DAY) },
+    ] as const;
+    for (const [index, values] of cases.entries()) {
+      await insertConnection(`bank ${index + 1}`, values);
+    }
+    expect(cases.map((values) => consentAttention(values, NOW))).toEqual([
+      "expiring",
+      null,
+      "reconnect",
+      "reconnect",
+      null,
+      null,
+    ]);
     expect(await bankAttention(db, NOW)).toEqual({
       heldRecords: 0,
       expiringConsents: 1,

@@ -27,8 +27,9 @@ import { e2eDatabaseUrl } from "./global-setup";
 // browser on to `/bank-connections/authorize` on the app's own site, where the
 // cookie is sent again. The fixtures connect "bank 1"; these tests connect
 // "bank 2", download its one operation, booked in March 2025, a month no other
-// spec opens, remove the connection of "bank 2" (never the one of the
-// fixtures), and delete what they added afterwards (the downloaded
+// spec opens, renew its consent through "Połącz ponownie", remove the
+// connection of "bank 2" (never the one of the fixtures), and delete what
+// they added afterwards (the downloaded
 // transaction with its source, the transaction added by hand, the operations
 // waiting for a decision, the downloads, its connection, the accounts of the
 // bank and the sign-ins), so the other specs and the screenshots see the
@@ -546,4 +547,107 @@ test("a removal the intermediary did not confirm waits for a retry", async ({ pa
   await expect(rows.nth(1)).toContainText(
     "Nie udało się odwołać zgody — połączenie nie jest używane",
   );
+});
+
+/** The day of `moment` in Poland as the pages show a date: "DD.MM.YYYY". */
+function dayShown(moment: Date): string {
+  return new Intl.DateTimeFormat("pl-PL", {
+    timeZone: "Europe/Warsaw",
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+  }).format(moment);
+}
+
+/** Sets the state and the end of the consent of the connection of "bank 2", as time would. */
+async function setConsent(
+  status: "active" | "reconnect_required",
+  consentValidUntil: Date,
+): Promise<void> {
+  const db = drizzle({ client: pool });
+  await db
+    .update(bankConnections)
+    .set({ status, consentValidUntil })
+    .where(eq(bankConnections.aspspName, BANK));
+}
+
+test("a consent close to its end warns, and a new sign-in renews the same connection", async ({
+  page,
+}) => {
+  const DAY = 86_400_000;
+  await signIn(page);
+  const connectionPage = await connectBank2(page);
+  await syncNow(page, "Pobrano: 1 nowa, 0 już było, 0 do decyzji, 0 pominiętych");
+  const card = page
+    .getByRole("listitem")
+    .filter({ has: page.getByRole("link", { name: `Konta banku: ${BANK}` }) });
+  const overviewItem = (text: string) => page.getByText(new RegExp(`^${text}: \\d+$`));
+
+  // The consent ends in 10 days: within the warning of 14.
+  const ends = new Date(Date.now() + 10 * DAY);
+  await setConsent("active", ends);
+  await page.goto("/bank-connections");
+  await expect(card.getByTestId("consent-warning")).toHaveText(
+    `Zgoda wygasa ${dayShown(ends)} — połącz ponownie`,
+  );
+  await expect(card.getByRole("button", { name: `Połącz ponownie: ${BANK}` })).toBeVisible();
+  await expect(card.getByRole("button", { name: `Pobierz teraz: ${BANK}` })).toBeVisible();
+  // The connection of the fixtures has a consent far from its end.
+  await expect(page.getByTestId("consent-warning")).toHaveCount(1);
+  await page.goto("/");
+  await expect(overviewItem("Zgody banków wygasające w ciągu 14 dni")).toHaveText(
+    "Zgody banków wygasające w ciągu 14 dni: 1",
+  );
+  await expect(overviewItem("Banki do ponownego połączenia")).toHaveCount(0);
+
+  // The consent ended, and a download found out.
+  await setConsent("reconnect_required", new Date(Date.now() - DAY));
+  await page.goto("/bank-connections");
+  await expect(card.getByText("Wymaga ponownego połączenia", { exact: true })).toBeVisible();
+  await expect(card.getByTestId("reconnect-required")).toBeVisible();
+  await expect(card.getByRole("button", { name: `Pobierz teraz: ${BANK}` })).toHaveCount(0);
+  await page.goto("/");
+  await expect(overviewItem("Banki do ponownego połączenia")).toHaveText(
+    "Banki do ponownego połączenia: 1",
+  );
+  await expect(overviewItem("Zgody banków wygasające w ciągu 14 dni")).toHaveCount(0);
+
+  // A new sign-in at the bank, through the fake, renews the same connection.
+  await page.goto("/bank-connections");
+  await card.getByRole("button", { name: `Połącz ponownie: ${BANK}` }).click();
+  await expect(page).toHaveURL(connectionPage);
+  await expect(page.getByRole("heading", { level: 2, name: BANK })).toBeVisible();
+  await expect(page.getByText("Aktywne", { exact: true })).toBeVisible();
+  const pln = page.getByRole("listitem").filter({ hasText: "konto 2" });
+  await expect(pln.getByLabel("Pobieraj na konto").locator("option:checked")).toHaveText("Dom");
+  await expect(pln.getByLabel("Pobieraj od")).toHaveValue("2025-03-01");
+  await expect(page.getByTestId("account-missing-in-bank")).toHaveCount(0);
+
+  // The next download finds the same operation again and inserts nothing.
+  await bankGives([
+    fakeTransaction({
+      entryReference: "fake-bank-2-entry-1",
+      amount: { currency: "PLN", amount: "19.99" },
+      bookingDate: "2025-03-10",
+      remittanceInformation: ["zakupy 2"],
+      creditorName: "sklep 2",
+    }),
+  ]);
+  await syncNow(page, "Pobrano: 0 nowych, 1 już była, 0 do decyzji, 0 pominiętych");
+
+  // Nothing needs attention any more.
+  await page.goto("/bank-connections");
+  await expect(card.getByTestId("consent-attention")).toHaveCount(0);
+  await page.goto("/");
+  await expect(page.getByText("Wymaga uwagi", { exact: true })).toBeVisible();
+  await expect(overviewItem("Banki do ponownego połączenia")).toHaveCount(0);
+  await expect(overviewItem("Zgody banków wygasające w ciągu 14 dni")).toHaveCount(0);
+
+  // One entry in the history, about "Dom".
+  await page.goto("/history?kind=bank_connection_renewed");
+  const rows = historyRows(page);
+  await expect(rows.first()).toContainText(
+    "Odnowiono zgodę. Konta banku: bez zmian 2, nowe 0, brak w banku 0",
+  );
+  await expect(rows.first()).toContainText("Dom");
 });

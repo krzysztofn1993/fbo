@@ -6,11 +6,13 @@
 // Only the accounts of the app in the currency of the account of the bank are
 // offered; the suggested one is chosen at the start, with what it already
 // holds from this bank under the field. A business account is shown but
-// never downloaded. One button saves all the choices. The view takes its
+// never downloaded, and so is an account the last session of the connection
+// no longer has ("Brak w banku"), which keeps its choice for a later one. One
+// button saves all the choices. The view takes its
 // state as props, so the kitchen sink shows it with made-up rows and a form
 // that never submits.
 
-import { BriefcaseBusiness, CircleAlert, CircleCheck, Save } from "lucide-react";
+import { BriefcaseBusiness, CircleAlert, CircleCheck, Save, Unlink } from "lucide-react";
 import { type FormEvent, useActionState, useState } from "react";
 
 import { formatDate } from "@/lib/dates/format";
@@ -25,7 +27,12 @@ import {
   NativeSelectOptGroup,
   NativeSelectOption,
 } from "@/components/ui/native-select";
-import { bankAccountMappingNames, bankAccountUsageNames, bankOperationsHintText } from "@/i18n/pl";
+import {
+  bankAccountMappingNames,
+  bankAccountMissingTexts,
+  bankAccountUsageNames,
+  bankOperationsHintText,
+} from "@/i18n/pl";
 import {
   initialMappingActionState,
   type MappingActionState,
@@ -180,6 +187,12 @@ function AccountRow({
               {bankAccountUsageNames.business}
             </Badge>
           )}
+          {account.missingInBank && (
+            <Badge variant="warning" data-testid="account-missing-in-bank">
+              <Unlink aria-hidden="true" />
+              {bankAccountMissingTexts.badge}
+            </Badge>
+          )}
         </CardTitle>
         <CardDescription className="flex flex-wrap gap-x-3">
           {account.maskedNumber !== null && (
@@ -188,7 +201,10 @@ function AccountRow({
           <span>{account.currency}</span>
         </CardDescription>
       </CardHeader>
-      <CardContent>
+      <CardContent className={account.missingInBank ? "flex flex-col gap-4" : undefined}>
+        {account.missingInBank && (
+          <p className="text-sm text-muted-foreground">{bankAccountMissingTexts.note}</p>
+        )}
         {business ? (
           <p className="text-sm text-muted-foreground">
             {bankAccountMappingNames.ignored}: operacji z konta firmowego nie pobieramy.

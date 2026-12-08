@@ -80,6 +80,7 @@ describe("historyOperationOptions", () => {
           "Pobrano operacje z banku",
           "Rozstrzygnięto operację z banku",
           "Usunięto połączenie z bankiem",
+          "Odnowiono zgodę banku",
         ],
       },
       {

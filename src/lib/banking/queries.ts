@@ -135,7 +135,14 @@ export async function listDeletedBankConnections(
 export type BankConnectionAccountItem = Pick<
   BankConnectionAccountRow,
   "id" | "name" | "maskedNumber" | "currency" | "usage" | "mapping" | "accountId" | "fetchFrom"
->;
+> & {
+  /**
+   * The last session of the connection does not have the account ("Brak w
+   * banku"), so it is not downloaded; its ID at the intermediary itself never
+   * leaves the server.
+   */
+  missingInBank: boolean;
+};
 
 /** A connection with the accounts of its bank. */
 export type BankConnectionDetails = Pick<
@@ -188,6 +195,7 @@ export async function getBankConnection(
       mapping: bankConnectionAccounts.mapping,
       accountId: bankConnectionAccounts.accountId,
       fetchFrom: bankConnectionAccounts.fetchFrom,
+      missingInBank: sql<boolean>`${bankConnectionAccounts.providerAccountUid} is null`,
     })
     .from(bankConnectionAccounts)
     .where(eq(bankConnectionAccounts.connectionId, id))
@@ -540,6 +548,21 @@ export async function connectionRequiredPsuHeaders(
     .from(bankConnections)
     .where(and(eq(bankConnections.id, id), ne(bankConnections.status, "deleted")));
   return row === undefined ? null : row.requiredPsuHeaders;
+}
+
+/**
+ * The bank of the connection `id`, for a new sign-in that renews it; null
+ * when there is no such connection, or it is deleted.
+ */
+export async function connectionBank(
+  db: NodePgDatabase,
+  id: BankConnectionId,
+): Promise<BankRef | null> {
+  const [row] = await db
+    .select({ name: bankConnections.aspspName, country: bankConnections.aspspCountry })
+    .from(bankConnections)
+    .where(and(eq(bankConnections.id, id), ne(bankConnections.status, "deleted")));
+  return row ?? null;
 }
 
 /** The name of the account of the app `id`, or null when there is none. */

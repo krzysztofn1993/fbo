@@ -184,6 +184,9 @@ export const historyCoverage: readonly HistoryCoverage[] = [
   // intermediary did not confirm the end of the consent; a retry that deletes
   // it appends a second one, and a retry that fails again appends none.
   { module: DISCONNECT_WRITE, fn: "recordDisconnect", kinds: ["bank_connection_removed"] },
+  // One entry for a consent renewed by a new sign-in at the bank, with the
+  // accounts of the bank matched by their `identification_hash`.
+  { module: AUTHORIZATION_WRITE, fn: "renewBankConnection", kinds: ["bank_connection_renewed"] },
   {
     module: "src/lib/legacy/write.ts",
     fn: "writeMigrationPlan",

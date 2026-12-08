@@ -149,6 +149,13 @@ function bankConnectionRemovedSubjects(
   return details.accountIds.map((id) => ({ kind: "account" as const, id }));
 }
 
+/** A consent of a connection renewed is about the accounts of the app its accounts are assigned to. */
+function bankConnectionRenewedSubjects(
+  details: HistoryDetails<"bank_connection_renewed">,
+): HistorySubject[] {
+  return details.accountIds.map((id) => ({ kind: "account" as const, id }));
+}
+
 /** A download from a bank is about the accounts of the app it changed. */
 function bankSyncCompletedSubjects(
   details: HistoryDetails<"bank_sync_completed">,
@@ -202,6 +209,7 @@ export const historyKinds: { [K in HistoryEntryKind]: HistoryKindDefinition<K> }
   // A decision about a transaction of a bank is about the account it is on.
   bank_record_resolved: { area: "bank", subjects: accountSubject },
   bank_connection_removed: { area: "bank", subjects: bankConnectionRemovedSubjects },
+  bank_connection_renewed: { area: "bank", subjects: bankConnectionRenewedSubjects },
 };
 
 /**

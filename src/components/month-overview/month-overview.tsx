@@ -8,6 +8,7 @@
 // made-up numbers.
 
 import {
+  CalendarClock,
   ChevronLeft,
   ChevronRight,
   CircleCheck,
@@ -20,6 +21,7 @@ import {
   SearchCheck,
   TriangleAlert,
   Undo2,
+  Unplug,
 } from "lucide-react";
 import Form from "next/form";
 import Link from "next/link";
@@ -39,11 +41,12 @@ import { Skeleton } from "@/components/ui/skeleton";
 import {
   accountCountName,
   attentionFilterNames,
+  bankAttentionTexts,
   monthMetricNames,
   reportingViewNames,
 } from "@/i18n/pl";
 import { isUnresolved, type OpeningBalancesSummary } from "@/lib/balances/opening-balances";
-import type { BankAttention } from "@/lib/banking/attention";
+import { type BankAttention, CONSENT_WARNING_DAYS } from "@/lib/banking/attention";
 import { formatMonthName } from "@/lib/dates/format";
 import { addMonths, type Month, monthBounds, monthLastDay } from "@/lib/reporting/month";
 import {
@@ -319,6 +322,8 @@ function Attention(data: MonthOverviewData) {
   const differences = openingBalances.accounts.filter(isUnresolved);
   const nothing =
     bank.heldRecords === 0 &&
+    bank.expiringConsents === 0 &&
+    bank.reconnectRequired === 0 &&
     totals.needsReviewCount === 0 &&
     totals.unclassifiedCount === 0 &&
     duplicateTransactions === 0 &&
@@ -343,9 +348,28 @@ function Attention(data: MonthOverviewData) {
                 <AttentionItem
                   icon={Landmark}
                   href="/bank-connections"
-                  linkName="Pokaż banki"
+                  linkName={bankAttentionTexts.link}
                 >
-                  Operacje z banku do decyzji: {bank.heldRecords}
+                  {bankAttentionTexts.heldRecords}: {bank.heldRecords}
+                </AttentionItem>
+              )}
+              {bank.reconnectRequired > 0 && (
+                <AttentionItem
+                  icon={Unplug}
+                  href="/bank-connections"
+                  linkName={bankAttentionTexts.link}
+                >
+                  {bankAttentionTexts.reconnectRequired}: {bank.reconnectRequired}
+                </AttentionItem>
+              )}
+              {bank.expiringConsents > 0 && (
+                <AttentionItem
+                  icon={CalendarClock}
+                  href="/bank-connections"
+                  linkName={bankAttentionTexts.link}
+                >
+                  {bankAttentionTexts.expiringConsents(CONSENT_WARNING_DAYS)}:{" "}
+                  {bank.expiringConsents}
                 </AttentionItem>
               )}
               {totals.needsReviewCount > 0 && (

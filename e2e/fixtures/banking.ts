@@ -6,12 +6,14 @@
 // screenshots do not change. The consent is counted from the moment the setup
 // runs (`consentDays`), never a fixed date, which would one day come within
 // the warning before its end and change the screenshots. The session and the
-// ID of the private account in it are those the `migrated` scenario of the
-// fake knows, so the manual checks can download from this connection; the
-// default scenario does not know them.
+// IDs of both accounts in it are those the `migrated` scenario of the fake
+// knows, so the manual checks can download from this connection; the default
+// scenario does not know them. Both accounts have their ID, as in a real
+// session: an account without one is shown as "Brak w banku".
 
 import {
   FIXTURE_BANK_1_ACCOUNT_UID,
+  FIXTURE_BANK_1_BUSINESS_ACCOUNT_UID,
   FIXTURE_BANK_1_SESSION_ID,
 } from "../../src/lib/banking/fake-provider.ts";
 
@@ -61,6 +63,7 @@ export const fixtureBankConnections: FixtureBankConnection[] = [
         maskedNumber: "**** **** **** 0002",
         currency: "PLN",
         usage: "business",
+        providerAccountUid: FIXTURE_BANK_1_BUSINESS_ACCOUNT_UID,
       },
     ],
   },

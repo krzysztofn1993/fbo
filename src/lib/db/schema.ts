@@ -135,6 +135,7 @@ export const historyEntryKind = pgEnum("history_entry_kind", [
   "bank_sync_completed",
   "bank_record_resolved",
   "bank_connection_removed",
+  "bank_connection_renewed",
 ]);
 
 /**

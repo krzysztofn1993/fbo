@@ -2,7 +2,8 @@
 
 // The connections to banks as Server Actions: the start of a connection to a
 // bank chosen from the list of the intermediary, which sends the browser to
-// the bank, the save of what was chosen for the accounts of the bank of a
+// the bank, a new sign-in for a connection whose consent ends soon or ended
+// ("Połącz ponownie"), which does the same for that connection, the save of what was chosen for the accounts of the bank of a
 // connection, a download started with "Pobierz teraz", a decision about a
 // transaction of a bank that waits for one, and the removal of a connection. Each takes the session first, then
 // the database, the form parsed with Zod, the function of `authorization.ts`,
@@ -56,7 +57,11 @@ import { disconnectBank } from "@/lib/banking/disconnect";
 import { resolveHeldRecord } from "@/lib/banking/held-record-write";
 import { BankProviderError } from "@/lib/banking/provider-errors";
 import { psuHeadersFrom } from "@/lib/banking/psu-headers";
-import { accountName, connectionRequiredPsuHeaders } from "@/lib/banking/queries";
+import {
+  accountName,
+  connectionBank,
+  connectionRequiredPsuHeaders,
+} from "@/lib/banking/queries";
 import { nextSyncSlot } from "@/lib/banking/schedule";
 import { syncConnection } from "@/lib/banking/sync";
 
@@ -104,6 +109,62 @@ export async function startBankConnection(
       throw error;
     }
   }, "Starting a connection to a bank failed:");
+  if (result === null) {
+    return connectErrorState("write-failed");
+  }
+  if (!result.ok) {
+    return connectErrorState(result.reason);
+  }
+  // Outside any try: the redirect is thrown.
+  redirect(result.url);
+}
+
+/**
+ * Starts a new sign-in at the bank of the connection `connectionId` that
+ * renews it ("Połącz ponownie") and sends the browser to the bank; the return
+ * renews the same connection and keeps the choices of its accounts. A
+ * connection deleted or waiting for its removal is refused with a message.
+ * The form sends no fields, and the state before does not count, so neither
+ * is a parameter: `useActionState` passes them, and they are left unread.
+ */
+export async function reconnectBank(connectionId: string): Promise<ConnectActionState> {
+  await verifySession();
+
+  const connection = BankConnectionIdSchema.safeParse(connectionId);
+  if (!connection.success) {
+    return connectErrorState("connection-not-renewable");
+  }
+  const db = getDb();
+  if (!db.ok) {
+    return connectErrorState("database-not-configured");
+  }
+  const configured = configuredBankProvider();
+  if (!configured.ok) {
+    return connectErrorState("provider-not-configured");
+  }
+
+  const result = await tryWrite(async (): Promise<
+    StartAuthorizationResult | { ok: false; reason: "provider-error" }
+  > => {
+    const bank = await connectionBank(db.db, connection.data);
+    if (bank === null) {
+      return { ok: false, reason: "connection-not-renewable" };
+    }
+    try {
+      return await startAuthorization(db.db, configured.provider, {
+        aspsp: bank,
+        connectionId: connection.data,
+        now: new Date(),
+        redirectUrl: configured.redirectUrl,
+      });
+    } catch (error) {
+      if (error instanceof BankProviderError) {
+        console.error("Starting a new sign-in at a bank failed:", error.kind, error.code);
+        return { ok: false, reason: "provider-error" };
+      }
+      throw error;
+    }
+  }, "Starting a new sign-in at a bank failed:");
   if (result === null) {
     return connectErrorState("write-failed");
   }

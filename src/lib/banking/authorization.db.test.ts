@@ -3,20 +3,27 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import pg from "pg";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 
+import { assignBankAccounts } from "@/lib/banking/account-mapping-write";
 import {
   authorizationStateHash,
   completeAuthorization,
   startAuthorization,
 } from "@/lib/banking/authorization";
 import { FAKE_BANK_SCENARIOS, FakeBankProvider } from "@/lib/banking/fake-provider";
+import { syncConnection } from "@/lib/banking/sync";
+import { acquireSyncLock } from "@/lib/banking/sync-run-write";
 import {
   bankAuthorizations,
   bankConnectionAccounts,
   bankConnections,
+  bankSyncRuns,
   historyEntries,
   historyEntrySubjects,
+  transactions,
 } from "@/lib/db/schema";
 import { testDatabaseUrl, truncateTables } from "@/lib/db/test-database";
+import { insertAccount } from "@/lib/db/test-rows";
+import type { AccountId, BankConnectionId } from "@/lib/ids";
 
 const pool = new pg.Pool({ connectionString: testDatabaseUrl(), max: 2 });
 const db = drizzle({ client: pool });
@@ -263,5 +270,255 @@ describe("completeAuthorization", () => {
       ok: true,
     });
     expect(await db.select().from(bankConnections)).toHaveLength(2);
+  });
+});
+
+describe("renewal of a connection", () => {
+  const DAY = 86_400_000;
+
+  /** Connects `bank` and gives the ID of its connection. */
+  async function connect(bank = BANK_2): Promise<BankConnectionId> {
+    const result = await completeAuthorization(db, fake, { ...(await signIn(bank)), now: NOW });
+    if (!result.ok) {
+      throw new Error(result.reason);
+    }
+    return result.connectionId;
+  }
+
+  /** Starts a new sign-in for the connection `connectionId` and gives what the bank returns. */
+  async function signInAgain(
+    connectionId: BankConnectionId,
+    bank = BANK_2,
+  ): Promise<{ code: string; state: string }> {
+    const started = await startAuthorization(db, fake, {
+      aspsp: bank,
+      connectionId,
+      now: NOW,
+      redirectUrl: REDIRECT_URL,
+    });
+    if (!started.ok) {
+      throw new Error(`The sign-in did not start: ${started.reason}`);
+    }
+    const back = new URL(fake.authorize(started.url));
+    return { code: back.searchParams.get("code") ?? "", state: back.searchParams.get("state") ?? "" };
+  }
+
+  async function bankAccountsOf(connectionId: BankConnectionId) {
+    return db
+      .select()
+      .from(bankConnectionAccounts)
+      .where(eq(bankConnectionAccounts.connectionId, connectionId))
+      .orderBy(asc(bankConnectionAccounts.identificationHash));
+  }
+
+  /** "konto 2" (PLN) onto a new account of the app "Dom", "konto 3" (EUR) not downloaded. */
+  async function assignKonto2(connectionId: BankConnectionId): Promise<AccountId> {
+    const dom = await insertAccount(db, { name: "Dom" });
+    const [konto2, konto3] = await bankAccountsOf(connectionId);
+    const assigned = await assignBankAccounts(db, connectionId, [
+      { connectionAccountId: konto2.id, mapping: "assigned", accountId: dom },
+      { connectionAccountId: konto3.id, mapping: "ignored" },
+    ]);
+    expect(assigned).toEqual({ ok: true, changed: true });
+    return dom;
+  }
+
+  const SYNC = { trigger: "manual" as const, psuHeaders: null, now: NOW };
+
+  it("keeps the choices of the accounts with their new IDs, and the next download inserts nothing again", async () => {
+    const connectionId = await connect();
+    const dom = await assignKonto2(connectionId);
+    // The bank gives the whole history at every download, as some banks do.
+    const konto2 = fake.data.banks[1].accounts[0];
+    fake.replaceTransactions(konto2.identificationHash, konto2.transactions, true);
+    expect((await syncConnection(db, fake, connectionId, SYNC)).counts).toMatchObject({
+      fetched: 1,
+      inserted: 1,
+    });
+
+    // The consent ended and a download found out.
+    await db
+      .update(bankConnections)
+      .set({
+        status: "reconnect_required",
+        consentValidUntil: new Date(NOW.getTime() - DAY),
+        lastErrorCode: "consent_expired",
+      })
+      .where(eq(bankConnections.id, connectionId));
+    const [before] = await db.select().from(bankConnections);
+    const accountsBefore = await bankAccountsOf(connectionId);
+    const entriesBefore = (await entries()).length;
+
+    const renewed = await completeAuthorization(db, fake, {
+      ...(await signInAgain(connectionId)),
+      now: NOW,
+    });
+    expect(renewed).toEqual({ ok: true, connectionId });
+
+    // The same connection, active again with the new session and consent.
+    const connections = await db.select().from(bankConnections);
+    expect(connections).toHaveLength(1);
+    expect(connections[0]).toMatchObject({
+      id: connectionId,
+      status: "active",
+      lastErrorCode: null,
+      authorizedAt: NOW,
+      consentValidUntil: new Date(NOW.getTime() + 90 * DAY),
+    });
+    expect(connections[0].sessionId).not.toBe(before.sessionId);
+
+    // Each account keeps its choice and what was downloaded, with its new ID.
+    const accountsAfter = await bankAccountsOf(connectionId);
+    expect(accountsAfter).toHaveLength(2);
+    for (const [index, after] of accountsAfter.entries()) {
+      const previous = accountsBefore[index];
+      expect(after).toMatchObject({
+        id: previous.id,
+        identificationHash: previous.identificationHash,
+        mapping: previous.mapping,
+        accountId: previous.accountId,
+        fetchFrom: previous.fetchFrom,
+        fetchedThrough: previous.fetchedThrough,
+      });
+      expect(after.providerAccountUid).not.toBeNull();
+      expect(after.providerAccountUid).not.toBe(previous.providerAccountUid);
+    }
+    expect(accountsAfter[0]).toMatchObject({ mapping: "assigned", accountId: dom });
+    expect(accountsAfter[0].fetchedThrough).not.toBeNull();
+
+    // One entry, about the account of the app downloaded into.
+    const after = await entries();
+    expect(after).toHaveLength(entriesBefore + 1);
+    expect(after.at(-1)).toEqual({
+      kind: "bank_connection_renewed",
+      source: "manual",
+      transactionId: null,
+      batchId: null,
+      details: { connectionId, accountsKept: 2, accountsNew: 0, accountsMissing: 0, accountIds: [dom] },
+      subjects: 1,
+    });
+
+    // The next download asks for the account by its new ID and finds the
+    // same transaction known.
+    const again = await syncConnection(db, fake, connectionId, SYNC);
+    expect(again.outcome).toBe("succeeded");
+    expect(again.counts).toMatchObject({ fetched: 1, inserted: 0, alreadyPresent: 1, held: 0 });
+    expect(fake.callsOf("listTransactions").at(-1)?.accountUid).toBe(
+      accountsAfter[0].providerAccountUid,
+    );
+    expect(await db.select().from(transactions)).toHaveLength(1);
+  });
+
+  it("adds an account the bank brings for the first time and keeps one it no longer has without an ID", async () => {
+    const connectionId = await connect();
+    const dom = await assignKonto2(connectionId);
+    // A download holds the lock while the user signs in again.
+    const lock = await acquireSyncLock(db, {
+      connectionId,
+      trigger: "scheduled",
+      psuHeadersSent: false,
+      now: NOW,
+    });
+    if (!lock.ok) {
+      throw new Error(lock.reason);
+    }
+
+    // The new session no longer has "konto 2", but has a new "konto 4".
+    const bank2 = fake.data.banks[1];
+    bank2.accounts = [
+      bank2.accounts[1],
+      {
+        identificationHash: "fake-bank-2-account-3",
+        name: "konto 4",
+        accountNumber: "TEST 0000 0000 0000 0005",
+        currency: "PLN",
+        usage: "private",
+        transactions: [],
+        balances: [],
+      },
+    ];
+    const renewed = await completeAuthorization(db, fake, {
+      ...(await signInAgain(connectionId)),
+      now: NOW,
+    });
+    expect(renewed).toEqual({ ok: true, connectionId });
+
+    const [konto2, konto3, konto4] = await bankAccountsOf(connectionId);
+    // Missing: not downloaded, its choice kept for a later session.
+    expect(konto2).toMatchObject({
+      identificationHash: "fake-bank-2-account-1",
+      providerAccountUid: null,
+      mapping: "assigned",
+      accountId: dom,
+    });
+    expect(konto3).toMatchObject({ identificationHash: "fake-bank-2-account-2", mapping: "ignored" });
+    expect(konto3.providerAccountUid).not.toBeNull();
+    // New: waits for a choice, nothing downloaded yet.
+    expect(konto4).toMatchObject({
+      identificationHash: "fake-bank-2-account-3",
+      name: "konto 4",
+      maskedNumber: "**** **** **** 0005",
+      currency: "PLN",
+      usage: "private",
+      mapping: "unassigned",
+      accountId: null,
+      fetchFrom: null,
+      fetchedThrough: null,
+    });
+    expect(konto4.providerAccountUid).not.toBeNull();
+
+    expect((await entries()).at(-1)).toMatchObject({
+      kind: "bank_connection_renewed",
+      details: { connectionId, accountsKept: 1, accountsNew: 1, accountsMissing: 1, accountIds: [dom] },
+      subjects: 1,
+    });
+
+    // The download that held the lock lost it.
+    const [run] = await db.select().from(bankSyncRuns).where(eq(bankSyncRuns.id, lock.runId));
+    expect(run).toMatchObject({ outcome: "failed", errorCode: "lock_lost" });
+    const [connection] = await db.select().from(bankConnections);
+    expect(connection).toMatchObject({ syncRunId: null, syncStartedAt: null, status: "active" });
+
+    // The missing account is not downloaded.
+    const calls = fake.callsOf("listTransactions").length;
+    const sync = await syncConnection(db, fake, connectionId, SYNC);
+    expect(sync.outcome).toBe("succeeded");
+    expect(sync.counts.fetched).toBe(0);
+    expect(fake.callsOf("listTransactions")).toHaveLength(calls);
+  });
+
+  it("refuses to start a renewal of a deleted connection, one waiting for its removal, or at another bank", async () => {
+    const connectionId = await connect();
+    const authorizations = await db.select().from(bankAuthorizations);
+    const start = (bank = BANK_2) =>
+      startAuthorization(db, fake, { aspsp: bank, connectionId, now: NOW, redirectUrl: REDIRECT_URL });
+
+    expect(await start(BANK_1)).toEqual({ ok: false, reason: "connection-not-renewable" });
+    for (const status of ["revocation_failed", "deleted"] as const) {
+      await db.update(bankConnections).set({ status }).where(eq(bankConnections.id, connectionId));
+      expect(await start()).toEqual({ ok: false, reason: "connection-not-renewable" });
+    }
+    expect(await db.select().from(bankAuthorizations)).toEqual(authorizations);
+    expect(fake.callsOf("startAuthorization")).toHaveLength(1);
+  });
+
+  it("refuses the return of a renewal once the connection is waiting for its removal", async () => {
+    const connectionId = await connect();
+    const back = await signInAgain(connectionId);
+    await db
+      .update(bankConnections)
+      .set({ status: "revocation_failed", lastErrorCode: "failed" })
+      .where(eq(bankConnections.id, connectionId));
+    const [before] = await db.select().from(bankConnections);
+    const accountsBefore = await bankAccountsOf(connectionId);
+    const entriesBefore = await entries();
+
+    expect(await completeAuthorization(db, fake, { ...back, now: NOW })).toEqual({
+      ok: false,
+      reason: "connection-not-renewable",
+    });
+    expect(await db.select().from(bankConnections)).toEqual([before]);
+    expect(await bankAccountsOf(connectionId)).toEqual(accountsBefore);
+    expect(await entries()).toEqual(entriesBefore);
   });
 });

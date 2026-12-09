@@ -295,9 +295,10 @@ export function createEnableBankingClient(
   }
 
   async function request<T>(input: RequestInput, schema: z.ZodType<T>): Promise<T> {
-    // A network failure of a POST may have reached the intermediary, so only
-    // a GET or a DELETE is tried again after it.
-    const retryNetwork = input.method !== "POST";
+    // A network failure or a 5xx of a POST may come after the intermediary
+    // acted on it (a code exchanged for a session cannot be exchanged again),
+    // so only a GET or a DELETE is tried again.
+    const retryable = input.method !== "POST";
     for (let attempt = 1; ; attempt += 1) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -325,7 +326,7 @@ export function createEnableBankingClient(
         retryAfter = response.headers.get("retry-after");
         bodyText = await response.text();
       } catch {
-        if (retryNetwork && attempt < MAX_ATTEMPTS) {
+        if (retryable && attempt < MAX_ATTEMPTS) {
           await sleep(Math.min(250 * 2 ** (attempt - 1), MAX_RETRY_DELAY_MS));
           continue;
         }
@@ -345,7 +346,7 @@ export function createEnableBankingClient(
       }
 
       if (status < 200 || status >= 300) {
-        if (status >= 500 && attempt < MAX_ATTEMPTS) {
+        if (status >= 500 && retryable && attempt < MAX_ATTEMPTS) {
           await sleep(retryAfterMs(retryAfter, now()) || Math.min(250 * 2 ** (attempt - 1), MAX_RETRY_DELAY_MS));
           continue;
         }

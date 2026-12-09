@@ -67,10 +67,17 @@ function validRedirectUrl(value: string): boolean {
   return url.protocol === "https:" || (url.protocol === "http:" && url.hostname === "localhost");
 }
 
-/** The API address: HTTP or HTTPS, without credentials, query or fragment. */
+/** The hosts of this machine, the only ones the signed token may reach without TLS. */
+const LOOPBACK_HOSTS: ReadonlySet<string> = new Set(["localhost", "127.0.0.1", "[::1]"]);
+
+/** The API address: HTTPS, or HTTP on this machine (a fake), without credentials, query or fragment. */
 function validBaseUrl(value: string): boolean {
   const url = parsedUrl(value);
-  return url !== null && plainUrl(url) && (url.protocol === "https:" || url.protocol === "http:");
+  return (
+    url !== null &&
+    plainUrl(url) &&
+    (url.protocol === "https:" || (url.protocol === "http:" && LOOPBACK_HOSTS.has(url.hostname)))
+  );
 }
 
 /** The schema of each variable, applied to a value that is set and not blank. */

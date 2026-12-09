@@ -87,8 +87,10 @@ describe("readBankProviderConfig", () => {
     }
   });
 
-  it("refuses an API address with credentials, a query, a fragment or another scheme", () => {
+  it("refuses an API address with credentials, a query, a fragment, another scheme or HTTP elsewhere than this machine", () => {
     for (const value of [
+      "http://api.example.test",
+      "http://192.0.2.10:3190/api",
       "https://user-1:pass-1@api.example.test",
       "https://api.example.test/?x=1",
       "https://api.example.test/#x",
@@ -100,6 +102,12 @@ describe("readBankProviderConfig", () => {
         missing: [],
         invalid: ["ENABLE_BANKING_BASE_URL"],
       });
+    }
+  });
+
+  it("accepts an HTTP API address on this machine, for a fake intermediary", () => {
+    for (const value of ["http://localhost:3190", "http://127.0.0.1:3190/api", "http://[::1]:3190"]) {
+      expect(readBankProviderConfig({ ...VALID, ENABLE_BANKING_BASE_URL: value }).ok, value).toBe(true);
     }
   });
 });

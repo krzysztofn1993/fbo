@@ -40,6 +40,17 @@ describe("psuHeadersFrom", () => {
     expect(psuHeadersFrom(browser, ["user-agent"])).toBeNull();
   });
 
+  it("never copies a header outside the PSU headers, such as the cookie", () => {
+    const signedIn = request({
+      "user-agent": "browser 1",
+      cookie: "session=made-up",
+      authorization: "Bearer made-up",
+    });
+    expect(psuHeadersFrom(signedIn, ["psu-user-agent", "psu-cookie"])).toBeNull();
+    expect(psuHeadersFrom(signedIn, ["psu-authorization"])).toBeNull();
+    expect(psuHeadersFrom(signedIn, ["psu-user-agent"])).toEqual({ "psu-user-agent": "browser 1" });
+  });
+
   it("gives an empty set when the bank requires none", () => {
     expect(psuHeadersFrom(browser, [])).toEqual({});
   });

@@ -8,7 +8,7 @@
 // (`budget-editor.tsx`). Takes the data as props and reads nothing, so the
 // kitchen sink can show it with made-up numbers.
 
-import { CircleHelp, ClipboardList, SearchCheck, TriangleAlert } from "lucide-react";
+import { CalendarClock, CircleHelp, ClipboardList, SearchCheck, TriangleAlert } from "lucide-react";
 import Link from "next/link";
 
 import { Amount } from "@/components/amount";
@@ -25,6 +25,7 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   budgetTexts,
+  expectedFixedText,
   noBudgetPlanText,
   unapprovedTransactionsNote,
   unapprovedTransactionsText,
@@ -207,6 +208,10 @@ export function BudgetView({
   editor,
 }: BudgetViewData) {
   const sections = budgetSections(budget.lines, tree);
+  // The occurrences of the month whose window is still open.
+  const expected = budget.lines
+    .flatMap((line) => line.fixedOccurrences)
+    .filter((occurrence) => occurrence.status === "expected").length;
   const hasExecution = sections.income.groups.length > 0 || sections.expense.groups.length > 0;
   // Without a plan a side without execution has nothing to show.
   const shown = [sections.income, sections.expense].filter(
@@ -217,7 +222,12 @@ export function BudgetView({
       {!sections.hasPlan && <NoPlan month={month} hasExecution={hasExecution} />}
 
       {shown.map((section) => (
-        <BudgetSectionCard key={section.side} section={section} currency={currency} />
+        <BudgetSectionCard
+          key={section.side}
+          section={section}
+          currency={currency}
+          showFixed={sections.hasFixedPlan}
+        />
       ))}
 
       <BudgetToFix rows={sections.toFix} currency={currency} />
@@ -231,6 +241,7 @@ export function BudgetView({
       version: budget.budget?.version ?? NEW_BUDGET_VERSION,
       options: editor.options,
       seeds: planSeeds(sections, currency),
+      fixed: { income: sections.income.plannedFixed, expense: sections.expense.plannedFixed },
       copy:
         editor.previous === null
           ? null
@@ -241,11 +252,15 @@ export function BudgetView({
     };
     planArea =
       editor.preview === undefined ? (
-        <BudgetPlanArea data={data} hasPlan={sections.hasPlan}>
+        <BudgetPlanArea data={data} hasPlan={sections.hasManualPlan}>
           {plan}
         </BudgetPlanArea>
       ) : (
-        <BudgetPlanAreaPreview data={data} hasPlan={sections.hasPlan} preview={editor.preview}>
+        <BudgetPlanAreaPreview
+          data={data}
+          hasPlan={sections.hasManualPlan}
+          preview={editor.preview}
+        >
           {plan}
         </BudgetPlanAreaPreview>
       );
@@ -259,7 +274,21 @@ export function BudgetView({
           {formatMonthName(month)}, {currency}
         </h2>
         <p className="text-sm text-muted-foreground">{budgetTexts.executionNote}</p>
+        {sections.hasFixedPlan && (
+          <p className="text-sm text-muted-foreground">{budgetTexts.fixedNote}</p>
+        )}
       </div>
+
+      {expected > 0 && (
+        <div>
+          <Button variant="outline" asChild>
+            <Link href={`/fixed-items?${new URLSearchParams({ month, currency }).toString()}`}>
+              <CalendarClock aria-hidden="true" data-icon="inline-start" />
+              {expectedFixedText(expected)}
+            </Link>
+          </Button>
+        </div>
+      )}
 
       <PendingWarning month={month} currency={currency} pending={pending} />
 

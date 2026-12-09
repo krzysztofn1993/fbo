@@ -83,6 +83,9 @@ import {
 } from "@/components/history/history-list";
 import { AnnualReportSkeleton, AnnualReportView } from "@/components/annual-report/annual-report";
 import { BudgetSkeleton, BudgetView } from "@/components/budget/budget-view";
+import { FixedItemSkeleton } from "@/components/fixed-plan/fixed-item-details";
+import { FixedItemView } from "@/components/fixed-plan/fixed-item-view";
+import { FixedItemsSkeleton, FixedItemsView } from "@/components/fixed-plan/fixed-items-view";
 import { CategoryMatrixView } from "@/components/annual-report/category-matrix";
 import { MonthOverviewSkeleton, MonthOverviewView } from "@/components/month-overview/month-overview";
 import type { OpeningBalancePreviews } from "@/components/month-overview/opening-balances";
@@ -234,11 +237,26 @@ import {
   sampleBudgetNothingPending,
   sampleBudgetPending,
   sampleBudgetUnclassified,
+  sampleBudgetWithFixed,
   sampleBudgetWithoutPlan,
   sampleRefusedDraft,
   sampleRefusedDraftState,
   sampleStaleState,
 } from "./budget-samples";
+import {
+  SAMPLE_FIXED_TODAY,
+  sampleFixedItem,
+  sampleFixedItemLists,
+  sampleFixedItemRefused,
+  sampleFixedItemSaved,
+  sampleFixedItemStale,
+  sampleFixedItemToFix,
+  sampleMonthOccurrences,
+  sampleNewFixedItem,
+  sampleNoFixedItems,
+  sampleOccurrenceRefused,
+  sampleOverdueOccurrences,
+} from "./fixed-item-samples";
 import {
   sampleAddedByHandTransactionDetails,
   sampleApprovalOptions,
@@ -789,8 +807,18 @@ const sampleTree: CategoryTreeRoot[] = [
   },
 ];
 
+/** The accounts a fixed item can plan its money on. */
+const sampleFixedAccounts = sampleAccounts.map(({ id, name, currency }) => ({ id, name, currency }));
+
 /** The categories of `sampleTree` an item of a budget can plan, with their labels. */
 const sampleBudgetOptions = plannableCategoryOptions(sampleTree, sampleBudgetLabels);
+
+/** What the form of a new fixed item needs. */
+const sampleFixedForm = {
+  options: sampleBudgetOptions,
+  accounts: sampleFixedAccounts,
+  today: SAMPLE_FIXED_TODAY,
+};
 
 // A made-up root with subcategories and its edit page, a subcategory and the
 // labels of a labeled category.
@@ -3085,6 +3113,110 @@ export default function KitchenSinkPage() {
             }}
           />
         </div>
+      </Section>
+
+      <Section title="Budżet — plan ze stałymi pozycjami">
+        <BudgetView
+          month="2026-03"
+          currency="PLN"
+          currencies={sampleCurrencies}
+          budget={sampleBudgetWithFixed}
+          tree={sampleTree}
+          pending={sampleBudgetNothingPending}
+          editor={{ options: sampleBudgetOptions, previous: null, preview: { editing: true } }}
+        />
+      </Section>
+
+      <Section title="Stałe pozycje — po terminie, wystąpienia miesiąca i lista aktywnych">
+        <FixedItemsView
+          month="2026-03"
+          currency="PLN"
+          currencies={sampleCurrencies}
+          overdue={sampleOverdueOccurrences}
+          occurrences={sampleMonthOccurrences}
+          lists={sampleFixedItemLists}
+          form={sampleFixedForm}
+          preview={{
+            occurrences: [
+              undefined,
+              undefined,
+              undefined,
+              undefined,
+              { amount: "59,0,0", state: sampleOccurrenceRefused },
+            ],
+          }}
+        />
+      </Section>
+
+      <Section title="Stałe pozycje — formularz nowej pozycji z odmową i lista zakończonych">
+        <FixedItemsView
+          month="2026-03"
+          currency="PLN"
+          currencies={sampleCurrencies}
+          overdue={[]}
+          occurrences={sampleMonthOccurrences.slice(0, 1)}
+          lists={sampleFixedItemLists}
+          form={sampleFixedForm}
+          preview={{
+            form: {
+              open: true,
+              state: sampleFixedItemRefused,
+              values: { name: "Czynsz testowy", amount: "15,00,0", startDate: "2026-02-01" },
+            },
+            tab: "ended",
+          }}
+        />
+      </Section>
+
+      <Section title="Stałe pozycje — bez pozycji i bez wystąpień">
+        <FixedItemsView
+          month="2026-05"
+          currency="EUR"
+          currencies={sampleCurrencies}
+          overdue={[]}
+          occurrences={[]}
+          lists={sampleNoFixedItems}
+          form={sampleFixedForm}
+          preview={{}}
+        />
+      </Section>
+
+      <Section title="Stałe pozycje — ładowanie">
+        <FixedItemsSkeleton />
+      </Section>
+
+      <Section title="Stała pozycja — historia warunków, zmiana zapisana, bez usuwania">
+        <FixedItemView
+          item={sampleFixedItem}
+          today={SAMPLE_FIXED_TODAY}
+          options={sampleBudgetOptions}
+          accounts={sampleFixedAccounts}
+          preview={{ change: sampleFixedItemSaved }}
+        />
+      </Section>
+
+      <Section title="Stała pozycja — od przyszłego miesiąca, z harmonogramem i pytaniem o usunięcie">
+        <FixedItemView
+          item={sampleNewFixedItem}
+          today={SAMPLE_FIXED_TODAY}
+          options={sampleBudgetOptions}
+          accounts={sampleFixedAccounts}
+          preview={{ confirmingDelete: true }}
+        />
+      </Section>
+
+      <Section title="Stała pozycja — do poprawy, zmiana w międzyczasie w innej karcie">
+        <FixedItemView
+          item={sampleFixedItemToFix}
+          today={SAMPLE_FIXED_TODAY}
+          options={sampleBudgetOptions}
+          accounts={sampleFixedAccounts}
+          preview={{ change: sampleFixedItemStale }}
+        />
+      </Section>
+
+      <Section title="Stała pozycja — ładowanie">
+        <FixedItemSkeleton />
       </Section>
 
       <Section title="Historia zmian — zapisany plan miesiąca">

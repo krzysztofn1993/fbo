@@ -14,10 +14,17 @@
 // transactions that are not approved count nowhere. Execution without an item
 // is a line without an item ("outside the plan").
 //
-// An item whose category cannot be planned any more (a transfer since a
-// change of its kind, or a root that has subcategories) or that lacks the
-// label its labeled category requires is a line with its problem, for the
-// group of items to fix.
+// The fixed items of the plan add their occurrences of the month
+// (`readMonthOccurrences` in `src/lib/fixed-plan/queries.ts`) to the line of
+// their category and label key: the plan of a line is what was planned by
+// hand plus what its occurrences plan, a skipped one nothing. A category with
+// occurrences and nothing planned by hand has a line too. An occurrence counts
+// by the kind its category has now, as a part does.
+//
+// An item, or an occurrence, whose category cannot be planned any more (a
+// transfer since a change of its kind, or a root that has subcategories) or
+// that lacks the label its labeled category requires is a line with its
+// problem, for the group of items to fix.
 //
 // Reads only. Takes the database handle as a parameter and is loaded by the
 // database tests, so it imports only packages and relative `.ts` paths.
@@ -27,7 +34,9 @@ import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 
 import { labelKeySql } from "../catalog/label-sql.ts";
 import { budgetItems, budgetPlanningMethod, budgets, categories } from "../db/schema.ts";
-import type { BudgetId, BudgetItemId, CategoryId } from "../ids.ts";
+import type { OccurrenceStatus } from "../fixed-plan/occurrences.ts";
+import { readMonthOccurrences } from "../fixed-plan/queries.ts";
+import type { BudgetId, BudgetItemId, CategoryId, FixedPlanItemId } from "../ids.ts";
 import { categoryMonthTotals } from "../reporting/category-totals.ts";
 import { type Month, monthBounds } from "../reporting/month.ts";
 import { categoryHasChildren } from "../transactions/approval-sql.ts";
@@ -60,7 +69,20 @@ export type BudgetItemSnapshot = {
  */
 export type BudgetItemProblem = "category-not-plannable" | "label-required";
 
-/** One category and label of the month: what was planned by hand and what was executed. */
+/** An occurrence of a fixed item in the line of its category and label. */
+export type BudgetFixedOccurrence = {
+  itemId: FixedPlanItemId;
+  name: string;
+  dueDate: string;
+  /** What it plans, without a sign; a skipped one plans nothing in the line. */
+  amountMinor: bigint;
+  status: OccurrenceStatus;
+};
+
+/**
+ * One category and label of the month: what was planned by hand, what the
+ * occurrences of fixed items plan, and what was executed.
+ */
 export type BudgetLine = {
   categoryId: CategoryId;
   /** The category itself, or the root above it. */
@@ -72,10 +94,14 @@ export type BudgetLine = {
   label: string | null;
   /** The item entered by hand; null for execution outside the plan. */
   item: BudgetItemSnapshot | null;
-  /** Null for a line without an item, and for an item without a problem. */
+  /** Null for a line without a plan, and for a plan without a problem. */
   itemProblem: BudgetItemProblem | null;
   /** The amount of the item; 0 without one. */
   plannedManual: bigint;
+  /** The sum of the occurrences of fixed items of the month that are not skipped; 0 without one. */
+  plannedFixed: bigint;
+  /** The occurrences of fixed items in the line, by due date; read only here. */
+  fixedOccurrences: BudgetFixedOccurrence[];
   /** Income: the sum of the approved parts; expense: minus that sum, as `monthTotals` counts. */
   executed: bigint;
 };
@@ -107,13 +133,29 @@ function compareLines(a: BudgetLine, b: BudgetLine): number {
   return 0;
 }
 
+/** Why a plan in a category cannot stay as it is, or null. */
+function planProblem(
+  category: { kind: CategoryKind; parentId: CategoryId | null; hasChildren: boolean; type: string },
+  label: string | null,
+): BudgetItemProblem | null {
+  const plannable =
+    category.kind !== "transfer" &&
+    isSelectableCategory({ parentId: category.parentId, hasChildren: category.hasChildren });
+  if (!plannable) {
+    return "category-not-plannable";
+  }
+  return category.type === "labeled" && label === null ? "label-required" : null;
+}
+
 /**
  * The budget of `month` in `currency`, if any, and its lines: every item
- * entered by hand and every category and label with execution in the month.
+ * entered by hand, every category and label with an occurrence of a fixed
+ * item in the month (its state on the day `today`, in Poland), and every
+ * category and label with execution in the month.
  */
 export async function readMonthBudget(
   db: NodePgDatabase,
-  { month, currency }: { month: Month; currency: string },
+  { month, currency, today }: { month: Month; currency: string; today: string },
 ): Promise<MonthBudget> {
   const [budget] = await db
     .select({ id: budgets.id, version: budgetVersion })
@@ -146,19 +188,14 @@ export async function readMonthBudget(
           .where(eq(budgetItems.budgetId, budget.id))
           .orderBy(asc(budgetItems.id));
 
-  const executed = await categoryMonthTotals(db, {
-    fromMonth: month,
-    toMonth: month,
-    currency,
-    view: "all",
-  });
+  const [occurrences, executed] = await Promise.all([
+    readMonthOccurrences(db, { month, currency, today }),
+    categoryMonthTotals(db, { fromMonth: month, toMonth: month, currency, view: "all" }),
+  ]);
 
   const lines = new Map<string, BudgetLine>();
   for (const row of items) {
     const key = row.labelKey;
-    const plannable =
-      row.kind !== "transfer" &&
-      isSelectableCategory({ parentId: row.parentId, hasChildren: row.hasChildren });
     lines.set(lineKey(row.categoryId, key), {
       categoryId: row.categoryId,
       rootCategoryId: row.rootCategoryId,
@@ -174,13 +211,41 @@ export async function readMonthBudget(
         lookbackMonths: row.lookbackMonths,
         note: row.note,
       },
-      itemProblem: !plannable
-        ? "category-not-plannable"
-        : row.type === "labeled" && row.label === null
-          ? "label-required"
-          : null,
+      itemProblem: planProblem(row, row.label),
       plannedManual: row.plannedAmountMinor,
+      plannedFixed: 0n,
+      fixedOccurrences: [],
       executed: 0n,
+    });
+  }
+  for (const occurrence of occurrences) {
+    const key = lineKey(occurrence.categoryId, occurrence.labelKey);
+    let line = lines.get(key);
+    if (line === undefined) {
+      line = {
+        categoryId: occurrence.categoryId,
+        rootCategoryId: occurrence.category.rootId,
+        categoryKind: occurrence.category.kind,
+        labelKey: occurrence.labelKey,
+        label: occurrence.label,
+        item: null,
+        itemProblem: planProblem(occurrence.category, occurrence.label),
+        plannedManual: 0n,
+        plannedFixed: 0n,
+        fixedOccurrences: [],
+        executed: 0n,
+      };
+      lines.set(key, line);
+    }
+    if (!occurrence.skipped) {
+      line.plannedFixed += occurrence.amountMinor;
+    }
+    line.fixedOccurrences.push({
+      itemId: occurrence.itemId,
+      name: occurrence.name,
+      dueDate: occurrence.dueDate,
+      amountMinor: occurrence.amountMinor,
+      status: occurrence.status,
     });
   }
   for (const row of executed) {
@@ -200,6 +265,8 @@ export async function readMonthBudget(
       item: null,
       itemProblem: null,
       plannedManual: 0n,
+      plannedFixed: 0n,
+      fixedOccurrences: [],
       executed: row.amountMinor,
     });
   }

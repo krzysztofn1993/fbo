@@ -1,5 +1,5 @@
-// The selection form at the top of a month page (the month overview and the
-// budget): the month, the currency and, where the page counts in a reporting
+// The selection form at the top of a month page (the month overview, the
+// budget and the occurrences of fixed items): the month, the currency and, where the page counts in a reporting
 // view, the view, with the links to the month before and after that keep the
 // rest of the selection. Submits by GET to the page's own address, so the
 // selection lives in the query string.
@@ -18,7 +18,7 @@ import { REPORTING_VIEWS, type ReportingView } from "@/lib/reporting/month-total
 
 export type SelectionFormProps = {
   /** The address of the page the form and the links lead to. */
-  action: "/" | "/budget";
+  action: "/" | "/budget" | "/fixed-items";
   month: Month;
   currency: string;
   /** The currencies of the accounts, offered in the form; `currency` is one of them. */

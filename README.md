@@ -190,6 +190,22 @@ the history of decisions, about the item and the categories and accounts of its
 terms, and the history keeps the name of a deleted item. The terms keep a
 category or account from being deleted, lock the currency of an account and
 move with a merge of accounts or categories, like the parts of a transaction.
+The page "Stałe pozycje" (`/fixed-items`) adds an item and lists them in the
+tabs "Aktywne" and "Zakończone" (an item with no due date from today on). It
+shows the occurrences of a chosen month and currency with their state
+(expected, overdue more than 14 days after the due date, paid, skipped), each
+of which can be skipped, given another amount for that month or put back, and
+above them the overdue occurrences of every month, each with "Pomiń". The page
+of an item changes it from a month on (the current one at first), shows the
+history of its terms, ends it, deletes it while it is allowed and leads to its
+entries in the history of decisions. An item whose category can no longer be
+planned, or is of the other kind, is marked "Do poprawy". The budget of a
+month adds the occurrences of the fixed items to the plan of their category
+and label: the columns "Stałe" and "Ręcznie" split the plan when the month has
+any, each occurrence links to its item, and "Spodziewane jeszcze w tym
+miesiącu" leads to those still expected. The fixed part is changed only on the
+pages of the items, never in the editor of the plan, and copying the plan of
+the month before copies only the items entered by hand.
 The Compose project is always called `fbo-dev`, whatever the directory is
 named; `COMPOSE_PROJECT_NAME` or `docker compose -p <name>` still override it,
 for example to give parallel worktrees separate stacks; only one of them can

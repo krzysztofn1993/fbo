@@ -54,8 +54,15 @@ function row(table: Locator, name: string): Locator {
     .filter({ has: table.page().getByRole("rowheader", { name: new RegExp(`^${name}`) }) });
 }
 
-/** Plan, execution and what is left, as the cells of a row show them. */
-async function expectAmounts(line: Locator, amounts: [string, string, string]): Promise<void> {
+/**
+ * The cells of a row: plan, execution and what is left, or in a month with
+ * fixed items the fixed plan, the plan by hand, the whole plan, execution and
+ * what is left.
+ */
+async function expectAmounts(
+  line: Locator,
+  amounts: [string, string, string] | [string, string, string, string, string],
+): Promise<void> {
   await expect(line.getByRole("cell")).toHaveText(amounts);
 }
 
@@ -88,9 +95,18 @@ test("March 2026 shows the plan next to its execution, by root category", async 
   await page.goto("/budget?month=2026-03&currency=PLN");
   await expect(budget(page).getByRole("heading", { name: /^marzec 2026, PLN$/i })).toBeVisible();
 
+  // The month has an occurrence of the ended fixed item of the fixtures, skipped
+  // ("Czynsz testowy" in "Kategoria B / Podkategoria 1"), so the plan shows
+  // its fixed and manual parts: the skipped occurrence plans nothing.
+  await expect(
+    row(section(page, "Wydatki"), "Podkategoria 1").getByRole("link", { name: "Czynsz testowy" }),
+  ).toBeVisible();
+
   // Planned below the approved income: 8 000,00 + 1 000,00 zł; "Do sprawdzenia" is not approved.
   const income = section(page, "Wpływy");
   await expectAmounts(row(income, "Podkategoria 3"), [
+    "—",
+    zl("8 000,00"),
     zl("8 000,00"),
     zl("9 000,00"),
     zl("-1 000,00"),
@@ -110,22 +126,46 @@ test("March 2026 shows the plan next to its execution, by root category", async 
   ]);
   // 500,00 + 2 × 77,00 + 30,00 + 300,00 zł of approved parts, with the class of the item.
   const planned = row(expense, "Podkategoria 1");
-  await expectAmounts(planned, [zl("1 200,00"), zl("984,00"), zl("216,00")]);
+  await expectAmounts(planned, [
+    zl("0,00"),
+    zl("1 200,00"),
+    zl("1 200,00"),
+    zl("984,00"),
+    zl("216,00"),
+  ]);
   await expect(planned.getByText("Koszt firmowy", { exact: true })).toBeVisible();
   // Spent outside the plan: 15,00 + 25,00 + 20,00 + 400,00 − 12,00 zł.
   const outside = row(expense, "Podkategoria 2");
-  await expectAmounts(outside, ["—", zl("448,00"), "—"]);
+  await expectAmounts(outside, ["—", "—", "—", zl("448,00"), "—"]);
   await expect(outside.getByText("poza planem", { exact: true })).toBeVisible();
-  await expectAmounts(row(expense, "Kategoria B"), [zl("1 200,00"), zl("1 432,00"), zl("-232,00")]);
+  await expectAmounts(row(expense, "Kategoria B"), [
+    zl("0,00"),
+    zl("1 200,00"),
+    zl("1 200,00"),
+    zl("1 432,00"),
+    zl("-232,00"),
+  ]);
   // The label of the parts ("etykieta 1") and of the item are one line.
   const overrun = row(expense, "Etykieta 1");
-  await expectAmounts(overrun, [zl("1 000,00"), zl("1 234,56"), zl("-234,56")]);
+  await expectAmounts(overrun, [
+    "—",
+    zl("1 000,00"),
+    zl("1 000,00"),
+    zl("1 234,56"),
+    zl("-234,56"),
+  ]);
   await expect(overrun.getByText("Przekroczenie", { exact: true })).toBeVisible();
   // A label only the budget uses, planned from history.
   const unspent = row(expense, "Etykieta 2");
-  await expectAmounts(unspent, [zl("150,00"), zl("0,00"), zl("150,00")]);
+  await expectAmounts(unspent, ["—", zl("150,00"), zl("150,00"), zl("0,00"), zl("150,00")]);
   await expect(unspent.getByText("mediana z 12 mies.", { exact: true })).toBeVisible();
-  await expectAmounts(row(expense, "Razem"), [zl("2 350,00"), zl("2 666,56"), zl("-316,56")]);
+  await expectAmounts(row(expense, "Razem"), [
+    zl("0,00"),
+    zl("2 350,00"),
+    zl("2 350,00"),
+    zl("2 666,56"),
+    zl("-316,56"),
+  ]);
 
   await expect(budget(page).getByRole("region", { name: "Do poprawy" })).toHaveCount(0);
 });
@@ -194,10 +234,13 @@ test("the form changes the currency and the links the month", async ({ page }) =
   await budget(page).getByRole("link", { name: "Poprzedni miesiąc" }).click();
   await expect(page).toHaveURL("/budget?month=2026-02&currency=PLN");
   await expect(budget(page).getByRole("heading", { name: /^luty 2026, PLN$/i })).toBeVisible();
+  // February has a skipped occurrence of the fixed item too: the plan by hand is the second cell.
   await expect(
-    row(section(page, "Wydatki"), "Podkategoria 2").getByRole("cell").first(),
+    row(section(page, "Wydatki"), "Podkategoria 2").getByRole("cell").nth(1),
   ).toHaveText(zl("300,00"));
   await expectAmounts(row(section(page, "Wpływy"), "Podkategoria 3"), [
+    "—",
+    zl("5 000,00"),
     zl("5 000,00"),
     zl("0,00"),
     zl("5 000,00"),

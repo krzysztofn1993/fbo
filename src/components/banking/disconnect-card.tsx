@@ -7,12 +7,13 @@
 // confirming button and gives it back to "Usuń połączenie" when it goes away
 // unanswered. A connection whose consent the intermediary did not confirm the
 // end of (`revocation_failed`) shows that state instead, with "Spróbuj
-// ponownie", which asks the intermediary again without another question. The
+// ponownie", which asks the intermediary again without another question, and
+// takes the focus when the failed removal took it from the page. The
 // view takes its state as props, so the kitchen sink shows each state with a
 // form that never submits.
 
 import { CircleAlert, RotateCw, Trash2, TriangleAlert } from "lucide-react";
-import { type FormEvent, useActionState, useId, useRef, useState } from "react";
+import { type FormEvent, useActionState, useEffect, useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
 import { Spinner } from "@/components/form-field";
@@ -230,6 +231,14 @@ function AskRemoval({
 /** The consent was not revoked: the state, and "Spróbuj ponownie". */
 function RetryRemoval({ bankName, pending }: { bankName: string; pending: boolean }) {
   const texts = bankDisconnectTexts;
+  // A removal whose revocation failed takes away the focused "Tak, usuń
+  // połączenie": the focus goes to "Spróbuj ponownie", not to the page.
+  const retryRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (document.activeElement === document.body) {
+      retryRef.current?.focus();
+    }
+  }, []);
   return (
     <>
       <Alert data-testid="revocation-failed">
@@ -238,6 +247,7 @@ function RetryRemoval({ bankName, pending }: { bankName: string; pending: boolea
         <AlertDescription>{texts.failedDescription}</AlertDescription>
       </Alert>
       <Button
+        ref={retryRef}
         type="submit"
         disabled={pending}
         className="w-full sm:w-fit"

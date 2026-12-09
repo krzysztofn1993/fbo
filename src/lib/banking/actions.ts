@@ -334,6 +334,7 @@ export async function syncBankConnectionNow(connectionId: string): Promise<SyncA
   }
   return syncResultState(done.result, {
     nextAttemptAt: nextSyncSlot(done.now),
+    now: done.now,
     conflictAccountName: done.conflictAccountName,
     psuHeadersMissing: done.psuHeadersMissing,
   });

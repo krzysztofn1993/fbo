@@ -50,6 +50,7 @@ import {
   BANK_SOURCE_DELETED_PREFIX,
   BANK_SOURCE_NAME,
   bankConnectionStatusNames,
+  bankProviderName,
   bankSourceTraceFieldNames,
   LEGACY_TRACE_EMPTY,
   legacySourceKindNames,
@@ -168,7 +169,7 @@ function bankTraceFields(trace: BankSourceTrace): { name: string; value: ReactNo
           </span>
         ),
     },
-    { name: names.provider, value: trace.provider },
+    { name: names.provider, value: bankProviderName(trace.provider) },
     { name: names.bankCountry, value: trace.bankCountry },
     { name: names.firstSyncedAt, value: <DateTimeText value={trace.firstSyncedAt} /> },
     ...(deletedAt === null

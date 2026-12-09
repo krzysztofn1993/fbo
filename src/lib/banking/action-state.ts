@@ -17,6 +17,7 @@ import {
   WRITE_FAILED_MESSAGE,
 } from "../catalog/person-action-state.ts";
 import type { BankHeldDecision } from "../history/entries.ts";
+import { dayInWarsaw } from "../dates/day.ts";
 import type { BankConnectionAccountId } from "../ids.ts";
 import type { AssignBankAccountsRefusal } from "./account-mapping-write.ts";
 import type { StartAuthorizationResult } from "./authorization.ts";
@@ -237,6 +238,8 @@ export type SyncActionState =
       status: "rate_limited";
       /** ISO date-time: the next automatic download. */
       nextAttemptAt: string;
+      /** Whether it is on the day after the refusal, in Poland (a refusal after 23:00). */
+      nextAttemptTomorrow: boolean;
     }
   | { status: "reconnect_required" }
   | { status: "running" }
@@ -261,7 +264,8 @@ export type SyncOutcomeForState = {
 
 /**
  * The state of the form for the outcome of a download. `nextAttemptAt` is the
- * next automatic download, read for `rate_limited`; `conflictAccountName` the
+ * next automatic download, read for `rate_limited`, and `now` the moment of
+ * the refusal; `conflictAccountName` the
  * name of the account of the app that holds one entry twice, when the outcome
  * is that conflict; `psuHeadersMissing` says that the bank requires headers
  * about the user present that could not all be sent.
@@ -270,6 +274,7 @@ export function syncResultState(
   result: SyncOutcomeForState,
   context: {
     nextAttemptAt: Date;
+    now: Date;
     conflictAccountName: string | null;
     psuHeadersMissing: boolean;
   },
@@ -294,7 +299,11 @@ export function syncResultState(
     case "skipped-running":
       return { status: "running" };
     case "rate_limited":
-      return { status: "rate_limited", nextAttemptAt: context.nextAttemptAt.toISOString() };
+      return {
+        status: "rate_limited",
+        nextAttemptAt: context.nextAttemptAt.toISOString(),
+        nextAttemptTomorrow: dayInWarsaw(context.nextAttemptAt) !== dayInWarsaw(context.now),
+      };
     case "reconnect_required":
       return { status: "reconnect_required" };
     case "failed":

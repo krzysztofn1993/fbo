@@ -42,8 +42,9 @@
 // fetched in full in its assignment: from "Pobieraj od" (or all the bank
 // gives) the first time, else from `fetched_through` minus
 // `FETCH_OVERLAP_DAYS`, to today in Poland. A run has `SYNC_TIME_BUDGET_MS` to
-// fetch; past it, it ends as `failed` with `time_budget`, shorter than the
-// takeover of a lock, so a run never writes after its lock could be taken.
+// fetch, checked between the accounts and between the pages of one; past it,
+// it ends as `failed` with `time_budget`, shorter than the takeover of a lock,
+// so a run never writes after its lock could be taken.
 //
 // Loaded by the Server Action of "Pobierz teraz", by the database tests and by
 // plain `node` (the scheduler), so it imports only packages and relative
@@ -513,6 +514,7 @@ export async function syncConnection(
         ...(dateFrom !== undefined ? { dateFrom } : {}),
         dateTo,
         ...(psuHeaders !== undefined ? { psuHeaders } : {}),
+        beforeNextPage: withinBudget,
       });
       withinBudget();
       fetched.push({ target, transactions: bankTransactions });

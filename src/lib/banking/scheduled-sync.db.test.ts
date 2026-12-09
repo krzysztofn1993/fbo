@@ -147,7 +147,7 @@ describe("runScheduledSync", () => {
     await insertConnection(4, "deleted");
     const provider = new FakeBankProvider(bankData(4), { now: () => NOW });
 
-    const items = await runScheduledSync(db, provider, NOW);
+    const items = await runScheduledSync(db, provider, () => NOW);
 
     expect(items.map((item) => [item.connectionId, item.result.outcome])).toEqual([
       [active.connection, "succeeded"],
@@ -164,7 +164,7 @@ describe("runScheduledSync", () => {
     await insertConnection(2);
     const provider = new FakeBankProvider(bankData(2), { now: () => NOW });
 
-    const items = await runScheduledSync(db, provider, NOW);
+    const items = await runScheduledSync(db, provider, () => NOW);
 
     expect(items.map((item) => item.result.psuHeadersSent)).toEqual([false, false]);
     expect(provider.callsOf("listTransactions")).toHaveLength(2);
@@ -180,7 +180,7 @@ describe("runScheduledSync", () => {
     const provider = new FakeBankProvider(bankData(2), { now: () => NOW });
     provider.failNext("listTransactions", { status: 429, code: "ASPSP_RATE_LIMIT_EXCEEDED" });
 
-    const items = await runScheduledSync(db, provider, NOW);
+    const items = await runScheduledSync(db, provider, () => NOW);
 
     expect(items.map((item) => [item.connectionId, item.result.outcome, item.result.errorCode])).toEqual([
       [first.connection, "rate_limited", "aspsp_rate_limit_exceeded"],
@@ -215,7 +215,7 @@ describe("runScheduledSync", () => {
     const { connection, account } = await insertConnection(1);
     const provider = new FakeBankProvider(bankData(1), { now: () => NOW });
 
-    await runScheduledSync(db, provider, NOW);
+    await runScheduledSync(db, provider, () => NOW);
 
     expect(await runRows()).toEqual([
       {
@@ -236,11 +236,26 @@ describe("runScheduledSync", () => {
     expect(await transactionAccounts()).toEqual([{ accountId: account, origin: "bank" }]);
   });
 
+  it("starts each download at its own time, not at the start of the run", async () => {
+    await insertConnection(1);
+    await insertConnection(2);
+    const provider = new FakeBankProvider(bankData(2), { now: () => NOW });
+    let minutes = 0;
+
+    await runScheduledSync(db, provider, () => new Date(NOW.getTime() + 18 * 60_000 * minutes++));
+
+    const started = await db
+      .select({ startedAt: bankSyncRuns.startedAt })
+      .from(bankSyncRuns)
+      .orderBy(asc(bankSyncRuns.startedAt));
+    expect(started.map((row) => row.startedAt.getTime() - NOW.getTime())).toEqual([0, 18 * 60_000]);
+  });
+
   it("does nothing without an active connection", async () => {
     await insertConnection(1, "reconnect_required");
     const provider = new FakeBankProvider(bankData(1), { now: () => NOW });
 
-    expect(await runScheduledSync(db, provider, NOW)).toEqual([]);
+    expect(await runScheduledSync(db, provider, () => NOW)).toEqual([]);
     expect(provider.calls).toEqual([]);
     expect(await runRows()).toEqual([]);
   });

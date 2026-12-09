@@ -415,11 +415,15 @@ export class FakeBankProvider implements BankProvider {
     accountUid: string,
     options: ListTransactionsOptions = {},
   ): Promise<BankTransaction[]> {
-    this.receiveTransactionsPage(accountUid, options);
+    const { beforeNextPage, ...received } = options;
+    this.receiveTransactionsPage(accountUid, received);
     const transactions: BankTransaction[] = [];
     let continuationKey: string | undefined;
     do {
-      const page = this.transactionsPage(accountUid, { ...options, continuationKey });
+      if (continuationKey !== undefined) {
+        beforeNextPage?.();
+      }
+      const page = this.transactionsPage(accountUid, { ...received, continuationKey });
       transactions.push(...page.transactions);
       continuationKey = page.continuationKey ?? undefined;
     } while (continuationKey !== undefined);

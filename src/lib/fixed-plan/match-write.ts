@@ -46,6 +46,7 @@ import {
   transactions,
 } from "../db/schema.ts";
 import type { DbTransaction } from "../db/transaction.ts";
+import type { FixedOccurrenceMatchDetails } from "../history/entries.ts";
 import { appendHistoryEntry } from "../history/write.ts";
 import type { FixedPlanItemId, TransactionId } from "../ids.ts";
 import { lockPartCategories } from "../transactions/part-category.ts";
@@ -344,6 +345,55 @@ export async function dismissCandidate(
     });
     return { ok: true, changed: true };
   });
+}
+
+/**
+ * Moves the match and the turned-down candidacies of the transaction
+ * `fromId` to the transaction `toId`, inside the write that replaces a
+ * transaction added by hand with its copy from the bank (`toId` new, so it
+ * has none of its own): the occurrence stays paid, by the copy. Gives the
+ * match it moved with what the match froze and the currency of its item, for
+ * the entry of that write, or null for a transaction without a match.
+ */
+export async function moveTransactionOccurrences(
+  tx: DbTransaction,
+  { fromId, toId }: { fromId: TransactionId; toId: TransactionId },
+): Promise<(FixedOccurrenceMatchDetails & { transactionId: TransactionId }) | null> {
+  const [moved] = await tx
+    .update(fixedPlanMatches)
+    .set({ transactionId: toId })
+    .where(eq(fixedPlanMatches.transactionId, fromId))
+    .returning({
+      itemId: fixedPlanMatches.itemId,
+      dueDate: fixedPlanMatches.dueDate,
+      amountMinor: fixedPlanMatches.resolvedAmountMinor,
+      categoryId: fixedPlanMatches.resolvedCategoryId,
+      label: fixedPlanMatches.resolvedLabel,
+      reportingClass: fixedPlanMatches.resolvedReportingClass,
+    });
+  await tx
+    .update(fixedPlanDismissedCandidates)
+    .set({ transactionId: toId })
+    .where(eq(fixedPlanDismissedCandidates.transactionId, fromId));
+  if (moved === undefined) {
+    return null;
+  }
+  const [item] = await tx
+    .select({ currency: fixedPlanItems.currency })
+    .from(fixedPlanItems)
+    .where(eq(fixedPlanItems.id, moved.itemId));
+  return {
+    transactionId: toId,
+    itemId: moved.itemId,
+    dueDate: moved.dueDate,
+    currency: item.currency,
+    resolved: {
+      amountMinor: moved.amountMinor,
+      categoryId: moved.categoryId,
+      label: moved.label,
+      reportingClass: moved.reportingClass,
+    },
+  };
 }
 
 /**

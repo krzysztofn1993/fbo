@@ -293,6 +293,10 @@ describe("categoryEditImpact and listCategoryLabelGroups", () => {
       unlabeledParts: 1,
       unlabeledLabelParts: 2,
       otherLabelParts: 3,
+      unlabeledPlanRows: 0,
+      unlabeledLabelPlanRows: 0,
+      otherLabelPlanRows: 0,
+      planItems: { budgetItems: 0, fixedItems: 0 },
       children: 0,
       references: 6,
     });
@@ -303,15 +307,19 @@ describe("categoryEditImpact and listCategoryLabelGroups", () => {
       unlabeledParts: 0,
       unlabeledLabelParts: 0,
       otherLabelParts: 0,
+      unlabeledPlanRows: 0,
+      unlabeledLabelPlanRows: 0,
+      otherLabelPlanRows: 0,
+      planItems: { budgetItems: 0, fixedItems: 0 },
       children: 1,
       references: 1,
     });
 
     // Polish order, "ż" after "z"; of two spellings with a part each, upper case first.
     expect(await listCategoryLabelGroups(db, category)).toEqual([
-      { key: "ananas", label: "Ananas", parts: 2 },
-      { key: "bez etykiety", label: "BEZ ETYKIETY", parts: 2 },
-      { key: "żurek", label: "żurek", parts: 1 },
+      { key: "ananas", label: "Ananas", parts: 2, planRows: 0 },
+      { key: "bez etykiety", label: "BEZ ETYKIETY", parts: 2, planRows: 0 },
+      { key: "żurek", label: "żurek", parts: 1, planRows: 0 },
     ]);
     expect(await listCategoryLabelGroups(db, empty)).toEqual([]);
   });

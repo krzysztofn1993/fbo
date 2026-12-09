@@ -30,8 +30,11 @@
 // that hold labels of the category (`LABEL_REFERENCES`), all in one database
 // transaction with one `label_renamed` entry. A new name that is the name of
 // another label of the category (by key, any case) joins the two: the parts of
-// both take the new spelling. The form shows how many parts each label has,
-// and the rename refuses with `stale` when those numbers changed. The locks
+// both take the new spelling. A label only the other columns use (an item of
+// a budget planned but never spent, say) is renamed and joined the same way,
+// with no parts. The form shows how many parts and rows of the other columns
+// each label has, and the rename refuses with `stale` when those numbers
+// changed. The locks
 // follow the same order as above: the transactions with parts of either label
 // first, then the category (`FOR NO KEY UPDATE`, the lock `canonicalLabel`
 // takes), so a part written meanwhile with a label new to the category waits
@@ -304,13 +307,18 @@ export type RenameLabelInput = {
   expectedParts: number;
   /** The parts of the other label the new name joins, as the form showed them; 0 for none. */
   expectedJoinedParts: number;
+  /** The rows of the label renamed in the columns of `LABEL_REFERENCES`, as the form showed them. */
+  expectedPlanRows: number;
+  /** The rows of the other label the new name joins in those columns; 0 for none. */
+  expectedJoinedPlanRows: number;
 };
 
 /**
  * Why a label is not renamed: the category is gone or has no labels, the
- * category has no label with the key, the new name is empty or too long
- * (`normalizeLabel`), it is the very same spelling (nothing to write), or the
- * numbers of parts the form showed no longer hold.
+ * category has no label with the key (in its parts nor in the columns of
+ * other areas), the new name is empty or too long (`normalizeLabel`), it is
+ * the very same spelling (nothing to write), or the numbers of parts and rows
+ * the form showed no longer hold.
  */
 export type RenameLabelProblem =
   | "not-found"
@@ -323,6 +331,28 @@ export type RenameLabelProblem =
 export type RenameLabelResult =
   | { ok: true; parts: number; joinedParts: number }
   | { ok: false; reason: RenameLabelProblem };
+
+/** The labels of the rows of the category with the keys `keys` in the columns of `LABEL_REFERENCES`. */
+async function referenceLabels(
+  tx: DbTransaction,
+  categoryId: CategoryId,
+  keys: readonly string[],
+): Promise<{ key: string; label: string }[]> {
+  const labels: { key: string; label: string }[] = [];
+  for (const reference of LABEL_REFERENCES) {
+    const key = labelKeySql(reference.column);
+    const rows = await tx
+      .select({ key, label: reference.column })
+      .from(reference.table)
+      .where(and(eq(reference.categoryColumn, categoryId), inArray(key, [...keys])));
+    for (const row of rows) {
+      if (typeof row.label === "string") {
+        labels.push({ key: row.key, label: row.label });
+      }
+    }
+  }
+  return labels;
+}
 
 /** The spelling a group of parts of one label has: its one spelling, or the one the rule picks. */
 function groupSpelling(rows: readonly { label: string }[]): string {
@@ -401,16 +431,28 @@ export async function renameLabel(
       .where(inLabels);
     const parts = rows.flatMap((row) => (row.label === null ? [] : [{ ...row, label: row.label }]));
     const fromParts = parts.filter((part) => part.key === input.fromKey);
-    if (fromParts.length === 0) {
+    const joinedParts = toKey === input.fromKey ? [] : parts.filter((part) => part.key === toKey);
+    // The rows of both labels in the columns of other areas, read under the
+    // lock of the category, which their writes of a label take too
+    // (`canonicalLabel`).
+    const planRows = await referenceLabels(tx, categoryId, keys);
+    const fromPlan = planRows.filter((row) => row.key === input.fromKey);
+    const joinedPlan = toKey === input.fromKey ? [] : planRows.filter((row) => row.key === toKey);
+    if (fromParts.length === 0 && fromPlan.length === 0) {
       return { ok: false, reason: "label-not-found" };
     }
-    const joinedParts = toKey === input.fromKey ? [] : parts.filter((part) => part.key === toKey);
-    if (joinedParts.length === 0 && fromParts.every((part) => part.label === to)) {
+    if (
+      joinedParts.length === 0 &&
+      joinedPlan.length === 0 &&
+      [...fromParts, ...fromPlan].every((row) => row.label === to)
+    ) {
       return { ok: false, reason: "unchanged" };
     }
     if (
       fromParts.length !== input.expectedParts ||
       joinedParts.length !== input.expectedJoinedParts ||
+      fromPlan.length !== input.expectedPlanRows ||
+      joinedPlan.length !== input.expectedJoinedPlanRows ||
       parts.some((part) => !locked.has(part.transactionId))
     ) {
       return { ok: false, reason: "stale" };
@@ -475,13 +517,17 @@ export async function renameLabel(
       transactionId: null,
       details: {
         categoryId,
-        from: groupSpelling(fromParts),
+        // The spelling of the parts, or of the other columns for a label only they use.
+        from: groupSpelling(fromParts.length > 0 ? fromParts : fromPlan),
         to,
         parts: fromParts.length,
         joined:
-          joinedParts.length === 0
+          joinedParts.length === 0 && joinedPlan.length === 0
             ? null
-            : { label: groupSpelling(joinedParts), parts: joinedParts.length },
+            : {
+                label: groupSpelling(joinedParts.length > 0 ? joinedParts : joinedPlan),
+                parts: joinedParts.length,
+              },
         references,
       },
     });

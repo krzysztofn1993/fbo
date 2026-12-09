@@ -127,7 +127,10 @@ export async function createCategoryAction(
     return categoryErrorState("write-failed", form.typed);
   }
   if (!result.ok) {
-    return categoryErrorState(result.reason, form.typed);
+    return categoryErrorState(
+      result.reason === "parent-has-plan-items" ? result : result.reason,
+      form.typed,
+    );
   }
   refreshPages();
   redirect("/categories");
@@ -175,8 +178,8 @@ export async function updateCategoryAction(
       // The page counts again, so the texts of the effects show the new numbers.
       refreshPages();
     }
-    if (result.reason === "kind-mixes-splits") {
-      return categoryErrorState(result.reason, form.typed, result.transactions);
+    if (result.reason === "kind-mixes-splits" || result.reason === "labels-in-use") {
+      return categoryErrorState(result, form.typed);
     }
     return categoryErrorState(result.reason, form.typed);
   }
@@ -306,7 +309,7 @@ export async function moveCategoryToParentAction(
   if (!result.ok) {
     // The page checks again, so the preview shows what holds now.
     refreshPages();
-    return categoryMoveErrorState(result.reason);
+    return categoryMoveErrorState(result);
   }
   refreshPages();
   redirect("/categories");
@@ -324,6 +327,8 @@ const RenameLabelFormSchema = z.object({
   to: z.string().catch(""),
   expectedParts: CountSchema,
   expectedJoinedParts: CountSchema,
+  expectedPlanRows: CountSchema,
+  expectedJoinedPlanRows: CountSchema,
 });
 
 /** The key of a label as the address carries it: any text, which the write looks up. */
@@ -331,9 +336,10 @@ const LabelKeySchema = z.string().max(1000);
 
 /**
  * Renames the label `fromKey` of the category `categoryId` and goes back to the
- * list of its labels. Fields: `to`, the new name, and the numbers of parts the
- * preview showed (`expectedParts`, `expectedJoinedParts`); the write refuses
- * when they no longer hold.
+ * list of its labels. Fields: `to`, the new name, and the numbers of parts and
+ * of rows of the plan the preview showed (`expectedParts`,
+ * `expectedJoinedParts`, `expectedPlanRows`, `expectedJoinedPlanRows`); the
+ * write refuses when they no longer hold.
  */
 export async function renameLabelAction(
   categoryId: string,
@@ -347,6 +353,8 @@ export async function renameLabelAction(
     to: formData.get("to"),
     expectedParts: formData.get("expectedParts"),
     expectedJoinedParts: formData.get("expectedJoinedParts"),
+    expectedPlanRows: formData.get("expectedPlanRows"),
+    expectedJoinedPlanRows: formData.get("expectedJoinedPlanRows"),
   });
   const id = CategoryIdSchema.safeParse(categoryId);
   if (!id.success) {
@@ -356,8 +364,13 @@ export async function renameLabelAction(
   if (!key.success) {
     return renameLabelErrorState("label-not-found");
   }
-  const { expectedParts, expectedJoinedParts } = form;
-  if (expectedParts === null || expectedJoinedParts === null) {
+  const { expectedParts, expectedJoinedParts, expectedPlanRows, expectedJoinedPlanRows } = form;
+  if (
+    expectedParts === null ||
+    expectedJoinedParts === null ||
+    expectedPlanRows === null ||
+    expectedJoinedPlanRows === null
+  ) {
     return renameLabelErrorState("stale");
   }
   const db = getDb();
@@ -372,6 +385,8 @@ export async function renameLabelAction(
         to: form.to,
         expectedParts,
         expectedJoinedParts,
+        expectedPlanRows,
+        expectedJoinedPlanRows,
       }),
     "Renaming a label failed:",
   );

@@ -5,7 +5,8 @@
 // for a labeled category, sent in the address so the server counts the
 // preview), the preview of what the merge does (how many parts move, how many
 // transactions are approved, whether the kind and with it the totals of the
-// months change, and which labels the parts get), and "Scal kategorie" after
+// months change, which labels the parts get, and how many items of budgets,
+// terms and matches of fixed items move, when any do), and "Scal kategorie" after
 // the warning that a merge cannot be undone. The confirmation sends the
 // numbers it showed, and the action refuses when they changed in between. A
 // category that cannot be merged gets an explanation instead of the form.
@@ -32,7 +33,12 @@ import {
   EmptyTitle,
 } from "@/components/ui/empty";
 import { Skeleton } from "@/components/ui/skeleton";
-import { categoryKindNames, partCountName } from "@/i18n/pl";
+import {
+  categoryKindNames,
+  categoryMergeBudgetJoinText,
+  categoryMergePlanNames,
+  partCountName,
+} from "@/i18n/pl";
 import { mergeCategoriesAction } from "@/lib/catalog/category-actions";
 import {
   type CategoryPlaceActionState,
@@ -259,9 +265,19 @@ function PreviewCard({
               {counts.legacyResults > 0 && (
                 <CountField name="Podpowiedzi ze starej wersji" value={counts.legacyResults} />
               )}
+              {(
+                ["budgetItems", "budgetItemsJoined", "fixedPlanTerms", "fixedPlanMatches"] as const
+              ).map((key) =>
+                counts[key] > 0 ? (
+                  <CountField key={key} name={categoryMergePlanNames[key]} value={counts[key]} />
+                ) : null,
+              )}
             </dl>
             <p className="text-sm font-medium">{kindText(preview)}</p>
             <LabelsText preview={preview} />
+            {counts.budgetItemsJoined > 0 && (
+              <p className="text-sm">{categoryMergeBudgetJoinText(counts.budgetItemsJoined)}</p>
+            )}
           </div>
           <Alert>
             <TriangleAlert aria-hidden="true" />

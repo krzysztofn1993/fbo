@@ -26,6 +26,7 @@ import {
   fixedPlanDirectionNames,
   fixedPlanFrequencyText,
   historyMissingSubjectNames,
+  labelReferenceTableName,
   openingBalanceSourceNames,
   reportingClassNames,
   reportingScopeNames,
@@ -446,6 +447,28 @@ function categoryLine(context: ChangeContext, id: CategoryId): string {
 }
 
 /**
+ * The rows of other areas an entry about labels changed, each column by its
+ * name, and only those with a row changed: an entry lists every column, also
+ * without one.
+ */
+function referenceLines(
+  references: readonly { table: string; updated: number; merged?: number }[] | undefined,
+): string[] {
+  return (references ?? []).flatMap((reference) => {
+    const merged = reference.merged ?? 0;
+    if (reference.updated === 0 && merged === 0) {
+      return [];
+    }
+    const name = labelReferenceTableName(reference.table);
+    return [
+      reference.merged === undefined
+        ? `${name}: ${reference.updated}`
+        : `${name}: zmienione ${reference.updated}, połączone ${merged}`,
+    ];
+  });
+}
+
+/**
  * A label renamed: its old spelling → the new one with its parts, or, when it
  * joined another label of the category, both old spellings → the new one with
  * the parts of each; then the rows of other areas that took the new name.
@@ -460,10 +483,7 @@ function labelRenamedLines(
     joined === null
       ? `${from} → ${to} (${partCount(parts)})`
       : `${from} i ${joined.label} → ${to} (${parts} + ${joined.parts} części)`,
-    ...details.references.map(
-      (reference) =>
-        `${reference.table}: zmienione ${reference.updated}, połączone ${reference.merged}`,
-    ),
+    ...referenceLines(details.references),
   ];
 }
 
@@ -501,6 +521,22 @@ function categoryMergedLines(
       : [
           `Rodzaj: ${categoryKindNames[kindChanged.before]} → ${categoryKindNames[kindChanged.after]}`,
         ]),
+    // Absent in the entries from before the plan, and for a source without them.
+    ...((details.budgetItems ?? 0) > 0
+      ? [
+          `Pozycje budżetu: ${details.budgetItems}${
+            (details.budgetItemsJoined ?? 0) > 0
+              ? ` (zsumowane z pozycją kategorii docelowej: ${details.budgetItemsJoined})`
+              : ""
+          }`,
+        ]
+      : []),
+    ...((details.fixedPlanTerms ?? 0) > 0
+      ? [`Warunki stałych pozycji: ${details.fixedPlanTerms}`]
+      : []),
+    ...((details.fixedPlanMatches ?? 0) > 0
+      ? [`Dopasowania stałych pozycji: ${details.fixedPlanMatches}`]
+      : []),
   ];
 }
 
@@ -1106,6 +1142,7 @@ const entryChangeRenderers: {
       lines={[
         categoryLine(context, details.categoryId),
         `Etykieta „${UNLABELED_PART_LABEL}” nadana: ${partCount(details.parts)}`,
+        ...referenceLines(details.references),
       ]}
     />
   ),
@@ -1114,6 +1151,7 @@ const entryChangeRenderers: {
       lines={[
         categoryLine(context, details.categoryId),
         `Etykieta „${UNLABELED_PART_LABEL}” usunięta: ${partCount(details.parts)}`,
+        ...referenceLines(details.references),
       ]}
     />
   ),

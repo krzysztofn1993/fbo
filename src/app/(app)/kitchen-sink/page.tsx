@@ -123,7 +123,7 @@ import {
 } from "@/components/transactions/transaction-list";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import { categoryMatrixTexts } from "@/i18n/pl";
+import { categoryMatrixTexts, parentHasPlanItemsText } from "@/i18n/pl";
 import { balanceErrorState, balanceSavedState } from "@/lib/balances/balance-action-state";
 import type { OpeningBalancesSummary } from "@/lib/balances/opening-balances";
 import {
@@ -856,6 +856,10 @@ const sampleCategoryImpact: CategoryEditImpact = {
   unlabeledParts: 14,
   unlabeledLabelParts: 0,
   otherLabelParts: 0,
+  unlabeledPlanRows: 0,
+  unlabeledLabelPlanRows: 0,
+  otherLabelPlanRows: 0,
+  planItems: { budgetItems: 0, fixedItems: 0 },
   children: 0,
   references: 15,
 };
@@ -866,20 +870,34 @@ const sampleEmptyCategoryImpact: CategoryEditImpact = {
   unlabeledParts: 0,
   unlabeledLabelParts: 0,
   otherLabelParts: 0,
+  unlabeledPlanRows: 0,
+  unlabeledLabelPlanRows: 0,
+  otherLabelPlanRows: 0,
+  planItems: { budgetItems: 0, fixedItems: 0 },
   children: 0,
   references: 0,
+};
+/** A category planned in budgets and fixed items: a new kind concerns them. */
+const samplePlannedCategoryImpact: CategoryEditImpact = {
+  ...sampleCategoryImpact,
+  unlabeledPlanRows: 4,
+  planItems: { budgetItems: 3, fixedItems: 1 },
+  references: 19,
 };
 const sampleLabelCategory = { id: categoryId(4), name: "Kategoria B" };
 /** The labels a labeled category uses, the most used first, as its label field suggests them. */
 const sampleLabelSuggestions = ["Etykieta 1", "Paliwo", "Etykieta 2", "Subskrypcja 1", "Etykieta 3"];
 
 const sampleLabelGroups: CategoryLabelGroup[] = [
-  { key: "etykieta 1", label: "Etykieta 1", parts: 3 },
-  { key: "etykieta 2", label: "Etykieta 2", parts: 1 },
+  { key: "etykieta 1", label: "Etykieta 1", parts: 3, planRows: 2 },
+  { key: "etykieta 2", label: "Etykieta 2", parts: 1, planRows: 0 },
+  // Planned in a budget, never spent: a label of the plan only.
+  { key: "etykieta 5", label: "Etykieta 5", parts: 0, planRows: 1 },
   {
     key: "etykieta z bardzo długą nazwą, która musi się zawinąć w wąskiej kolumnie",
     label: "Etykieta z bardzo długą nazwą, która musi się zawinąć w wąskiej kolumnie",
     parts: 12,
+    planRows: 0,
   },
 ];
 
@@ -937,10 +955,10 @@ const sampleCategoryMergeIntoLabeled: CategoryMergePreview = {
     labelsAssigned: 12,
     labelsUnified: 0,
     legacyResults: 3,
-    budgetItems: 0,
-    budgetItemsJoined: 0,
-    fixedPlanTerms: 0,
-    fixedPlanMatches: 0,
+    budgetItems: 4,
+    budgetItemsJoined: 1,
+    fixedPlanTerms: 2,
+    fixedPlanMatches: 1,
     sourceKind: "expense",
     targetKind: "expense",
   },
@@ -2377,6 +2395,15 @@ export default function KitchenSinkPage() {
         />
       </Section>
 
+      <Section title="Nowa podkategoria — kategoria z pozycjami planu">
+        <NewCategoryFormPreview
+          parent={{
+            ...sampleCategoryParent,
+            problem: parentHasPlanItemsText({ budgetItems: 3, fixedItems: 1 }),
+          }}
+        />
+      </Section>
+
       <Section title="Edycja kategorii głównej — skutki zmiany rodzaju i włączenia etykiet">
         <EditCategoryFormsPreview category={sampleRootCategory} impact={sampleCategoryImpact} />
       </Section>
@@ -2386,6 +2413,38 @@ export default function KitchenSinkPage() {
           category={{ ...sampleRootCategory, type: "labeled" }}
           impact={{ ...sampleCategoryImpact, unlabeledParts: 0, otherLabelParts: 2 }}
           deleteState={categoryErrorState("in-use")}
+        />
+      </Section>
+
+      <Section title="Edycja kategorii — zmiana rodzaju dotyczy pozycji planu">
+        <EditCategoryFormsPreview
+          category={sampleRootCategory}
+          impact={samplePlannedCategoryImpact}
+          chosenKind="transfer"
+        />
+      </Section>
+
+      <Section title="Edycja kategorii z etykietami — odmowa wyłączenia przez pozycje planu">
+        <EditCategoryFormsPreview
+          category={{ ...sampleRootCategory, type: "labeled" }}
+          impact={{
+            ...samplePlannedCategoryImpact,
+            unlabeledParts: 0,
+            unlabeledPlanRows: 0,
+            unlabeledLabelParts: 3,
+            otherLabelPlanRows: 3,
+          }}
+          editState={categoryErrorState(
+            {
+              reason: "labels-in-use",
+              parts: 0,
+              references: [
+                { table: "budget_items", rows: 2 },
+                { table: "fixed_plan_item_terms", rows: 1 },
+              ],
+            },
+            { name: "Kategoria A", labeled: false },
+          )}
         />
       </Section>
 
@@ -2447,7 +2506,11 @@ export default function KitchenSinkPage() {
             from: sampleLabelGroups[0],
             to: "Etykieta 4",
             joined: null,
-            references: [],
+            references: [
+              { table: "budget_items", rows: 2 },
+              { table: "fixed_plan_item_terms", rows: 0 },
+              { table: "fixed_plan_matches", rows: 0 },
+            ],
           }}
         />
       </Section>
@@ -2531,6 +2594,15 @@ export default function KitchenSinkPage() {
           parents={sampleMoveParents}
           chosen={categoryId(5)}
           preview={{ ok: false, reason: "parent-has-parts" }}
+        />
+      </Section>
+
+      <Section title="Przenoszenie kategorii — odmowa podglądu, pozycje planu">
+        <CategoryMoveFormPreview
+          source={sampleMoveCategory}
+          parents={sampleMoveParents}
+          chosen={categoryId(5)}
+          preview={{ ok: false, reason: "parent-has-plan-items", budgetItems: 2, fixedItems: 0 }}
         />
       </Section>
 

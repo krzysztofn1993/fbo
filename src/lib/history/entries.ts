@@ -343,12 +343,22 @@ export const CategoryReorderedDetailsSchema = z.strictObject({
 
 /**
  * The labels of a category turned on or off: how many parts got the label of
- * parts without one, or lost it. One entry for the category, none for each
- * transaction.
+ * parts without one, or lost it, and for each column of another area that
+ * follows the labels (items of budgets, terms of fixed items), how many of its
+ * rows did (`references`, written when any did; absent in the entries from
+ * before the plan). One entry for the category, none for each transaction.
  */
 export const CategoryLabelsDetailsSchema = z.strictObject({
   categoryId: CategoryIdSchema,
   parts: z.int().nonnegative(),
+  references: z
+    .array(
+      z.strictObject({
+        table: z.string(),
+        updated: z.int().nonnegative(),
+      }),
+    )
+    .optional(),
 });
 
 /** A category deleted, with a snapshot of its name: the record is gone. */

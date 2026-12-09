@@ -229,6 +229,8 @@ function rename(
     to: "Etykieta 3",
     expectedParts: 2,
     expectedJoinedParts: 0,
+    expectedPlanRows: 0,
+    expectedJoinedPlanRows: 0,
     ...fields,
   };
 }
@@ -364,7 +366,9 @@ describe("renameLabel", () => {
       { categoryId: other, label: "Etykieta 1" },
     ]);
 
-    expect(await renameLabel(db, rename(category, {}))).toMatchObject({ ok: true });
+    expect(await renameLabel(db, rename(category, { expectedPlanRows: 1 }))).toMatchObject({
+      ok: true,
+    });
 
     const rows = await db
       .select({ categoryId: labelTestRows.categoryId, label: labelTestRows.label })
@@ -389,7 +393,15 @@ describe("renameLabel", () => {
     ]);
 
     expect(
-      await renameLabel(db, rename(category, { to: "Etykieta 2", expectedJoinedParts: 1 })),
+      await renameLabel(
+        db,
+        rename(category, {
+          to: "Etykieta 2",
+          expectedJoinedParts: 1,
+          expectedPlanRows: 1,
+          expectedJoinedPlanRows: 1,
+        }),
+      ),
     ).toMatchObject({ ok: true });
 
     const rows = await db.select({ label: labelTestRows.label }).from(labelTestRows);
@@ -453,9 +465,9 @@ describe("previewLabelRename", () => {
       await previewLabelRename(db, { categoryId: category, fromKey: "etykieta 1", to: "etykieta 2" }),
     ).toEqual({
       ok: true,
-      from: { key: "etykieta 1", label: "ETYKIETA 1", parts: 2 },
+      from: { key: "etykieta 1", label: "ETYKIETA 1", parts: 2, planRows: 0 },
       to: "Etykieta 2",
-      joined: { key: "etykieta 2", label: "Etykieta 2", parts: 1 },
+      joined: { key: "etykieta 2", label: "Etykieta 2", parts: 1, planRows: 1 },
       references: [{ table: "label_reference_test_rows", rows: 1 }],
     });
     expect(

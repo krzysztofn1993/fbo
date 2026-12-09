@@ -19,6 +19,14 @@
 // entry and the rename one `label_renamed` entry, with the numbers these give
 // or count (`budgetItemMergeCounts` in `merge-counts.ts`).
 //
+// The labels of a category turned on or off (`updateCategory` in
+// `src/lib/catalog/category-write.ts`) call `toggleBudgetItemLabels` through
+// the `toggle` of `budget_items.label`, inside the database transaction of
+// the edit, which appends its own `category_labels_enabled` or
+// `category_labels_disabled` entry with the number it gives. The same rule
+// holds there: an item that lands on the label of another item of its budget
+// is summed into that one.
+//
 // Locks: the caller holds the rows of the categories (the merge `FOR UPDATE`,
 // the rename `FOR NO KEY UPDATE`), and a write of items locks their
 // categories `FOR KEY SHARE`, so no item of these categories changes
@@ -32,11 +40,11 @@
 // packages and relative `.ts` paths, and never `references.ts` itself, which
 // imports this module (its types only).
 
-import { and, asc, eq, inArray, isNull, type SQL, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, ne, type SQL, sql } from "drizzle-orm";
 
-import type { LabelJoin, MergedRecords } from "../catalog/references.ts";
+import type { LabelJoin, LabelToggle, MergedRecords } from "../catalog/references.ts";
 import { labelKeySql } from "../catalog/label-sql.ts";
-import { labelKey } from "../catalog/labels.ts";
+import { labelKey, UNLABELED_PART_LABEL } from "../catalog/labels.ts";
 import { budgetItems, budgets, legacyBudgetItems } from "../db/schema.ts";
 import type { DbTransaction } from "../db/transaction.ts";
 import { uuidIn } from "../db/uuid-any.ts";
@@ -254,4 +262,63 @@ export const joinBudgetItemLabels: LabelJoin = async (tx, { categoryId, key, to 
   }
   await touchBudgets(tx, changed);
   return { updated, merged };
+};
+
+/**
+ * Turns the labels of the items of budgets of the category `categoryId` on or
+ * off with the category, inside the open transaction `tx` of its edit: on, an
+ * item without a label takes `UNLABELED_PART_LABEL`; off, an item with that
+ * label (any case) loses it. The edit has refused before while an item has
+ * any other label. An item that lands on the label of another item of the
+ * same budget and category is summed into it. Gives how many items changed,
+ * the summed ones among them.
+ */
+export const toggleBudgetItemLabels: LabelToggle = async (tx, { categoryId, labeled }) => {
+  const unlabeledKey = labelKey(UNLABELED_PART_LABEL);
+  const changing: Item[] = await tx
+    .select(itemColumns)
+    .from(budgetItems)
+    .where(
+      and(
+        eq(budgetItems.categoryId, categoryId),
+        labeled ? isNull(budgetItems.label) : eq(labelKeySql(budgetItems.label), unlabeledKey),
+      ),
+    )
+    .orderBy(asc(budgetItems.id));
+  if (changing.length === 0) {
+    return 0;
+  }
+  await lockBudgets(
+    tx,
+    changing.map((item) => item.budgetId),
+  );
+
+  const label = labeled ? UNLABELED_PART_LABEL : null;
+  for (const item of changing) {
+    const [kept] = await tx
+      .select(itemColumns)
+      .from(budgetItems)
+      .where(
+        and(
+          eq(budgetItems.budgetId, item.budgetId),
+          eq(budgetItems.categoryId, categoryId),
+          withKey(label === null ? null : unlabeledKey),
+          ne(budgetItems.id, item.id),
+        ),
+      );
+    if (kept === undefined) {
+      await tx
+        .update(budgetItems)
+        .set({ label, updatedAt: sql`now()` })
+        .where(eq(budgetItems.id, item.id));
+    } else {
+      // Two items of one budget that end on one label: the one that had it stays.
+      await sumInto(tx, kept, item, kept.label);
+    }
+  }
+  await touchBudgets(
+    tx,
+    changing.map((item) => item.budgetId),
+  );
+  return changing.length;
 };

@@ -13,16 +13,24 @@
 // The rules of the tree: two levels, a subcategory only under a root that is
 // neither labeled (a labeled category takes labels instead of subcategories)
 // nor holds parts (its parts could no longer be chosen; they are moved or the
-// category merged first), labels only on a root without subcategories, names
-// unique among the siblings regardless of case (`checkCategoryName` for the
-// rest). The built-in category keeps what the app recognises it by: its kind
-// and its labels stay, and it is not deleted; its name may change. Turning
-// the labels of a category on gives every part without a label the label
-// `UNLABELED_PART_LABEL`; turning them off is allowed while no part has any
-// other label (any case), and takes that label away again; either way the
-// version of every transaction whose parts changed moves on. A new kind is
-// refused while an approved transaction would then have a split that mixes
-// kinds (`splitsMixingKinds`), which the rule of a split never lets through.
+// category merged first) nor items of the plan (items of budgets, terms of
+// fixed items, `countPlanItems`, for the same reason), labels only on a root
+// without subcategories, names unique among the siblings regardless of case
+// (`checkCategoryName` for the rest). The built-in category keeps what the app
+// recognises it by: its kind and its labels stay, and it is not deleted; its
+// name may change. Turning the labels of a category on gives every part
+// without a label the label `UNLABELED_PART_LABEL`; turning them off is
+// allowed while no part has any other label (any case), and takes that label
+// away again; either way the version of every transaction whose parts changed
+// moves on. The columns of other areas that follow the labels
+// (`LABEL_REFERENCES` with `toggle`: items of budgets, terms of fixed items)
+// follow the same rule in the same write, and a refusal counts their rows
+// beside the parts; a frozen copy of a label (the match of an occurrence of a
+// fixed item) is left as it is. A new kind is refused while an approved
+// transaction would then have a split that mixes kinds (`splitsMixingKinds`),
+// which the rule of a split never lets through; items of the plan do not stop
+// it: one in a category that is no longer planned shows in the group "Do
+// poprawy" of its budget.
 //
 // Positions of siblings are contiguous from 0: a new category, and a category
 // moved under another root or to the level of the roots, goes at the end, and
@@ -59,6 +67,7 @@ import {
   asc,
   count,
   eq,
+  getTableName,
   inArray,
   isNotNull,
   isNull,
@@ -69,6 +78,7 @@ import {
 } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 
+import { countPlanItems, hasPlanItems, type PlanItemCounts } from "../budget/catalog-queries.ts";
 import { type categoryKind, categories, transactionParts, transactions } from "../db/schema.ts";
 import type { DbTransaction } from "../db/transaction.ts";
 import { uuidIn } from "../db/uuid-any.ts";
@@ -79,10 +89,10 @@ import { NEXT_VERSION } from "../transactions/transaction-version-write.ts";
 import { type CategoryNameProblem, checkCategoryName } from "./category-fields.ts";
 import { labelKeySql } from "./label-sql.ts";
 import { labelKey, UNLABELED_PART_LABEL } from "./labels.ts";
-import { type CategoryMoveProblem, categoryMoveProblem } from "./category-move-queries.ts";
+import { type CategoryMoveRefusal, categoryMoveProblem } from "./category-move-queries.ts";
 import { contiguousPositions, type MoveDirection, moveInOrder, withoutItem } from "./positions.ts";
-import { countReferences, splitsMixingKinds } from "./queries.ts";
-import { CATEGORY_REFERENCES } from "./references.ts";
+import { countReferences, labelToggleRows, splitsMixingKinds } from "./queries.ts";
+import { CATEGORY_REFERENCES, LABEL_REFERENCES } from "./references.ts";
 
 export type CategoryKind = (typeof categoryKind.enumValues)[number];
 
@@ -104,11 +114,19 @@ export type CreateCategoryProblem =
   | "parent-not-root"
   | "parent-labeled"
   | "parent-has-parts"
+  | "parent-has-plan-items"
   | "labeled-needs-root";
+
+/**
+ * A root refused because it holds items of the plan, with how many, so the
+ * message can say so.
+ */
+export type ParentHasPlanItems = { reason: "parent-has-plan-items" } & PlanItemCounts;
 
 export type CreateCategoryResult =
   | { ok: true; id: CategoryId }
-  | { ok: false; reason: CreateCategoryProblem };
+  | { ok: false; reason: Exclude<CreateCategoryProblem, "parent-has-plan-items"> }
+  | ({ ok: false } & ParentHasPlanItems);
 
 /** The fields of a category as the edit form gives them; the name as typed. */
 export type UpdateCategoryInput = {
@@ -130,15 +148,30 @@ export type UpdateCategoryProblem =
   | "kind-mixes-splits"
   | "stale";
 
+/** The rows of a column of labels of another area, in a refusal or an entry. */
+export type LabelReferenceRows = { table: string; rows: number };
+
+/**
+ * Labels turned off while rows have labels other than `UNLABELED_PART_LABEL`:
+ * how many parts, and for each column of another area with any, how many rows.
+ */
+export type LabelsInUse = {
+  reason: "labels-in-use";
+  parts: number;
+  references: LabelReferenceRows[];
+};
+
 /**
  * `changed: false` for an edit that changes no field: nothing written, no
  * entry. A new kind that would mix the kinds of approved splits is refused
- * with the number of those transactions.
+ * with the number of those transactions, and labels that are still in use
+ * with the rows that use them.
  */
 export type UpdateCategoryResult =
   | { ok: true; changed: boolean }
-  | { ok: false; reason: Exclude<UpdateCategoryProblem, "kind-mixes-splits"> }
-  | { ok: false; reason: "kind-mixes-splits"; transactions: number };
+  | { ok: false; reason: Exclude<UpdateCategoryProblem, "kind-mixes-splits" | "labels-in-use"> }
+  | { ok: false; reason: "kind-mixes-splits"; transactions: number }
+  | ({ ok: false } & LabelsInUse);
 
 /** `changed: false` for a category already first (up) or last (down): nothing written. */
 export type MoveCategoryResult = { ok: true; changed: boolean } | { ok: false; reason: "not-found" };
@@ -146,7 +179,7 @@ export type MoveCategoryResult = { ok: true; changed: boolean } | { ok: false; r
 /** A category to move: under the root `newParentId`, or to the level of the roots (null). */
 export type CategoryMoveInput = { id: CategoryId; newParentId: CategoryId | null };
 
-export type CategoryMoveResult = { ok: true } | { ok: false; reason: CategoryMoveProblem };
+export type CategoryMoveResult = { ok: true } | ({ ok: false } & CategoryMoveRefusal);
 
 /** Why a category is not deleted. */
 export type DeleteCategoryProblem = "not-found" | "builtin" | "has-children" | "in-use";
@@ -271,9 +304,10 @@ export async function createCategory(
   const { parentId } = input;
   return db.transaction(async (tx): Promise<CreateCategoryResult> => {
     // The root a subcategory goes under is locked with its children: a part
-    // write locks it too (`FOR KEY SHARE`), so a part checked against it
-    // before this write commits waits and is refused then, and a part already
-    // in it is counted below.
+    // write locks it too (`FOR KEY SHARE`), and so does a write of an item of
+    // the plan, so a part or an item checked against it before this write
+    // commits waits and is refused then, and one already in it is counted
+    // below.
     const siblings = await lockSiblings(tx, parentId, parentId === null ? [] : [parentId]);
     if (parentId !== null) {
       const [parent] = await tx
@@ -291,6 +325,10 @@ export async function createCategory(
       }
       if ((await countWhere(tx, transactionParts, eq(transactionParts.categoryId, parentId))) > 0) {
         return { ok: false, reason: "parent-has-parts" };
+      }
+      const planItems = await countPlanItems(tx, parentId);
+      if (hasPlanItems(planItems)) {
+        return { ok: false, reason: "parent-has-plan-items", ...planItems };
       }
     }
     if (await nameTaken(tx, parentId, name.name)) {
@@ -431,8 +469,19 @@ export async function updateCategory(
           ne(labelKeySql(transactionParts.label), labelKey(UNLABELED_PART_LABEL)),
         ),
       );
-      if (otherLabels > 0) {
-        return { ok: false, reason: "labels-in-use" };
+      // The rows of other areas that follow the labels, counted under the
+      // lock of the category, which keeps their writes out until the commit
+      // (they lock it `FOR KEY SHARE`).
+      const otherPlanLabels = (await labelToggleRows(tx, input.id)).flatMap((rows) =>
+        rows.otherLabel > 0 ? [{ table: rows.table, rows: rows.otherLabel }] : [],
+      );
+      if (otherLabels > 0 || otherPlanLabels.length > 0) {
+        return {
+          ok: false,
+          reason: "labels-in-use",
+          parts: otherLabels,
+          references: otherPlanLabels,
+        };
       }
     }
     if (labelsChange) {
@@ -493,11 +542,18 @@ export async function updateCategory(
           .set({ updatedAt: NEXT_VERSION })
           .where(uuidIn(transactions.id, touched));
       }
+      const references = await toggleLabelReferences(tx, input.id, input.labeled);
       entries.push({
         kind: input.labeled ? "category_labels_enabled" : "category_labels_disabled",
         source: "manual",
         transactionId: null,
-        details: { categoryId: input.id, parts: changed.length },
+        details: {
+          categoryId: input.id,
+          parts: changed.length,
+          // Only when a row of another area changed; an entry without them is
+          // also how entries from before the plan read.
+          ...(references.some((reference) => reference.updated > 0) ? { references } : {}),
+        },
       });
     }
     for (const entry of entries) {
@@ -505,6 +561,45 @@ export async function updateCategory(
     }
     return { ok: true, changed: true };
   });
+}
+
+/**
+ * Turns the labels of the rows of the category `categoryId` on or off in the
+ * columns of `LABEL_REFERENCES` that follow them (`toggle`), inside the open
+ * transaction of the edit, and gives how many rows of each column changed.
+ * The edit has refused before while a row has another label.
+ */
+async function toggleLabelReferences(
+  tx: DbTransaction,
+  categoryId: CategoryId,
+  labeled: boolean,
+): Promise<{ table: string; updated: number }[]> {
+  const unlabeledKey = labelKey(UNLABELED_PART_LABEL);
+  const changed: { table: string; updated: number }[] = [];
+  for (const reference of LABEL_REFERENCES) {
+    const { toggle } = reference;
+    if (toggle === undefined) {
+      continue;
+    }
+    const table = getTableName(reference.table);
+    if (toggle !== true) {
+      changed.push({ table, updated: await toggle(tx, { categoryId, labeled }) });
+      continue;
+    }
+    const column = sql.identifier(reference.column.name);
+    const result = labeled
+      ? await tx.execute(
+          sql`UPDATE ${reference.table} SET ${column} = ${UNLABELED_PART_LABEL}
+            WHERE ${reference.categoryColumn} = ${categoryId} AND ${reference.column} IS NULL`,
+        )
+      : await tx.execute(
+          sql`UPDATE ${reference.table} SET ${column} = NULL
+            WHERE ${reference.categoryColumn} = ${categoryId}
+              AND ${labelKeySql(reference.column)} = ${unlabeledKey}`,
+        );
+    changed.push({ table, updated: result.rowCount ?? 0 });
+  }
+  return changed;
 }
 
 /** Swaps the category `id` with its neighbour in `direction` among its siblings. */
@@ -618,9 +713,9 @@ export async function moveCategory(
     if (category === undefined) {
       return { ok: false, reason: "not-found" };
     }
-    const problem = await categoryMoveProblem(tx, { id, ...category }, newParentId);
-    if (problem !== null) {
-      return { ok: false, reason: problem };
+    const refusal = await categoryMoveProblem(tx, { id, ...category }, newParentId);
+    if (refusal !== null) {
+      return { ok: false, ...refusal };
     }
 
     const newSiblings = locked.filter((row) => row.parentId === newParentId);

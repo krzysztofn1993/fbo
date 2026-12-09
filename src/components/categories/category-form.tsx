@@ -5,7 +5,8 @@
 // takes labels, and deleting it when nothing points at it. The edit form says
 // what a change of the kind and of the labels does to the transactions, locks
 // what the built-in category keeps (its kind and its labels; it is not
-// deleted) and what the tree does not allow. Each form has a view that takes
+// deleted) and what the tree does not allow; a kind chosen other than the
+// one saved warns how many items of the plan it concerns. Each form has a view that takes
 // its state as props, so the kitchen sink shows the states with made-up data
 // and a form that never submits.
 
@@ -20,7 +21,7 @@ import {
 } from "react";
 
 import { Field, keepChoice, Spinner, useFieldIds } from "@/components/form-field";
-import { FieldError } from "@/components/transactions/split-editor";
+import { FieldError, FieldWarning } from "@/components/transactions/split-editor";
 import { Alert, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -33,6 +34,7 @@ import {
   categoryKindImpactText,
   categoryKindMixedSplitsText,
   categoryKindNames,
+  categoryKindPlanItemsText,
   categoryUndeletableText,
   labelsOffImpactText,
   labelsOnImpactText,
@@ -104,13 +106,26 @@ function labelsLock({ category, impact }: EditContext): string | null {
   if (category.builtinRole !== null) {
     return "To kategoria wbudowana: zawsze ma etykiety.";
   }
-  if (category.type === "labeled" && impact.otherLabelParts > 0) {
-    return labelsOffImpactText(impact.unlabeledLabelParts, impact.otherLabelParts);
+  if (
+    category.type === "labeled" &&
+    (impact.otherLabelParts > 0 || impact.otherLabelPlanRows > 0)
+  ) {
+    return labelsOffText(impact);
   }
   if (category.type === "standard" && impact.children > 0) {
     return "Kategoria ma podkategorie, więc nie może mieć etykiet.";
   }
   return null;
+}
+
+/** What turning the labels of a labeled category off does, or why it cannot. */
+function labelsOffText(impact: CategoryEditImpact): string {
+  return labelsOffImpactText(
+    impact.unlabeledLabelParts,
+    impact.otherLabelParts,
+    impact.unlabeledLabelPlanRows,
+    impact.otherLabelPlanRows,
+  );
 }
 
 /** The checkbox "Etykiety" of a root, with what turning it on or off does. */
@@ -129,8 +144,8 @@ function LabeledField({
   const note =
     lock ??
     (category.type === "labeled"
-      ? labelsOffImpactText(impact.unlabeledLabelParts, impact.otherLabelParts)
-      : labelsOnImpactText(impact.unlabeledParts));
+      ? labelsOffText(impact)
+      : labelsOnImpactText(impact.unlabeledParts, impact.unlabeledPlanRows));
   const { id, errorId, noteId, describedBy } = useFieldIds(error, true);
   return (
     <div className="flex min-w-0 flex-col gap-2 md:col-span-2">
@@ -183,6 +198,12 @@ function CategoryFieldsForm({
   const typed = shown.status === "error" ? shown.values : undefined;
   const builtin = edit !== undefined && edit.category.builtinRole !== null;
   const root = edit !== undefined && edit.category.parentId === null;
+  // The kind chosen in the list, for the warning of a change of the kind.
+  const [kind, setKind] = useState<CategoryKind>(defaults.kind);
+  const planItemsWarning =
+    edit !== undefined && kind !== edit.category.kind
+      ? categoryKindPlanItemsText(edit.impact.planItems)
+      : null;
   return (
     <form
       action={submit.action}
@@ -247,7 +268,10 @@ function CategoryFieldsForm({
                 id={id}
                 name="kind"
                 defaultValue={defaults.kind}
-                onChange={keepChoice}
+                onChange={(event) => {
+                  keepChoice(event);
+                  setKind(event.currentTarget.value as CategoryKind);
+                }}
                 disabled={disabled && edit === undefined}
                 aria-invalid={invalid || undefined}
                 aria-describedby={describedBy}
@@ -262,6 +286,11 @@ function CategoryFieldsForm({
             )
           }
         </Field>
+        {planItemsWarning !== null && (
+          <div className="md:col-span-2">
+            <FieldWarning>{planItemsWarning}</FieldWarning>
+          </div>
+        )}
         {edit !== undefined && root && (
           <LabeledField
             edit={edit}
@@ -412,6 +441,7 @@ export function EditCategoryFormsPreview({
   editState = initialCategoryActionState,
   deleteState = initialCategoryActionState,
   confirmingDelete = false,
+  chosenKind,
 }: {
   category: CategoryDetails;
   impact: CategoryEditImpact;
@@ -419,11 +449,14 @@ export function EditCategoryFormsPreview({
   deleteState?: CategoryActionState;
   /** Shows the question that confirms the deletion. */
   confirmingDelete?: boolean;
+  /** A kind chosen in the list in place of the one saved. */
+  chosenKind?: CategoryKind;
 }) {
   return (
     <EditCategoryFormsView
       category={category}
       impact={impact}
+      chosenKind={chosenKind}
       edit={{ state: editState, pending: false, submit: preventSubmit }}
       remove={{ state: deleteState, pending: false, submit: preventSubmit }}
       confirmingDelete={confirmingDelete}
@@ -437,12 +470,14 @@ function EditCategoryFormsView({
   edit,
   remove,
   confirmingDelete = false,
+  chosenKind,
 }: {
   category: CategoryDetails;
   impact: CategoryEditImpact;
   edit: FormBinding;
   remove: FormBinding;
   confirmingDelete?: boolean;
+  chosenKind?: CategoryKind;
 }) {
   const busy = edit.pending || remove.pending;
   return (
@@ -458,7 +493,7 @@ function EditCategoryFormsView({
         <CategoryFieldsForm
           defaults={{
             name: category.name,
-            kind: category.kind,
+            kind: chosenKind ?? category.kind,
             labeled: category.type === "labeled",
           }}
           edit={{ category, impact }}

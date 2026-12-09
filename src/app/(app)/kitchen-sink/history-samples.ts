@@ -862,8 +862,9 @@ export const sampleLabelSpellingsHistoryItems: HistoryListItem[] = [
 /**
  * Categories moved and merged: a subcategory moved under another root and one
  * made a root, a merge that changes the kind of the parts, and a merge into a
- * labeled category that gives labels; each merge lists the target once, with
- * the category merged away.
+ * labeled category that gives labels and moves items of budgets (one summed
+ * into an item of the target), terms and matches of fixed items; each merge
+ * lists the target once, with the category merged away.
  */
 export const sampleCategoryPlaceHistoryItems: HistoryListItem[] = [
   {
@@ -882,6 +883,10 @@ export const sampleCategoryPlaceHistoryItems: HistoryListItem[] = [
       labelsAssigned: 12,
       labelsUnified: 2,
       kindChanged: null,
+      budgetItems: 4,
+      budgetItemsJoined: 1,
+      fixedPlanTerms: 2,
+      fixedPlanMatches: 1,
     },
     transactionId: null,
     transaction: null,
@@ -932,8 +937,10 @@ export const sampleCategoryPlaceHistoryItems: HistoryListItem[] = [
 
 /**
  * The category tree edited: a root added, a subcategory renamed with a new
- * kind, moved up, labels turned on and off, a category deleted (only its name
- * kept), and a label renamed, alone and joined with another label.
+ * kind, moved up, labels turned on (with items of budgets and terms of fixed
+ * items) and off, a category deleted (only its name kept), and a label
+ * renamed, alone and joined with another label (with items of budgets, one
+ * summed; the columns without a change are not shown).
  */
 export const sampleCategoryHistoryItems: HistoryListItem[] = [
   {
@@ -949,7 +956,11 @@ export const sampleCategoryHistoryItems: HistoryListItem[] = [
       to: "Etykieta 2",
       parts: 3,
       joined: { label: "Etykieta 2", parts: 1 },
-      references: [],
+      references: [
+        { table: "budget_items", updated: 1, merged: 1 },
+        { table: "fixed_plan_item_terms", updated: 0, merged: 0 },
+        { table: "fixed_plan_matches", updated: 0, merged: 0 },
+      ],
     },
     transactionId: null,
     transaction: null,
@@ -1001,7 +1012,14 @@ export const sampleCategoryHistoryItems: HistoryListItem[] = [
     recordedAt: new Date("2026-03-11T10:03:00Z"),
     kind: "category_labels_enabled",
     source: "manual",
-    details: { categoryId: LABELED, parts: 7 },
+    details: {
+      categoryId: LABELED,
+      parts: 7,
+      references: [
+        { table: "budget_items", updated: 2 },
+        { table: "fixed_plan_item_terms", updated: 1 },
+      ],
+    },
     transactionId: null,
     transaction: null,
   },

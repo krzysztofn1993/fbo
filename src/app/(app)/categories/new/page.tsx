@@ -8,7 +8,9 @@ import {
   NewCategoryForm,
 } from "@/components/categories/category-form";
 import { DatabaseNotConfigured } from "@/components/database-not-configured";
+import { parentHasPlanItemsText } from "@/i18n/pl";
 import { verifySession } from "@/lib/auth/dal";
+import { hasPlanItems } from "@/lib/budget/catalog-queries";
 import {
   CATEGORY_PARENT_HAS_PARTS_MESSAGE,
   CATEGORY_PARENT_LABELED_MESSAGE,
@@ -20,8 +22,9 @@ import { CategoryIdSchema } from "@/lib/ids";
 
 // A new category: a root, or with `?parent=<ID>` a subcategory under that
 // root, reached from the menu of the root in the tree. A root that cannot take
-// a subcategory (a labeled one, one with transactions, a subcategory) shows
-// why above a form that cannot be sent; the write checks it again.
+// a subcategory (a labeled one, one with transactions or items of the plan,
+// a subcategory) shows why above a form that cannot be sent; the write checks
+// it again.
 
 type SearchParams = PageProps<"/categories/new">["searchParams"];
 
@@ -72,7 +75,9 @@ async function NewCategory({ searchParams }: { searchParams: SearchParams }) {
         ? CATEGORY_PARENT_LABELED_MESSAGE
         : impact.parts > 0
           ? CATEGORY_PARENT_HAS_PARTS_MESSAGE
-          : null;
+          : hasPlanItems(impact.planItems)
+            ? parentHasPlanItemsText(impact.planItems)
+            : null;
   const shown: NewCategoryParent = {
     id: parent.id,
     name: parent.name,

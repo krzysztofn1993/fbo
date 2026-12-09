@@ -1,7 +1,12 @@
 import { expect, test } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
+import { and, eq, inArray } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/node-postgres";
+import pg from "pg";
 
+import { budgets } from "../src/lib/db/schema.ts";
 import { password, username } from "./fixtures/test-account";
+import { e2eDatabaseUrl } from "./global-setup";
 
 // The budget page on the made-up data of e2e/fixtures/: the budgets of PLN in
 // March and February 2026 (e2e/fixtures/budget.ts) and the transactions of
@@ -10,8 +15,24 @@ import { password, username } from "./fixtures/test-account";
 // write only in months no other spec or screenshot opens (February, March
 // and May 2025; April 2025 is the fixture the copy reads); the budgets of
 // 2026 are only read, the one of March 2026 opened in the editor without a
-// save. Only correct sign-ins here: the sign-in throttle is shared by the
-// server.
+// save. The budgets those tests save are deleted with their items after the
+// file, since a preview of a merge of categories in the screenshots counts
+// the items of every month. Only correct sign-ins here: the sign-in throttle
+// is shared by the server.
+
+/** The months the tests of the editor save a budget of PLN in. */
+const EDITED_MONTHS = ["2025-02-01", "2025-03-01", "2025-05-01"];
+
+test.afterAll(async () => {
+  const pool = new pg.Pool({ connectionString: e2eDatabaseUrl(), max: 1 });
+  try {
+    await drizzle({ client: pool })
+      .delete(budgets)
+      .where(and(inArray(budgets.month, EDITED_MONTHS), eq(budgets.currency, "PLN")));
+  } finally {
+    await pool.end();
+  }
+});
 
 // Polish amounts group digits and separate the currency with a no-break space.
 const NBSP = " ";

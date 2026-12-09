@@ -1198,28 +1198,194 @@ export function categoryKindMixedSplitsText(
   return refused.length === 0 ? null : refused.join(" ");
 }
 
-/** What turning the labels of a category on does to its parts without a label. */
-export function labelsOnImpactText(unlabeledParts: number): string {
+/**
+ * What turning the labels of a category on does to its parts without a label,
+ * and to its items of the plan without one (items of budgets, terms of fixed
+ * items).
+ */
+export function labelsOnImpactText(unlabeledParts: number, unlabeledPlanRows = 0): string {
+  const plan =
+    unlabeledPlanRows === 0
+      ? ""
+      : ` Dostaną ją też pozycje planu bez etykiety (pozycje budżetu i stałe pozycje): ${unlabeledPlanRows}.`;
   if (unlabeledParts === 0) {
-    return "Kategoria nie ma części bez etykiety, więc włączenie etykiet nie zmieni żadnej transakcji.";
+    return `Kategoria nie ma części bez etykiety, więc włączenie etykiet nie zmieni żadnej transakcji.${plan}`;
   }
   const parts = unlabeledParts === 1 ? "1 części" : `${unlabeledParts} częściom`;
-  return `Włączenie etykiet nada etykietę „${UNLABELED_PART_LABEL}” ${parts} tej kategorii.`;
+  return `Włączenie etykiet nada etykietę „${UNLABELED_PART_LABEL}” ${parts} tej kategorii.${plan}`;
 }
 
 /**
  * What turning the labels of a category off does: takes the label of parts
- * without one away, unless parts have other labels, which stops it.
+ * and items of the plan without one away, unless parts or items of the plan
+ * have other labels, which stops it.
  */
-export function labelsOffImpactText(unlabeledParts: number, otherLabelParts: number): string {
+export function labelsOffImpactText(
+  unlabeledParts: number,
+  otherLabelParts: number,
+  unlabeledPlanRows = 0,
+  otherLabelPlanRows = 0,
+): string {
+  if (otherLabelPlanRows > 0) {
+    const holders = [
+      otherLabelParts > 0 ? `części (${otherLabelParts})` : null,
+      `pozycje planu (${otherLabelPlanRows})`,
+    ]
+      .filter((text) => text !== null)
+      .join(" i ");
+    return `Etykiety inne niż „${UNLABELED_PART_LABEL}” mają ${holders}, więc etykiet nie można wyłączyć. Najpierw zmień ich nazwę na „${UNLABELED_PART_LABEL}” na stronie etykiet tej kategorii.`;
+  }
   if (otherLabelParts > 0) {
     return `Części tej kategorii mają etykiety inne niż „${UNLABELED_PART_LABEL}” (${otherLabelParts}), więc etykiet nie można wyłączyć. Najpierw zmień ich nazwę na „${UNLABELED_PART_LABEL}”.`;
   }
+  const plan =
+    unlabeledPlanRows === 0
+      ? ""
+      : ` Usunie ją też z pozycji planu (pozycji budżetu i stałych pozycji): ${unlabeledPlanRows}.`;
   if (unlabeledParts === 0) {
-    return "Kategoria nie ma części z etykietami, więc wyłączenie etykiet nie zmieni żadnej transakcji.";
+    return `Kategoria nie ma części z etykietami, więc wyłączenie etykiet nie zmieni żadnej transakcji.${plan}`;
   }
   // "Z" takes the genitive: "z 1 części", "z 5 części".
-  return `Wyłączenie etykiet usunie etykietę „${UNLABELED_PART_LABEL}” z ${unlabeledParts} części tej kategorii.`;
+  return `Wyłączenie etykiet usunie etykietę „${UNLABELED_PART_LABEL}” z ${unlabeledParts} części tej kategorii.${plan}`;
+}
+
+/**
+ * The items of the plan in a category, in the accusative after "ma": "2
+ * pozycje budżetu i 1 stałą pozycję", "5 pozycji budżetu", "3 stałe pozycje".
+ */
+export function planItemsAccusative(counts: { budgetItems: number; fixedItems: number }): string {
+  return [
+    counts.budgetItems > 0
+      ? pluralForm(counts.budgetItems, "pozycję budżetu", "pozycje budżetu", "pozycji budżetu")
+      : null,
+    counts.fixedItems > 0
+      ? pluralForm(counts.fixedItems, "stałą pozycję", "stałe pozycje", "stałych pozycji")
+      : null,
+  ]
+    .filter((text) => text !== null)
+    .join(" i ");
+}
+
+/**
+ * The items of the plan in a category, in the genitive after "dotyczy": "2
+ * pozycji budżetu i 1 stałej pozycji".
+ */
+function planItemsGenitive(counts: { budgetItems: number; fixedItems: number }): string {
+  return [
+    counts.budgetItems > 0 ? `${counts.budgetItems} pozycji budżetu` : null,
+    counts.fixedItems > 0
+      ? `${counts.fixedItems} ${counts.fixedItems === 1 ? "stałej pozycji" : "stałych pozycji"}`
+      : null,
+  ]
+    .filter((text) => text !== null)
+    .join(" i ");
+}
+
+/**
+ * What a new kind of a category does to its items of the plan, or null when it
+ * has none: they stay, and one that can no longer be planned there shows in
+ * the group "Do poprawy" of its budget.
+ */
+export function categoryKindPlanItemsText(counts: {
+  budgetItems: number;
+  fixedItems: number;
+}): string | null {
+  if (counts.budgetItems === 0 && counts.fixedItems === 0) {
+    return null;
+  }
+  return `Zmiana rodzaju dotyczy ${planItemsGenitive(counts)}. Pozycja w kategorii przelewu, albo stała pozycja o kierunku innym niż rodzaj kategorii, trafi w budżecie do grupy „Do poprawy”.`;
+}
+
+/** A root refused as the place of a new subcategory because it holds items of the plan. */
+export function parentHasPlanItemsText(counts: { budgetItems: number; fixedItems: number }): string {
+  return `Ta kategoria ma w planie ${planItemsAccusative(counts)}, więc nie może mieć podkategorii: tych pozycji nie dałoby się już wybrać. Najpierw zmień ich kategorię na stronach „Budżet” i „Stałe pozycje” albo scal tę kategorię z inną.`;
+}
+
+/** A root refused as the place of a move because it holds items of the plan. */
+export function moveParentHasPlanItemsText(counts: {
+  budgetItems: number;
+  fixedItems: number;
+}): string {
+  return `Wybrana kategoria główna ma w planie ${planItemsAccusative(counts)}, więc nie może mieć podkategorii. Wybierz inne miejsce albo najpierw zmień kategorię tych pozycji na stronach „Budżet” i „Stałe pozycje”.`;
+}
+
+/**
+ * The names of the columns of other areas that hold labels of a category
+ * (`LABEL_REFERENCES`), by their table, as the history and the refusals name
+ * them. A table without a name here shows as it is.
+ */
+export const labelReferenceTableNames: Readonly<Record<string, string>> = {
+  budget_items: "Pozycje budżetu",
+  fixed_plan_item_terms: "Warunki stałych pozycji",
+  fixed_plan_matches: "Dopasowania stałych pozycji",
+};
+
+/** The name of the column of labels of the table `table`. */
+export function labelReferenceTableName(table: string): string {
+  return labelReferenceTableNames[table] ?? table;
+}
+
+/**
+ * Labels turned off while rows still have labels other than the label of
+ * parts without one: "Etykiet nie można wyłączyć: etykiety inne niż „Bez
+ * etykiety” mają części (2) i pozycje budżetu (1). …"
+ */
+export function labelsInUseText(
+  parts: number,
+  references: readonly { table: string; rows: number }[],
+): string {
+  const holders = [
+    ...(parts > 0 ? [`części (${parts})`] : []),
+    ...references
+      .filter((reference) => reference.rows > 0)
+      .map(
+        (reference) =>
+          `${labelReferenceTableName(reference.table).toLocaleLowerCase("pl")} (${reference.rows})`,
+      ),
+  ];
+  const list =
+    holders.length <= 1
+      ? holders.join("")
+      : `${holders.slice(0, -1).join(", ")} i ${holders[holders.length - 1]}`;
+  return `Etykiet nie można wyłączyć: etykiety inne niż „${UNLABELED_PART_LABEL}” mają ${list}. Najpierw zmień ich nazwę na „${UNLABELED_PART_LABEL}” na stronie etykiet tej kategorii.`;
+}
+
+/** The rows of a label in the plan: "1 pozycja planu", "2 pozycje planu", "5 pozycji planu". */
+export function planRowCountName(count: number): string {
+  return pluralForm(count, "pozycja planu", "pozycje planu", "pozycji planu");
+}
+
+/**
+ * What a label has in a category, on the page of its labels: its parts, and
+ * its rows in the plan when there are any: "2 części · 1 pozycja planu".
+ */
+export function labelUsageText(group: { parts: number; planRows: number }): string {
+  return group.planRows === 0
+    ? partCountName(group.parts)
+    : `${partCountName(group.parts)} · ${planRowCountName(group.planRows)}`;
+}
+
+/**
+ * The items of the plan in the preview of a merge of categories: the names of
+ * their numbers. Items of budgets that meet an item of the target on one label
+ * of one budget are summed into it.
+ */
+export const categoryMergePlanNames = {
+  budgetItems: "Pozycje budżetu do przeniesienia",
+  budgetItemsJoined: "Pozycje budżetu do zsumowania",
+  fixedPlanTerms: "Warunki stałych pozycji do przeniesienia",
+  fixedPlanMatches: "Dopasowania stałych pozycji do przeniesienia",
+};
+
+/**
+ * What a merge of categories does to the items of budgets that meet an item of
+ * the target on one label of one budget, or null when none does.
+ */
+export function categoryMergeBudgetJoinText(joined: number): string | null {
+  if (joined === 0) {
+    return null;
+  }
+  return `${pluralForm(joined, "pozycja budżetu trafi", "pozycje budżetu trafią", "pozycji budżetu trafi")} na etykietę, którą kategoria docelowa ma już w tym samym miesiącu: ${joined === 1 ? "jej kwota zostanie dodana" : "ich kwoty zostaną dodane"} do tamtej pozycji, a notatka dopisana.`;
 }
 
 /** Why a category cannot be deleted, or null when it can. */
@@ -1240,9 +1406,16 @@ export function categoryUndeletableText(category: {
   return null;
 }
 
-/** What a rename of a label to the name of another label of the category does. */
-export function labelJoinText(joined: { label: string; parts: number }, parts: number): string {
-  return `Połączy z etykietą „${joined.label}” (${partCountName(joined.parts)}) — razem ${parts} + ${joined.parts}.`;
+/**
+ * What a rename of a label to the name of another label of the category does:
+ * the parts of both, and the rows of the plan of the other one when it has any.
+ */
+export function labelJoinText(
+  joined: { label: string; parts: number; planRows?: number },
+  parts: number,
+): string {
+  const usage = labelUsageText({ parts: joined.parts, planRows: joined.planRows ?? 0 });
+  return `Połączy z etykietą „${joined.label}” (${usage}) — razem ${parts} + ${joined.parts}.`;
 }
 
 /**

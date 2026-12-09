@@ -429,13 +429,20 @@ history of decisions.
 | `npm run report:months`        | Print the month totals of `DATABASE_URL` as CSV                       |
 | `npm run catalog:unify-labels` | Give each label of a category one spelling, once after an update      |
 | `npm run bank:scheduler`       | Download from the banks at 8:00, 15:30 and 23:00 until stopped        |
+| `npm run e2e:manual`           | Start the made-up E2E data, fake bank and app for manual checks       |
 | `npm run auth:hash-password`   | Print the `ADMIN_PASSWORD_HASH` line                                  |
 
 `npm run test:e2e` starts the production build on port 3100 (or the port in
 `E2E_PORT`) with a test-only account and the `fbo_e2e` database filled with
-made-up accounts, categories and transactions, so run `npm run build` first
-and keep PostgreSQL running. Outside CI a server already listening on that port
-is reused, so when another app holds port 3100, set `E2E_PORT` to a free one.
+made-up accounts, categories, transactions and a connection to a made-up bank,
+so run `npm run build` first and keep PostgreSQL running. It also starts a fake
+bank intermediary on 127.0.0.1, 100 ports above the app (or on
+`FAKE_BANK_PORT`), and points the app at it with made-up `ENABLE_BANKING_*`
+values and a made-up key written to `test-results/`. Outside CI a server
+already listening on either port is reused, so when another app holds port
+3100, set `E2E_PORT` to a free one. `npm run e2e:manual` (after
+`npm run build`) starts the same database, fake bank and app for manual checks
+and stops them on Ctrl+C.
 The first run needs the browser: `npx playwright install chromium`.
 
 `npm run report:months` prints CSV with one line per reporting view (all,

@@ -66,6 +66,8 @@ export type SyncCounts = {
   held: number;
   /** Put aside for a decision by this download. */
   newHeld: number;
+  /** Whose amount could not be read: put aside as `unreadable` or found waiting, or present already. */
+  unreadable: number;
   /** Known transactions that got the name of the other party they lacked. */
   counterpartiesFilled: number;
   /** Open versions closed because the bank now gives another one. */
@@ -96,8 +98,18 @@ export type SyncInsert = {
   entry: BankEntry;
 };
 
+/**
+ * The data of a transaction of the bank put aside: an unreadable one has no
+ * `amountMinor` but the amount as the bank sent it (`amountText`).
+ */
+export type HeldEntry = Omit<BankEntry, "amountMinor"> & {
+  amountMinor: bigint | null;
+  amountText?: string;
+};
+
 /** A transaction of the bank to put aside for a decision, as a new row or one superseded before. */
-export type SyncHeld = SyncInsert & {
+export type SyncHeld = Omit<SyncInsert, "entry"> & {
+  entry: HeldEntry;
   reason: HeldReason;
   existingTransactionId: TransactionId | null;
   /** The row of the same version superseded before, opened again; null for a new row. */
@@ -279,6 +291,7 @@ export async function writeSyncResult(
       bookingDate: held.entry.bookingDate,
       operationDate: held.entry.operationDate,
       amountMinor: held.entry.amountMinor,
+      amountText: held.entry.amountText ?? null,
       description: held.entry.description,
       counterpartyName: held.entry.counterpartyName,
       metadata: held.entry.metadata,
@@ -343,6 +356,7 @@ export async function writeSyncResult(
         skippedZeroAmount: counts.skipped.zero_amount,
         skippedCurrency: counts.skipped.currency,
         skippedBeforeStart: counts.skipped.before_start,
+        unreadable: counts.unreadable,
       })
       .where(eq(bankSyncRuns.id, plan.runId));
     await tx

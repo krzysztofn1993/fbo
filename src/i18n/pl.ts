@@ -323,6 +323,7 @@ export const bankHeldReasonNames: Record<EnumValue<typeof bankHeldReason>, strin
   changed: "Zmieniona przez bank",
   uncertain: "Niepewna",
   manual_match: "Podobna do ręcznej",
+  unreadable: "Nieczytelna kwota",
 };
 
 /** The buttons of a decision about a transaction of a bank that waits for one. */
@@ -353,9 +354,18 @@ export const bankHeldRecordsTexts = {
       "Nie rozpoznano tej operacji, a jest nie późniejsza niż ostatnia przeniesiona ze starej wersji — mogła już zostać zapisana pod innym identyfikatorem.",
     manual_match:
       "Ta sama kwota co transakcja dodana ręcznie na tym koncie, z datą księgowania najwyżej 3 dni od niej.",
+    unreadable:
+      "Bank przysłał kwotę, której aplikacja nie umie odczytać, więc tej operacji nie dodano. Dodaj ją ręcznie na tym koncie z danymi poniżej, a potem zamknij ją tutaj.",
   },
   manualGone: "Ręcznej transakcji, do której była podobna, już nie ma.",
+  /** The amount of an unreadable one, exactly as the bank sent it. */
+  amountAsSent: "Kwota od banku",
+  /** The one button of an unreadable one, which closes it. */
+  unreadableDone: "Dodałem ręcznie / pomiń",
 } as const;
+
+/** The decision about an unreadable transaction of a bank, as its entry of the history says it. */
+export const bankHeldUnreadableDonePhrase = "zamknięto (dodana ręcznie albo pominięta)";
 
 /** A decision about a transaction of a bank, as its entry of the history says it. */
 export const bankHeldDecisionPhrases: Record<BankHeldDecision, string> = {
@@ -848,8 +858,14 @@ export function bankSyncResultText(counts: BankSyncResultCounts): string {
         ]
       : []),
     `${counts.held} do decyzji`,
+    ...unreadablePart(counts.unreadable ?? 0),
     pluralForm(skippedTotal(counts.skipped), "pominięta", "pominięte", "pominiętych"),
   ].join(", ")}`;
+}
+
+/** "1 z nieczytelną kwotą" when a download met transactions whose amount it cannot read. */
+function unreadablePart(count: number): string[] {
+  return count > 0 ? [`${count} z nieczytelną kwotą`] : [];
 }
 
 /** The summary that opens the list of skipped transactions by reason. */
@@ -996,12 +1012,14 @@ export function bankSyncRunNumbersText(run: {
   inserted: number;
   alreadyPresent: number;
   held: number;
+  unreadable?: number;
   skipped: number;
 }): string {
   return [
     pluralForm(run.inserted, "nowa", "nowe", "nowych"),
     pluralForm(run.alreadyPresent, "już była", "już były", "już było"),
     `${run.held} do decyzji`,
+    ...unreadablePart(run.unreadable ?? 0),
     pluralForm(run.skipped, "pominięta", "pominięte", "pominiętych"),
   ].join(" · ");
 }

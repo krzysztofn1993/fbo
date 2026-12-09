@@ -5,6 +5,14 @@
 // formula for formula: the migrated transactions of the old version carry the
 // same hash (`legacy_transaction_sources.bank_record_id_hash`) and the same
 // description, so a download recognises them only while these stay the same.
+// The one addition: control characters other than the tab and the line breaks
+// are dropped from the texts of the bank (`withoutControls`), since the
+// database refuses a zero byte; the old version stored no such text either.
+//
+// A transaction whose amount cannot be read (more decimal places than its
+// currency has, not a decimal, or a currency without known decimal places) is
+// `unreadable`: never inserted and never failing the download, it waits for
+// the administrator with the amount exactly as the bank sent it.
 //
 // Loaded by plain `node`, so it imports only relative `.ts` paths and uses
 // erasable syntax only.
@@ -81,9 +89,28 @@ export type EntryAccount = {
   fetchFrom: string | null;
 };
 
+/**
+ * A transaction of a bank whose amount cannot be read: what the bank sent of
+ * it, with the amount as text (signed by the direction, at most
+ * `AMOUNT_TEXT_MAX_LENGTH` characters) in place of `amountMinor`.
+ */
+export type UnreadableEntry = Omit<BankEntry, "amountMinor"> & { amountText: string };
+
 export type ClassifiedEntry =
   | { kind: "candidate"; entry: BankEntry }
+  | { kind: "unreadable"; entry: UnreadableEntry }
   | { kind: "skip"; reason: SkipReason };
+
+/** The longest amount text of an unreadable transaction kept. */
+export const AMOUNT_TEXT_MAX_LENGTH = 40;
+
+/** Control characters other than the tab, the line feed and the carriage return. */
+const CONTROL_CHARACTERS = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g;
+
+/** `text` without control characters other than the tab and the line breaks. */
+export function withoutControls(text: string): string {
+  return text.replace(CONTROL_CHARACTERS, "");
+}
 
 function sha256Hex(value: string): string {
   return createHash("sha256").update(value, "utf8").digest("hex");
@@ -105,12 +132,9 @@ export function entryHash(entryReference: string): string {
  * wrote it, so the description of a migrated transaction compares equal.
  */
 export function composeDescription(tx: BankTransaction): string {
-  const parts = [
-    ...tx.remittanceInformation,
-    tx.creditorName,
-    tx.debtorName,
-    tx.referenceNumber,
-  ].filter((value): value is string => typeof value === "string" && value.trim().length > 0);
+  const parts = [...tx.remittanceInformation, tx.creditorName, tx.debtorName, tx.referenceNumber]
+    .map((value) => (typeof value === "string" ? withoutControls(value) : value))
+    .filter((value): value is string => typeof value === "string" && value.trim().length > 0);
   return parts.join(" · ").slice(0, DESCRIPTION_MAX_LENGTH) || FALLBACK_DESCRIPTION;
 }
 
@@ -192,7 +216,7 @@ export function amountMinor(tx: BankTransaction, accountCurrency: string): bigin
  * trimmed and cut at 200 characters; null when the bank gives none.
  */
 export function counterpartyName(tx: BankTransaction): string | null {
-  const name = (tx.creditDebit === "DBIT" ? tx.creditorName : tx.debtorName)?.trim() ?? "";
+  const name = withoutControls((tx.creditDebit === "DBIT" ? tx.creditorName : tx.debtorName) ?? "").trim();
   return name === "" ? null : name.slice(0, COUNTERPARTY_NAME_MAX_LENGTH);
 }
 
@@ -222,8 +246,9 @@ export function versionHash(data: {
 
 /**
  * Whether a transaction of a bank is a candidate for the account, with its
- * data, or is skipped, with the reason (`SKIP_REASONS`, checked in that
- * order). Throws as `amountMinor` does for an amount it cannot read.
+ * data, is `unreadable` (its amount cannot be read: `amountMinor` throws), or
+ * is skipped, with the reason (`SKIP_REASONS`, checked in that order; an
+ * unreadable one booked before "Pobieraj od" is skipped too).
  */
 export function classifyEntry(tx: BankTransaction, account: EntryAccount): ClassifiedEntry {
   if (tx.status !== "BOOK") {
@@ -239,7 +264,15 @@ export function classifyEntry(tx: BankTransaction, account: EntryAccount): Class
   if (tx.amount.currency !== account.currency) {
     return { kind: "skip", reason: "currency" };
   }
-  const amount = amountMinor(tx, account.currency);
+  let amount: bigint | null;
+  try {
+    amount = amountMinor(tx, account.currency);
+  } catch (error) {
+    if (!(error instanceof BankProviderError)) {
+      throw error;
+    }
+    amount = null;
+  }
   if (amount === 0n) {
     return { kind: "skip", reason: "zero_amount" };
   }
@@ -247,23 +280,54 @@ export function classifyEntry(tx: BankTransaction, account: EntryAccount): Class
     return { kind: "skip", reason: "before_start" };
   }
   const description = composeDescription(tx);
+  const common = {
+    entryHash: entryHash(tx.entryReference),
+    bookingDate: booked,
+    operationDate: operationDate(tx),
+    description,
+    counterpartyName: counterpartyName(tx),
+    metadata: {
+      direction: tx.creditDebit,
+      status: tx.status,
+      merchantCategoryCode: tx.merchantCategoryCode,
+    },
+  };
+  if (amount === null) {
+    const amountText = withoutControls(
+      `${tx.creditDebit === "DBIT" ? "-" : ""}${tx.amount.amount}`,
+    ).slice(0, AMOUNT_TEXT_MAX_LENGTH);
+    return {
+      kind: "unreadable",
+      entry: {
+        ...common,
+        amountText,
+        versionHash: unreadableVersionHash({ bookingDate: booked, amountText, description }),
+      },
+    };
+  }
   return {
     kind: "candidate",
     entry: {
-      entryHash: entryHash(tx.entryReference),
-      bookingDate: booked,
-      operationDate: operationDate(tx),
+      ...common,
       amountMinor: amount,
-      description,
-      counterpartyName: counterpartyName(tx),
       versionHash: versionHash({ bookingDate: booked, amountMinor: amount, description }),
-      metadata: {
-        direction: tx.creditDebit,
-        status: tx.status,
-        merchantCategoryCode: tx.merchantCategoryCode,
-      },
     },
   };
+}
+
+/**
+ * The version of an unreadable transaction: as `versionHash`, with the amount
+ * as the bank sent it and its own prefix (`fbo-bank-unreadable-v1`), so it
+ * never equals the version of a readable one.
+ */
+export function unreadableVersionHash(data: {
+  bookingDate: string;
+  amountText: string;
+  description: string;
+}): string {
+  return sha256Hex(
+    ["fbo-bank-unreadable-v1", data.bookingDate, data.amountText, data.description].join("\u0000"),
+  );
 }
 
 /** The types of balance taken first, in this order: closing booked, then closing available. */

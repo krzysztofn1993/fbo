@@ -547,6 +547,7 @@ export type BankSyncRunItem = Pick<
   | "alreadyPresent"
   | "alreadyDecided"
   | "held"
+  | "unreadable"
   | "counterpartiesFilled"
   | "errorCode"
 > & {
@@ -574,6 +575,7 @@ export async function listSyncRuns(
       alreadyPresent: bankSyncRuns.alreadyPresent,
       alreadyDecided: bankSyncRuns.alreadyDecided,
       held: bankSyncRuns.held,
+      unreadable: bankSyncRuns.unreadable,
       counterpartiesFilled: bankSyncRuns.counterpartiesFilled,
       errorCode: bankSyncRuns.errorCode,
       skipped: sql<number>`(${bankSyncRuns.skippedPending} + ${bankSyncRuns.skippedNoReference}
@@ -633,7 +635,7 @@ export type HeldRecordItem = Pick<BankHeldRecordRow, "id" | "reason"> & {
   /** What the bank gives. */
   bank: Pick<
     BankHeldRecordRow,
-    "bookingDate" | "operationDate" | "amountMinor" | "description" | "counterpartyName"
+    "bookingDate" | "operationDate" | "amountMinor" | "amountText" | "description" | "counterpartyName"
   >;
   /**
    * The transaction it is compared with, as it is now: the known one the bank
@@ -670,6 +672,7 @@ export async function listHeldRecords(
       bookingDate: bankHeldRecords.bookingDate,
       operationDate: bankHeldRecords.operationDate,
       amountMinor: bankHeldRecords.amountMinor,
+      amountText: bankHeldRecords.amountText,
       description: bankHeldRecords.description,
       counterpartyName: bankHeldRecords.counterpartyName,
       existingId: transactions.id,
@@ -702,6 +705,7 @@ export async function listHeldRecords(
       bookingDate: row.bookingDate,
       operationDate: row.operationDate,
       amountMinor: row.amountMinor,
+      amountText: row.amountText,
       description: row.description,
       counterpartyName: row.counterpartyName,
     },

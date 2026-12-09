@@ -77,7 +77,14 @@ function decisionsOf(record: HeldRecordItem): BankHeldDecision[] {
       return ["add", "skip"];
     case "manual_match":
       return manualOf(record) === null ? ["add", "skip"] : ["add", "skip", "replace"];
+    case "unreadable":
+      return ["skip"];
   }
+}
+
+/** The name of the button of `decision` for `record`: an unreadable one is closed, not skipped. */
+function decisionName(record: HeldRecordItem, decision: BankHeldDecision): string {
+  return record.reason === "unreadable" ? bankHeldRecordsTexts.unreadableDone : bankHeldDecisionNames[decision];
 }
 
 /** The transaction added by hand a transaction looks like, while it is there. */
@@ -213,16 +220,22 @@ function HeldRecordForm({ record }: { record: HeldRecordItem }) {
   return <HeldRecordView record={record} state={state} pending={pending} submit={{ action }} />;
 }
 
-/** What one side of the comparison says: the dates, the amount, the description, the other party. */
+/**
+ * What one side of the comparison says: the dates, the amount, the
+ * description, the other party. An amount the app cannot read is shown as
+ * the bank sent it (`amountText`), with the currency of the account.
+ */
 function SideFields({
   bookingDate,
   amountMinor,
+  amountText = null,
   currency,
   description,
   counterpartyName,
 }: {
   bookingDate: string;
-  amountMinor: bigint;
+  amountMinor: bigint | null;
+  amountText?: string | null;
   currency: string;
   description: string | null;
   counterpartyName: string | null;
@@ -233,10 +246,21 @@ function SideFields({
       <dd>
         <DateText value={bookingDate} />
       </dd>
-      <dt className="text-muted-foreground">{bankHeldRecordsTexts.amount}</dt>
-      <dd>
-        <Amount amountMinor={amountMinor} currency={currency} />
-      </dd>
+      {amountMinor !== null ? (
+        <>
+          <dt className="text-muted-foreground">{bankHeldRecordsTexts.amount}</dt>
+          <dd>
+            <Amount amountMinor={amountMinor} currency={currency} />
+          </dd>
+        </>
+      ) : (
+        <>
+          <dt className="text-muted-foreground">{bankHeldRecordsTexts.amountAsSent}</dt>
+          <dd className="fbo-label min-w-0" data-testid="held-amount-text">
+            {amountText ?? "—"} {currency}
+          </dd>
+        </>
+      )}
       <dt className="text-muted-foreground">{bankHeldRecordsTexts.descriptionField}</dt>
       <dd className="fbo-label min-w-0">{description ?? "—"}</dd>
       {counterpartyName !== null && (
@@ -265,10 +289,12 @@ function Side({ title, testId, children }: { title: string; testId: string; chil
 /** A button of a decision, with the spinner while its own decision is sent. */
 function DecisionButton({
   decision,
+  name,
   label,
   disabled,
 }: {
   decision: BankHeldDecision;
+  name: string;
   label: string;
   disabled: boolean;
 }) {
@@ -285,7 +311,7 @@ function DecisionButton({
       className="w-full sm:w-auto"
     >
       {mine && <Spinner />}
-      {bankHeldDecisionNames[decision]}
+      {name}
     </Button>
   );
 }
@@ -354,7 +380,8 @@ function HeldRecordView({
           <DecisionButton
             key={decision}
             decision={decision}
-            label={`${bankHeldDecisionNames[decision]}: ${what}`}
+            name={decisionName(record, decision)}
+            label={`${decisionName(record, decision)}: ${what}`}
             disabled={pending}
           />
         ))}

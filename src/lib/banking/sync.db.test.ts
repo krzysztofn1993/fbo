@@ -10,6 +10,7 @@ import {
   FakeBankProvider,
   fakeTransaction,
 } from "@/lib/banking/fake-provider";
+import { resolveHeldRecord } from "@/lib/banking/held-record-write";
 import type { BankBalance, BankTransaction, ListTransactionsOptions } from "@/lib/banking/provider";
 import { providerErrorOfResponse } from "@/lib/banking/provider-errors";
 import { fetchDateFrom, syncConnection, type SyncOptions } from "@/lib/banking/sync";
@@ -750,6 +751,72 @@ describe("syncConnection: the rule of duplicates", () => {
       skippedZeroAmount: 1,
       skippedBeforeStart: 1,
     });
+  });
+});
+
+describe("syncConnection: an amount it cannot read", () => {
+  const ODD = fakeTransaction({
+    entryReference: "entry-odd",
+    amount: { currency: "PLN", amount: "10.505" },
+    bookingDate: "2026-04-05",
+    remittanceInformation: ["zakupy\u00002"],
+    creditorName: "sklep 2",
+  });
+
+  it("puts it aside as unreadable and still inserts the others", async () => {
+    const { account, connection } = await setUp();
+    const provider = fake(bankData([bankAccount("account-1", [SHOP, ODD])]));
+
+    const result = await run(provider, connection);
+    expect(result).toMatchObject({
+      outcome: "succeeded",
+      counts: { fetched: 2, inserted: 1, held: 1, newHeld: 1, unreadable: 1 },
+    });
+    expect(await allTransactions()).toHaveLength(1);
+    const [held] = await db.select().from(bankHeldRecords);
+    expect(held).toMatchObject({
+      accountId: account,
+      reason: "unreadable",
+      status: "open",
+      existingTransactionId: null,
+      bookingDate: "2026-04-05",
+      amountMinor: null,
+      amountText: "-10.505",
+      description: "zakupy2 · sklep 2",
+      counterpartyName: "sklep 2",
+    });
+    expect((await runRows())[0]).toMatchObject({ unreadable: 1, held: 1, inserted: 1 });
+    expect(await entries()).toEqual([
+      expect.objectContaining({
+        kind: "bank_sync_completed",
+        details: expect.objectContaining({ inserted: 1, held: 1 }),
+      }),
+    ]);
+    expect(await connectionRow(connection)).toMatchObject({ lastErrorCode: null });
+  });
+
+  it("does not put it aside again, and not after it was closed", async () => {
+    const { connection } = await setUp();
+    const provider = fake(bankData([bankAccount("account-1", [ODD])]));
+    await run(provider, connection);
+
+    expect((await run(provider, connection)).counts).toMatchObject({
+      held: 1,
+      newHeld: 0,
+      unreadable: 1,
+    });
+    const [held] = await heldRows();
+    expect(
+      await resolveHeldRecord(db, { heldRecordId: held.id, decision: "skip", now: NOW }),
+    ).toEqual({ ok: true });
+    expect((await run(provider, connection)).counts).toMatchObject({
+      held: 0,
+      alreadyDecided: 1,
+      unreadable: 1,
+    });
+    expect(await heldRows()).toHaveLength(1);
+    expect(await allTransactions()).toEqual([]);
+    expect(await entries()).toHaveLength(2);
   });
 });
 

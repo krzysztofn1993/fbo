@@ -6,12 +6,13 @@ import { DatabaseNotConfigured } from "@/components/database-not-configured";
 import { ProposalListSkeleton, ProposalListView } from "@/components/proposals/proposal-list";
 import { proposalTexts } from "@/i18n/pl";
 import { verifySession } from "@/lib/auth/dal";
-import { listProposals } from "@/lib/chat/proposal-queries";
+import { FINISHED_PROPOSALS_SHOWN, listProposals } from "@/lib/chat/proposal-queries";
 import { getDb } from "@/lib/db/client";
 
 // The proposals of the chat: the open ones (waiting, stale ones included) by
-// default, the finished ones with `?status=finished`. Any other value, a
-// repeated key or none shows the open ones.
+// default, the finished ones with `?status=finished`, the newest
+// `FINISHED_PROPOSALS_SHOWN` of them with a note when older ones are left out.
+// Any other value, a repeated key or none shows the open ones.
 const StatusParamSchema = z.literal("finished").optional().catch(undefined);
 
 type SearchParams = PageProps<"/proposals">["searchParams"];
@@ -36,6 +37,16 @@ async function Proposals({ searchParams }: { searchParams: SearchParams }) {
     return <DatabaseNotConfigured />;
   }
   const finished = StatusParamSchema.parse((await searchParams).status) === "finished";
-  const items = await listProposals(result.db, { finished });
-  return <ProposalListView items={items} finished={finished} />;
+  if (!finished) {
+    return <ProposalListView items={await listProposals(result.db, { finished })} finished={false} />;
+  }
+  // One more than shown tells whether older finished proposals are left out.
+  const items = await listProposals(result.db, { finished, limit: FINISHED_PROPOSALS_SHOWN + 1 });
+  return (
+    <ProposalListView
+      items={items.slice(0, FINISHED_PROPOSALS_SHOWN)}
+      finished
+      olderHidden={items.length > FINISHED_PROPOSALS_SHOWN}
+    />
+  );
 }

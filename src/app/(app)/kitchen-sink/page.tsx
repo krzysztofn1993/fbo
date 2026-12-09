@@ -3527,6 +3527,9 @@ export default function KitchenSinkPage() {
         <State title="Lista zakończonych">
           <ProposalListView items={sampleFinishedProposals} finished />
         </State>
+        <State title="Lista zakończonych — starsze nie są pokazane">
+          <ProposalListView items={sampleFinishedProposals} finished olderHidden />
+        </State>
         <State title="Lista — brak zakończonych propozycji">
           <ProposalListView items={[]} finished />
         </State>

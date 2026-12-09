@@ -5,7 +5,9 @@
 // because no user is there; its entry of the history has the source `bank`.
 // A refusal of the bank for now (429) is the outcome of its connection only:
 // the next connections still download, and nothing is tried again before the
-// next hour. Nothing here writes by itself.
+// next hour. Each download starts at its own time from `clock`, never the
+// time the run started: the lock of a download that waited for the ones
+// before it must not look older than it is. Nothing here writes by itself.
 //
 // Loaded by plain `node` (the scheduler) and by the database tests, so it
 // imports only packages and relative `.ts` paths.
@@ -44,13 +46,14 @@ async function activeConnections(db: NodePgDatabase): Promise<BankConnectionId[]
 }
 
 /**
- * Downloads every active connection in turn at `now`, without the headers
- * about the user present, and gives the result of each in that order.
+ * Downloads every active connection in turn, each at the time `clock` gives
+ * when it starts, without the headers about the user present, and gives the
+ * result of each in that order.
  */
 export async function runScheduledSync(
   db: NodePgDatabase,
   provider: BankProvider,
-  now: Date,
+  clock: () => Date = () => new Date(),
 ): Promise<ScheduledSyncItem[]> {
   const items: ScheduledSyncItem[] = [];
   for (const connectionId of await activeConnections(db)) {
@@ -58,7 +61,7 @@ export async function runScheduledSync(
       const result = await syncConnection(db, provider, connectionId, {
         trigger: "scheduled",
         psuHeaders: null,
-        now,
+        now: clock(),
       });
       items.push({ connectionId, result });
     } catch (error) {

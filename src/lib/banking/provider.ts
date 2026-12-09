@@ -131,6 +131,12 @@ export type ListTransactionsOptions = AccountRequestOptions & {
   /** `YYYY-MM-DD`; without it the bank gives what it has. */
   dateFrom?: string;
   dateTo?: string;
+  /**
+   * Called before each page after the first; whatever it throws ends the
+   * listing there (the time budget of a download, which must not wait for
+   * the last of up to `MAX_TRANSACTION_PAGES` pages).
+   */
+  beforeNextPage?: () => void;
 };
 
 /** Every page of the transactions of an account is fetched, up to these limits. */

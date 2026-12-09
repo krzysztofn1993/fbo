@@ -129,11 +129,10 @@ async function main(): Promise<void> {
 
   /** Downloads every active connection once; false when the run or a download failed unexpectedly. */
   const runOnce = async (): Promise<boolean> => {
-    const now = new Date();
-    log(`run started for ${now.toISOString()}`);
+    log(`run started for ${new Date().toISOString()}`);
     let items: ScheduledSyncItem[];
     try {
-      items = await runScheduledSync(db, provider, now);
+      items = await runScheduledSync(db, provider);
     } catch (error) {
       logError(`run failed: error=${errorCode(error)}`);
       return false;

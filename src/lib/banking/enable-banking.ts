@@ -447,6 +447,9 @@ export function createEnableBankingClient(
       const seenKeys = new Set<string>();
       let continuationKey: string | undefined;
       for (let page = 0; page < MAX_TRANSACTION_PAGES; page += 1) {
+        if (page > 0) {
+          options.beforeNextPage?.();
+        }
         const result = await request(
           {
             method: "GET",

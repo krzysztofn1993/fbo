@@ -114,9 +114,10 @@ class HookedProvider extends FakeBankProvider {
     accountUid: string,
     options: ListTransactionsOptions = {},
   ): Promise<BankTransaction[]> {
-    this.requested.push({ accountUid, ...options });
+    const { beforeNextPage, ...asked } = options;
+    this.requested.push({ accountUid, ...asked });
     await this.hook(this.requested.length);
-    return super.listTransactions(accountUid, { ...options, dateFrom: undefined });
+    return super.listTransactions(accountUid, { ...asked, beforeNextPage, dateFrom: undefined });
   }
 }
 
@@ -897,6 +898,39 @@ describe("syncConnection: the lock and the failures", () => {
       syncRunId: null,
       lastErrorCode: "time_budget",
     });
+  });
+
+  it("stops fetching the pages of an account once the time budget is spent", async () => {
+    const { connection } = await setUp();
+    const pages: string[] = [];
+    const provider = new (class extends HookedProvider {
+      override transactionsPage(
+        accountUid: string,
+        options: { dateFrom?: string; dateTo?: string; continuationKey?: string },
+      ) {
+        pages.push(options.continuationKey ?? "first");
+        return super.transactionsPage(accountUid, options);
+      }
+    })(
+      bankData([
+        bankAccount("account-1", [
+          SHOP,
+          fakeTransaction({ entryReference: "entry-2", bookingDate: "2026-04-11" }),
+          fakeTransaction({ entryReference: "entry-3", bookingDate: "2026-04-12" }),
+        ]),
+      ]),
+      { now: () => NOW, pageSize: 1 },
+    );
+    let time = 0;
+    const clock = () => {
+      time += 8 * MINUTE;
+      return time;
+    };
+
+    const result = await run(provider, connection, { clock });
+    expect(result).toMatchObject({ outcome: "failed", errorCode: "time_budget" });
+    expect(pages).toHaveLength(2);
+    expect(await allTransactions()).toEqual([]);
   });
 
   it("writes nothing when the bank fails half way through the accounts", async () => {

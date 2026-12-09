@@ -15,7 +15,7 @@ import type { BankBalance, BankTransaction, ListTransactionsOptions } from "@/li
 import { providerErrorOfResponse } from "@/lib/banking/provider-errors";
 import { fetchDateFrom, syncConnection, type SyncOptions } from "@/lib/banking/sync";
 import { acquireSyncLock } from "@/lib/banking/sync-run-write";
-import { getBankConnection } from "@/lib/banking/queries";
+import { getBankConnection, listBankConnections } from "@/lib/banking/queries";
 import {
   bankAccountBalances,
   bankConnectionAccounts,
@@ -786,6 +786,10 @@ describe("syncConnection: an amount it cannot read", () => {
       counterpartyName: "sklep 2",
     });
     expect((await runRows())[0]).toMatchObject({ unreadable: 1, held: 1, inserted: 1 });
+    // The page of banks counts it on the card of its connection.
+    expect(await listBankConnections(db, NOW)).toEqual([
+      expect.objectContaining({ id: connection, heldRecords: 1 }),
+    ]);
     expect(await entries()).toEqual([
       expect.objectContaining({
         kind: "bank_sync_completed",

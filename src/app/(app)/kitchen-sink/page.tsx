@@ -2942,6 +2942,7 @@ const sampleBankConnections: BankConnectionListItem[] = [
     unassignedAccounts: 1,
     // 15:30 in Poland, the next hour of the automatic downloads after `SAMPLE_NOW`.
     nextSyncAt: new Date("2026-03-15T14:30:00Z"),
+    heldRecords: 0,
   },
   {
     id: sampleBankConnectionId(2),
@@ -2955,6 +2956,7 @@ const sampleBankConnections: BankConnectionListItem[] = [
     assignedAccounts: 0,
     unassignedAccounts: 2,
     nextSyncAt: new Date("2026-03-15T14:30:00Z"),
+    heldRecords: 2,
   },
 ];
 

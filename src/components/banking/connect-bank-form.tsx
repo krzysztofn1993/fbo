@@ -44,12 +44,14 @@ export function ConnectBankForm({ banks }: { banks: readonly string[] }) {
 export function ConnectBankFormPreview({
   banks,
   state = initialConnectActionState,
+  pending = false,
 }: {
   banks: readonly string[];
   state?: ConnectActionState;
+  pending?: boolean;
 }) {
   return (
-    <ConnectBankFormView banks={banks} state={state} pending={false} submit={preventSubmit} />
+    <ConnectBankFormView banks={banks} state={state} pending={pending} submit={preventSubmit} />
   );
 }
 

@@ -10,7 +10,8 @@
 // no longer has ("Brak w banku"), which keeps its choice for a later one.
 // Each account shows its last balance from the bank ("W banku: …"), read at a
 // download started by the user, when there is one. One
-// button saves all the choices. The view takes its
+// button saves all the choices; a connection whose bank gave no account shows
+// that instead of an empty form. The view takes its
 // state as props, so the kitchen sink shows it with made-up rows and a form
 // that never submits.
 
@@ -36,6 +37,7 @@ import {
   bankAccountMissingTexts,
   bankAccountTitle,
   bankAccountUsageNames,
+  BANK_NO_ACCOUNTS,
   bankBalanceTexts,
   bankBalanceTypeName,
   bankOperationsHintText,
@@ -105,6 +107,13 @@ function AccountMappingFormView({
   // A message from before a new submit would be stale while it runs.
   const shown = pending ? initialMappingActionState : state;
   const general = shown.status === "error" && shown.connectionAccountId === undefined;
+  if (accounts.length === 0) {
+    return (
+      <p className="text-sm text-muted-foreground" data-testid="no-bank-accounts">
+        {BANK_NO_ACCOUNTS}
+      </p>
+    );
+  }
   return (
     <form
       action={submit.action}

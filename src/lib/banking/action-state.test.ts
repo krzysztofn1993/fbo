@@ -121,6 +121,7 @@ describe("the result of a download", () => {
   const counts = { inserted: 3, alreadyPresent: 2, alreadyDecided: 0, held: 1, skipped };
   const context = {
     nextAttemptAt: new Date("2026-03-15T14:30:00Z"),
+    now: new Date("2026-03-15T12:00:00Z"),
     conflictAccountName: null,
     psuHeadersMissing: false,
   };
@@ -200,9 +201,31 @@ describe("the result of a download", () => {
 
   it("names the time of the next automatic download after a refusal for now", () => {
     const state = syncResultState({ outcome: "rate_limited", counts }, context);
-    expect(state).toEqual({ status: "rate_limited", nextAttemptAt: "2026-03-15T14:30:00.000Z" });
-    expect(bankSyncRateLimitedText(new Date("2026-03-15T14:30:00Z"))).toBe(
+    expect(state).toEqual({
+      status: "rate_limited",
+      nextAttemptAt: "2026-03-15T14:30:00.000Z",
+      nextAttemptTomorrow: false,
+    });
+    expect(bankSyncRateLimitedText(new Date("2026-03-15T14:30:00Z"), false)).toBe(
       "Bank chwilowo nie pozwala na kolejne pobranie. Automat spróbuje o 15:30.",
+    );
+    // Refused at 23:30 in Poland: the next try is at 8:00 the next day.
+    expect(
+      syncResultState(
+        { outcome: "rate_limited", counts },
+        {
+          ...context,
+          now: new Date("2026-03-15T22:30:00Z"),
+          nextAttemptAt: new Date("2026-03-16T07:00:00Z"),
+        },
+      ),
+    ).toEqual({
+      status: "rate_limited",
+      nextAttemptAt: "2026-03-16T07:00:00.000Z",
+      nextAttemptTomorrow: true,
+    });
+    expect(bankSyncRateLimitedText(new Date("2026-03-16T07:00:00Z"), true)).toBe(
+      "Bank chwilowo nie pozwala na kolejne pobranie. Automat spróbuje jutro o 08:00.",
     );
   });
 

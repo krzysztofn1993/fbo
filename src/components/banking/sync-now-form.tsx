@@ -152,7 +152,7 @@ function SyncResult({ state }: { state: SyncActionState }) {
       return (
         <Alert data-testid="sync-result">
           <TriangleAlert aria-hidden="true" />
-          <AlertTitle>{bankSyncRateLimitedText(new Date(state.nextAttemptAt))}</AlertTitle>
+          <AlertTitle>{bankSyncRateLimitedText(new Date(state.nextAttemptAt), state.nextAttemptTomorrow)}</AlertTitle>
         </Alert>
       );
     case "running":

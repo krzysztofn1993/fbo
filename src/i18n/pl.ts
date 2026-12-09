@@ -295,6 +295,20 @@ export const historySourceNames: Record<EnumValue<typeof historySource>, string>
   bank: "Bank",
 };
 
+/** The form of the accounts of a connection whose bank gave no account. */
+export const BANK_NO_ACCOUNTS =
+  "Bank nie udostępnił w tym połączeniu żadnego konta, więc nie ma czego przypisać.";
+
+/** The names of the intermediaries of banks, by the code a connection stores. */
+const bankProviderNames: Partial<Record<string, string>> = {
+  enable_banking: "Enable Banking",
+};
+
+/** The name of the intermediary `provider`, or its code when it has no name here. */
+export function bankProviderName(provider: string): string {
+  return bankProviderNames[provider] ?? provider;
+}
+
 /** The state of a connection to a bank. */
 export const bankConnectionStatusNames: Record<EnumValue<typeof bankConnectionStatus>, string> = {
   active: "Aktywne",
@@ -871,9 +885,12 @@ function unreadablePart(count: number): string[] {
 /** The summary that opens the list of skipped transactions by reason. */
 export const BANK_SYNC_SKIPPED_DETAILS = "Pominięte według powodu";
 
-/** A refusal of the bank for now (429), with the time of the next automatic try. */
-export function bankSyncRateLimitedText(nextAttemptAt: Date): string {
-  return `Bank chwilowo nie pozwala na kolejne pobranie. Automat spróbuje o ${formatDateTime(nextAttemptAt).slice(-5)}.`;
+/**
+ * A refusal of the bank for now (429), with the time of the next automatic
+ * try, "jutro" when it is on the next day.
+ */
+export function bankSyncRateLimitedText(nextAttemptAt: Date, tomorrow: boolean): string {
+  return `Bank chwilowo nie pozwala na kolejne pobranie. Automat spróbuje ${tomorrow ? "jutro " : ""}o ${formatDateTime(nextAttemptAt).slice(-5)}.`;
 }
 
 export const BANK_SYNC_CONSENT_EXPIRED = "Zgoda wygasła — połącz bank ponownie.";

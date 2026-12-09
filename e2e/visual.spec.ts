@@ -281,6 +281,13 @@ for (const [name, viewport] of [
         heading: "Nie znaleziono osoby",
         section: "Osoby",
       },
+      {
+        title: "a bank connection",
+        file: "bank-connection",
+        path: "/bank-connections/abc",
+        heading: "Nie znaleziono połączenia",
+        section: "Banki",
+      },
     ]) {
       test(`the 404 of ${record.title} that does not exist`, async ({ page }) => {
         await signIn(page);

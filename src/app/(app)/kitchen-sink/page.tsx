@@ -128,6 +128,8 @@ import {
   heldDecidedState,
   heldDecisionErrorState,
   mappingErrorState,
+  mappingSavedState,
+  syncErrorState,
 } from "@/lib/banking/action-state";
 import type { BankAttention } from "@/lib/banking/attention";
 import type {
@@ -2568,6 +2570,10 @@ export default function KitchenSinkPage() {
         </div>
       </Section>
 
+      <Section title="Banki — łączenie w toku">
+        <ConnectBankFormPreview banks={SAMPLE_BANKS} pending />
+      </Section>
+
       <Section title="Banki — ładowanie">
         <BankConnectionsSkeleton />
       </Section>
@@ -2587,6 +2593,22 @@ export default function KitchenSinkPage() {
             [sampleBankAccounts[1].id]: { choice: MAPPING_DOM, fetchFrom: "" },
           })}
         />
+      </Section>
+
+      <Section title="Połączenie z bankiem — zapisano przypisanie, błąd zapisu, bank bez kont">
+        <div className="flex flex-col gap-6">
+          <AccountMappingFormPreview
+            accounts={sampleBankAccounts.slice(0, 1)}
+            targets={sampleMappingTargets}
+            state={mappingSavedState(true)}
+          />
+          <AccountMappingFormPreview
+            accounts={sampleBankAccounts.slice(0, 1)}
+            targets={sampleMappingTargets}
+            state={mappingErrorState("write-failed")}
+          />
+          <AccountMappingFormPreview accounts={[]} targets={sampleMappingTargets} />
+        </div>
       </Section>
 
       <Section title="Połączenie z bankiem — ładowanie">
@@ -2658,7 +2680,11 @@ export default function KitchenSinkPage() {
           />
           <SyncNowFormPreview
             bankName="bank 1"
-            state={{ status: "rate_limited", nextAttemptAt: "2026-03-15T14:30:00.000Z" }}
+            state={{
+              status: "rate_limited",
+              nextAttemptAt: "2026-03-15T14:30:00.000Z",
+              nextAttemptTomorrow: false,
+            }}
           />
           <SyncNowFormPreview bankName="bank 1" state={{ status: "reconnect_required" }} />
           <SyncNowFormPreview bankName="bank 1" state={{ status: "running" }} />
@@ -2666,6 +2692,12 @@ export default function KitchenSinkPage() {
             bankName="bank 1"
             state={{ status: "conflict", accountName: "Konto osoby A" }}
           />
+          <SyncNowFormPreview bankName="bank 1" state={{ status: "not_active" }} />
+          <SyncNowFormPreview
+            bankName="bank 1"
+            state={{ status: "failed", errorCode: "service_unavailable" }}
+          />
+          <SyncNowFormPreview bankName="bank 1" state={syncErrorState("write-failed")} />
           <SyncNowFormPreview bankName="bank 1" pending />
         </div>
       </Section>
@@ -2942,7 +2974,7 @@ const sampleBankConnections: BankConnectionListItem[] = [
     unassignedAccounts: 1,
     // 15:30 in Poland, the next hour of the automatic downloads after `SAMPLE_NOW`.
     nextSyncAt: new Date("2026-03-15T14:30:00Z"),
-    heldRecords: 0,
+    heldRecords: 2,
   },
   {
     id: sampleBankConnectionId(2),
@@ -2956,7 +2988,7 @@ const sampleBankConnections: BankConnectionListItem[] = [
     assignedAccounts: 0,
     unassignedAccounts: 2,
     nextSyncAt: new Date("2026-03-15T14:30:00Z"),
-    heldRecords: 2,
+    heldRecords: 0,
   },
 ];
 

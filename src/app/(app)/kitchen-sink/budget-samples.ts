@@ -12,7 +12,10 @@
 // alone, a skipped occurrence and one in a category that became a transfer.
 // And the execution of the 12 months before March 2026 the suggestions of the
 // editor are worked out from: steady income, an expense with a month of
-// refunds, a labeled category, and months without execution.
+// refunds, a labeled category, and months without execution. Last, the
+// opening balances of the pool above the plan: every account with one, an
+// account without one, a difference that waits for a decision, balances too
+// low for the plan (what is left to share out below zero), and no account.
 
 import type { PlanSeed } from "@/components/budget/budget-editor";
 import type { BudgetPending } from "@/components/budget/budget-view";
@@ -23,8 +26,19 @@ import {
 } from "@/lib/budget/budget-action-state";
 import type { BudgetFixedOccurrence, BudgetLine, MonthBudget } from "@/lib/budget/month-budget";
 import type { CategoryHistory } from "@/lib/budget/suggestion-history";
+import type {
+  OpeningBalanceRow,
+  OpeningBalanceStatus,
+  OpeningBalancesSummary,
+} from "@/lib/balances/opening-balances";
 import { addMonths } from "@/lib/reporting/month";
-import { BudgetIdSchema, BudgetItemIdSchema, type CategoryId, CategoryIdSchema } from "@/lib/ids";
+import {
+  AccountIdSchema,
+  BudgetIdSchema,
+  BudgetItemIdSchema,
+  type CategoryId,
+  CategoryIdSchema,
+} from "@/lib/ids";
 
 import { sampleFixedItemId } from "./fixed-item-samples";
 
@@ -342,3 +356,73 @@ export const sampleBudgetHistory: CategoryHistory = {
     ],
   ]),
 };
+
+/** The accounts of the made-up accounts of page.tsx, whose IDs this repeats. */
+const accountId = (n: number) => AccountIdSchema.parse(`01900000-0000-7000-8000-00000000010${n}`);
+
+/** A balance of the pool; a difference is the stored balance against a computed one. */
+function balance(
+  n: number,
+  name: string,
+  status: OpeningBalanceStatus,
+  amountMinor: bigint | null,
+  difference?: { computed: bigint; kept: boolean },
+): OpeningBalanceRow {
+  return {
+    accountId: accountId(n),
+    accountName: name,
+    status,
+    amountMinor,
+    computed:
+      status === "computed" && amountMinor !== null
+        ? { amountMinor, fromMonth: "2025-01" }
+        : difference === undefined
+          ? null
+          : { amountMinor: difference.computed, fromMonth: "2026-01" },
+    difference:
+      difference === undefined || amountMinor === null ? null : amountMinor - difference.computed,
+    differenceKept: difference?.kept ?? false,
+    possibleDuplicateCount: 0,
+  };
+}
+
+function balances(accounts: OpeningBalanceRow[]): OpeningBalancesSummary {
+  return {
+    accounts,
+    total: accounts.reduce((sum, row) => sum + (row.amountMinor ?? 0n), 0n),
+    missingCount: accounts.filter((row) => row.status === "missing").length,
+    computedCount: accounts.filter((row) => row.status === "computed").length,
+    unresolvedDifferenceCount: accounts.filter(
+      (row) => row.difference !== null && row.difference !== 0n && !row.differenceKept,
+    ).length,
+  };
+}
+
+/** Every account with a balance: moved over with a kept difference, computed, and a debt entered by hand. */
+export const samplePoolBalances: OpeningBalancesSummary = balances([
+  balance(1, "bank 1", "migrated", 975000n, { computed: 971710n, kept: true }),
+  balance(4, "Dom", "computed", 122940n),
+  balance(6, "Karta kredytowa", "manual", -125000n),
+]);
+
+/** An account without a balance on the first day: what is left to share out is unknown. */
+export const samplePoolMissingBalances: OpeningBalancesSummary = balances([
+  balance(1, "bank 1", "migrated", 975000n),
+  balance(5, "Gotówka w portfelu", "missing", null),
+  balance(7, "Oszczędności osoby A z długą nazwą, która na telefonie się zawija", "missing", null),
+]);
+
+/** A balance entered by hand that differs from the computed one, without a decision. */
+export const samplePoolUnresolvedBalances: OpeningBalancesSummary = balances([
+  balance(1, "bank 1", "manual", 1600000n, { computed: 1500000n, kept: false }),
+  balance(4, "Dom", "computed", 122940n),
+]);
+
+/** A debt larger than the balances: with the plan of `sampleBudgetWithFixed`, below zero. */
+export const samplePoolNegativeBalances: OpeningBalancesSummary = balances([
+  balance(1, "bank 1", "computed", 25000n),
+  balance(6, "Karta kredytowa", "manual", -900000n),
+]);
+
+/** A currency whose accounts are all excluded from the reports. */
+export const samplePoolNoAccounts: OpeningBalancesSummary = balances([]);

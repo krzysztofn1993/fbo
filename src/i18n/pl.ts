@@ -952,6 +952,53 @@ export const budgetSuggestionTexts = {
   labeledNote: "Historia nie jest dzielona na etykiety: wpisz kwotę etykiety ręcznie.",
 } as const;
 
+/** The texts of the pool of the budget page, "Pula", above the plan. */
+export const budgetPoolTexts = {
+  title: "Pula",
+  description:
+    "Saldo kont tej waluty na 1. dzień miesiąca, prywatnych i firmowych razem, plus plan wpływów, minus plan wydatków.",
+  draftNote: "Liczona ze szkicu: zmienia się w trakcie pisania, zanim plan zostanie zapisany.",
+  accounts: "Salda kont na 1. dzień",
+  noAccounts: "Brak kont w tej walucie poza wyłączonymi z raportów: saldo na 1. dzień to 0.",
+  openingTotal: "Saldo na 1. dzień",
+  plannedIncome: "Plan wpływów",
+  plannedExpense: "Plan wydatków",
+  toAllocate: "Do rozdzielenia",
+  unknown: "—",
+  unknownNote: "Do rozdzielenia da się policzyć, gdy każde konto ma saldo na 1. dzień.",
+  negative: "Plan ponad pulę",
+  draftUnread: "Kwot szkicu, których nie da się odczytać, nie ma w planie.",
+  showBalances: "Pokaż salda otwarcia",
+} as const;
+
+/**
+ * The accounts without a balance on the first day, in the pool: "Brak salda
+ * na 1. dzień: konto bank 1", "…: konta bank 1, Dom".
+ */
+export function missingPoolBalanceText(names: readonly string[]): string {
+  return `Brak salda na 1. dzień: ${names.length === 1 ? "konto" : "konta"} ${names.join(", ")}`;
+}
+
+/**
+ * The accounts whose stored balance waits for a decision about its
+ * difference from the computed one: "1 konto ma nierozstrzygniętą różnicę
+ * salda", "2 konta mają…", "5 kont ma…".
+ */
+export function unresolvedBalanceDifferenceText(count: number): string {
+  switch (polishPlural.select(count)) {
+    case "one":
+      return `${count} konto ma nierozstrzygniętą różnicę salda`;
+    case "few":
+      return `${count} konta mają nierozstrzygniętą różnicę salda`;
+    default:
+      return `${count} kont ma nierozstrzygniętą różnicę salda`;
+  }
+}
+
+/** What the pool counts from while a difference waits, under the warning. */
+export const unresolvedBalanceDifferenceNote =
+  "Pula liczy z zapisanego salda. Różnicę rozstrzyga się w „Saldach otwarcia” na pulpicie.";
+
 /** How a suggestion sums up the months of history, in its list. */
 export const suggestionMethodNames: Record<SuggestionMethod, string> = {
   median: "Mediana",

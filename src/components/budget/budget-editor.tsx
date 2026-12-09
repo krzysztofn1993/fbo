@@ -13,6 +13,11 @@
 // a section with them shows their sum read only, and the plan with them. Copying the month before only fills the draft: nothing is
 // saved before "Zapisz plan".
 //
+// Above the plan, the pool of the month ("Pula", `budget-pool.tsx`): read only
+// with the plan saved, and in the editor worked out again from the draft
+// while typing, from the same sums as the sections (the items to fix count in
+// none, an amount that cannot be read as 0) and the fixed items.
+//
 // A refused save keeps the draft and marks the refused fields; a save from a
 // version of the plan another tab has changed since is refused with a message
 // (`stale`) and overwrites nothing. A draft with changes asks before the page
@@ -51,6 +56,7 @@ import {
 import { flushSync } from "react-dom";
 
 import { Amount } from "@/components/amount";
+import { BudgetPool } from "@/components/budget/budget-pool";
 import { keepChoice, Spinner, useFieldIds } from "@/components/form-field";
 import { CategoryCombobox } from "@/components/transactions/category-combobox";
 import { LabelInput } from "@/components/transactions/label-input";
@@ -86,6 +92,7 @@ import {
 } from "@/lib/budget/budget-action-state";
 import type { BudgetItemProblem, BudgetPlanningMethod } from "@/lib/budget/month-budget";
 import { BUDGET_NOTE_MAX_LENGTH, type PlanItemField } from "@/lib/budget/plan-rules";
+import { budgetPool } from "@/lib/budget/pool";
 import type { CategoryHistory } from "@/lib/budget/suggestion-history";
 import {
   type CategorySuggestion,
@@ -97,6 +104,7 @@ import {
   type SuggestionPeriod,
   suggestionPlanningMethod,
 } from "@/lib/budget/suggestions";
+import type { OpeningBalancesSummary } from "@/lib/balances/opening-balances";
 import type { CategoryApprovalOption } from "@/lib/catalog/category-options";
 import type { CategoryId } from "@/lib/ids";
 import { AMOUNT_INPUT_MAX_LENGTH, formatAmountInput, parseAmountInput } from "@/lib/money/parse";
@@ -136,6 +144,8 @@ export type BudgetEditorData = {
   seeds: readonly PlanSeed[];
   /** What the occurrences of fixed items plan in each section, read only; 0 without. */
   fixed: { income: bigint; expense: bigint };
+  /** The opening balances of the month in the view `all`, for the pool of the draft. */
+  balances: OpeningBalancesSummary;
   /** The items of the month before, offered for a copy when this month has no plan. */
   copy: { month: Month; seeds: readonly PlanSeed[] } | null;
   /** What the suggestions are worked out from. */
@@ -825,6 +835,33 @@ function BudgetEditor({
     onSubmit(event);
   }
 
+  // The pool of the draft: the sums of the sections as they show, with the fixed items.
+  const incomePlan = sectionPlan(
+    ordered.filter((row) => row.section === "income"),
+    currency,
+  );
+  const expensePlan = sectionPlan(
+    ordered.filter((row) => row.section === "expense"),
+    currency,
+  );
+  const draftPool = budgetPool({
+    balances: data.balances,
+    lines: [
+      {
+        categoryKind: "income",
+        itemProblem: null,
+        plannedManual: incomePlan.sum,
+        plannedFixed: data.fixed.income,
+      },
+      {
+        categoryKind: "expense",
+        itemProblem: null,
+        plannedManual: expensePlan.sum,
+        plannedFixed: data.fixed.expense,
+      },
+    ],
+  });
+
   const optionsOf = (section: PlanSection) =>
     section === "toFix" ? data.options : data.options.filter((option) => option.kind === section);
   const headingId = `${id}-heading`;
@@ -854,6 +891,13 @@ function BudgetEditor({
           <AlertTitle>{state.message}</AlertTitle>
         </Alert>
       )}
+      <BudgetPool
+        pool={draftPool}
+        month={data.month}
+        currency={currency}
+        draft={{ unread: incomePlan.unread || expensePlan.unread }}
+        headingLevel={3}
+      />
       <SuggestionControls
         choice={choice}
         pending={pending}
@@ -1021,6 +1065,8 @@ type PlanAreaViewProps = {
   hasPlan: boolean;
   /** The plan shown read only. */
   children: ReactNode;
+  /** The pool of the plan saved, above it while the editor is closed. */
+  pool: ReactNode;
   editing: boolean;
   start: readonly PlanSeed[];
   onOpen: (seeds: readonly PlanSeed[]) => void;
@@ -1043,6 +1089,7 @@ function PlanAreaView({
   data,
   hasPlan,
   children,
+  pool,
   editing,
   start,
   onOpen,
@@ -1076,6 +1123,7 @@ function PlanAreaView({
   const { copy } = data;
   return (
     <>
+      {pool}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
         {hasPlan ? (
           <Button size="lg" className="w-full sm:w-auto" onClick={() => onOpen(data.seeds)}>
@@ -1116,10 +1164,12 @@ function PlanAreaView({
 export function BudgetPlanArea({
   data,
   hasPlan,
+  pool,
   children,
 }: {
   data: BudgetEditorData;
   hasPlan: boolean;
+  pool: ReactNode;
   children: ReactNode;
 }) {
   const [editing, setEditing] = useState(false);
@@ -1144,6 +1194,7 @@ export function BudgetPlanArea({
     <PlanAreaView
       data={data}
       hasPlan={hasPlan}
+      pool={pool}
       editing={editing}
       start={start}
       session={session}
@@ -1170,11 +1221,13 @@ export function BudgetPlanArea({
 export function BudgetPlanAreaPreview({
   data,
   hasPlan,
+  pool,
   preview = {},
   children,
 }: {
   data: BudgetEditorData;
   hasPlan: boolean;
+  pool: ReactNode;
   preview?: BudgetPlanPreview;
   children: ReactNode;
 }) {
@@ -1185,6 +1238,7 @@ export function BudgetPlanAreaPreview({
     <PlanAreaView
       data={data}
       hasPlan={hasPlan}
+      pool={pool}
       editing={editing}
       start={start}
       session={session}

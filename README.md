@@ -181,6 +181,17 @@ shown. "Zastosuj" puts the suggestion of one item into the draft and
 labeled category only shows the suggestion of the whole category. An item
 saved from a suggestion keeps its method and number of months until its amount
 is changed by hand. Changing the method or the period keeps the draft.
+Above the plan, the card "Pula" shows what there is to share out over the
+month: the balance of each account of the currency on the first day of the
+month (personal and business together, with where it comes from: moved over,
+entered, computed or missing), plus the planned income, minus the planned
+expense, both by hand and from fixed items, as the sums of the sections count
+them (the items to fix count in neither). While the editor is open, the pool
+follows the draft, before anything is saved. When an account has no balance on
+the first day, the sum and "Do rozdzielenia" show "—" with the accounts that
+lack one; when a stored balance differs from the computed one without a
+decision, the pool counts the stored balance and warns how many accounts wait.
+Both lead to "Salda otwarcia" on the month overview of that month and currency.
 
 The schema also holds the fixed items of the plan: an income or an expense
 that comes once, every week, month or year (or every few of them, up to 120)

@@ -1,6 +1,8 @@
 // The budget page of one month and currency: the selection form, a warning
 // about the transactions of the month that are not approved (they count in no
-// execution) with links to them, the plan entered by hand with its execution
+// execution) with links to them, the pool of the month (`budget-pool.tsx`:
+// the opening balances, the planned income and expense and what is left to
+// share out), the plan entered by hand with its execution
 // in the sections "Wpływy" and "Wydatki", the rows outside the plan, and the
 // items to fix. A month without items says so and still shows its execution
 // as outside the plan. With the data of the editor, the plan can be edited in
@@ -31,9 +33,11 @@ import {
   unapprovedTransactionsNote,
   unapprovedTransactionsText,
 } from "@/i18n/pl";
+import type { OpeningBalancesSummary } from "@/lib/balances/opening-balances";
 import { type BudgetSections, budgetSections } from "@/lib/budget/budget-groups";
 import type { BudgetLine, MonthBudget } from "@/lib/budget/month-budget";
 import { NEW_BUDGET_VERSION } from "@/lib/budget/plan-rules";
+import { budgetPool } from "@/lib/budget/pool";
 import type { CategoryHistory } from "@/lib/budget/suggestion-history";
 import type { CategoryApprovalOption } from "@/lib/catalog/category-options";
 import type { CategoryTreeRoot } from "@/lib/catalog/queries";
@@ -52,6 +56,7 @@ import {
   type PlanSeed,
 } from "./budget-editor";
 import { BudgetSectionCard, BudgetToFix } from "./budget-lines";
+import { BudgetPool } from "./budget-pool";
 
 /** The transactions of the month that are not approved, from the month totals of the view `all`. */
 export type BudgetPending = Pick<
@@ -68,6 +73,11 @@ export type BudgetViewData = {
   /** The category tree, for the names and the order of the groups. */
   tree: readonly CategoryTreeRoot[];
   pending: BudgetPending;
+  /**
+   * The opening balances of the accounts of the currency on the first day of
+   * the month in the view `all` (`openingBalances`), for the pool.
+   */
+  balances: OpeningBalancesSummary;
   /** What the editor of the plan needs; without it the plan is read only. */
   editor?: BudgetEditorInput;
 };
@@ -221,6 +231,7 @@ export function BudgetView({
   budget,
   tree,
   pending,
+  balances,
   editor,
 }: BudgetViewData) {
   const sections = budgetSections(budget.lines, tree);
@@ -249,11 +260,25 @@ export function BudgetView({
       <BudgetToFix rows={sections.toFix} currency={currency} />
     </>
   );
-  let planArea = plan;
+  // The pool of the plan saved; the editor works out the one of its draft.
+  const pool = (
+    <BudgetPool
+      pool={budgetPool({ balances, lines: budget.lines })}
+      month={month}
+      currency={currency}
+    />
+  );
+  let planArea = (
+    <>
+      {pool}
+      {plan}
+    </>
+  );
   if (editor !== undefined) {
     const data = {
       month,
       currency,
+      balances,
       version: budget.budget?.version ?? NEW_BUDGET_VERSION,
       options: editor.options,
       seeds: planSeeds(sections, currency),
@@ -269,13 +294,14 @@ export function BudgetView({
     };
     planArea =
       editor.preview === undefined ? (
-        <BudgetPlanArea data={data} hasPlan={sections.hasManualPlan}>
+        <BudgetPlanArea data={data} hasPlan={sections.hasManualPlan} pool={pool}>
           {plan}
         </BudgetPlanArea>
       ) : (
         <BudgetPlanAreaPreview
           data={data}
           hasPlan={sections.hasManualPlan}
+          pool={pool}
           preview={editor.preview}
         >
           {plan}
@@ -333,6 +359,7 @@ export function BudgetSkeleton() {
         <Skeleton className="h-7 w-48" />
         <Skeleton className="h-5 w-full max-w-xl" />
       </div>
+      <Skeleton className="h-48" />
       <Skeleton className="h-56" />
       <Skeleton className="h-96" />
     </div>

@@ -6,37 +6,21 @@
 // form that enters or corrects its balance. Takes the data as props and reads
 // nothing, so the kitchen sink can show it with made-up numbers.
 
-import {
-  Calculator,
-  CircleDashed,
-  History,
-  Info,
-  type LucideIcon,
-  Pencil,
-  TriangleAlert,
-} from "lucide-react";
+import { Info, TriangleAlert } from "lucide-react";
 import Link from "next/link";
 
 import { Amount } from "@/components/amount";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import {
-  accountsWithoutBalanceText,
-  computedFromMonthText,
-  openingBalanceStatusNames,
-} from "@/i18n/pl";
-import type {
-  OpeningBalanceRow,
-  OpeningBalanceStatus,
-  OpeningBalancesSummary,
-} from "@/lib/balances/opening-balances";
+import { accountsWithoutBalanceText, computedFromMonthText } from "@/i18n/pl";
+import type { OpeningBalanceRow, OpeningBalancesSummary } from "@/lib/balances/opening-balances";
 import type { BalanceActionState } from "@/lib/balances/balance-action-state";
 import type { AccountId } from "@/lib/ids";
 import { formatSignedAmountInput } from "@/lib/money/parse";
 import { addMonths, type Month, monthLastDay } from "@/lib/reporting/month";
 import { transactionsHref } from "@/lib/transactions/filters";
 
+import { BalanceStatusBadge, OPENING_BALANCES_ID } from "./balance-status";
 import {
   OpeningBalanceEditor,
   type OpeningBalanceEditorPreviewState,
@@ -44,8 +28,8 @@ import {
   type OpeningBalanceEditorProps,
 } from "./opening-balance-form";
 
-/** The anchor of the section, which the item about missing balances links to. */
-export const OPENING_BALANCES_ID = "salda-otwarcia";
+/** The anchor of the section, which the item about missing balances and the budget link to. */
+export { OPENING_BALANCES_ID };
 
 /**
  * The made-up states of the forms in the kitchen sink, by account. With them
@@ -57,33 +41,6 @@ export type OpeningBalancePreviews = {
   /** The state of "Przyjmij wyliczone" in the item of a difference. */
   decisions?: Partial<Record<AccountId, BalanceActionState>>;
 };
-
-const statusBadges: Record<
-  OpeningBalanceStatus,
-  {
-    variant: "balanceMigrated" | "balanceManual" | "balanceComputed" | "balanceMissing";
-    icon: LucideIcon;
-  }
-> = {
-  migrated: { variant: "balanceMigrated", icon: History },
-  manual: { variant: "balanceManual", icon: Pencil },
-  computed: { variant: "balanceComputed", icon: Calculator },
-  missing: { variant: "balanceMissing", icon: CircleDashed },
-};
-
-/** Where the balance comes from as a badge: its own colour, an icon and the full name. */
-function BalanceStatusBadge({ row }: { row: OpeningBalanceRow }) {
-  const { variant, icon: Icon } = statusBadges[row.status];
-  const name = openingBalanceStatusNames[row.status];
-  return (
-    <Badge variant={variant}>
-      <Icon aria-hidden="true" />
-      {row.status === "computed" && row.computed !== null
-        ? `${name} ${computedFromMonthText(row.computed.fromMonth)}`
-        : name}
-    </Badge>
-  );
-}
 
 /** The stored balance next to the computed one, and whether the difference is decided. */
 function DifferenceLine({ row, currency }: { row: OpeningBalanceRow; currency: string }) {
@@ -159,7 +116,7 @@ function BalanceRow({
       <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
         <div className="flex min-w-0 flex-col items-start gap-1.5">
           <span className="fbo-label font-medium">{row.accountName}</span>
-          <BalanceStatusBadge row={row} />
+          <BalanceStatusBadge status={row.status} computedFrom={row.computed?.fromMonth ?? null} />
         </div>
         {row.amountMinor === null ? (
           <span className="text-muted-foreground">brak</span>

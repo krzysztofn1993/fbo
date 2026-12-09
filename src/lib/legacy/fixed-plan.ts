@@ -283,7 +283,9 @@ export function translateFixedItems(input: FixedItemTranslationInput): FixedItem
           "which the name of an item cannot hold.",
       );
     }
-    const note = row.note === null || row.note.trim() === "" ? null : row.note;
+    // Trimmed, as a change of the item writes it, so a later change that
+    // keeps the note sees the same one.
+    const note = row.note === null || row.note.trim() === "" ? null : row.note.trim();
     if (note !== null && [...note].length > NOTE_MAX_LENGTH) {
       problems.push(
         `${series}, field "note": it is longer than ${NOTE_MAX_LENGTH} characters, ` +

@@ -226,6 +226,15 @@ describe("translateFixedItems", () => {
     expect(result.report).toEqual({ fixedItems: 1, skippedOccurrences: 0, labelsDropped: 1 });
   });
 
+  it("trims the note, as a change of the item writes it", () => {
+    const result = translate([series({ note: " notatka 2 " })]);
+    expect(result.ok).toBe(true);
+    if (!result.ok) {
+      return;
+    }
+    expect(result.items[0]?.note).toBe("notatka 2");
+  });
+
   it("refuses an inactive series and one that is not an expense", () => {
     const problems = problemsOf(
       translate([

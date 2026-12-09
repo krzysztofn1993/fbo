@@ -17,9 +17,11 @@ import {
   getTransactionFixedPlanMatch,
   listFixedItems,
   listOverdueOccurrences,
+  OVERDUE_OCCURRENCES_SHOWN,
   readFixedItem,
   readItemOccurrences,
   readMonthOccurrences,
+  readNewestOverdueOccurrences,
   termProblem,
 } from "@/lib/fixed-plan/queries";
 import { fixedItemVersion } from "@/lib/fixed-plan/version-sql";
@@ -272,6 +274,30 @@ describe("listOverdueOccurrences", () => {
       ["Czynsz testowy", "2026-03-02"],
     ]);
     expect(await listOverdueOccurrences(db, { currency: "PLN", today: "2026-03-16" })).toHaveLength(1);
+  });
+});
+
+describe("readNewestOverdueOccurrences", () => {
+  it("gives the newest overdue occurrences by due date and counts the older ones", async () => {
+    const catalog = await insertCatalog();
+    // Every Monday from 6 January 2025: 24 overdue on 1 July 2025, the last
+    // one due 16 June.
+    await create(catalog, {
+      schedule: { frequency: "weekly", interval: 1, startDate: "2025-01-06", endDate: null },
+    });
+
+    const { occurrences, older } = await readNewestOverdueOccurrences(db, {
+      currency: "PLN",
+      today: "2025-07-01",
+    });
+    expect(occurrences).toHaveLength(OVERDUE_OCCURRENCES_SHOWN);
+    expect(older).toBe(4);
+    expect(occurrences[0].dueDate).toBe("2025-02-03");
+    expect(occurrences.at(-1)?.dueDate).toBe("2025-06-16");
+    expect(occurrences[0].candidates).toEqual([]);
+    expect(
+      await readNewestOverdueOccurrences(db, { currency: "PLN", today: "2025-02-01" }),
+    ).toMatchObject({ older: 0, occurrences: [{ dueDate: "2025-01-06" }, { dueDate: "2025-01-13" }] });
   });
 });
 

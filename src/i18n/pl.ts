@@ -912,6 +912,22 @@ export function overdueFixedText(count: number): string {
   return `${count} ${forms[polishPlural.select(count)] ?? "stałych pozycji"} po terminie`;
 }
 
+/**
+ * The overdue occurrences the page of fixed items leaves out, after the
+ * newest `shown`: "Tu jest 20 najnowszych; 3 starsze wystąpienia znajdziesz…".
+ */
+export function olderOverdueText(shown: number, older: number): string {
+  const forms: Partial<Record<Intl.LDMLPluralRule, string>> = {
+    one: "starsze wystąpienie",
+    few: "starsze wystąpienia",
+  };
+  return (
+    `Tu jest ${shown} najnowszych; ${older} ` +
+    `${forms[polishPlural.select(older)] ?? "starszych wystąpień"} ` +
+    "znajdziesz, wybierając ich miesiąc poniżej."
+  );
+}
+
 /** The occurrences of fixed items of the month still expected, on the month overview: "Spodziewane jeszcze: 2". */
 export function expectedFixedShortText(count: number): string {
   return `Spodziewane jeszcze: ${count}`;

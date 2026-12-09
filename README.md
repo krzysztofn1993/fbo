@@ -595,6 +595,17 @@ fixed item of the plan, after the budgets, and its old ID maps to the item.
   label, reporting class and description); it is then counted as skipped.
   Any other stops the run, and a problem names the series or occurrence by
   its old ID and the field, never by its amount, label or description.
+- The occurrences of an item due before the month of the migration (in
+  Poland) would otherwise all show as overdue. Each is matched to a migrated
+  transaction when exactly one pays it in full: on the account of the series
+  (any account of its currency when it has none), with a part in its category
+  and label, of its amount exactly, booked no more than 14 days before or
+  after the due date, and the only such occurrence that transaction pays.
+  The match freezes the terms, as one the user confirms does. Every other
+  past occurrence is stored as skipped. The history entry and the summary
+  count both. A matched month counts the item in its plan, so the plan of a
+  migrated month may exceed what the old version planned by the amounts of
+  the matched occurrences.
 
 Besides the accounts and categories, with the built-in categories, their
 positions among the migrated roots and any new name, the summary counts the

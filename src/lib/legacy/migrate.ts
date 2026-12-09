@@ -20,7 +20,14 @@ import {
 import { type BalanceReport, translateBalances } from "./balances.ts";
 import { type BudgetReport, translateBudgets } from "./budgets.ts";
 import { type PeopleReport, readCategoryLayoutFile } from "./category-layout.ts";
-import { type FixedItemReport, translateFixedItems } from "./fixed-plan.ts";
+import { currentMonth } from "../reporting/month.ts";
+import { monthStart } from "../fixed-plan/rules.ts";
+import {
+  type FixedItemReport,
+  type PastOccurrenceReport,
+  settlePastOccurrences,
+  translateFixedItems,
+} from "./fixed-plan.ts";
 import { type LegacySnapshotResult, readLegacySnapshot } from "./read.ts";
 import { type TransactionReport, translateTransactions } from "./transactions.ts";
 import {
@@ -42,7 +49,7 @@ export type MigrationReport = AccountsCategoriesReport &
     transactions: TransactionReport;
     balances: BalanceReport;
     budgets: BudgetReport;
-    fixedItems: FixedItemReport;
+    fixedItems: FixedItemReport & PastOccurrenceReport;
     people: PeopleReport;
   };
 
@@ -50,6 +57,8 @@ export type MigrationOptions = {
   newDatabaseUrl: string;
   legacyDatabaseUrl: string;
   layoutFile: string;
+  /** The clock: the occurrences of the series before its month in Poland are matched or skipped. */
+  now: Date;
 };
 
 export type MigrationOutcome =
@@ -175,6 +184,12 @@ export async function runLegacyMigration(options: MigrationOptions): Promise<Mig
   if (!fixedItems.ok) {
     return { status: "invalid", problems: fixedItems.problems };
   }
+  const pastOccurrences = settlePastOccurrences({
+    items: fixedItems.items,
+    transactions: transactions.transactions,
+    plan: translation.plan,
+    migrationMonthStart: monthStart(currentMonth(options.now)),
+  });
 
   const pool = new pg.Pool({ connectionString: options.newDatabaseUrl, max: 1 });
   const writeErrors = connectionErrorTrap();
@@ -192,6 +207,7 @@ export async function runLegacyMigration(options: MigrationOptions): Promise<Mig
       budgets: budgets.budgets,
       fixedItems: fixedItems.items,
       skippedOccurrences: fixedItems.report.skippedOccurrences,
+      pastOccurrences,
     });
   } catch (error) {
     if (error instanceof AlreadyMigratedError) {
@@ -220,7 +236,7 @@ export async function runLegacyMigration(options: MigrationOptions): Promise<Mig
       transactions: transactions.report,
       balances: balances.report,
       budgets: budgets.report,
-      fixedItems: fixedItems.report,
+      fixedItems: { ...fixedItems.report, ...pastOccurrences.report },
       ...written,
     },
   };

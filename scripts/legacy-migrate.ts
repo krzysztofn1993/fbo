@@ -97,6 +97,9 @@ function formatFixedItems(report: MigrationReport["fixedItems"]): string[] {
       `${report.labelsDropped} labels dropped outside labeled categories`,
     `Occurrences of the series checked and left out (worked out from the fixed items): ` +
       `${report.skippedOccurrences}`,
+    `Occurrences of the fixed items before the month of the migration: ` +
+      `${report.pastOccurrencesMatched} matched to the one transaction that paid each in full, ` +
+      `${report.pastOccurrencesSkipped} skipped`,
   ];
 }
 
@@ -199,6 +202,7 @@ async function main(): Promise<void> {
     newDatabaseUrl: newDatabase.url,
     legacyDatabaseUrl: legacyDatabase.url,
     layoutFile: layoutFile.data,
+    now: new Date(),
   });
   switch (outcome.status) {
     case "migrated":

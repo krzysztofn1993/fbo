@@ -33,6 +33,17 @@
 // reporting class and description). Then it is skipped and counted;
 // anything else is a problem, since the new model has no place for it.
 //
+// The occurrences of a migrated series due before the month of the
+// migration (`settlePastOccurrences`) would all be overdue on the first day,
+// since the new version knows of no payment of them. Each is matched to a
+// transaction moved over when exactly one transaction pays it in full, by the
+// rules of a match suggestion made strict: on the account of the series (or
+// any account of its currency when it has none), with a part in its category
+// and label (by its key), of its amount exactly, booked no more than
+// `MATCH_WINDOW_DAYS` days from the due date, and the only occurrence of any
+// series that transaction pays in full. Every other one is skipped. Both are
+// counted.
+//
 // Problems name a series or an occurrence by its old ID and the field, never
 // by an amount, a label, a description or a note, and the report holds
 // counts only. The rows arrive with their shape already checked (see
@@ -44,7 +55,9 @@
 import { z } from "zod";
 
 import { reportingClass } from "../db/schema.ts";
-import { isDueDate } from "../fixed-plan/recurrence.ts";
+import { labelKey } from "../catalog/labels.ts";
+import { matchWindow } from "../fixed-plan/matching-rank.ts";
+import { addDays, dueDatesBetween, isDueDate } from "../fixed-plan/recurrence.ts";
 import type {
   LegacyAccountId,
   LegacyCategoryId,
@@ -58,6 +71,7 @@ import {
   type MigrationPlan,
   type PlanCategoryKey,
 } from "./accounts-categories.ts";
+import type { NewTransaction, NewTransactionPart } from "./transactions.ts";
 
 const ReportingClassSchema = z.enum(reportingClass.enumValues);
 /** The frequencies of the old version, a subset of the new ones. */
@@ -399,5 +413,123 @@ export function translateFixedItems(input: FixedItemTranslationInput): FixedItem
     ok: true,
     items,
     report: { fixedItems: items.length, skippedOccurrences, labelsDropped },
+  };
+}
+
+/** An occurrence of a migrated series before the month of the migration, matched to the transaction that paid it. */
+export type PastOccurrenceMatch = {
+  itemLegacyId: LegacyRecurringExpenseId;
+  dueDate: string;
+  transactionLegacyId: LegacyTransactionId;
+};
+
+/** An occurrence of a migrated series before the month of the migration that no one transaction paid in full. */
+export type PastOccurrenceSkip = { itemLegacyId: LegacyRecurringExpenseId; dueDate: string };
+
+export type PastOccurrenceReport = {
+  pastOccurrencesMatched: number;
+  pastOccurrencesSkipped: number;
+};
+
+export type PastOccurrences = {
+  matches: PastOccurrenceMatch[];
+  skipped: PastOccurrenceSkip[];
+  report: PastOccurrenceReport;
+};
+
+/** A migrated transaction, as far as matching it to an occurrence needs it. */
+export type PayingTransaction = Pick<
+  NewTransaction,
+  "legacyId" | "accountKey" | "bookingDate" | "amountMinor"
+> & { parts: readonly Pick<NewTransactionPart, "categoryKey" | "label">[] };
+
+export type PastOccurrenceInput = {
+  items: readonly NewFixedItem[];
+  transactions: readonly PayingTransaction[];
+  plan: Pick<MigrationPlan, "accounts">;
+  /** `YYYY-MM-01`, the first day of the month of the migration in Poland. */
+  migrationMonthStart: string;
+};
+
+function keyOf(label: string | null): string | null {
+  return label === null ? null : labelKey(label);
+}
+
+/**
+ * The occurrences of `items` due before `migrationMonthStart`, each matched
+ * to the one transaction that pays it in full or skipped (see the rules at
+ * the top). By item, in the order of `items`, then by due date.
+ */
+export function settlePastOccurrences(input: PastOccurrenceInput): PastOccurrences {
+  const currencyOf = new Map<LegacyAccountId, string>();
+  for (const account of input.plan.accounts) {
+    currencyOf.set(account.key, account.currency);
+  }
+  // By amount, so an occurrence looks only at the transactions of its amount.
+  const byAmount = new Map<bigint, PayingTransaction[]>();
+  for (const transaction of input.transactions) {
+    const list = byAmount.get(transaction.amountMinor);
+    if (list === undefined) {
+      byAmount.set(transaction.amountMinor, [transaction]);
+    } else {
+      list.push(transaction);
+    }
+  }
+
+  const lastDay = addDays(input.migrationMonthStart, -1);
+  const occurrences: { item: NewFixedItem; dueDate: string; payers: PayingTransaction[] }[] = [];
+  for (const item of input.items) {
+    if (item.startDate > lastDay) {
+      continue;
+    }
+    const { terms } = item;
+    const key = keyOf(terms.label);
+    const dueDates = dueDatesBetween(
+      {
+        frequency: item.frequency,
+        interval: item.interval,
+        startDate: item.startDate,
+        endDate: item.endDate,
+      },
+      item.startDate,
+      lastDay,
+    );
+    for (const dueDate of dueDates) {
+      const window = matchWindow(dueDate);
+      const payers = (byAmount.get(-terms.amountMinor) ?? []).filter(
+        (transaction) =>
+          (terms.accountKey === null
+            ? currencyOf.get(transaction.accountKey) === item.currency
+            : transaction.accountKey === terms.accountKey) &&
+          transaction.bookingDate >= window.from &&
+          transaction.bookingDate <= window.to &&
+          transaction.parts.some(
+            (part) => part.categoryKey === terms.categoryKey && keyOf(part.label) === key,
+          ),
+      );
+      occurrences.push({ item, dueDate, payers });
+    }
+  }
+
+  // A transaction that alone pays two occurrences pays neither.
+  const claims = new Map<LegacyTransactionId, number>();
+  for (const { payers } of occurrences) {
+    if (payers.length === 1) {
+      claims.set(payers[0].legacyId, (claims.get(payers[0].legacyId) ?? 0) + 1);
+    }
+  }
+  const matches: PastOccurrenceMatch[] = [];
+  const skipped: PastOccurrenceSkip[] = [];
+  for (const { item, dueDate, payers } of occurrences) {
+    if (payers.length === 1 && claims.get(payers[0].legacyId) === 1) {
+      matches.push({ itemLegacyId: item.legacyId, dueDate, transactionLegacyId: payers[0].legacyId });
+    } else {
+      skipped.push({ itemLegacyId: item.legacyId, dueDate });
+    }
+  }
+  return {
+    matches,
+    skipped,
+    report: { pastOccurrencesMatched: matches.length, pastOccurrencesSkipped: skipped.length },
   };
 }

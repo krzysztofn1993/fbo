@@ -1505,6 +1505,50 @@ export async function insertLegacyPlannedTransactions(
 }
 
 /**
+ * Payments of `SERIES_MONTHLY` (49,99 in "Kategoria C" with its label, on
+ * "bank 1"): one of the occurrence due 2024-02-29, and two that may each pay
+ * the one due 2024-03-31. The occurrence due 2024-01-31 has none.
+ */
+export const LEGACY_SERIES_PAYMENTS: LegacyTransactionSeed[] = [
+  sheetRow(transactionId(41), {
+    bookingDate: "2024-02-27",
+    amountMinor: -4_999n,
+    description: "opis serii 1",
+    sourceSheet: "Arkusz 3",
+    sourceRecordIndex: 1,
+  }),
+  sheetRow(transactionId(42), {
+    bookingDate: "2024-03-29",
+    amountMinor: -4_999n,
+    description: "opis serii 2",
+    sourceSheet: "Arkusz 3",
+    sourceRecordIndex: 2,
+  }),
+  sheetRow(transactionId(43), {
+    bookingDate: "2024-04-02",
+    amountMinor: -4_999n,
+    description: "opis serii 3",
+    sourceSheet: "Arkusz 3",
+    sourceRecordIndex: 3,
+  }),
+];
+
+/**
+ * Adds the payments of the series to a database filled by
+ * `seedLegacyDatabase`, with a part each in its category, its label spelled
+ * in capitals.
+ */
+export async function seedLegacySeriesPayments(client: Queryable): Promise<void> {
+  await insertLegacyTransactions(client, LEGACY_SERIES_PAYMENTS);
+  await insertLegacyParts(
+    client,
+    LEGACY_SERIES_PAYMENTS.map((row) =>
+      part(row.id, ROOT_C, row.amountMinor, { label: "ETYKIETA 1" }),
+    ),
+  );
+}
+
+/**
  * Adds the series and its occurrences to a database filled by
  * `seedLegacyDatabase`; run the migration with `LEGACY_LAYOUT`.
  */

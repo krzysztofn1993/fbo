@@ -853,6 +853,8 @@ export const sampleLabelSpellingsHistoryItems: HistoryListItem[] = [
       plannedRefunds: 2,
       fixedItems: 1,
       skippedOccurrences: 3,
+      pastOccurrencesMatched: 2,
+      pastOccurrencesSkipped: 1,
     },
     transactionId: null,
     transaction: null,

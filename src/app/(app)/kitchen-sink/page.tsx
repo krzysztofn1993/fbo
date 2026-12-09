@@ -3259,6 +3259,8 @@ export default function KitchenSinkPage() {
           currency="PLN"
           currencies={sampleCurrencies}
           overdue={sampleOverdueOccurrences}
+          // Older ones left out, as after an item that started long ago.
+          olderOverdue={3}
           occurrences={sampleMonthOccurrences}
           lists={sampleFixedItemLists}
           form={sampleFixedForm}
@@ -3280,6 +3282,7 @@ export default function KitchenSinkPage() {
           currency="PLN"
           currencies={sampleCurrencies}
           overdue={[]}
+          olderOverdue={0}
           occurrences={sampleMonthOccurrences.slice(0, 1)}
           lists={sampleFixedItemLists}
           form={sampleFixedForm}
@@ -3300,6 +3303,7 @@ export default function KitchenSinkPage() {
           currency="EUR"
           currencies={sampleCurrencies}
           overdue={[]}
+          olderOverdue={0}
           occurrences={[]}
           lists={sampleNoFixedItems}
           form={sampleFixedForm}
@@ -3386,6 +3390,7 @@ export default function KitchenSinkPage() {
           currency="PLN"
           currencies={sampleCurrencies}
           overdue={[]}
+          olderOverdue={0}
           occurrences={sampleMonthOccurrences.slice(0, 1)}
           lists={sampleNoFixedItems}
           form={sampleFixedForm}

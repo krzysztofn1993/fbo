@@ -108,8 +108,10 @@ import type {
   AccountId,
   BudgetItemId,
   CategoryId,
+  FixedPlanItemId,
   LegacyAccountId,
   LegacyCategoryId,
+  LegacyRecurringExpenseId,
   LegacyTransactionId,
   PersonId,
   TransactionId,
@@ -119,7 +121,7 @@ import type { NewOpeningBalance } from "./balances.ts";
 import type { NewBudget, NewBudgetItemSource } from "./budgets.ts";
 import { type PeopleReport, resolveLayoutPeople } from "./category-layout.ts";
 import type { NewDuplicatePair } from "./duplicates.ts";
-import type { NewFixedItem } from "./fixed-plan.ts";
+import type { NewFixedItem, PastOccurrences } from "./fixed-plan.ts";
 import type { NewTransaction } from "./transactions.ts";
 
 /**
@@ -136,6 +138,8 @@ export type MigrationWritePlan = MigrationPlan & {
   budgets: readonly NewBudget[];
   fixedItems: readonly NewFixedItem[];
   skippedOccurrences: number;
+  /** The occurrences of the fixed items before the month of the migration, matched or skipped. */
+  pastOccurrences: Omit<PastOccurrences, "report">;
 };
 
 /**
@@ -624,6 +628,11 @@ export async function writeMigrationPlan(
 
     // The recurring series as fixed items, after the budgets, one at a time
     // so the IDs grow in the order of the plan.
+    const fixedItemIds = new Map<LegacyRecurringExpenseId, FixedPlanItemId>();
+    const frozenTerms = new Map<
+      LegacyRecurringExpenseId,
+      Omit<typeof fixedPlanMatches.$inferInsert, "itemId" | "dueDate" | "transactionId">
+    >();
     for (const item of plan.fixedItems) {
       const [itemRow] = await tx
         .insert(fixedPlanItems)
@@ -641,12 +650,13 @@ export async function writeMigrationPlan(
         })
         .returning({ id: fixedPlanItems.id });
       const categoryId = lookup(categoryIds, item.terms.categoryKey, "category");
+      const label = item.terms.label === null ? null : await spelled(categoryId, item.terms.label);
       await tx.insert(fixedPlanItemTerms).values({
         itemId: itemRow.id,
         effectiveFrom: item.terms.effectiveFrom,
         amountMinor: item.terms.amountMinor,
         categoryId,
-        label: item.terms.label === null ? null : await spelled(categoryId, item.terms.label),
+        label,
         reportingClass: item.terms.reportingClass,
         accountId:
           item.terms.accountKey === null
@@ -654,6 +664,42 @@ export async function writeMigrationPlan(
             : lookup(accountIds, item.terms.accountKey, "account"),
       });
       await tx.insert(legacyFixedPlanItemMap).values({ legacyId: item.legacyId, itemId: itemRow.id });
+      fixedItemIds.set(item.legacyId, itemRow.id);
+      frozenTerms.set(item.legacyId, {
+        resolvedAmountMinor: item.terms.amountMinor,
+        resolvedCategoryId: categoryId,
+        resolvedLabel: label,
+        resolvedReportingClass: item.terms.reportingClass,
+      });
+    }
+
+    // Their occurrences before the month of the migration: a matched one
+    // freezes the terms of its item, as a match the user confirms does, and a
+    // skipped one is stored skipped, so neither is overdue.
+    const { matches, skipped } = plan.pastOccurrences;
+    const occurrenceRows = [
+      ...matches.map((match) => ({
+        itemId: lookup(fixedItemIds, match.itemLegacyId, "fixed item"),
+        dueDate: match.dueDate,
+        skipped: false,
+      })),
+      ...skipped.map((skip) => ({
+        itemId: lookup(fixedItemIds, skip.itemLegacyId, "fixed item"),
+        dueDate: skip.dueDate,
+        skipped: true,
+      })),
+    ];
+    for (const batch of batches(occurrenceRows)) {
+      await tx.insert(fixedPlanOccurrences).values(batch);
+    }
+    const matchRows = matches.map((match) => ({
+      itemId: lookup(fixedItemIds, match.itemLegacyId, "fixed item"),
+      dueDate: match.dueDate,
+      transactionId: lookup(transactionIds, match.transactionLegacyId, "transaction"),
+      ...lookup(frozenTerms, match.itemLegacyId, "fixed item"),
+    }));
+    for (const batch of batches(matchRows)) {
+      await tx.insert(fixedPlanMatches).values(batch);
     }
 
     // The same counts as the report: categories are the roots and the subcategories.
@@ -674,6 +720,8 @@ export async function writeMigrationPlan(
         plannedRefunds: plannedRefundCount,
         fixedItems: plan.fixedItems.length,
         skippedOccurrences: plan.skippedOccurrences,
+        pastOccurrencesMatched: matches.length,
+        pastOccurrencesSkipped: skipped.length,
       },
     });
     return {

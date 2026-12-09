@@ -190,8 +190,9 @@ export async function getPerson(db: NodePgDatabase, id: PersonId): Promise<Perso
 
 /**
  * How many rows point at the record `id` through the columns of `references`
- * (a list of `references.ts`), all together: zero means nothing uses it. Takes
- * an open transaction too, so a write counts under its own locks.
+ * (a list of `references.ts`), all together: zero means nothing uses it. A
+ * column with `inUseWhen` counts only its rows that match it. Takes an open
+ * transaction too, so a write counts under its own locks.
  */
 export async function countReferences(
   db: NodePgDatabase | DbTransaction,
@@ -199,8 +200,16 @@ export async function countReferences(
   id: string,
 ): Promise<number> {
   let total = 0;
-  for (const { column } of references) {
-    const [row] = await db.select({ rows: count() }).from(column.table).where(eq(column, id));
+  for (const reference of references) {
+    const { column } = reference;
+    const inUseWhen =
+      reference.rule === "repoint" || reference.rule === "repoint-label"
+        ? reference.inUseWhen
+        : undefined;
+    const [row] = await db
+      .select({ rows: count() })
+      .from(column.table)
+      .where(and(eq(column, id), inUseWhen));
     total += row?.rows ?? 0;
   }
   return total;

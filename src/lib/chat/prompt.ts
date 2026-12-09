@@ -68,6 +68,30 @@ ORDER BY currency`,
   },
 ];
 
+/**
+ * The example of a proposal: the query that selects its transactions and
+ * computes the class of each by the rules of the prompt, the business tax
+ * labels included.
+ */
+const PROPOSAL_EXAMPLE = {
+  request: "Zaproponuj kategorię dla niesklasyfikowanych transakcji z marca 2026 ze sklepu 1.",
+  explanation:
+    "First find the category in categories (selectable = true) and see whether it is labeled. Then call propose_classification with its id, the label for a labeled category, and a query like this one for the category '<category_id>' and the label key 'etykieta 1': an approved part keeps its class, a label of the business tax class suggests business_tax, otherwise the current class of the part or standard.",
+  sql: `SELECT t.id,
+  CASE
+    WHEN p.approved THEN p.reporting_class
+    WHEN EXISTS (
+      SELECT 1 FROM business_tax_labels b
+      WHERE b.category_id = '<category_id>' AND b.label_key = 'etykieta 1'
+    ) THEN 'business_tax'
+    ELSE coalesce(p.reporting_class, 'standard')
+  END AS reporting_class
+FROM transactions t
+LEFT JOIN transaction_parts p ON p.transaction_id = t.id
+WHERE t.month = '2026-03' AND t.classification_state <> 'approved' AND t.part_count <= 1
+  AND t.description ILIKE '%sklep 1%'`,
+};
+
 /** "PLN (2 decimal places)" for each currency. */
 function describeCurrencies(currencies: readonly string[]): string {
   if (currencies.length === 0) {
@@ -114,7 +138,23 @@ export function buildSystemPrompt(
 # Tools
 - month_totals gives the totals of the reports (income, expense and its parts, net, and the classification counts) per month and currency for one month or a range of months. Use it for any monthly or ranged sum of income, expense or net.
 - run_sql runs one read-only SELECT on the views described below. Use transaction_parts for sums by account, person, category or label, category_month_totals for sums by category per month, and month_status for the classification state. Write PostgreSQL, one statement, no semicolons between statements. Name the views without a schema (search_path is chat). Results are cut to 200 rows, so aggregate in SQL.
+- propose_classification stores a proposal of a category for a group of transactions; see Proposals below.
 - If a query fails, read the error, fix the query and try again.
+
+# Proposals
+- propose_classification is your only way to suggest a change to the data, and you use it only when the question asks for a category or a classification of transactions. It stores a proposal of one category (with a label in a labeled category) and a reporting class for each transaction, and changes nothing else. The user must approve or reject the whole proposal on the Proposals page (Propozycje); say so in the answer and give the path of the proposal from the tool result.
+- transactions_query is one SELECT on the views that returns one row per transaction: the transaction ID in a column id and the suggested class in a column reporting_class (standard, business_tax, business_expense or savings_investment). Give every row a class: a row without one makes the whole proposal refused (class-missing).
+- Choose the class of each row like this: a transaction with an approved part keeps the class of that part, unless the question asks otherwise; otherwise, when the proposed category and the label key are in business_tax_labels, suggest business_tax; otherwise keep the class of its current part, or standard for a transaction without parts.
+- Leave out approved transactions (classification_state = 'approved') unless the question asks for them. Transactions split into several parts are left out by the tool.
+- Take category_id from categories, a category with selectable = true, and never invent an ID. Give a label exactly when the category type is labeled, preferably one it already uses (transaction_parts.label).
+- Propose small, uniform groups: transactions that plainly belong together, such as one shop or one kind of expense, at most 500 at a time (too-many). Make several proposals rather than one mixed one.
+- If the tool refuses (class-missing, too-many, category-unavailable and others), read why, fix the query or the choice, and try again.
+
+Example request: ${PROPOSAL_EXAMPLE.request}
+${PROPOSAL_EXAMPLE.explanation}
+\`\`\`sql
+${PROPOSAL_EXAMPLE.sql}
+\`\`\`
 
 # Amounts
 Every amount column (ending in _minor) is an integer in the smallest unit of its currency. Divide by 10 to the power of the decimal places of the currency before you show it, and write it with the currency, for example 1234,56 PLN. The currencies of the accounts:

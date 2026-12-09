@@ -132,6 +132,7 @@ function lastUserContent(request: SeenRequest): unknown {
 const unusedContext = {
   chatPool: {} as pg.Pool,
   ownerDb: {} as OwnerDb,
+  modelName: "model 1",
 };
 
 describe("runAnswerLoop", () => {
@@ -306,7 +307,7 @@ describe("runAnswerLoop", () => {
     expect(results[0].content).toMatch(/^The input of run_sql is not valid: query: /);
     expect(results[1].content).toMatch(/from_month: .*; view: /);
     expect(results[2].content).toContain("to_month: to_month must not be before from_month.");
-    expect(results[3].content).toBe("There is no tool drop_table; use run_sql or month_totals.");
+    expect(results[3].content).toBe("There is no tool drop_table; use run_sql, month_totals or propose_classification.");
   });
 
   it("ends without a further event when the signal aborts", async () => {

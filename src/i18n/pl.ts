@@ -1470,6 +1470,7 @@ export const labelReferenceTableNames: Readonly<Record<string, string>> = {
   budget_items: "Pozycje budżetu",
   fixed_plan_item_terms: "Warunki stałych pozycji",
   fixed_plan_matches: "Dopasowania stałych pozycji",
+  chat_proposals: "Propozycje czatu",
 };
 
 /** The name of the column of labels of the table `table`. */

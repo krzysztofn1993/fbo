@@ -7,7 +7,8 @@
 //   answers of the conversation as text only (tool calls of earlier answers
 //   are not sent again), and the question.
 // - Each turn streams its text as it comes. Its tool calls run one after the
-//   other (`tools.ts`), and their results go back to the model in the next
+//   other (`tools.ts`: a query, the month totals, or a proposal, which emits
+//   a `proposal` event), and their results go back to the model in the next
 //   turn. After `CHAT_MAX_TOOL_CALLS` calls the model is asked once more, for
 //   an answer without tools.
 // - A question may take `CHAT_QUESTION_TIMEOUT_MS` once it has the model
@@ -59,6 +60,8 @@ export type AnswerQuestionOptions = {
   /** The pool of the chat role, which runs the model's queries. */
   chatPool: pg.Pool;
   ownerDb: OwnerDb;
+  /** The name of the configured model, stored with a proposal it makes. */
+  modelName: string;
   history: ChatHistoryMessage[];
   question: string;
   signal?: AbortSignal;
@@ -353,11 +356,12 @@ export async function* runAnswerLoop(options: AnswerLoopOptions): AsyncGenerator
 /**
  * The events of the answer to `question` (see `runAnswerLoop`), with the
  * system prompt made from the views of `chat` and the currencies of the
- * accounts, and the tools on `chatPool` and `ownerDb`. The `accepted` event
+ * accounts, and the tools on `chatPool` and `ownerDb` (a proposal stored
+ * with `modelName`). The `accepted` event
  * and the checks of the configuration belong to the caller.
  */
 export function answerQuestion(options: AnswerQuestionOptions): AsyncGenerator<ChatEvent> {
-  const { chatPool, ownerDb } = options;
+  const { chatPool, ownerDb, modelName } = options;
   return runAnswerLoop({
     ...options,
     systemPrompt: async () => {
@@ -367,6 +371,7 @@ export function answerQuestion(options: AnswerQuestionOptions): AsyncGenerator<C
       ]);
       return buildSystemPrompt(description, dayInWarsaw(options.now ?? new Date()), currencies);
     },
-    runTool: (name, input, signal) => runChatTool(name, input, { chatPool, ownerDb, signal }),
+    runTool: (name, input, signal) =>
+      runChatTool(name, input, { chatPool, ownerDb, modelName, signal }),
   });
 }

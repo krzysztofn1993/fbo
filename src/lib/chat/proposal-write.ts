@@ -55,7 +55,7 @@ import { classificationState } from "../transactions/classification-state.ts";
 import type { ReportingClass } from "../transactions/filters.ts";
 import { partCategoryLabel } from "../transactions/part-category.ts";
 import { readProposalFreshness } from "./proposal-queries.ts";
-import { runChatQuery } from "./sql-runner.ts";
+import { type ChatQueryOutcome, runChatQuery } from "./sql-runner.ts";
 
 /** The most transactions one proposal may hold. */
 const PROPOSAL_MAX_ITEMS = 500;
@@ -323,14 +323,20 @@ async function insertProposal(
  * (`class-missing`), more than `PROPOSAL_MAX_ITEMS` transactions
  * (`too-many`), a category that cannot take the proposal
  * (`category-unavailable`) and a proposal with nothing left (`nothing-left`).
+ * `onQuery` hears the outcome of the query as soon as it ran, so the chat
+ * shows it with the other queries of the answer.
  */
 export async function createProposal(
   db: OwnerDb,
   chatPool: pg.Pool,
   input: CreateProposalInput,
-  { signal }: { signal?: AbortSignal } = {},
+  {
+    signal,
+    onQuery,
+  }: { signal?: AbortSignal; onQuery?: (outcome: ChatQueryOutcome) => void } = {},
 ): Promise<CreateProposalResult> {
   const outcome = await runChatQuery(chatPool, db.$client, input.transactionsQuery, { signal });
+  onQuery?.(outcome);
   if ("error" in outcome) {
     return refused("query-failed", `The query failed: ${outcome.error}`);
   }

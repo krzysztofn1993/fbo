@@ -105,6 +105,7 @@ async function* answerEvents(
     client: createModelClient(config),
     chatPool: chat.pool,
     ownerDb: db.db,
+    modelName: config.model,
     history: request.history,
     question: request.question,
     signal,

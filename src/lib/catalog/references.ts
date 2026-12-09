@@ -4,7 +4,9 @@
 // `queries.ts`) and the merge of two records (`repointReferences` in
 // `reference-write.ts`) read these lists, so a new reference counts as soon as
 // it is listed here: a record that any listed row points at, whatever the
-// rule, is not deleted, and a merge moves every listed row by its rule. The
+// rule, is not deleted (unless the entry says which of its rows count as use,
+// `inUseWhen`, and the delete takes the others along), and a merge moves
+// every listed row by its rule. The
 // foreign keys stay `ON DELETE RESTRICT`: a reference missing from a list ends
 // a delete in a database error rather than in a silent loss, and
 // `references.db.test.ts` compares the lists with the foreign keys of the
@@ -14,6 +16,7 @@
 // function of its area). Loaded by the database tests and by plain
 // `node` scripts, so it imports only packages and relative `.ts` paths.
 
+import { eq, type SQL } from "drizzle-orm";
 import type { AnyPgColumn, PgTable } from "drizzle-orm/pg-core";
 
 import { mergeOpeningBalances } from "../balances/account-merge-write.ts";
@@ -84,10 +87,24 @@ export type MergedRecords = {
 
 /** A column that holds the ID of a record, and its rule. */
 export type RecordReference =
-  | { column: AnyPgColumn; rule: "block-delete" | "repoint" }
+  | { column: AnyPgColumn; rule: "block-delete" }
+  | {
+      column: AnyPgColumn;
+      rule: "repoint";
+      /**
+       * Which rows of the column count as use of the record (a condition on
+       * its table); left out, every row does. Only those keep the record from
+       * being deleted (`countReferences`), and the delete of a category
+       * (`deleteCategory`) deletes the others with it. A merge moves every
+       * row, whatever the condition.
+       */
+      inUseWhen?: SQL;
+    }
   | {
       column: AnyPgColumn;
       rule: "repoint-label";
+      /** As for `repoint`: the rows that count as use; left out, every row does. */
+      inUseWhen?: SQL;
       /** The column of the label, in the same table. */
       labelColumn: AnyPgColumn;
       /**
@@ -178,12 +195,15 @@ export const CATEGORY_REFERENCES: readonly RecordReference[] = [
     labels: "like-parts",
   },
   // The category of a proposal of the chat: a merge moves every proposal,
-  // finished ones too, with the label a part with its label gets.
+  // finished ones too, with the label a part with its label gets. Only a
+  // pending proposal (a stale one too) keeps the category from being
+  // deleted; the finished ones go with it.
   {
     column: chatProposals.categoryId,
     rule: "repoint-label",
     labelColumn: chatProposals.label,
     labels: "like-parts",
+    inUseWhen: eq(chatProposals.status, "pending"),
   },
   // The subcategories of a root: a category with any is neither deleted nor
   // merged, and the delete says so on its own (`has-children`).
@@ -273,5 +293,15 @@ export const LABEL_REFERENCES: readonly LabelReference[] = [
     table: fixedPlanMatches,
     column: fixedPlanMatches.resolvedLabel,
     categoryColumn: fixedPlanMatches.resolvedCategoryId,
+  },
+  // The labels of the proposals of the chat, in any status: a rename rewrites
+  // them, so an apply writes the new name; two proposals that land on one
+  // label stay two proposals. Turning the labels of the category on or off
+  // leaves them as they were: a pending proposal then shows as stale for its
+  // category.
+  {
+    table: chatProposals,
+    column: chatProposals.label,
+    categoryColumn: chatProposals.categoryId,
   },
 ];

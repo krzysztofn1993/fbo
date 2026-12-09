@@ -1,12 +1,16 @@
 // The proposals of the chat: stored from a query of the model without
 // touching financial data, applied all or nothing with one history entry per
-// transaction of the source `chat`, rejected, refreshed and deleted.
+// transaction of the source `chat`, rejected, refreshed and deleted; an
+// apply that races a rename of its label ends without a deadlock.
 
 import { asc, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import pg from "pg";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 
+import { renameLabel } from "@/lib/catalog/label-write";
+import { labelKey } from "@/lib/catalog/labels";
+import { previewLabelRename } from "@/lib/catalog/queries";
 import {
   applyProposal,
   createProposal,
@@ -761,4 +765,126 @@ describe("a category that no longer accepts the proposal", () => {
       expect((await proposalRow(id)).status).toBe("deleted");
     });
   }
+});
+
+describe("an apply racing a rename of its label", () => {
+  /**
+   * A labeled category whose label "Etykieta 1" an approved part uses, and a
+   * pending proposal of that label for two transactions without parts.
+   */
+  async function proposalOfLabel() {
+    const category = await expenseCategory("Kategoria A", "labeled");
+    await insertTransaction([{ categoryId: category, label: "Etykieta 1", approved: true }]);
+    const items = [await insertTransaction(), await insertTransaction()];
+    const id = await proposed(
+      items.map((transactionId) => [transactionId, "standard"] as [TransactionId, ReportingClass]),
+      category,
+      "Etykieta 1",
+    );
+    return { category, items, id };
+  }
+
+  /** Renames "Etykieta 1" of `category` to "Etykieta 2" with the numbers of its preview now. */
+  async function renameWithPreview(category: CategoryId) {
+    const preview = await previewLabelRename(db, {
+      categoryId: category,
+      fromKey: labelKey("Etykieta 1"),
+      to: "Etykieta 2",
+    });
+    if (!preview.ok) {
+      throw new Error(`The preview refused: ${preview.reason}`);
+    }
+    return () =>
+      renameLabel(db, {
+        categoryId: category,
+        fromKey: labelKey("Etykieta 1"),
+        to: "Etykieta 2",
+        expectedParts: preview.from.parts,
+        expectedJoinedParts: 0,
+        expectedPlanRows: preview.from.planRows,
+        expectedJoinedPlanRows: 0,
+      });
+  }
+
+  it("refuses as changed when the rename commits after the apply read the proposal, then applies the new label", async () => {
+    const { category, items, id } = await proposalOfLabel();
+    const rename = await renameWithPreview(category);
+    // Holds the item transactions, so the apply waits after its read of the proposal.
+    const blocker = await ownerPool.connect();
+    try {
+      await blocker.query("BEGIN");
+      await blocker.query("SELECT id FROM transactions WHERE id = ANY($1::uuid[]) FOR UPDATE", [
+        items,
+      ]);
+      const applying = applyProposal(db, id, { confirmApproved: false });
+      // Waits until the apply waits for the locks of its transactions.
+      for (let attempt = 0; ; attempt += 1) {
+        const waiting = await db.execute<{ waiting: number }>(sql`
+          SELECT count(*)::int AS waiting FROM pg_stat_activity
+          WHERE datname = current_database() AND wait_event_type = 'Lock'`);
+        if (waiting.rows[0].waiting > 0) {
+          break;
+        }
+        if (attempt > 200) {
+          throw new Error("The apply never waited for the locks of its transactions.");
+        }
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+
+      // The rename needs none of those locks and finishes first.
+      expect(await rename()).toMatchObject({ ok: true });
+      await blocker.query("ROLLBACK");
+
+      expect(await applying).toEqual({ ok: false, reason: "changed" });
+    } finally {
+      blocker.release();
+    }
+    expect((await proposalRow(id)).label).toBe("Etykieta 2");
+    for (const item of items) {
+      expect(await partsOf(item)).toEqual([]);
+    }
+
+    // Applied again, it writes the new label.
+    expect(await applyProposal(db, id, { confirmApproved: false })).toMatchObject({ ok: true });
+    for (const item of items) {
+      expect(await partsOf(item)).toEqual([
+        { categoryId: category, label: "Etykieta 2", reportingClass: "standard", approved: true },
+      ]);
+    }
+  });
+
+  it("finishes both without a deadlock when they run at the same time", async () => {
+    for (let round = 0; round < 5; round += 1) {
+      await truncateTables(ownerPool);
+      accountId = await insertAccount(db);
+      const { category, items, id } = await proposalOfLabel();
+      const rename = await renameWithPreview(category);
+
+      const [applied, renamed] = await Promise.all([
+        applyProposal(db, id, { confirmApproved: false }),
+        rename(),
+      ]);
+
+      const label = (await proposalRow(id)).label;
+      if (applied.ok) {
+        // Applied with the label the proposal had then, which a rename that
+        // followed gave its new name; a rename that counted its parts before
+        // the apply refuses as stale instead.
+        expect(label).toBe(renamed.ok ? "Etykieta 2" : "Etykieta 1");
+        for (const item of items) {
+          expect(await partsOf(item)).toEqual([
+            { categoryId: category, label, reportingClass: "standard", approved: true },
+          ]);
+        }
+      } else {
+        expect(applied).toEqual({ ok: false, reason: "changed" });
+        expect(renamed).toMatchObject({ ok: true });
+        expect(label).toBe("Etykieta 2");
+        for (const item of items) {
+          expect(await partsOf(item)).toEqual([]);
+        }
+      }
+      expect(renamed.ok || renamed.reason === "stale").toBe(true);
+    }
+  });
 });

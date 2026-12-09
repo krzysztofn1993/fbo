@@ -7,6 +7,7 @@ import { mergeCategories } from "@/lib/catalog/category-merge-write";
 import { type CategoryMergeCounts, previewCategoryMerge } from "@/lib/catalog/merge-queries";
 import {
   categories,
+  chatProposals,
   historyEntries,
   historyEntrySubjects,
   legacyCategoryMap,
@@ -414,6 +415,67 @@ describe("mergeCategories", () => {
       labelsUnified: 2,
       labelsAssigned: 0,
     });
+  });
+
+  it("moves every proposal of the chat with the label the merge gives a part of its label", async () => {
+    const source = await insertRootCategory(db, { name: "subskrypcja 1", kind: "expense" });
+    const target = await insertRootCategory(db, {
+      name: "Kategoria A",
+      kind: "expense",
+      type: "labeled",
+    });
+    await insertPart(source);
+    await insertPart(target, "Etykieta 1");
+    const proposal = { modelName: "model 1", itemCount: 1 };
+    const [pending, rejected] = await db
+      .insert(chatProposals)
+      .values([
+        { ...proposal, categoryId: source, label: null },
+        {
+          ...proposal,
+          categoryId: source,
+          label: null,
+          status: "rejected",
+          decidedAt: new Date("2026-03-20T10:00:00Z"),
+        },
+      ])
+      .returning({ id: chatProposals.id });
+
+    const preview = await previewCounts(source, target);
+    expect(
+      await mergeCategories(db, { sourceId: source, targetId: target, expected: preview.counts }),
+    ).toMatchObject({ ok: true });
+
+    // A labeled source whose proposal spells a label of the target otherwise.
+    const labeled = await insertRootCategory(db, {
+      name: "Kategoria B",
+      kind: "expense",
+      type: "labeled",
+    });
+    await insertPart(labeled, "ETYKIETA 1");
+    const [respelled] = await db
+      .insert(chatProposals)
+      .values({ ...proposal, categoryId: labeled, label: "ETYKIETA 1" })
+      .returning({ id: chatProposals.id });
+    const next = await previewCounts(labeled, target);
+    expect(
+      await mergeCategories(db, { sourceId: labeled, targetId: target, expected: next.counts }),
+    ).toMatchObject({ ok: true });
+
+    const rows = await db
+      .select({
+        id: chatProposals.id,
+        categoryId: chatProposals.categoryId,
+        label: chatProposals.label,
+        status: chatProposals.status,
+      })
+      .from(chatProposals)
+      .orderBy(asc(chatProposals.id));
+    expect(rows).toEqual([
+      { id: pending.id, categoryId: target, label: "Subskrypcja 1", status: "pending" },
+      { id: rejected.id, categoryId: target, label: "Subskrypcja 1", status: "rejected" },
+      { id: respelled.id, categoryId: target, label: "Etykieta 1", status: "pending" },
+    ]);
   });
 
   it("names the old categories of a source without labels after it in a labeled target", async () => {

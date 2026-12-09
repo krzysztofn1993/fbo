@@ -200,14 +200,18 @@ export async function createFixedItemAction(
   }
   const result = await tryWrite(
     () =>
-      createFixedItem(db.db, {
-        name: form.name,
-        direction: form.direction,
-        currency: form.currency,
-        schedule: readSchedule(form),
-        note: form.note,
-        terms,
-      }),
+      createFixedItem(
+        db.db,
+        {
+          name: form.name,
+          direction: form.direction,
+          currency: form.currency,
+          schedule: readSchedule(form),
+          note: form.note,
+          terms,
+        },
+        new Date(),
+      ),
     "Adding a fixed item failed:",
   );
   if (result === null) {

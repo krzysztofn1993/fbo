@@ -26,6 +26,9 @@ import { type HistoryEntryKind, parseHistoryDetails } from "@/lib/history/entrie
 import { getHistorySubject, listHistoryEntries } from "@/lib/history/queries";
 import type { AccountId, CategoryId, FixedPlanItemId } from "@/lib/ids";
 
+/** When the fixed items of these tests are added: before any of their starts. */
+const ADDED_ON = new Date("2024-12-15T12:00:00Z");
+
 // The writes of fixed items on made-up categories and accounts: each decision
 // leaves exactly its entry with its subjects, and a refusal or a write that
 // changes nothing leaves none. The clock is given: the current month is
@@ -99,7 +102,7 @@ async function create(
   catalog: Catalog,
   values: Partial<CreateFixedItemInput> = {},
 ): Promise<{ itemId: FixedPlanItemId; version: string }> {
-  const result = await createFixedItem(db, itemInput(catalog, values));
+  const result = await createFixedItem(db, itemInput(catalog, values), ADDED_ON);
   if (!result.ok) {
     throw new Error(`The item was not created: ${JSON.stringify(result.problems)}`);
   }
@@ -234,39 +237,51 @@ describe("createFixedItem", () => {
     const catalog = await insertCatalog();
     const base = itemInput(catalog);
     expect(
-      await createFixedItem(db, itemInput(catalog, { direction: "income" })),
+      await createFixedItem(db, itemInput(catalog, { direction: "income" }), ADDED_ON),
     ).toEqual({
       ok: false,
       reason: "invalid",
       problems: [{ field: "categoryId", reason: "category-kind-mismatch" }],
     });
     expect(
-      await createFixedItem(db, {
-        ...base,
-        terms: { ...base.terms, categoryId: catalog.transfer },
-      }),
+      await createFixedItem(
+        db,
+        {
+          ...base,
+          terms: { ...base.terms, categoryId: catalog.transfer },
+        },
+        ADDED_ON,
+      ),
     ).toEqual({
       ok: false,
       reason: "invalid",
       problems: [{ field: "categoryId", reason: "category-not-plannable" }],
     });
     expect(
-      await createFixedItem(db, {
-        ...base,
-        terms: { ...base.terms, accountId: catalog.euroAccount },
-      }),
+      await createFixedItem(
+        db,
+        {
+          ...base,
+          terms: { ...base.terms, accountId: catalog.euroAccount },
+        },
+        ADDED_ON,
+      ),
     ).toEqual({
       ok: false,
       reason: "invalid",
       problems: [{ field: "accountId", reason: "account-currency-mismatch" }],
     });
     expect(
-      await createFixedItem(db, {
-        ...base,
-        name: " ",
-        schedule: { ...base.schedule, interval: 0, endDate: "2025-12-31" },
-        terms: { ...base.terms, amountMinor: 0n },
-      }),
+      await createFixedItem(
+        db,
+        {
+          ...base,
+          name: " ",
+          schedule: { ...base.schedule, interval: 0, endDate: "2025-12-31" },
+          terms: { ...base.terms, amountMinor: 0n },
+        },
+        ADDED_ON,
+      ),
     ).toEqual({
       ok: false,
       reason: "invalid",
@@ -281,14 +296,35 @@ describe("createFixedItem", () => {
     expect(await entryKinds()).toEqual([]);
   });
 
+  it("refuses a start before the current month in Poland, so no plan of an earlier month changes", async () => {
+    const catalog = await insertCatalog();
+    const startingOn = (startDate: string) =>
+      itemInput(catalog, {
+        schedule: { frequency: "monthly", interval: 1, startDate, endDate: null },
+      });
+    expect(await createFixedItem(db, startingOn("2026-03-31"), APRIL_START)).toEqual({
+      ok: false,
+      reason: "invalid",
+      problems: [{ field: "startDate", reason: "start-before-current-month" }],
+    });
+    expect(await entryKinds()).toEqual([]);
+    const created = await createFixedItem(db, startingOn("2026-04-01"), APRIL_START);
+    expect(created.ok).toBe(true);
+    expect(await entryKinds()).toEqual(["fixed_item_created"]);
+  });
+
   it("adds an income in an income category", async () => {
     const catalog = await insertCatalog();
     const base = itemInput(catalog);
-    const result = await createFixedItem(db, {
-      ...base,
-      direction: "income",
-      terms: { ...base.terms, categoryId: catalog.salary },
-    });
+    const result = await createFixedItem(
+      db,
+      {
+        ...base,
+        direction: "income",
+        terms: { ...base.terms, categoryId: catalog.salary },
+      },
+      ADDED_ON,
+    );
     expect(result.ok).toBe(true);
   });
 });
@@ -562,6 +598,34 @@ describe("endFixedItem", () => {
         APRIL_START,
       ),
     ).toEqual({ ok: true, changed: false, version: ended.version });
+    expect(await entryKinds()).toEqual(["fixed_item_created", "fixed_item_ended"]);
+  });
+});
+
+describe("endFixedItem of an item ended before the previous month", () => {
+  it("refuses any new end, so its occurrences never come back into past months", async () => {
+    const catalog = await insertCatalog();
+    const item = await create(catalog);
+    const ended = await endFixedItem(
+      db,
+      { itemId: item.itemId, version: item.version, endDate: "2026-02-28" },
+      new Date("2026-03-15T11:00:00Z"),
+    );
+    expect(ended.ok && ended.changed).toBe(true);
+    if (!ended.ok) {
+      return;
+    }
+    expect(
+      await endFixedItem(
+        db,
+        { itemId: item.itemId, version: ended.version, endDate: "2026-12-31" },
+        APRIL_START,
+      ),
+    ).toEqual({
+      ok: false,
+      reason: "invalid",
+      problems: [{ field: "endDate", reason: "ended-in-past" }],
+    });
     expect(await entryKinds()).toEqual(["fixed_item_created", "fixed_item_ended"]);
   });
 });

@@ -37,7 +37,7 @@
 // Takes the database handle as a parameter and is loaded by the database
 // tests, so it imports only packages and relative `.ts` paths.
 
-import { and, asc, count, eq, gt, sql } from "drizzle-orm";
+import { and, asc, count, eq, gt, inArray, sql } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 
 import { normalizeNote, type PlanCategory } from "../budget/plan-rules.ts";
@@ -297,17 +297,27 @@ function scheduleSnapshot(schedule: FixedPlanSchedule): FixedPlanScheduleSnapsho
 /**
  * Adds a fixed item with its first terms, from the month of its start, and
  * appends `fixed_item_created`. Refused with the problems of its fields
- * (`invalid`); a refusal writes nothing.
+ * (`invalid`), a start before the current month in Poland on `now` among
+ * them, since an item added later never changes the plan of a month before;
+ * a refusal writes nothing.
  */
 export async function createFixedItem(
   db: NodePgDatabase,
   input: CreateFixedItemInput,
+  now: Date,
 ): Promise<CreateFixedItemResult> {
   return db.transaction(async (tx): Promise<CreateFixedItemResult> => {
     const problems = [
       ...itemFieldProblems({ name: input.name, note: input.note, currency: input.currency }),
       ...scheduleProblems(input.schedule),
     ];
+    if (
+      isIsoDate(input.schedule.startDate) &&
+      input.schedule.startDate < currentMonthStart(now) &&
+      !problems.some((problem) => problem.field === "startDate")
+    ) {
+      problems.push({ field: "startDate", reason: "start-before-current-month" });
+    }
     const effectiveFrom = isIsoDate(input.schedule.startDate)
       ? monthStart(monthOfDate(input.schedule.startDate))
       : "";
@@ -474,10 +484,28 @@ export async function changeFixedItem(
       })
       .where(eq(fixedPlanItems.id, input.itemId));
     if (termsChanged) {
-      await tx.delete(fixedPlanItemTerms).where(eq(fixedPlanItemTerms.itemId, input.itemId));
-      await tx
-        .insert(fixedPlanItemTerms)
-        .values(after.map((term) => ({ itemId: input.itemId, ...term })));
+      // Only the terms that change are written: the others stay untouched,
+      // so their categories and accounts need no lock of this write.
+      const sameTerm = (a: StoredTerms, b: StoredTerms) =>
+        a.effectiveFrom === b.effectiveFrom && samePlan(a, b);
+      const gone = stored.filter((term) => !after.some((next) => sameTerm(term, next)));
+      const added = after.filter((term) => !stored.some((old) => sameTerm(old, term)));
+      if (gone.length > 0) {
+        await tx.delete(fixedPlanItemTerms).where(
+          and(
+            eq(fixedPlanItemTerms.itemId, input.itemId),
+            inArray(
+              fixedPlanItemTerms.effectiveFrom,
+              gone.map((term) => term.effectiveFrom),
+            ),
+          ),
+        );
+      }
+      if (added.length > 0) {
+        await tx
+          .insert(fixedPlanItemTerms)
+          .values(added.map((term) => ({ itemId: input.itemId, ...term })));
+      }
     }
 
     const before = termFor(stored, fromMonth) ?? stored[0];
@@ -514,7 +542,8 @@ export async function changeFixedItem(
  * deletes the decisions about occurrences after it; appends
  * `fixed_item_ended` when the end changed (`changed: false` for the end it
  * already has). Refused (`invalid`) for an end before the last day of the
- * previous month or before the start, for an end before an occurrence
+ * previous month or before the start, for any new end of an item that ended
+ * before the last day of the previous month, for an end before an occurrence
  * matched to a transaction (`matched-after-end`), for an item that comes
  * once, and for an item that is gone or not of the version given; a refusal
  * writes nothing.
@@ -537,6 +566,14 @@ export async function endFixedItem(
       problems.push({ field: "endDate", reason: "end-not-allowed" });
     } else if (input.endDate < item.schedule.startDate) {
       problems.push({ field: "endDate", reason: "end-before-start" });
+    } else if (
+      item.schedule.endDate !== null &&
+      item.schedule.endDate < earliest &&
+      input.endDate !== item.schedule.endDate
+    ) {
+      // Ended before the previous month: a new end would bring its
+      // occurrences back into the plans of months before the current one.
+      problems.push({ field: "endDate", reason: "ended-in-past" });
     } else if (input.endDate < earliest) {
       problems.push({ field: "endDate", reason: "end-too-early" });
     }

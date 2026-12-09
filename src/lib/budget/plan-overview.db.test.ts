@@ -11,6 +11,9 @@ import { setOccurrence } from "@/lib/fixed-plan/occurrence-write";
 import type { AccountId, BudgetId, CategoryId, FixedPlanItemId } from "@/lib/ids";
 import type { ReportingView } from "@/lib/reporting/month-totals";
 
+/** When the fixed items of these tests are added: before any of their starts. */
+const ADDED_ON = new Date("2024-12-15T12:00:00Z");
+
 // The plan of a month on the month overview, on made-up data: the whole plan
 // next to the execution of the chosen view, a row per side and root category
 // with its band, the largest overruns of expense, and the fixed items overdue
@@ -86,14 +89,18 @@ async function monthlyExpense(
   amountMinor: bigint,
   startDate: string,
 ): Promise<FixedPlanItemId> {
-  const result = await createFixedItem(db, {
-    name,
-    direction: "expense",
-    currency: "PLN",
-    schedule: { frequency: "monthly", interval: 1, startDate, endDate: null },
-    note: null,
-    terms: { amountMinor, categoryId, label: null, reportingClass: "standard", accountId: null },
-  });
+  const result = await createFixedItem(
+    db,
+    {
+      name,
+      direction: "expense",
+      currency: "PLN",
+      schedule: { frequency: "monthly", interval: 1, startDate, endDate: null },
+      note: null,
+      terms: { amountMinor, categoryId, label: null, reportingClass: "standard", accountId: null },
+    },
+    ADDED_ON,
+  );
   if (!result.ok) {
     throw new Error("the fixed item was refused");
   }

@@ -11,6 +11,9 @@ import { setOccurrence } from "@/lib/fixed-plan/occurrence-write";
 import { parseHistoryDetails } from "@/lib/history/entries";
 import { type CategoryId, type FixedPlanItemId, FixedPlanItemIdSchema } from "@/lib/ids";
 
+/** When the fixed items of these tests are added: before any of their starts. */
+const ADDED_ON = new Date("2024-12-15T12:00:00Z");
+
 // The decisions about single occurrences of a fixed item, on made-up data: a
 // skip, another amount and a return to the terms, each with its entry, also
 // in a past month; a row of an occurrence exists only while it records
@@ -26,20 +29,24 @@ beforeEach(async () => {
   await truncateTables(pool);
   const root = await insertRootCategory(db, { name: "Kategoria 1", kind: "expense" });
   category = await insertSubcategory(db, root, { name: "Kategoria 1a", kind: "expense" });
-  const created = await createFixedItem(db, {
-    name: "Subskrypcja",
-    direction: "expense",
-    currency: "PLN",
-    schedule: { frequency: "monthly", interval: 1, startDate: "2025-01-31", endDate: null },
-    note: null,
-    terms: {
-      amountMinor: 4_000n,
-      categoryId: category,
-      label: null,
-      reportingClass: "standard",
-      accountId: null,
+  const created = await createFixedItem(
+    db,
+    {
+      name: "Subskrypcja",
+      direction: "expense",
+      currency: "PLN",
+      schedule: { frequency: "monthly", interval: 1, startDate: "2025-01-31", endDate: null },
+      note: null,
+      terms: {
+        amountMinor: 4_000n,
+        categoryId: category,
+        label: null,
+        reportingClass: "standard",
+        accountId: null,
+      },
     },
-  });
+    ADDED_ON,
+  );
   if (!created.ok) {
     throw new Error("The item was not created.");
   }
@@ -127,10 +134,20 @@ describe("setOccurrence", () => {
     ]);
   });
 
-  it("stores no row and no entry for the amount of the terms or a return of an untouched occurrence", async () => {
+  it("pins the amount of the terms as another amount, so a later change of the terms leaves it", async () => {
+    expect(
+      await setOccurrence(db, { itemId, dueDate: "2025-04-30", change: { amountMinor: 4_000n } }),
+    ).toEqual({ ok: true, changed: true });
+    expect(await occurrences()).toEqual([
+      { dueDate: "2025-04-30", skipped: false, amountOverrideMinor: 4_000n },
+    ]);
     expect(
       await setOccurrence(db, { itemId, dueDate: "2025-04-30", change: { amountMinor: 4_000n } }),
     ).toEqual({ ok: true, changed: false });
+    expect(await setEntries()).toHaveLength(1);
+  });
+
+  it("stores no row and no entry for a return or a second skip of an occurrence", async () => {
     expect(
       await setOccurrence(db, { itemId, dueDate: "2025-04-30", change: { reset: true } }),
     ).toEqual({ ok: true, changed: false });

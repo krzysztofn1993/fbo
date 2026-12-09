@@ -33,6 +33,9 @@ import type {
   TransactionId,
 } from "@/lib/ids";
 
+/** When the fixed items of these tests are added: before any of their starts. */
+const ADDED_ON = new Date("2024-12-15T12:00:00Z");
+
 // The matches of occurrences of fixed items to transactions, on made-up data:
 // a match confirmed freezes what the occurrence plans and is recorded about
 // the transaction, the item and the category; it is undone, and a candidate
@@ -60,20 +63,24 @@ beforeEach(async () => {
   const root = await insertRootCategory(db, { name: "Kategoria 1", kind: "expense" });
   category = await insertSubcategory(db, root, { name: "Kategoria 1a", kind: "expense" });
   otherCategory = await insertSubcategory(db, root, { name: "Kategoria 1b", kind: "expense" });
-  const created = await createFixedItem(db, {
-    name: "Czynsz testowy",
-    direction: "expense",
-    currency: "PLN",
-    schedule: { frequency: "monthly", interval: 1, startDate: "2026-01-10", endDate: null },
-    note: null,
-    terms: {
-      amountMinor: 150_000n,
-      categoryId: category,
-      label: null,
-      reportingClass: "business_expense",
-      accountId: account,
+  const created = await createFixedItem(
+    db,
+    {
+      name: "Czynsz testowy",
+      direction: "expense",
+      currency: "PLN",
+      schedule: { frequency: "monthly", interval: 1, startDate: "2026-01-10", endDate: null },
+      note: null,
+      terms: {
+        amountMinor: 150_000n,
+        categoryId: category,
+        label: null,
+        reportingClass: "business_expense",
+        accountId: account,
+      },
     },
-  });
+    ADDED_ON,
+  );
   if (!created.ok) {
     throw new Error("The item was not created.");
   }
@@ -430,20 +437,24 @@ describe("the writes of the item and of single occurrences with a match", () => 
   });
 
   it("refuse the delete of an item whose occurrence is matched, though it starts this month", async () => {
-    const created = await createFixedItem(db, {
-      name: "Subskrypcja",
-      direction: "expense",
-      currency: "PLN",
-      schedule: { frequency: "monthly", interval: 1, startDate: "2026-03-12", endDate: null },
-      note: null,
-      terms: {
-        amountMinor: 4_000n,
-        categoryId: category,
-        label: null,
-        reportingClass: "standard",
-        accountId: null,
+    const created = await createFixedItem(
+      db,
+      {
+        name: "Subskrypcja",
+        direction: "expense",
+        currency: "PLN",
+        schedule: { frequency: "monthly", interval: 1, startDate: "2026-03-12", endDate: null },
+        note: null,
+        terms: {
+          amountMinor: 4_000n,
+          categoryId: category,
+          label: null,
+          reportingClass: "standard",
+          accountId: null,
+        },
       },
-    });
+      ADDED_ON,
+    );
     if (!created.ok) {
       throw new Error("The item was not created.");
     }

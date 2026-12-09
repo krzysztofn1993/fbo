@@ -809,6 +809,8 @@ export const fixedItemFieldMessages: Record<
   "end-before-start": "Data końca nie może być przed datą początku.",
   "end-not-allowed": "Pozycja jednorazowa nie ma daty końca.",
   "end-too-early": "Data końca może być najwcześniej ostatnim dniem poprzedniego miesiąca.",
+  "ended-in-past":
+    "Ta pozycja zakończyła się przed poprzednim miesiącem i nie wraca do planu. Dodaj nową pozycję od bieżącego miesiąca.",
   "matched-after-end":
     "Po tej dacie jest zapłacone wystąpienie. Cofnij jego dopasowanie albo wybierz późniejszą datę.",
   "start-before-current-month":

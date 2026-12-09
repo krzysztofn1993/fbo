@@ -31,6 +31,9 @@ import {
   type TransactionId,
 } from "@/lib/ids";
 
+/** When the fixed items of these tests are added: before any of their starts. */
+const ADDED_ON = new Date("2024-12-15T12:00:00Z");
+
 // What the pages read of the fixed items, on made-up categories and items:
 // the list with the next due date and the terms of the day, one item with
 // its terms, the occurrences of a month with their states on a given day,
@@ -73,21 +76,25 @@ async function create(
   } = {},
 ): Promise<FixedPlanItemId> {
   const { startDate = "2026-01-10", endDate = null, amountMinor = 100_000n, ...input } = values;
-  const result = await createFixedItem(db, {
-    name: "Czynsz testowy",
-    direction: "expense",
-    currency: "PLN",
-    schedule: { frequency: "monthly", interval: 1, startDate, endDate },
-    note: null,
-    terms: {
-      amountMinor,
-      categoryId: catalog.rent,
-      label: null,
-      reportingClass: "standard",
-      accountId: catalog.account,
+  const result = await createFixedItem(
+    db,
+    {
+      name: "Czynsz testowy",
+      direction: "expense",
+      currency: "PLN",
+      schedule: { frequency: "monthly", interval: 1, startDate, endDate },
+      note: null,
+      terms: {
+        amountMinor,
+        categoryId: catalog.rent,
+        label: null,
+        reportingClass: "standard",
+        accountId: catalog.account,
+      },
+      ...input,
     },
-    ...input,
-  });
+    ADDED_ON,
+  );
   if (!result.ok) {
     throw new Error(`The item was not created: ${JSON.stringify(result.problems)}`);
   }

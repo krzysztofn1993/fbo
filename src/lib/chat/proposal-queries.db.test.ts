@@ -85,6 +85,30 @@ async function versionOf(id: TransactionId): Promise<string> {
 }
 
 describe("listProposals and getProposal", () => {
+  it("list at most the given number of finished proposals, the newest", async () => {
+    const category = await insertRootCategory(db, { name: "Kategoria A", kind: "expense" });
+    const ids: ChatProposalId[] = [];
+    for (let index = 0; index < 3; index += 1) {
+      const id = await proposed([[await insertTransaction(), "standard"]], category);
+      await rejectProposal(db, id);
+      ids.push(id);
+    }
+    const open = await proposed([[await insertTransaction(), "standard"]], category);
+
+    expect((await listProposals(db, { finished: true, limit: 2 })).map((item) => item.id)).toEqual([
+      ids[2],
+      ids[1],
+    ]);
+    expect((await listProposals(db, { finished: true })).map((item) => item.id)).toEqual([
+      ids[2],
+      ids[1],
+      ids[0],
+    ]);
+    expect((await listProposals(db, { finished: false, limit: 2 })).map((item) => item.id)).toEqual([
+      open,
+    ]);
+  });
+
   it("list the pending proposals newest first, with sums per currency and the approved items", async () => {
     const category = await insertRootCategory(db, { name: "Kategoria A", kind: "expense" });
     const other = await insertRootCategory(db, { name: "Kategoria B", kind: "expense" });

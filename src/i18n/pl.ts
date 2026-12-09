@@ -1937,6 +1937,7 @@ export const proposalTexts = {
   emptyFinishedTitle: "Brak zakończonych propozycji",
   emptyFinishedDescription:
     "Tu pojawią się propozycje zatwierdzone, odrzucone i zastąpione nowszymi.",
+  olderFinishedHidden: "Pokazano tylko najnowsze zakończone propozycje; starszych tu nie widać.",
   columns: {
     created: "Utworzona",
     category: "Kategoria",

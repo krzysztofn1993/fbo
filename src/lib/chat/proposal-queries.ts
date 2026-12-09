@@ -212,13 +212,19 @@ const parentCategories = alias(categories, "parent_categories");
 const FINISHED_STATUSES: ChatProposalStatus[] = ["applied", "rejected", "superseded"];
 
 /**
+ * How many finished proposals the list shows: they pile up over the years,
+ * while the open ones are few and always shown in full.
+ */
+export const FINISHED_PROPOSALS_SHOWN = 100;
+
+/**
  * The pending proposals (stale ones included), or with `finished` the
- * applied, rejected and superseded ones, newest first; a deleted proposal is
- * never listed.
+ * applied, rejected and superseded ones, newest first, at most `limit` of
+ * them when given; a deleted proposal is never listed.
  */
 export async function listProposals(
   db: NodePgDatabase,
-  { finished }: { finished: boolean },
+  { finished, limit }: { finished: boolean; limit?: number },
 ): Promise<ProposalListItem[]> {
   const rows = await db
     .select({
@@ -241,7 +247,8 @@ export async function listProposals(
         ? inArray(chatProposals.status, FINISHED_STATUSES)
         : eq(chatProposals.status, "pending"),
     )
-    .orderBy(desc(chatProposals.createdAt), desc(chatProposals.id));
+    .orderBy(desc(chatProposals.createdAt), desc(chatProposals.id))
+    .limit(limit ?? Number.MAX_SAFE_INTEGER);
   if (rows.length === 0) {
     return [];
   }

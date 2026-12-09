@@ -201,13 +201,19 @@ function ProposalsEmpty({ finished }: { finished: boolean }) {
   );
 }
 
-/** The list of the open proposals, or of the finished ones, with the filter links above. */
+/**
+ * The list of the open proposals, or of the finished ones, with the filter
+ * links above and, when older finished proposals are left out, a note below.
+ */
 export function ProposalListView({
   items,
   finished,
+  olderHidden = false,
 }: {
   items: readonly ProposalListItem[];
   finished: boolean;
+  /** Older finished proposals are left out of `items`. */
+  olderHidden?: boolean;
 }) {
   return (
     <div className="flex flex-col gap-4">
@@ -220,6 +226,9 @@ export function ProposalListView({
           <ProposalCards items={items} />
         </Card>
       )}
+      {olderHidden ? (
+        <p className="text-sm text-muted-foreground">{proposalTexts.olderFinishedHidden}</p>
+      ) : null}
     </div>
   );
 }

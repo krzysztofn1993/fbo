@@ -28,12 +28,13 @@
 // is summed into that one.
 //
 // Locks: the caller holds the rows of the categories (the merge `FOR UPDATE`,
-// the rename `FOR NO KEY UPDATE`), and a write of items locks their
-// categories `FOR KEY SHARE`, so no item of these categories changes
-// meanwhile; these then lock the budgets they change (`FOR UPDATE`, by
-// ascending ID). A save of the plan of a month that takes the lock of its
-// budget before the locks of its categories may meet one of these the other
-// way round, which PostgreSQL ends by refusing one of the two.
+// the rename `FOR NO KEY UPDATE`), so no item can be added to these
+// categories meanwhile: a write of items locks the categories of its items
+// `FOR KEY SHARE` first. A save of the plan of a month may still delete an
+// item of these categories, since it locks only the categories of its draft
+// before its budget, so these lock the budgets with an item of the category
+// (`FOR UPDATE`, by ascending ID) before they read the items they move, and
+// sum only what is still there.
 //
 // Takes an open database transaction and is loaded by the registry of
 // references, the database tests and plain `node` scripts, so it imports only
@@ -48,7 +49,7 @@ import { labelKey, UNLABELED_PART_LABEL } from "../catalog/labels.ts";
 import { budgetItems, budgets, legacyBudgetItems } from "../db/schema.ts";
 import type { DbTransaction } from "../db/transaction.ts";
 import { uuidIn } from "../db/uuid-any.ts";
-import { type BudgetId, type BudgetItemId, CategoryIdSchema } from "../ids.ts";
+import { type BudgetId, type BudgetItemId, type CategoryId, CategoryIdSchema } from "../ids.ts";
 import { NEXT_BUDGET_VERSION } from "./version-sql.ts";
 
 /** The longest note of a budget item, in characters, as its check in the schema has it. */
@@ -104,6 +105,22 @@ async function lockBudgets(tx: DbTransaction, ids: Iterable<BudgetId>): Promise<
     .for("update");
 }
 
+/**
+ * Locks the budgets with an item in the category `categoryId` (`lockBudgets`),
+ * so a save of the plan of their months waits until the caller has read and
+ * changed the items of the category.
+ */
+async function lockCategoryBudgets(tx: DbTransaction, categoryId: CategoryId): Promise<void> {
+  const holders = await tx
+    .selectDistinct({ budgetId: budgetItems.budgetId })
+    .from(budgetItems)
+    .where(eq(budgetItems.categoryId, categoryId));
+  await lockBudgets(
+    tx,
+    holders.map((row) => row.budgetId),
+  );
+}
+
 /** Moves the versions of the budgets `ids` on. */
 async function touchBudgets(tx: DbTransaction, ids: Iterable<BudgetId>): Promise<void> {
   const list = [...new Set(ids)];
@@ -154,6 +171,7 @@ export async function mergeBudgetItems(
   const targetId = CategoryIdSchema.parse(records.targetId);
   const labelOf = records.labelOf ?? ((label: string | null) => label);
 
+  await lockCategoryBudgets(tx, sourceId);
   const sourceItems: Item[] = await tx
     .select(itemColumns)
     .from(budgetItems)
@@ -162,10 +180,6 @@ export async function mergeBudgetItems(
   if (sourceItems.length === 0) {
     return 0;
   }
-  await lockBudgets(
-    tx,
-    sourceItems.map((item) => item.budgetId),
-  );
 
   // One by one, so an item lands on the target as it is after the items
   // before it.
@@ -209,6 +223,7 @@ export async function mergeBudgetItems(
 export const joinBudgetItemLabels: LabelJoin = async (tx, { categoryId, key, to }) => {
   const toKey = labelKey(to);
   const keys = [...new Set([key, toKey])];
+  await lockCategoryBudgets(tx, categoryId);
   const rows = await tx
     .select({ ...itemColumns, key: labelKeySql(budgetItems.label) })
     .from(budgetItems)
@@ -219,10 +234,6 @@ export const joinBudgetItemLabels: LabelJoin = async (tx, { categoryId, key, to 
   if (rows.length === 0) {
     return { updated: 0, merged: 0 };
   }
-  await lockBudgets(
-    tx,
-    rows.map((row) => row.budgetId),
-  );
 
   const byBudget = new Map<BudgetId, { from?: Item; to?: Item }>();
   for (const row of rows) {
@@ -275,6 +286,7 @@ export const joinBudgetItemLabels: LabelJoin = async (tx, { categoryId, key, to 
  */
 export const toggleBudgetItemLabels: LabelToggle = async (tx, { categoryId, labeled }) => {
   const unlabeledKey = labelKey(UNLABELED_PART_LABEL);
+  await lockCategoryBudgets(tx, categoryId);
   const changing: Item[] = await tx
     .select(itemColumns)
     .from(budgetItems)
@@ -288,10 +300,6 @@ export const toggleBudgetItemLabels: LabelToggle = async (tx, { categoryId, labe
   if (changing.length === 0) {
     return 0;
   }
-  await lockBudgets(
-    tx,
-    changing.map((item) => item.budgetId),
-  );
 
   const label = labeled ? UNLABELED_PART_LABEL : null;
   for (const item of changing) {

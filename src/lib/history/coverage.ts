@@ -179,11 +179,12 @@ export const historyCoverage: readonly HistoryCoverage[] = [
   { module: SYNC_WRITE, fn: "writeSyncResult", kinds: ["bank_sync_completed"] },
   // One entry for a decision about a transaction of a bank that waited; a
   // transaction added by hand replaced by it also gets its deletion entry, in
-  // the same batch.
+  // the same batch, and the match of a fixed item it paid, moved to the copy,
+  // a `fixed_occurrence_matched` entry about the copy.
   {
     module: HELD_RECORD_WRITE,
     fn: "resolveHeldRecord",
-    kinds: ["bank_record_resolved", "transaction_deleted"],
+    kinds: ["bank_record_resolved", "transaction_deleted", "fixed_occurrence_matched"],
   },
   // One entry for a connection removed: deleted, or kept unused when the
   // intermediary did not confirm the end of the consent; a retry that deletes
@@ -255,6 +256,10 @@ export const historyExempt: readonly HistoryExemption[] = [
   // with the rows of their occurrences left empty; the deletion appends
   // `transaction_deleted` with the match it broke.
   { module: MATCH_WRITE, fn: "releaseTransactionOccurrences", reason: PART_OF_A_WRITE },
+  // The match and the turned-down candidacies of a transaction by hand moved
+  // to its copy from the bank; the resolution of the held record appends
+  // `fixed_occurrence_matched` about the copy with what it gives.
+  { module: MATCH_WRITE, fn: "moveTransactionOccurrences", reason: PART_OF_A_WRITE },
   // The positions of the siblings of a category, contiguous from 0 again
   // after a change of their order, a delete or a move.
   { module: CATEGORY_WRITE, fn: "renumberSiblings", reason: PART_OF_A_WRITE },

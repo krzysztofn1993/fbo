@@ -16,7 +16,7 @@ import {
   EmptyTitle,
 } from "@/components/ui/empty";
 import { Skeleton } from "@/components/ui/skeleton";
-import { fixedItemTexts } from "@/i18n/pl";
+import { fixedItemTexts, olderOverdueText } from "@/i18n/pl";
 import { formatMonthName } from "@/lib/dates/format";
 import type { DatedOccurrence, FixedItemLists } from "@/lib/fixed-plan/queries";
 import type { Month } from "@/lib/reporting/month";
@@ -35,8 +35,10 @@ export type FixedItemsViewData = {
   currency: string;
   /** The currencies of the accounts; `currency` is one of them. */
   currencies: readonly string[];
-  /** Every overdue occurrence of `currency`, of any month. */
+  /** The newest overdue occurrences of `currency`, of any month. */
   overdue: readonly DatedOccurrence[];
+  /** How many older overdue occurrences `overdue` leaves out. */
+  olderOverdue: number;
   /** The occurrences of `month` in `currency`. */
   occurrences: readonly DatedOccurrence[];
   lists: FixedItemLists;
@@ -55,6 +57,7 @@ export function FixedItemsView({
   currency,
   currencies,
   overdue,
+  olderOverdue,
   occurrences,
   lists,
   form,
@@ -75,10 +78,13 @@ export function FixedItemsView({
           <CardHeader className="border-b">
             <CardTitle>
               <h2 id="po-terminie" className="font-heading text-base">
-                {fixedItemTexts.overdueTitle} ({overdue.length})
+                {fixedItemTexts.overdueTitle} ({overdue.length + olderOverdue})
               </h2>
             </CardTitle>
-            <CardDescription>{fixedItemTexts.overdueDescription}</CardDescription>
+            <CardDescription>
+              {fixedItemTexts.overdueDescription}
+              {olderOverdue > 0 && ` ${olderOverdueText(overdue.length, olderOverdue)}`}
+            </CardDescription>
           </CardHeader>
           <OccurrenceList
             occurrences={overdue}

@@ -103,6 +103,10 @@ export const LegacyDataMigratedDetailsSchema = z.strictObject({
   fixedItems: z.int().nonnegative().optional(),
   /** The occurrences the old version stored for them, checked and left out (optional, as `people`). */
   skippedOccurrences: z.int().nonnegative().optional(),
+  /** Occurrences of those items before the month of the migration matched to the one transaction that paid each in full (optional, as `people`). */
+  pastOccurrencesMatched: z.int().nonnegative().optional(),
+  /** The other occurrences of those items before the month of the migration, stored as skipped (optional, as `people`). */
+  pastOccurrencesSkipped: z.int().nonnegative().optional(),
 });
 export type LegacyDataMigratedDetails = z.output<typeof LegacyDataMigratedDetailsSchema>;
 

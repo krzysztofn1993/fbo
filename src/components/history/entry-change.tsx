@@ -1000,6 +1000,12 @@ const entryChangeRenderers: {
     (details.skippedOccurrences === undefined
       ? ""
       : `, pominięte wystąpienia serii: ${details.skippedOccurrences}`) +
+    (details.pastOccurrencesMatched === undefined
+      ? ""
+      : `, wcześniejsze wystąpienia dopasowane: ${details.pastOccurrencesMatched}`) +
+    (details.pastOccurrencesSkipped === undefined
+      ? ""
+      : `, wcześniejsze wystąpienia pominięte: ${details.pastOccurrencesSkipped}`) +
     (details.labelSpellingsUnified === undefined
       ? ""
       : `, ujednolicone etykiety: ${details.labelSpellingsUnified}`) +

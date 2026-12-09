@@ -99,6 +99,7 @@ import {
   seedLegacyDatabase,
   seedLegacyDuplicates,
   seedLegacyFixedItems,
+  seedLegacySeriesPayments,
   seedLegacyMergedBalances,
   seedLegacyRefunds,
   snapshotId,
@@ -159,11 +160,18 @@ afterAll(async () => {
   await rm(layoutDir, { recursive: true, force: true });
 });
 
+/**
+ * The clock of a run: in April 2024, so the three occurrences of the series
+ * of the fixtures due from January to March 2024 come before its month.
+ */
+const MIGRATED_ON = new Date("2024-04-15T10:00:00Z");
+
 function migrate(overrides: Partial<MigrationOptions> = {}) {
   return runLegacyMigration({
     newDatabaseUrl: testDatabaseUrl(),
     legacyDatabaseUrl: testLegacyDatabaseUrl(),
     layoutFile,
+    now: MIGRATED_ON,
     ...overrides,
   });
 }
@@ -379,6 +387,8 @@ describe("runLegacyMigration", () => {
       plannedRefunds: outcome.report.budgets.plannedRefunds,
       fixedItems: outcome.report.fixedItems.fixedItems,
       skippedOccurrences: outcome.report.fixedItems.skippedOccurrences,
+      pastOccurrencesMatched: outcome.report.fixedItems.pastOccurrencesMatched,
+      pastOccurrencesSkipped: outcome.report.fixedItems.pastOccurrencesSkipped,
     });
     // The made-up old database: two active accounts, 3 + 5 categories, a
     // label of one spelling each, and a balance per snapshot; the layout file
@@ -396,6 +406,8 @@ describe("runLegacyMigration", () => {
       plannedRefunds: 0,
       fixedItems: 0,
       skippedOccurrences: 0,
+      pastOccurrencesMatched: 0,
+      pastOccurrencesSkipped: 0,
     });
 
     // The entry is about the data as a whole: no subjects and no batch.
@@ -2038,6 +2050,8 @@ describe("runLegacyMigration", () => {
         plannedRefunds: 2,
         fixedItems: 0,
         skippedOccurrences: 0,
+        pastOccurrencesMatched: 0,
+        pastOccurrencesSkipped: 0,
       });
       // Written after the budgets, so its UUIDv7 ID is past theirs.
       const order = await newPool.query<{ entry_is_latest: boolean }>(`
@@ -2157,8 +2171,10 @@ describe("runLegacyMigration", () => {
       expect(await rowCounts()).toMatchObject({
         fixed_items: 1,
         fixed_item_terms: 1,
-        // The old occurrences are worked out from the item, never stored.
-        fixed_occurrences: 0,
+        // The old occurrences are worked out from the item, never stored; the
+        // three due before April 2024, which no transaction paid, are stored
+        // skipped.
+        fixed_occurrences: 3,
         fixed_item_map: 1,
         history_entries: 1,
       });
@@ -2185,6 +2201,8 @@ describe("runLegacyMigration", () => {
         fixedItems: 1,
         skippedOccurrences: LEGACY_PLANNED_TRANSACTIONS.length,
         labelsDropped: 0,
+        pastOccurrencesMatched: 0,
+        pastOccurrencesSkipped: 3,
       });
 
       const [entry] = await db.select().from(historyEntries);
@@ -2201,12 +2219,80 @@ describe("runLegacyMigration", () => {
         plannedRefunds: 0,
         fixedItems: 1,
         skippedOccurrences: 3,
+        pastOccurrencesMatched: 0,
+        pastOccurrencesSkipped: 3,
       });
       // Written after the fixed items, so its UUIDv7 ID is past theirs.
       const order = await newPool.query<{ entry_is_latest: boolean }>(`
         SELECT (SELECT id FROM history_entries) >
                (SELECT id FROM fixed_plan_items ORDER BY id DESC LIMIT 1) AS entry_is_latest`);
       expect(order.rows[0].entry_is_latest).toBe(true);
+    });
+
+    it("matches an occurrence before the month of the migration to the one transaction that paid it in full", async () => {
+      await seedLegacySeriesPayments(legacyPool);
+      const outcome = await migrate();
+      expect(outcome.status).toBe("migrated");
+      if (outcome.status !== "migrated") {
+        return;
+      }
+
+      // January: no payment; February: one, matched with the terms frozen;
+      // March: two that may each pay it, so neither does.
+      const occurrences = await newPool.query<Record<string, unknown>>(`
+        SELECT o.due_date::text AS due_date, o.skipped, o.amount_override_minor,
+               t.description, m.resolved_amount_minor::text AS amount, c.name AS category,
+               m.resolved_label AS label, m.resolved_reporting_class::text AS reporting_class
+        FROM fixed_plan_occurrences o
+        LEFT JOIN fixed_plan_matches m ON m.item_id = o.item_id AND m.due_date = o.due_date
+        LEFT JOIN transactions t ON t.id = m.transaction_id
+        LEFT JOIN categories c ON c.id = m.resolved_category_id
+        ORDER BY o.due_date`);
+      expect(occurrences.rows).toEqual([
+        {
+          due_date: "2024-01-31",
+          skipped: true,
+          amount_override_minor: null,
+          description: null,
+          amount: null,
+          category: null,
+          label: null,
+          reporting_class: null,
+        },
+        {
+          due_date: "2024-02-29",
+          skipped: false,
+          amount_override_minor: null,
+          description: "opis serii 1",
+          amount: "4999",
+          category: "Kategoria C",
+          // The spelling the category's parts end up with, as in the terms.
+          label: "ETYKIETA 1",
+          reporting_class: "standard",
+        },
+        {
+          due_date: "2024-03-31",
+          skipped: true,
+          amount_override_minor: null,
+          description: null,
+          amount: null,
+          category: null,
+          label: null,
+          reporting_class: null,
+        },
+      ]);
+      expect(outcome.report.fixedItems).toMatchObject({
+        pastOccurrencesMatched: 1,
+        pastOccurrencesSkipped: 2,
+      });
+      const [entry] = await db.select().from(historyEntries);
+      expect(entry.details).toMatchObject({ pastOccurrencesMatched: 1, pastOccurrencesSkipped: 2 });
+    });
+
+    it("leaves the occurrences of the month of the migration and later to be worked out", async () => {
+      const outcome = await migrate({ now: new Date("2024-01-20T10:00:00Z") });
+      expect(outcome.status).toBe("migrated");
+      expect(await rowCounts()).toMatchObject({ fixed_items: 1, fixed_occurrences: 0 });
     });
 
     it("gives the label of the terms the spelling its category's parts end up with", async () => {

@@ -16,6 +16,8 @@ import type {
 import {
   type LegacyPlannedTransactionRow,
   type LegacyRecurringExpenseRow,
+  type PayingTransaction,
+  settlePastOccurrences,
   translateFixedItems,
 } from "@/lib/legacy/fixed-plan";
 
@@ -344,5 +346,114 @@ describe("translateFixedItems", () => {
     expect(ok.ok).toBe(true);
     const problems = problemsOf(translate([yearly], [occurrence(3, "2025-02-28", yearly)]));
     expect(problems).toEqual([expect.stringContaining('field "expected_date"')]);
+  });
+});
+
+const transactionId = (n: number) =>
+  LegacyTransactionIdSchema.parse(`9e000000-0000-4000-8000-${String(n).padStart(12, "0")}`);
+
+/** A payment of the series of `series()` (49,99 on "bank PLN" in its labeled category) booked on `bookingDate`. */
+function payment(
+  n: number,
+  bookingDate: string,
+  values: Partial<PayingTransaction> = {},
+): PayingTransaction {
+  return {
+    legacyId: transactionId(n),
+    accountKey: BANK_PLN,
+    bookingDate,
+    amountMinor: -4_999n,
+    parts: [{ categoryKey: LABELED, label: "ETYKIETA 1" }],
+    ...values,
+  };
+}
+
+function settle(
+  rows: LegacyRecurringExpenseRow[],
+  transactions: PayingTransaction[],
+  migrationMonthStart: string,
+) {
+  const translated = translate(rows);
+  if (!translated.ok) {
+    throw new Error(translated.problems.join("\n"));
+  }
+  return settlePastOccurrences({
+    items: translated.items,
+    transactions,
+    plan: PLAN,
+    migrationMonthStart,
+  });
+}
+
+describe("settlePastOccurrences", () => {
+  it("matches an occurrence before the month of the migration to the one transaction that pays it in full", () => {
+    const result = settle(
+      [series()],
+      [
+        // 14 days after the due date of January, on the account the old one was merged into.
+        payment(1, "2024-02-14"),
+        // February: one grosz more is no full payment.
+        payment(2, "2024-03-01", { amountMinor: -5_000n }),
+        // March: another account of the currency, another category.
+        payment(3, "2024-03-31", { accountKey: CASH_EUR }),
+        payment(4, "2024-03-30", { parts: [{ categoryKey: EXPENSE, label: null }] }),
+        // April: the label by its key; May is the month of the migration.
+        payment(5, "2024-04-30", { parts: [{ categoryKey: LABELED, label: " etykieta 1 " }] }),
+        payment(6, "2024-05-31"),
+      ],
+      "2024-05-01",
+    );
+    expect(result).toEqual({
+      matches: [
+        { itemLegacyId: SERIES, dueDate: "2024-01-31", transactionLegacyId: transactionId(1) },
+        { itemLegacyId: SERIES, dueDate: "2024-04-30", transactionLegacyId: transactionId(5) },
+      ],
+      skipped: [
+        { itemLegacyId: SERIES, dueDate: "2024-02-29" },
+        { itemLegacyId: SERIES, dueDate: "2024-03-31" },
+      ],
+      report: { pastOccurrencesMatched: 2, pastOccurrencesSkipped: 2 },
+    });
+  });
+
+  it("skips an occurrence two transactions may pay, and two occurrences one transaction alone may pay", () => {
+    const weekly = series({ frequency: "weekly", anchorDate: "2024-01-01" });
+    const result = settle(
+      [weekly],
+      // 5 January is within 14 days of 1 and 8 January.
+      [payment(1, "2024-01-05")],
+      "2024-02-01",
+    );
+    expect(result.matches).toEqual([]);
+    expect(result.skipped.map((skip) => skip.dueDate)).toEqual([
+      "2024-01-01",
+      "2024-01-08",
+      "2024-01-15",
+      "2024-01-22",
+      "2024-01-29",
+    ]);
+
+    const twice = settle(
+      [series()],
+      [payment(1, "2024-01-30"), payment(2, "2024-02-02")],
+      "2024-02-01",
+    );
+    expect(twice.report).toEqual({ pastOccurrencesMatched: 0, pastOccurrencesSkipped: 1 });
+  });
+
+  it("takes any account of the currency for a series without one, and nothing from the month of the migration on", () => {
+    const withoutAccount = series({ accountId: null });
+    expect(
+      settle(
+        [withoutAccount],
+        [payment(1, "2024-01-31", { accountKey: CASH_EUR }), payment(2, "2024-02-01")],
+        "2024-02-01",
+      ).matches,
+    ).toEqual([{ itemLegacyId: SERIES, dueDate: "2024-01-31", transactionLegacyId: transactionId(2) }]);
+    expect(settle([series()], [payment(1, "2024-01-31")], "2024-01-01")).toEqual({
+      matches: [],
+      skipped: [],
+      report: { pastOccurrencesMatched: 0, pastOccurrencesSkipped: 0 },
+    });
   });
 });

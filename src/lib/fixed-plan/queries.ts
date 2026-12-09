@@ -636,19 +636,45 @@ export async function listOverdueOccurrences(
     candidates = false,
   }: { currency: string; today: string; candidates?: boolean },
 ): Promise<DatedOccurrence[]> {
+  const occurrences = await overdueOccurrences(db, currency, today);
+  return candidates ? withCandidates(db, currency, occurrences) : occurrences;
+}
+
+/** How many overdue occurrences the page of fixed items shows, the newest ones. */
+export const OVERDUE_OCCURRENCES_SHOWN = 20;
+
+/**
+ * The newest `OVERDUE_OCCURRENCES_SHOWN` overdue occurrences of the items of
+ * `currency` on `today` (as `listOverdueOccurrences` gives them), by due
+ * date with their candidates, and how many older ones are left out, so an
+ * item that started long ago does not fill the page.
+ */
+export async function readNewestOverdueOccurrences(
+  db: NodePgDatabase,
+  { currency, today }: { currency: string; today: string },
+): Promise<{ occurrences: DatedOccurrence[]; older: number }> {
+  const all = await overdueOccurrences(db, currency, today);
+  const older = Math.max(0, all.length - OVERDUE_OCCURRENCES_SHOWN);
+  return { occurrences: await withCandidates(db, currency, all.slice(older)), older };
+}
+
+async function overdueOccurrences(
+  db: NodePgDatabase,
+  currency: string,
+  today: string,
+): Promise<DatedOccurrence[]> {
   const lastDue = addDays(today, -(OVERDUE_AFTER_DAYS + 1));
   const items = await loadItems(
     db,
     and(eq(fixedPlanItems.currency, currency), lte(fixedPlanItems.startDate, lastDue)),
   );
-  const occurrences = items
+  return items
     .flatMap((item) =>
       occurrencesBetween(item, item.schedule.startDate, lastDue, today).filter(
         (occurrence) => occurrence.status === "overdue",
       ),
     )
     .sort(compareOccurrences);
-  return candidates ? withCandidates(db, currency, occurrences) : occurrences;
 }
 
 /** How many of the latest occurrences of an item its page shows. */

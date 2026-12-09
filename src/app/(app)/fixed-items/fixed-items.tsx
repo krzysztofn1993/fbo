@@ -22,7 +22,7 @@ import { dayInWarsaw } from "@/lib/dates/day";
 import { getDb } from "@/lib/db/client";
 import {
   listFixedItems,
-  listOverdueOccurrences,
+  readNewestOverdueOccurrences,
   readMonthOccurrences,
 } from "@/lib/fixed-plan/queries";
 import { currentMonth, MonthSchema } from "@/lib/reporting/month";
@@ -77,7 +77,7 @@ async function FixedItemsContent({ searchParams }: { searchParams: SearchParams 
 
   const [lists, overdue, occurrences, accounts, tree, partLabels, planLabels] = await Promise.all([
     listFixedItems(db, { today }),
-    listOverdueOccurrences(db, { currency, today, candidates: true }),
+    readNewestOverdueOccurrences(db, { currency, today }),
     readMonthOccurrences(db, { month, currency, today, candidates: true }),
     listAccounts(db),
     listCategoryTree(db),
@@ -90,7 +90,8 @@ async function FixedItemsContent({ searchParams }: { searchParams: SearchParams 
       month={month}
       currency={currency}
       currencies={currencies}
-      overdue={overdue}
+      overdue={overdue.occurrences}
+      olderOverdue={overdue.older}
       occurrences={occurrences}
       lists={lists}
       form={{

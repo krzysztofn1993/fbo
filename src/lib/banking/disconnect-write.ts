@@ -12,10 +12,17 @@
 // trace and for the suggestions of a later connection to the same bank. A
 // retry that fails again changes no decision, so it appends no entry.
 //
-// A connection whose download holds the lock is refused (`running`), as
-// `disconnectBank` refuses it before it asks the intermediary; a lock older
-// than `SYNC_LOCK_TAKEOVER_MS` belongs to a run that died, which is marked
-// `failed` with `lock_lost`, as a takeover does.
+// The removal holds the lock of the downloads of the connection from before it
+// asks the intermediary until it records the outcome (`beginDisconnect`, then
+// `recordDisconnect`), so no download can start in between with a session
+// the intermediary is ending. A connection whose download holds the lock is
+// refused (`running`); a lock older than `SYNC_LOCK_TAKEOVER_MS` belongs to a
+// run that died, which is marked `failed` with `lock_lost`, as a takeover
+// does. The lock of a removal has no row in `bank_sync_runs`: its ID comes
+// from the database (`uuidv7()`) and only marks the connection as taken, and
+// a renewal does not take it away (`renewBankConnection`). Taking the lock
+// decides nothing about the data, so `beginDisconnect` appends no entry
+// (`historyExempt`).
 //
 // Takes the database handle as a parameter and is loaded by the database
 // tests, so it imports only packages and relative `.ts` paths.
@@ -25,7 +32,7 @@ import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 
 import { bankConnectionAccounts, bankConnections, bankSyncRuns } from "../db/schema.ts";
 import { appendHistoryEntry } from "../history/write.ts";
-import type { AccountId, BankConnectionId } from "../ids.ts";
+import type { AccountId, BankConnectionId, BankSyncRunId } from "../ids.ts";
 import { LOCK_LOST_CODE, SYNC_LOCK_TAKEOVER_MS } from "./sync-run-write.ts";
 
 /** What the intermediary said to the end of the session of a connection. */
@@ -34,6 +41,74 @@ export type DisconnectOutcome =
   | { status: "deleted" }
   /** The intermediary did not confirm the end; `errorCode` is a code only. */
   | { status: "revocation_failed"; errorCode: string };
+
+export type BeginDisconnectResult =
+  | {
+      ok: true;
+      /** The lock the removal holds, given back to `recordDisconnect`. */
+      lockId: BankSyncRunId;
+      /** The session to end at the intermediary; null when there is none. */
+      sessionId: string | null;
+    }
+  | { ok: false; reason: "not-found" | "running" };
+
+/**
+ * Takes the lock of the downloads of the connection `connectionId` at `now`
+ * for its removal, before the intermediary is asked to end its session. A
+ * connection that is not there or already deleted is `not-found`; one whose
+ * download (or removal) holds the lock is `running`. A lock older than
+ * `SYNC_LOCK_TAKEOVER_MS` is taken over and its run marked `lock_lost`.
+ */
+export async function beginDisconnect(
+  db: NodePgDatabase,
+  input: { connectionId: BankConnectionId; now: Date },
+): Promise<BeginDisconnectResult> {
+  return db.transaction(async (tx): Promise<BeginDisconnectResult> => {
+    const [connection] = await tx
+      .select({
+        status: bankConnections.status,
+        sessionId: bankConnections.sessionId,
+        syncRunId: bankConnections.syncRunId,
+        syncStartedAt: bankConnections.syncStartedAt,
+      })
+      .from(bankConnections)
+      .where(eq(bankConnections.id, input.connectionId))
+      .for("update");
+    if (connection === undefined || connection.status === "deleted") {
+      return { ok: false, reason: "not-found" };
+    }
+    if (holdsFreshLock(connection, input.now)) {
+      return { ok: false, reason: "running" };
+    }
+    if (connection.syncRunId !== null) {
+      await tx
+        .update(bankSyncRuns)
+        .set({ outcome: "failed", errorCode: LOCK_LOST_CODE, finishedAt: input.now })
+        .where(and(eq(bankSyncRuns.id, connection.syncRunId), eq(bankSyncRuns.outcome, "running")));
+    }
+    const [locked] = await tx
+      .update(bankConnections)
+      .set({ syncRunId: sql`uuidv7()`, syncStartedAt: input.now, updatedAt: sql`now()` })
+      .where(eq(bankConnections.id, input.connectionId))
+      .returning({ lockId: bankConnections.syncRunId });
+    if (locked.lockId === null) {
+      throw new Error("The lock of a removal got no ID");
+    }
+    return { ok: true, lockId: locked.lockId, sessionId: connection.sessionId };
+  });
+}
+
+/** Whether a download or a removal holds the lock of the connection at `now`, not yet to be taken over. */
+function holdsFreshLock(
+  connection: { syncRunId: BankSyncRunId | null; syncStartedAt: Date | null },
+  now: Date,
+): boolean {
+  return (
+    connection.syncRunId !== null &&
+    (connection.syncStartedAt === null ||
+      connection.syncStartedAt.getTime() >= now.getTime() - SYNC_LOCK_TAKEOVER_MS)
+  );
+}
 
 export type RecordDisconnectResult =
   | {
@@ -46,13 +121,19 @@ export type RecordDisconnectResult =
 
 /**
  * Records the removal of the connection `connectionId` at `now` with what the
- * intermediary said (`outcome`). A connection that is not there or already
- * deleted is `not-found`; one whose download holds the lock is `running`;
- * neither writes anything.
+ * intermediary said (`outcome`), and gives back the lock `lockId` that
+ * `beginDisconnect` took. A connection that is not there or already deleted
+ * is `not-found`; one whose lock is no longer `lockId` (taken over after
+ * `SYNC_LOCK_TAKEOVER_MS`) is `running`; neither writes anything.
  */
 export async function recordDisconnect(
   db: NodePgDatabase,
-  input: { connectionId: BankConnectionId; outcome: DisconnectOutcome; now: Date },
+  input: {
+    connectionId: BankConnectionId;
+    lockId: BankSyncRunId;
+    outcome: DisconnectOutcome;
+    now: Date;
+  },
 ): Promise<RecordDisconnectResult> {
   return db.transaction(async (tx): Promise<RecordDisconnectResult> => {
     const [connection] = await tx
@@ -68,11 +149,7 @@ export async function recordDisconnect(
     if (connection === undefined || connection.status === "deleted") {
       return { ok: false, reason: "not-found" };
     }
-    const staleBefore = input.now.getTime() - SYNC_LOCK_TAKEOVER_MS;
-    if (
-      connection.syncRunId !== null &&
-      (connection.syncStartedAt === null || connection.syncStartedAt.getTime() >= staleBefore)
-    ) {
+    if (connection.syncRunId !== input.lockId) {
       return { ok: false, reason: "running" };
     }
 
@@ -80,16 +157,14 @@ export async function recordDisconnect(
     if (outcome.status === "revocation_failed" && connection.status === "revocation_failed") {
       await tx
         .update(bankConnections)
-        .set({ lastErrorCode: outcome.errorCode, updatedAt: sql`now()` })
+        .set({
+          lastErrorCode: outcome.errorCode,
+          syncRunId: null,
+          syncStartedAt: null,
+          updatedAt: sql`now()`,
+        })
         .where(eq(bankConnections.id, input.connectionId));
       return { ok: true, status: "revocation_failed", changed: false };
-    }
-
-    if (connection.syncRunId !== null) {
-      await tx
-        .update(bankSyncRuns)
-        .set({ outcome: "failed", errorCode: LOCK_LOST_CODE, finishedAt: input.now })
-        .where(and(eq(bankSyncRuns.id, connection.syncRunId), eq(bankSyncRuns.outcome, "running")));
     }
     const assigned = await tx
       .selectDistinct({ accountId: bankConnectionAccounts.accountId })

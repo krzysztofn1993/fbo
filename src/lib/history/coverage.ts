@@ -237,6 +237,12 @@ export const historyExempt: readonly HistoryExemption[] = [
     fn: "finishSyncRun",
     reason: "Records how a download ended and releases its lock, not a decision about the data.",
   },
+  {
+    module: DISCONNECT_WRITE,
+    fn: "beginDisconnect",
+    reason:
+      "Takes the lock of the downloads for a removal, whose entry `recordDisconnect` appends; not a decision about the data.",
+  },
   // A part of the writes of a download and of a decision about a transaction
   // of a bank, each of which appends its own entry.
   {

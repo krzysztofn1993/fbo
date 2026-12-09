@@ -14,21 +14,20 @@
 //   session stays, but neither the scheduler nor "Pobierz teraz" uses it
 //   (only an active connection is downloaded), and a retry calls this
 //   function again.
-// A connection whose download holds the lock is refused before the
-// intermediary is asked, and again in the write.
+// The removal takes the lock of the downloads before the intermediary is
+// asked (`beginDisconnect`) and gives it back when it records the outcome, so
+// no download starts with a session being ended; a connection whose download
+// holds the lock is refused before the intermediary is asked.
 //
 // Loaded by the Server Action and by the database tests, so it imports only
 // packages and relative `.ts` paths.
 
-import { eq } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 
-import { bankConnections } from "../db/schema.ts";
 import type { BankConnectionId } from "../ids.ts";
-import { type DisconnectOutcome, recordDisconnect } from "./disconnect-write.ts";
+import { beginDisconnect, type DisconnectOutcome, recordDisconnect } from "./disconnect-write.ts";
 import type { BankProvider } from "./provider.ts";
 import { BankProviderError } from "./provider-errors.ts";
-import { SYNC_LOCK_TAKEOVER_MS } from "./sync-run-write.ts";
 
 export type DisconnectResult =
   | {
@@ -70,29 +69,14 @@ export async function disconnectBank(
   connectionId: BankConnectionId,
   now: Date,
 ): Promise<DisconnectResult> {
-  const [connection] = await db
-    .select({
-      status: bankConnections.status,
-      sessionId: bankConnections.sessionId,
-      syncRunId: bankConnections.syncRunId,
-      syncStartedAt: bankConnections.syncStartedAt,
-    })
-    .from(bankConnections)
-    .where(eq(bankConnections.id, connectionId));
-  if (connection === undefined || connection.status === "deleted") {
-    return { ok: false, reason: "not-found" };
-  }
-  if (
-    connection.syncRunId !== null &&
-    (connection.syncStartedAt === null ||
-      connection.syncStartedAt.getTime() >= now.getTime() - SYNC_LOCK_TAKEOVER_MS)
-  ) {
-    return { ok: false, reason: "running" };
+  const begun = await beginDisconnect(db, { connectionId, now });
+  if (!begun.ok) {
+    return begun;
   }
 
   const outcome: DisconnectOutcome =
-    connection.sessionId === null ? { status: "deleted" } : await endSession(provider, connection.sessionId);
-  const recorded = await recordDisconnect(db, { connectionId, outcome, now });
+    begun.sessionId === null ? { status: "deleted" } : await endSession(provider, begun.sessionId);
+  const recorded = await recordDisconnect(db, { connectionId, lockId: begun.lockId, outcome, now });
   if (!recorded.ok) {
     return recorded;
   }

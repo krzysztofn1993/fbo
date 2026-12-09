@@ -9,6 +9,7 @@ import {
   completeAuthorization,
   startAuthorization,
 } from "@/lib/banking/authorization";
+import { beginDisconnect } from "@/lib/banking/disconnect-write";
 import { FAKE_BANK_SCENARIOS, FakeBankProvider } from "@/lib/banking/fake-provider";
 import { syncConnection } from "@/lib/banking/sync";
 import { acquireSyncLock } from "@/lib/banking/sync-run-write";
@@ -257,6 +258,11 @@ describe("completeAuthorization", () => {
     });
     expect(await db.select().from(bankConnections)).toHaveLength(1);
     expect(await entries()).toHaveLength(1);
+    // The session of the refused return is ended, so no consent stays alive
+    // at the intermediary that the app cannot see.
+    expect(fake.callsOf("deleteSession")).toHaveLength(1);
+    const [kept] = await db.select({ sessionId: bankConnections.sessionId }).from(bankConnections);
+    expect((await fake.getSession(kept.sessionId ?? "")).status).toBe("AUTHORIZED");
 
     if (!connected.ok) {
       throw new Error(connected.reason);
@@ -354,6 +360,9 @@ describe("renewal of a connection", () => {
       now: NOW,
     });
     expect(renewed).toEqual({ ok: true, connectionId });
+    // The session it replaced is ended at the intermediary.
+    expect(fake.callsOf("deleteSession")).toHaveLength(1);
+    expect((await fake.getSession(before.sessionId ?? "")).status).toBe("CLOSED");
 
     // The same connection, active again with the new session and consent.
     const connections = await db.select().from(bankConnections);
@@ -502,6 +511,19 @@ describe("renewal of a connection", () => {
     expect(fake.callsOf("startAuthorization")).toHaveLength(1);
   });
 
+  it("refuses the return of a renewal while the connection is being removed", async () => {
+    const connectionId = await connect();
+    const back = await signInAgain(connectionId);
+    expect(await beginDisconnect(db, { connectionId, now: NOW })).toMatchObject({ ok: true });
+    const [before] = await db.select().from(bankConnections);
+
+    expect(await completeAuthorization(db, fake, { ...back, now: NOW })).toEqual({
+      ok: false,
+      reason: "connection-not-renewable",
+    });
+    expect(await db.select().from(bankConnections)).toEqual([before]);
+  });
+
   it("refuses the return of a renewal once the connection is waiting for its removal", async () => {
     const connectionId = await connect();
     const back = await signInAgain(connectionId);
@@ -517,6 +539,7 @@ describe("renewal of a connection", () => {
       ok: false,
       reason: "connection-not-renewable",
     });
+    expect(fake.callsOf("deleteSession")).toHaveLength(1);
     expect(await db.select().from(bankConnections)).toEqual([before]);
     expect(await bankAccountsOf(connectionId)).toEqual(accountsBefore);
     expect(await entries()).toEqual(entriesBefore);

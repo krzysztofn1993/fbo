@@ -8,9 +8,10 @@
 // unanswered. A connection whose consent the intermediary did not confirm the
 // end of (`revocation_failed`) shows that state instead, with "Spróbuj
 // ponownie", which asks the intermediary again without another question, and
-// takes the focus when the failed removal took it from the page. The
-// view takes its state as props, so the kitchen sink shows each state with a
-// form that never submits.
+// takes the focus when a removal sent from this card failed and took it from
+// the page; a page that opens in that state leaves the focus, and the scroll,
+// where they are. The view takes its state as props, so the kitchen sink
+// shows each state with a form that never submits.
 
 import { CircleAlert, RotateCw, Trash2, TriangleAlert } from "lucide-react";
 import { type FormEvent, useActionState, useEffect, useId, useRef, useState } from "react";
@@ -64,6 +65,12 @@ export function DisconnectCard({
     disconnectBankConnection.bind(null, connectionId),
     initialDisconnectActionState,
   );
+  // Whether this card has sent a removal since the page opened: only then can
+  // the failed state take the focus from the page.
+  const [sent, setSent] = useState(false);
+  if (pending && !sent) {
+    setSent(true);
+  }
   return (
     <DisconnectCardView
       bankName={bankName}
@@ -72,6 +79,7 @@ export function DisconnectCard({
       pending={pending}
       submit={{ action }}
       initiallyConfirming={false}
+      focusRetry={sent}
     />
   );
 }
@@ -98,6 +106,7 @@ export function DisconnectCardPreview({
       pending={pending}
       submit={preventSubmit}
       initiallyConfirming={confirming}
+      focusRetry={false}
     />
   );
 }
@@ -109,6 +118,7 @@ function DisconnectCardView({
   pending,
   submit,
   initiallyConfirming,
+  focusRetry,
 }: {
   bankName: string;
   status: RemovableStatus;
@@ -116,6 +126,8 @@ function DisconnectCardView({
   pending: boolean;
   submit: Submit;
   initiallyConfirming: boolean;
+  /** Whether "Spróbuj ponownie" takes the focus the failed removal left on the page. */
+  focusRetry: boolean;
 }) {
   const texts = bankDisconnectTexts;
   // A message from before a new try would be stale while it runs.
@@ -142,7 +154,7 @@ function DisconnectCardView({
             </Alert>
           )}
           {status === "revocation_failed" ? (
-            <RetryRemoval bankName={bankName} pending={pending} />
+            <RetryRemoval bankName={bankName} pending={pending} takeFocus={focusRetry} />
           ) : (
             <AskRemoval
               bankName={bankName}
@@ -229,16 +241,26 @@ function AskRemoval({
 }
 
 /** The consent was not revoked: the state, and "Spróbuj ponownie". */
-function RetryRemoval({ bankName, pending }: { bankName: string; pending: boolean }) {
+function RetryRemoval({
+  bankName,
+  pending,
+  takeFocus,
+}: {
+  bankName: string;
+  pending: boolean;
+  takeFocus: boolean;
+}) {
   const texts = bankDisconnectTexts;
   // A removal whose revocation failed takes away the focused "Tak, usuń
-  // połączenie": the focus goes to "Spróbuj ponownie", not to the page.
+  // połączenie": the focus goes to "Spróbuj ponownie", not to the page. Only
+  // after that removal: on a page that opens in this state the focus is on
+  // the page too, and taking it would scroll the page to this card.
   const retryRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
-    if (document.activeElement === document.body) {
+    if (takeFocus && document.activeElement === document.body) {
       retryRef.current?.focus();
     }
-  }, []);
+  }, [takeFocus]);
   return (
     <>
       <Alert data-testid="revocation-failed">

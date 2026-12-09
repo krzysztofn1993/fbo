@@ -239,7 +239,8 @@ test("a month without a plan says so and shows its execution outside the plan", 
   await expect(
     budget(page).getByText("W tym miesiącu nie ma też zatwierdzonych transakcji w tej walucie."),
   ).toBeVisible();
-  await expect(budget(page).getByRole("region")).toHaveCount(0);
+  // No section to show: only the pool.
+  await expect(budget(page).getByRole("region")).toHaveText([/^Pula/]);
 });
 
 test("the form changes the currency and the links the month", async ({ page }) => {
@@ -269,6 +270,105 @@ test("the form changes the currency and the links the month", async ({ page }) =
     zl("0,00"),
     zl("5 000,00"),
   ]);
+});
+
+// The pool of the month: the opening balances of "bank 1" and "Dom" (the
+// accounts of PLN in both views; "Cyfrowe konto" is excluded) from
+// e2e/fixtures/balances.ts, as the month overview shows them, plus the
+// planned income, minus the planned expense.
+
+function pool(page: Page): Locator {
+  return budget(page).getByRole("region", { name: "Pula", exact: true });
+}
+
+/** The value of a line of the sums of the pool. */
+function poolValue(page: Page, name: string): Locator {
+  return pool(page)
+    .getByRole("term")
+    .filter({ hasText: new RegExp(`^${name}$`) })
+    .locator("xpath=following-sibling::dd[1]");
+}
+
+function poolAccount(page: Page, account: string): Locator {
+  return pool(page)
+    .getByRole("listitem")
+    .filter({ has: page.getByText(account, { exact: true }) });
+}
+
+test("the pool of March 2026 is the opening balances plus the planned income minus the planned expense", async ({
+  page,
+}) => {
+  await signIn(page);
+  await page.goto("/budget?month=2026-03&currency=PLN");
+
+  await expect(pool(page).getByRole("listitem")).toHaveCount(2);
+  await expect(poolAccount(page, "bank 1")).toContainText("przeniesione");
+  await expect(poolAccount(page, "bank 1")).toContainText(zl("9 750,00"));
+  await expect(poolAccount(page, "Dom")).toContainText("wyliczone");
+  await expect(poolAccount(page, "Dom")).toContainText(zl("1 229,40"));
+  await expect(poolValue(page, "Saldo na 1. dzień")).toHaveText(zl("10 979,40"));
+  // The plan of the sections: 8 000,00 zł of income, 2 350,00 zł of expense.
+  await expect(poolValue(page, "Plan wpływów")).toHaveText(zl("8 000,00"));
+  await expect(poolValue(page, "Plan wydatków")).toHaveText(zl("-2 350,00"));
+  // 10 979,40 + 8 000,00 − 2 350,00 zł.
+  await expect(poolValue(page, "Do rozdzielenia")).toHaveText(zl("16 629,40"));
+  // The difference of "bank 1" is kept, and every account has a balance.
+  await expect(pool(page).getByText(/nierozstrzygniętą różnicę salda/)).toHaveCount(0);
+  await expect(pool(page).getByText(/^Brak salda/)).toHaveCount(0);
+});
+
+test("a change of an amount in the draft changes what is left to share out before a save", async ({
+  page,
+}) => {
+  await signIn(page);
+  // Only opened: nothing is saved, so the budget of the screenshots stays.
+  await page.goto("/budget?month=2026-03&currency=PLN");
+  await budget(page).getByRole("button", { name: "Edytuj plan" }).click();
+  await expect(pool(page)).toContainText("Liczona ze szkicu");
+
+  // The income of "Kategoria C / Podkategoria 3", then the expense of "Podkategoria 1".
+  await item(page, 1).getByLabel("Kwota planu").fill("8100,00");
+  await expect(poolValue(page, "Plan wpływów")).toHaveText(zl("8 100,00"));
+  await expect(poolValue(page, "Do rozdzielenia")).toHaveText(zl("16 729,40"));
+  await item(page, 2).getByLabel("Kwota planu").fill("20000,00");
+  await expect(poolValue(page, "Plan wydatków")).toHaveText(zl("-21 150,00"));
+  // Below zero: 10 979,40 + 8 100,00 − 21 150,00 zł.
+  await expect(poolValue(page, "Do rozdzielenia")).toHaveText(
+    `${zl("-2 070,60")}Plan ponad pulę`,
+  );
+
+  await editor(page).getByRole("button", { name: "Anuluj" }).click();
+  await expect(poolValue(page, "Do rozdzielenia")).toHaveText(zl("16 629,40"));
+});
+
+test("a month without opening balances shows no pool to share out and leads to the balances", async ({
+  page,
+}) => {
+  await signIn(page);
+  // No balance of either account comes before 2025.
+  await page.goto("/budget?month=2024-12&currency=PLN");
+
+  await expect(poolAccount(page, "bank 1")).toContainText("brak salda");
+  await expect(poolAccount(page, "Dom")).toContainText("brak salda");
+  await expect(poolValue(page, "Saldo na 1. dzień")).toHaveText("—");
+  await expect(poolValue(page, "Do rozdzielenia")).toHaveText("—");
+  // The plan is still shown: the month has none.
+  await expect(poolValue(page, "Plan wpływów")).toHaveText(zl("0,00"));
+  await expect(poolValue(page, "Plan wydatków")).toHaveText(zl("0,00"));
+  await expect(
+    pool(page).getByText("Brak salda na 1. dzień: konta bank 1, Dom", { exact: true }),
+  ).toBeVisible();
+
+  const link = pool(page).getByRole("link", { name: "Pokaż salda otwarcia" });
+  await expect(link).toHaveAttribute(
+    "href",
+    "/?month=2024-12&currency=PLN&scope=all#salda-otwarcia",
+  );
+  await link.click();
+  await expect(page).toHaveURL("/?month=2024-12&currency=PLN&scope=all#salda-otwarcia");
+  await expect(
+    page.getByRole("region", { name: "Salda otwarcia" }).getByText("bez 2 kont bez salda"),
+  ).toBeVisible();
 });
 
 /** The editor of the plan, once open. */

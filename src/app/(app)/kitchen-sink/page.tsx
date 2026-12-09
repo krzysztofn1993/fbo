@@ -242,6 +242,11 @@ import {
   sampleBudgetUnclassified,
   sampleBudgetWithFixed,
   sampleBudgetWithoutPlan,
+  samplePoolBalances,
+  samplePoolMissingBalances,
+  samplePoolNegativeBalances,
+  samplePoolNoAccounts,
+  samplePoolUnresolvedBalances,
   sampleRefusedDraft,
   sampleRefusedDraftState,
   sampleStaleState,
@@ -3086,7 +3091,7 @@ export default function KitchenSinkPage() {
         </div>
       </Section>
 
-      <Section title="Budżet — plan z wykonaniem, przekroczenie, poza planem i do poprawy">
+      <Section title="Budżet — pula pełna, plan z wykonaniem, przekroczenie, poza planem i do poprawy">
         <BudgetView
           month="2026-03"
           currency="PLN"
@@ -3094,10 +3099,11 @@ export default function KitchenSinkPage() {
           budget={sampleBudget}
           tree={sampleTree}
           pending={sampleBudgetPending}
+          balances={samplePoolBalances}
         />
       </Section>
 
-      <Section title="Budżet — miesiąc bez planu z wykonaniem">
+      <Section title="Budżet — miesiąc bez planu z wykonaniem, pula bez salda kont">
         <BudgetView
           month="2026-04"
           currency="PLN"
@@ -3105,10 +3111,11 @@ export default function KitchenSinkPage() {
           budget={sampleBudgetWithoutPlan}
           tree={sampleTree}
           pending={sampleBudgetNothingPending}
+          balances={samplePoolMissingBalances}
         />
       </Section>
 
-      <Section title="Budżet — miesiąc bez planu i bez wykonania">
+      <Section title="Budżet — miesiąc bez planu i bez wykonania, pula bez kont">
         <BudgetView
           month="2026-05"
           currency="EUR"
@@ -3116,6 +3123,7 @@ export default function KitchenSinkPage() {
           budget={sampleBudgetEmpty}
           tree={sampleTree}
           pending={sampleBudgetUnclassified}
+          balances={samplePoolNoAccounts}
         />
       </Section>
 
@@ -3131,6 +3139,7 @@ export default function KitchenSinkPage() {
           budget={sampleBudget}
           tree={sampleTree}
           pending={sampleBudgetNothingPending}
+          balances={samplePoolBalances}
           editor={{
             options: sampleBudgetOptions,
             previous: null,
@@ -3140,7 +3149,7 @@ export default function KitchenSinkPage() {
         />
       </Section>
 
-      <Section title="Budżet — edytor z odmową przy polach">
+      <Section title="Budżet — edytor z odmową przy polach, pula szkicu z nierozstrzygniętą różnicą salda">
         <BudgetView
           month="2026-03"
           currency="PLN"
@@ -3148,6 +3157,7 @@ export default function KitchenSinkPage() {
           budget={sampleBudget}
           tree={sampleTree}
           pending={sampleBudgetNothingPending}
+          balances={samplePoolUnresolvedBalances}
           editor={{
             options: sampleBudgetOptions,
             previous: null,
@@ -3165,6 +3175,7 @@ export default function KitchenSinkPage() {
           budget={sampleBudget}
           tree={sampleTree}
           pending={sampleBudgetNothingPending}
+          balances={samplePoolBalances}
           editor={{
             options: sampleBudgetOptions,
             previous: null,
@@ -3183,6 +3194,7 @@ export default function KitchenSinkPage() {
             budget={sampleBudget}
             tree={sampleTree}
             pending={sampleBudgetNothingPending}
+            balances={samplePoolBalances}
             editor={{
               options: sampleBudgetOptions,
               previous: null,
@@ -3197,6 +3209,7 @@ export default function KitchenSinkPage() {
             budget={sampleBudgetWithoutPlan}
             tree={sampleTree}
             pending={sampleBudgetNothingPending}
+            balances={samplePoolMissingBalances}
             editor={{
               options: sampleBudgetOptions,
               previous: { month: "2026-03", budget: sampleBudget },
@@ -3207,7 +3220,7 @@ export default function KitchenSinkPage() {
         </div>
       </Section>
 
-      <Section title="Budżet — plan ze stałymi pozycjami, podpowiedzi ze średniej z 3 miesięcy">
+      <Section title="Budżet — plan ze stałymi pozycjami, podpowiedzi ze średniej z 3 miesięcy, pula poniżej zera">
         <BudgetView
           month="2026-03"
           currency="PLN"
@@ -3215,6 +3228,7 @@ export default function KitchenSinkPage() {
           budget={sampleBudgetWithFixed}
           tree={sampleTree}
           pending={sampleBudgetNothingPending}
+          balances={samplePoolNegativeBalances}
           editor={{
             options: sampleBudgetOptions,
             previous: null,

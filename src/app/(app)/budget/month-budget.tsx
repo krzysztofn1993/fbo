@@ -1,7 +1,8 @@
 // The budget of one month and currency: the items planned by hand and the
 // occurrences of fixed items (their states on the day of today in Poland) with
 // the execution of the month from the approved transactions of both views, the
-// transactions of the month that are not approved, and the category tree for
+// transactions of the month that are not approved, the opening balances of the
+// accounts of both views on the first day, for the pool, and the category tree for
 // the names and the order of the groups; for the editor of the plan, the
 // categories an item can plan with the labels their parts and the items of
 // budgets use, for a month without a plan the budget of the month before,
@@ -20,6 +21,7 @@ import { BudgetView } from "@/components/budget/budget-view";
 import { DatabaseNotConfigured } from "@/components/database-not-configured";
 import { NoAccounts } from "@/components/no-accounts";
 import { verifySession } from "@/lib/auth/dal";
+import { openingBalances } from "@/lib/balances/opening-balances";
 import { readMonthBudget } from "@/lib/budget/month-budget";
 import { plannableCategoryOptions } from "@/lib/budget/plan-rules";
 import { listPlanLabels, mergeLabelSuggestions } from "@/lib/budget/queries";
@@ -86,13 +88,15 @@ async function MonthBudgetContent({ searchParams }: { searchParams: SearchParams
   // The budget is one for both views, so its execution and the transactions
   // that are not approved are counted in the view `all`.
   const view = "all";
-  const [budget, rows, tree, partLabels, planLabels, history] = await Promise.all([
+  // The pool counts the opening balances of the accounts of both views too.
+  const [budget, rows, tree, partLabels, planLabels, history, balances] = await Promise.all([
     readMonthBudget(db, { month, currency, today }),
     monthTotals(db, { month, currency, view }),
     listCategoryTree(db),
     listLabeledCategoryLabels(db),
     listPlanLabels(db),
     categoryHistory(db, { currency, month }),
+    openingBalances(db, { month, currency, view }),
   ]);
   const totals = rows[0] ?? emptyMonthTotals(view, month, currency);
 
@@ -114,6 +118,7 @@ async function MonthBudgetContent({ searchParams }: { searchParams: SearchParams
       budget={budget}
       tree={tree}
       pending={totals}
+      balances={balances}
       editor={{
         options: plannableCategoryOptions(tree, mergeLabelSuggestions(partLabels, planLabels)),
         previous,

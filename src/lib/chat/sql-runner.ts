@@ -266,25 +266,61 @@ export class ChatRoleUnsafeError extends Error {
   }
 }
 
+/**
+ * The chat role signs in but cannot read the views of `chat` of this database
+ * (`npm run db:chat-role` was not run for it); `views` name the views it
+ * cannot read, empty when the schema has none.
+ */
+export class ChatRoleMissingRightsError extends Error {
+  readonly views: string[];
+
+  constructor(views: string[]) {
+    super(
+      views.length === 0
+        ? "The schema chat has no views the chat role can see."
+        : `The chat role cannot read the views of chat: ${views.join(", ")}.`,
+    );
+    this.name = "ChatRoleMissingRightsError";
+    this.views = views;
+  }
+}
+
 async function checkChatRole(chatPool: pg.Pool): Promise<void> {
   const { rows } = await chatPool.query<{
     superuser: boolean;
     public_tables: string[];
     create_on: string[];
+    member_of: string[];
+    view_count: number;
+    unreadable_views: string[];
   }>(
     `SELECT
        (SELECT rolsuper FROM pg_roles WHERE rolname = current_user) AS superuser,
        ARRAY(
          SELECT c.relname::text FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
          WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p', 'v', 'm', 'f')
-           AND has_table_privilege(c.oid, 'SELECT, INSERT, UPDATE, DELETE')
+           AND (has_table_privilege(c.oid, 'SELECT, INSERT, UPDATE, DELETE')
+             OR has_any_column_privilege(c.oid, 'SELECT, INSERT, UPDATE, REFERENCES'))
          ORDER BY c.relname
        ) AS public_tables,
        ARRAY(
          SELECT n.nspname::text FROM pg_namespace n
          WHERE n.nspname IN ('public', 'chat') AND has_schema_privilege(n.oid, 'CREATE')
          ORDER BY n.nspname
-       ) AS create_on`,
+       ) AS create_on,
+       ARRAY(
+         SELECT r.rolname::text FROM pg_auth_members m JOIN pg_roles r ON r.oid = m.roleid
+         WHERE m.member = (SELECT oid FROM pg_roles WHERE rolname = current_user)
+         ORDER BY r.rolname
+       ) AS member_of,
+       (SELECT count(*)::int FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE n.nspname = 'chat' AND c.relkind = 'v') AS view_count,
+       ARRAY(
+         SELECT c.relname::text FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+         WHERE n.nspname = 'chat' AND c.relkind = 'v'
+           AND NOT (has_schema_privilege(n.oid, 'USAGE') AND has_table_privilege(c.oid, 'SELECT'))
+         ORDER BY c.relname
+       ) AS unreadable_views`,
   );
   const row = rows[0];
   const problems: string[] = [];
@@ -297,8 +333,14 @@ async function checkChatRole(chatPool: pg.Pool): Promise<void> {
   for (const schema of row.create_on) {
     problems.push(`it can create objects in the schema ${schema}`);
   }
+  if (row.member_of.length > 0) {
+    problems.push(`it is a member of other roles (${row.member_of.join(", ")})`);
+  }
   if (problems.length > 0) {
     throw new ChatRoleUnsafeError(problems);
+  }
+  if (row.view_count === 0 || row.unreadable_views.length > 0) {
+    throw new ChatRoleMissingRightsError(row.unreadable_views);
   }
 }
 
@@ -307,9 +349,12 @@ const roleChecks = new WeakMap<pg.Pool, { checkedAt: number; outcome: Promise<vo
 /**
  * Throws `ChatRoleUnsafeError` when the role of `chatPool` is a superuser,
  * has any of `SELECT`, `INSERT`, `UPDATE` or `DELETE` on a table of the
- * schema `public`, or may create objects in `public` or `chat`. The result is
- * kept per pool for `CHAT_ROLE_CHECK_MAX_AGE_MS`; a failure to reach the
- * database is thrown and not kept.
+ * schema `public` or a right on one of its columns, may create objects in
+ * `public` or `chat`, or is a member of another role (whose rights it could
+ * use). Throws `ChatRoleMissingRightsError` when it cannot read every view of
+ * `chat`, or the schema has none. An unsafe result is kept per pool for
+ * `CHAT_ROLE_CHECK_MAX_AGE_MS`; missing rights and a failure to reach the
+ * database are thrown and not kept, so a role set up meanwhile works at once.
  */
 export function assertChatRoleIsSafe(chatPool: pg.Pool, now: number = Date.now()): Promise<void> {
   const cached = roleChecks.get(chatPool);

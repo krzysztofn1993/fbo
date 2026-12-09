@@ -511,11 +511,26 @@ describe("retries and errors", () => {
     expect(sleeps).toEqual([2000, 10_000]);
   });
 
-  it("gives a transient error after the third 5xx, also for a POST", async () => {
+  it("gives a transient error after the third 5xx of a GET", async () => {
     const { client, requests, sleeps } = clientWith([
       { status: 500 },
       { status: 500 },
       { status: 500, body: { error: "INTERNAL_ERROR" } },
+    ]);
+
+    expect(await rejection(client.getSession("session-1"))).toMatchObject({
+      kind: "transient",
+      code: "internal_error",
+      status: 500,
+    });
+    expect(requests).toHaveLength(3);
+    expect(sleeps).toHaveLength(2);
+  });
+
+  it("does not try a 5xx of a POST again, which may have created a session", async () => {
+    const { client, requests, sleeps } = clientWith([
+      { status: 500, body: { error: "INTERNAL_ERROR" } },
+      { body: {} },
     ]);
 
     expect(await rejection(client.createSession("code-1"))).toMatchObject({
@@ -523,8 +538,8 @@ describe("retries and errors", () => {
       code: "internal_error",
       status: 500,
     });
-    expect(requests).toHaveLength(3);
-    expect(sleeps).toHaveLength(2);
+    expect(requests).toHaveLength(1);
+    expect(sleeps).toHaveLength(0);
   });
 
   it("does not try a 429 again", async () => {

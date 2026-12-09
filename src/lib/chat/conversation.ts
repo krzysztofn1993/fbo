@@ -28,6 +28,9 @@ export type ChatTotalsEvidence = { kind: "totals"; rows: ChatTotalsRow[] };
 /** What an answer was counted from, in the order it came. */
 export type ChatEvidence = ChatQueryEvidence | ChatTotalsEvidence;
 
+/** A proposal the chat stored while it answered, shown as a card that leads to it. */
+export type ChatProposalSummary = Omit<Extract<ChatEvent, { type: "proposal" }>, "type">;
+
 /**
  * Where a question is while it waits for its answer: sent and not confirmed
  * yet, confirmed, waiting in the queue at `position`, or at a step.
@@ -53,6 +56,8 @@ export type ChatTurn = {
   /** The answer text received so far. */
   answer: string;
   evidence: ChatEvidence[];
+  /** The proposals stored while answering, in the order they came. */
+  proposals: ChatProposalSummary[];
   /** Set when `status` is `failed`. */
   problem?: ChatTurnProblem;
 };
@@ -66,6 +71,7 @@ export function startTurn(id: number, question: string): ChatTurn {
     progress: { kind: "sending" },
     answer: "",
     evidence: [],
+    proposals: [],
   };
 }
 
@@ -95,9 +101,19 @@ export function applyChatEvent(turn: ChatTurn, event: ChatEvent): ChatTurn {
     }
     case "totals":
       return { ...turn, evidence: [...turn.evidence, { kind: "totals", rows: event.rows }] };
-    case "proposal":
-      // The page shows no card of a proposal yet; its query is in the evidence.
-      return turn;
+    case "proposal": {
+      // Its query is in the evidence already; the card leads to the proposal.
+      const proposal: ChatProposalSummary = {
+        id: event.id,
+        categoryPath: event.categoryPath,
+        label: event.label,
+        itemCount: event.itemCount,
+        approvedCount: event.approvedCount,
+        skippedSplit: event.skippedSplit,
+        skippedUnchanged: event.skippedUnchanged,
+      };
+      return { ...turn, proposals: [...turn.proposals, proposal] };
+    }
     case "text":
       return { ...turn, answer: turn.answer + event.delta };
     case "done":

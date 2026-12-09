@@ -7,10 +7,12 @@
 // `conversation.ts`). A response that is no stream is the sign-in page after
 // an expired session. "Przerwij" stops the request, "Nowa rozmowa" stops it
 // and clears the conversation. Enter sends the question, Shift+Enter adds a
-// line. The view takes its state as props, so the kitchen sink shows each
-// state with made-up turns.
+// line. An answer that stored a proposal refreshes the server parts of the
+// page once it ends, so the menu counts the new open proposal. The view takes
+// its state as props, so the kitchen sink shows each state with made-up turns.
 
 import { Eraser, SendHorizontal, Square } from "lucide-react";
+import { useRouter } from "next/navigation";
 import {
   type FormEvent,
   type KeyboardEvent,
@@ -154,6 +156,7 @@ export function ChatView() {
   const request = useRef<AbortController | null>(null);
   const nextId = useRef(1);
   const fieldRef = useRef<HTMLTextAreaElement>(null);
+  const router = useRouter();
 
   // A request still running when the page is left is stopped.
   useEffect(() => () => request.current?.abort(), []);
@@ -182,10 +185,16 @@ export function ChatView() {
         update((turn) => endTurn(turn, isSignInResponse(response) ? "session-expired" : "failed"));
         return;
       }
+      let proposed = false;
       for await (const event of readChatEvents(response.body)) {
+        proposed ||= event.type === "proposal";
         update((turn) => applyChatEvent(turn, event));
       }
       update(finishTurn);
+      if (proposed) {
+        // The menu counts the open proposals; the conversation stays.
+        router.refresh();
+      }
     } catch {
       update((turn) => endTurn(turn, controller.signal.aborted ? "aborted" : "failed"));
     } finally {

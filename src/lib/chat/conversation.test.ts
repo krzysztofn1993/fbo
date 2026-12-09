@@ -83,6 +83,28 @@ describe("applyChatEvent", () => {
     expect(applyChatEvent(done, { type: "error", code: "failed" })).toBe(done);
   });
 
+  it("keeps each proposal the chat stored, for its card under the answer", () => {
+    const proposal = {
+      id: "01900000-0000-7000-8000-000000000a01",
+      categoryPath: "Kategoria B / Podkategoria 2",
+      label: null,
+      itemCount: 3,
+      approvedCount: 1,
+      skippedSplit: 1,
+      skippedUnchanged: 0,
+    };
+    const turn = play(startTurn(1, "Zaproponuj kategorię"), [
+      { type: "accepted" },
+      { type: "proposal", ...proposal },
+      { type: "text", delta: "Zapisałem propozycję." },
+      { type: "done" },
+    ]);
+    expect(startTurn(2, "Pytanie").proposals).toEqual([]);
+    expect(turn).toMatchObject({ status: "done", answer: "Zapisałem propozycję." });
+    expect(turn.proposals).toEqual([proposal]);
+    expect(turn.evidence).toEqual([]);
+  });
+
   it("ends the turn with the code of an error and keeps what came before", () => {
     const turn = play(startTurn(1, "Pytanie"), [
       { type: "accepted" },

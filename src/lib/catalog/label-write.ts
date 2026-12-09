@@ -57,8 +57,8 @@ import {
 import type { DbTransaction } from "../db/transaction.ts";
 import { uuidIn } from "../db/uuid-any.ts";
 import type { LabelRenamedDetails, NewHistoryEntry } from "../history/entries.ts";
-import { appendHistoryEntries, appendHistoryEntry } from "../history/write.ts";
-import { type CategoryId, type HistoryBatchId, HistoryBatchIdSchema, type TransactionId } from "../ids.ts";
+import { appendHistoryEntries, appendHistoryEntry, newHistoryBatchId } from "../history/write.ts";
+import type { CategoryId, TransactionId } from "../ids.ts";
 import { type LabelProblem, normalizeLabel } from "../transactions/classification-approval.ts";
 import { NEXT_VERSION } from "../transactions/transaction-version-write.ts";
 import { labelKeySql } from "./label-sql.ts";
@@ -266,7 +266,7 @@ export async function unifyLabelSpellings(
     .where(uuidIn(transactions.id, touched));
 
   if (history.kind === "entries") {
-    const batchId = changed.size > 1 ? await newBatchId(tx) : null;
+    const batchId = changed.size > 1 ? await newHistoryBatchId(tx) : null;
     const entries: NewHistoryEntry[] = [...changed].map(([categoryId, labels]) => ({
       kind: "label_spellings_unified",
       source: "migration",
@@ -279,12 +279,6 @@ export async function unifyLabelSpellings(
 
   const labels = [...changed.values()].reduce((sum, list) => sum + list.length, 0);
   return { categories: changed.size, labels, parts };
-}
-
-/** A new batch ID, from the database as every new ID. */
-async function newBatchId(tx: DbTransaction): Promise<HistoryBatchId> {
-  const result = await tx.execute<{ id: string }>(sql`SELECT uuidv7()::text AS id`);
-  return HistoryBatchIdSchema.parse(result.rows[0].id);
 }
 
 /**

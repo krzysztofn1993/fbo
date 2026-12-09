@@ -4,8 +4,10 @@
 // transactions of the month that are not approved, and the category tree for
 // the names and the order of the groups; for the editor of the plan, the
 // categories an item can plan with the labels their parts and the items of
-// budgets use, and for a month without a plan the budget of the month before,
-// which it can copy. This part reads the data; the view itself is in
+// budgets use, for a month without a plan the budget of the month before,
+// which it can copy, and the execution of each category in the 12 months
+// before, which its suggestions are worked out from (once; the shorter
+// periods are worked out in the browser). This part reads the data; the view itself is in
 // src/components/budget/.
 //
 // Render it inside a <Suspense> boundary: it reads the session, the query
@@ -21,6 +23,7 @@ import { verifySession } from "@/lib/auth/dal";
 import { readMonthBudget } from "@/lib/budget/month-budget";
 import { plannableCategoryOptions } from "@/lib/budget/plan-rules";
 import { listPlanLabels, mergeLabelSuggestions } from "@/lib/budget/queries";
+import { categoryHistory } from "@/lib/budget/suggestion-history";
 import { listCategoryTree, listLabeledCategoryLabels } from "@/lib/catalog/queries";
 import { dayInWarsaw } from "@/lib/dates/day";
 import { getDb } from "@/lib/db/client";
@@ -83,12 +86,13 @@ async function MonthBudgetContent({ searchParams }: { searchParams: SearchParams
   // The budget is one for both views, so its execution and the transactions
   // that are not approved are counted in the view `all`.
   const view = "all";
-  const [budget, rows, tree, partLabels, planLabels] = await Promise.all([
+  const [budget, rows, tree, partLabels, planLabels, history] = await Promise.all([
     readMonthBudget(db, { month, currency, today }),
     monthTotals(db, { month, currency, view }),
     listCategoryTree(db),
     listLabeledCategoryLabels(db),
     listPlanLabels(db),
+    categoryHistory(db, { currency, month }),
   ]);
   const totals = rows[0] ?? emptyMonthTotals(view, month, currency);
 
@@ -113,6 +117,7 @@ async function MonthBudgetContent({ searchParams }: { searchParams: SearchParams
       editor={{
         options: plannableCategoryOptions(tree, mergeLabelSuggestions(partLabels, planLabels)),
         previous,
+        history,
       }}
     />
   );

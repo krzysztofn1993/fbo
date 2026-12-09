@@ -34,6 +34,7 @@ import type {
 import type { BudgetSide } from "@/lib/budget/budget-groups";
 import type { BudgetItemProblem } from "@/lib/budget/month-budget";
 import { BUDGET_NOTE_MAX_LENGTH, type PlanItemReason } from "@/lib/budget/plan-rules";
+import type { SuggestionMethod } from "@/lib/budget/suggestions";
 import type { OccurrenceStatus } from "@/lib/fixed-plan/occurrences";
 import type { FixedTermProblem } from "@/lib/fixed-plan/queries";
 import {
@@ -933,6 +934,39 @@ export const budgetEditorTexts = {
   fixedPlan: "Stałe pozycje (bez edycji tutaj)",
   totalWithFixed: "Plan razem ze stałymi",
 } as const;
+
+/** The texts of the suggestions of the editor of the plan, from the history of execution. */
+export const budgetSuggestionTexts = {
+  title: "Podpowiedzi z historii",
+  note: "Średnia albo mediana wykonania z pełnych miesięcy przed miesiącem planu; miesiąc bez transakcji liczy się jako 0. Od wyniku odejmowane są stałe pozycje tej kategorii w tym miesiącu.",
+  method: "Metoda",
+  period: "Okres",
+  applyAll: "Zastosuj do wszystkich",
+  applyAllNote:
+    "„Zastosuj do wszystkich” wpisuje podpowiedź w pozycjach bez etykiety. W kategorii z etykietami podpowiedź jest tylko informacją dla całej kategorii.",
+  apply: "Zastosuj",
+  suggestion: "Podpowiedź",
+  categorySuggestion: "Podpowiedź dla całej kategorii",
+  history: "historia",
+  fixed: "stałe",
+  labeledNote: "Historia nie jest dzielona na etykiety: wpisz kwotę etykiety ręcznie.",
+} as const;
+
+/** How a suggestion sums up the months of history, in its list. */
+export const suggestionMethodNames: Record<SuggestionMethod, string> = {
+  median: "Mediana",
+  average: "Średnia",
+};
+
+/** The months of history a suggestion takes, in its list: "3 miesiące", "12 miesięcy". */
+export function suggestionPeriodText(months: number): string {
+  return pluralForm(months, "miesiąc", "miesiące", "miesięcy");
+}
+
+/** The button that applies the suggestion of one item: "Zastosuj podpowiedź: Pozycja 3". */
+export function applySuggestionLabel(itemName: string): string {
+  return `Zastosuj podpowiedź: ${itemName}`;
+}
 
 /** "Skopiuj z lutego 2026": the button that copies the plan of the month before into the draft. */
 export function copyPlanFromText(previousMonth: string): string {

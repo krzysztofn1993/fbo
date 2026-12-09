@@ -235,6 +235,7 @@ import { sampleMatrices, sampleRefund } from "./annual-matrix-samples";
 import {
   sampleBudget,
   sampleBudgetEmpty,
+  sampleBudgetHistory,
   sampleBudgetLabels,
   sampleBudgetNothingPending,
   sampleBudgetPending,
@@ -3122,7 +3123,7 @@ export default function KitchenSinkPage() {
         <BudgetSkeleton />
       </Section>
 
-      <Section title="Budżet — edytor planu z pozycją z historii i pozycjami do poprawy">
+      <Section title="Budżet — edytor planu z podpowiedziami (mediana z 12 miesięcy), pozycją z historii i pozycjami do poprawy">
         <BudgetView
           month="2026-03"
           currency="PLN"
@@ -3133,6 +3134,7 @@ export default function KitchenSinkPage() {
           editor={{
             options: sampleBudgetOptions,
             previous: null,
+            history: sampleBudgetHistory,
             preview: { editing: true },
           }}
         />
@@ -3149,6 +3151,7 @@ export default function KitchenSinkPage() {
           editor={{
             options: sampleBudgetOptions,
             previous: null,
+            history: sampleBudgetHistory,
             preview: { editing: true, seeds: sampleRefusedDraft, state: sampleRefusedDraftState },
           }}
         />
@@ -3165,6 +3168,7 @@ export default function KitchenSinkPage() {
           editor={{
             options: sampleBudgetOptions,
             previous: null,
+            history: sampleBudgetHistory,
             preview: { editing: true, seeds: sampleRefusedDraft.slice(0, 1), state: sampleStaleState },
           }}
         />
@@ -3179,7 +3183,12 @@ export default function KitchenSinkPage() {
             budget={sampleBudget}
             tree={sampleTree}
             pending={sampleBudgetNothingPending}
-            editor={{ options: sampleBudgetOptions, previous: null, preview: {} }}
+            editor={{
+              options: sampleBudgetOptions,
+              previous: null,
+              history: sampleBudgetHistory,
+              preview: {},
+            }}
           />
           <BudgetView
             month="2026-04"
@@ -3191,13 +3200,14 @@ export default function KitchenSinkPage() {
             editor={{
               options: sampleBudgetOptions,
               previous: { month: "2026-03", budget: sampleBudget },
+              history: sampleBudgetHistory,
               preview: {},
             }}
           />
         </div>
       </Section>
 
-      <Section title="Budżet — plan ze stałymi pozycjami">
+      <Section title="Budżet — plan ze stałymi pozycjami, podpowiedzi ze średniej z 3 miesięcy">
         <BudgetView
           month="2026-03"
           currency="PLN"
@@ -3205,7 +3215,12 @@ export default function KitchenSinkPage() {
           budget={sampleBudgetWithFixed}
           tree={sampleTree}
           pending={sampleBudgetNothingPending}
-          editor={{ options: sampleBudgetOptions, previous: null, preview: { editing: true } }}
+          editor={{
+            options: sampleBudgetOptions,
+            previous: null,
+            history: sampleBudgetHistory,
+            preview: { editing: true, suggestion: { method: "average", months: 3 } },
+          }}
         />
       </Section>
 

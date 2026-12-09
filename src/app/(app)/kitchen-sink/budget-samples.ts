@@ -10,6 +10,9 @@
 // save from a plan changed meanwhile. And the same month with fixed items:
 // occurrences in lines planned by hand too, a line planned by a fixed item
 // alone, a skipped occurrence and one in a category that became a transfer.
+// And the execution of the 12 months before March 2026 the suggestions of the
+// editor are worked out from: steady income, an expense with a month of
+// refunds, a labeled category, and months without execution.
 
 import type { PlanSeed } from "@/components/budget/budget-editor";
 import type { BudgetPending } from "@/components/budget/budget-view";
@@ -19,6 +22,8 @@ import {
   budgetPlanInvalidState,
 } from "@/lib/budget/budget-action-state";
 import type { BudgetFixedOccurrence, BudgetLine, MonthBudget } from "@/lib/budget/month-budget";
+import type { CategoryHistory } from "@/lib/budget/suggestion-history";
+import { addMonths } from "@/lib/reporting/month";
 import { BudgetIdSchema, BudgetItemIdSchema, type CategoryId, CategoryIdSchema } from "@/lib/ids";
 
 import { sampleFixedItemId } from "./fixed-item-samples";
@@ -305,3 +310,35 @@ export const sampleRefusedDraftState: BudgetPlanActionState = budgetPlanInvalidS
 );
 
 export const sampleStaleState: BudgetPlanActionState = budgetPlanErrorState("stale");
+
+/**
+ * The execution of the 12 months before March 2026, oldest first: income of
+ * "Kategoria C / Podkategoria 2" every month, an expense of "Kategoria A /
+ * Podkategoria 1" with a month of refunds above its spending and months
+ * without any, and the labeled "Kategoria B" summed over its labels.
+ */
+export const sampleBudgetHistory: CategoryHistory = {
+  months: Array.from({ length: 12 }, (_, index) => addMonths("2026-03", index - 12)),
+  byCategory: new Map([
+    [
+      categoryId(6),
+      [
+        780000n, 780000n, 800000n, 800000n, 800000n, 820000n, 820000n, 850000n, 850000n, 850000n,
+        850000n, 900000n,
+      ],
+    ],
+    [
+      categoryId(2),
+      [
+        0n, 0n, 0n, 0n, 0n, -3000n, 152000n, 168500n, 149900n, 171250n, 160000n, 158400n,
+      ],
+    ],
+    [
+      categoryId(4),
+      [
+        90000n, 110000n, 95000n, 120000n, 0n, 105000n, 98000n, 130000n, 101000n, 99500n, 140000n,
+        123456n,
+      ],
+    ],
+  ]),
+};

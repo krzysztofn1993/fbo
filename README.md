@@ -171,6 +171,16 @@ whole draft at once and records it in the history of decisions (the items
 added, removed and changed, never the text of a note). If the plan changed in
 the meantime, for example in another tab, the save is refused and the page
 asks to be refreshed, so it never overwrites a newer plan.
+The editor suggests the amount of each item from what its category earned or
+spent in the full months before the month: an average or a median of the last
+3, 6 or 12 of them (a median of 12 at first), a month without transactions
+counting as 0 and half a grosz rounded away from zero, minus what the fixed
+items of the category plan in the month, never below zero, with both numbers
+shown. "Zastosuj" puts the suggestion of one item into the draft and
+"Zastosuj do wszystkich" does so for every item without a label; an item of a
+labeled category only shows the suggestion of the whole category. An item
+saved from a suggestion keeps its method and number of months until its amount
+is changed by hand. Changing the method or the period keeps the draft.
 
 The schema also holds the fixed items of the plan: an income or an expense
 that comes once, every week, month or year (or every few of them, up to 120)

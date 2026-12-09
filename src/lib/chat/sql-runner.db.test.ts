@@ -172,6 +172,22 @@ describe("runChatQuery", () => {
     expect(expectError(await run("SELECT 1", controller.signal))).toBe("The query was cancelled.");
   }, 15_000);
 
+  it("cancels the query when the signal aborted while the query was starting", async () => {
+    // Not aborted at the first look, before the connection is taken; aborted at every later one.
+    let looks = 0;
+    const signal = {
+      get aborted() {
+        looks += 1;
+        return looks > 1;
+      },
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    } as unknown as AbortSignal;
+    const started = Date.now();
+    expect(expectError(await run("SELECT pg_sleep(3)", signal))).toBe("The query was cancelled.");
+    expect(Date.now() - started).toBeLessThan(2_500);
+  });
+
   it("leaves no advisory lock and no session setting behind", async () => {
     expectResult(await run("SELECT pg_advisory_lock(424242), set_config('work_mem', '1MB', false)"));
     const locks = await ownerPool.query(

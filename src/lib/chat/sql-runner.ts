@@ -107,6 +107,11 @@ function describeDatabaseError(error: pg.DatabaseError): string {
   return error.hint === undefined ? error.message : `${error.message} (hint: ${error.hint})`;
 }
 
+/** Whether `signal` has aborted; a function, so each look reads it again. */
+function isAborted(signal: AbortSignal | undefined): boolean {
+  return signal?.aborted === true;
+}
+
 /** Cancels the running query of the backend `pid` through the owner pool. */
 async function cancelBackend(ownerPool: pg.Pool, pid: number): Promise<void> {
   try {
@@ -134,7 +139,7 @@ export async function runChatQuery(
   if (!parsed.success) {
     return { error: `The query must be 1 to ${CHAT_QUERY_MAX_LENGTH} characters long.` };
   }
-  if (signal?.aborted === true) {
+  if (isAborted(signal)) {
     return { error: "The query was cancelled." };
   }
 
@@ -154,6 +159,10 @@ export async function runChatQuery(
     const timer = setTimeout(() => cancel("timeout"), CHAT_QUERY_TIMEOUT_MS);
     const onAbort = () => cancel("abort");
     signal?.addEventListener("abort", onAbort, { once: true });
+    // A stop while the connection was taken and the transaction began fired no listener.
+    if (isAborted(signal)) {
+      onAbort();
+    }
     try {
       // `queryMode` is not in the types of `pg`, so the config is a variable.
       const config: pg.QueryArrayConfig & { queryMode: "extended" } = {

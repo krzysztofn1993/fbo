@@ -257,7 +257,9 @@ function sectionPlan(rows: readonly Row[], currency: string): { sum: bigint; unr
 /**
  * Asks before the page is left while the draft has changes: the browser's own
  * question on a reload or a closed tab, and a question of the app on a link
- * of the app, whose client navigation the browser does not stop.
+ * of the app and on another form of the page (the choice of the month above
+ * the plan), whose client navigation the browser does not stop. The editor's
+ * own form (`data-plan-editor`) saves the draft and is not asked about.
  */
 function useLeaveWarning(dirty: boolean): void {
   useEffect(() => {
@@ -280,11 +282,23 @@ function useLeaveWarning(dirty: boolean): void {
         event.stopPropagation();
       }
     };
+    const submit = (event: SubmitEvent) => {
+      const form = event.target instanceof HTMLFormElement ? event.target : null;
+      if (form === null || form.hasAttribute("data-plan-editor")) {
+        return;
+      }
+      if (!window.confirm(budgetEditorTexts.unsavedWarning)) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+    };
     window.addEventListener("beforeunload", beforeUnload);
     document.addEventListener("click", click, true);
+    document.addEventListener("submit", submit, true);
     return () => {
       window.removeEventListener("beforeunload", beforeUnload);
       document.removeEventListener("click", click, true);
+      document.removeEventListener("submit", submit, true);
     };
   }, [dirty]);
 }
@@ -868,6 +882,7 @@ function BudgetEditor({
 
   return (
     <form
+      data-plan-editor
       action={action}
       onSubmit={submit}
       aria-labelledby={headingId}

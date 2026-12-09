@@ -359,6 +359,13 @@ function ClassificationFormView({
   );
   const categoryForm = (primary: boolean, extra?: ReactNode) => (
     <CategoryForm
+      // Starts again when a match of a fixed item comes or goes, so a choice
+      // it preset never stays as if the user had made it.
+      key={
+        suggestion === undefined
+          ? "no-suggestion"
+          : `${suggestion.categoryId}:${suggestion.label ?? ""}:${suggestion.reportingClass}`
+      }
       transaction={transaction}
       suggestion={suggestion}
       options={options}

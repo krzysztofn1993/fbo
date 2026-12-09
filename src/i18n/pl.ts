@@ -21,6 +21,7 @@ import type {
   budgetPlanningMethod,
   categoryKind,
   categoryType,
+  chatProposalStatus,
   fixedPlanDirection,
   fixedPlanFrequency,
   historyEntryKind,
@@ -318,6 +319,23 @@ export const historySourceNames: Record<EnumValue<typeof historySource>, string>
   manual: "Ręcznie",
   migration: "Migracja",
   bank: "Bank",
+  chat: "Czat",
+};
+
+/**
+ * The state of a proposal of the chat as the proposals page shows it: its
+ * status, or `stale` for a pending one that no longer matches its transactions
+ * or its category (derived on every read). A deleted proposal is never shown.
+ */
+export const chatProposalStatusNames: Record<
+  Exclude<EnumValue<typeof chatProposalStatus>, "deleted"> | "stale",
+  string
+> = {
+  pending: "Czeka",
+  applied: "Zatwierdzona",
+  rejected: "Odrzucona",
+  superseded: "Zastąpiona",
+  stale: "Nieaktualna",
 };
 
 /** The form of the accounts of a connection whose bank gave no account. */

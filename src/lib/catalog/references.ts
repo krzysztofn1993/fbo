@@ -28,6 +28,7 @@ import {
   budgetItems,
   bankHeldRecords,
   categories,
+  chatProposals,
   fixedPlanItemTerms,
   fixedPlanMatches,
   legacyAccountMap,
@@ -174,6 +175,14 @@ export const CATEGORY_REFERENCES: readonly RecordReference[] = [
     column: fixedPlanMatches.resolvedCategoryId,
     rule: "repoint-label",
     labelColumn: fixedPlanMatches.resolvedLabel,
+    labels: "like-parts",
+  },
+  // The category of a proposal of the chat: a merge moves every proposal,
+  // finished ones too, with the label a part with its label gets.
+  {
+    column: chatProposals.categoryId,
+    rule: "repoint-label",
+    labelColumn: chatProposals.label,
     labels: "like-parts",
   },
   // The subcategories of a root: a category with any is neither deleted nor

@@ -40,7 +40,7 @@
 // Takes the database handle as a parameter and is loaded by the database
 // tests, so it imports only packages and relative `.ts` paths.
 
-import { count, eq, sql } from "drizzle-orm";
+import { count, eq } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 
 import {
@@ -52,11 +52,9 @@ import {
 } from "../db/schema.ts";
 import type { DbTransaction } from "../db/transaction.ts";
 import type { BankHeldDecision, HistoryDetails, NewHistoryEntry } from "../history/entries.ts";
-import { appendHistoryEntries } from "../history/write.ts";
+import { appendHistoryEntries, newHistoryBatchId } from "../history/write.ts";
 import {
   type BankHeldRecordId,
-  type HistoryBatchId,
-  HistoryBatchIdSchema,
   type TransactionId,
 } from "../ids.ts";
 import { moveTransactionOccurrences } from "../fixed-plan/match-write.ts";
@@ -117,12 +115,6 @@ function monthOf(isoDate: string): Month {
 
 function monthChange(from: string, to: string): MonthChange | undefined {
   return monthOf(from) === monthOf(to) ? undefined : { from: monthOf(from), to: monthOf(to) };
-}
-
-/** A new batch ID from the database, as every new ID. */
-async function newBatchId(tx: DbTransaction): Promise<HistoryBatchId> {
-  const result = await tx.execute<{ id: string }>(sql`SELECT uuidv7()::text AS id`);
-  return HistoryBatchIdSchema.parse(result.rows[0].id);
 }
 
 /** The known transaction a change of the bank is about, locked. */
@@ -309,7 +301,7 @@ export async function resolveHeldRecord(
         toId: transactionId,
       });
       await tx.delete(transactions).where(eq(transactions.id, existingId));
-      const batchId = await newBatchId(tx);
+      const batchId = await newHistoryBatchId(tx);
       // The deletion broke no match: it moved with the copy.
       const deleted = { ...snapshot.details };
       delete deleted.fixedPlanMatch;

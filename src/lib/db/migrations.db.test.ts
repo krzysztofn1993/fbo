@@ -516,3 +516,72 @@ describe("the migration of the chat views", () => {
     ]);
   });
 });
+
+/** The last migration before the proposals of the chat. */
+const BEFORE_CHAT_PROPOSALS = "0042_chat_views";
+
+describe("the migration of the chat proposals", () => {
+  it("applies on a database with data and keeps the status and the time of a decision consistent", async () => {
+    const disconnect = async () => {
+      await pool?.end();
+      pool = undefined;
+    };
+    await prepareTestDatabase(url, { untilMigration: BEFORE_CHAT_PROPOSALS });
+    const db = connect();
+    await db.query(
+      "INSERT INTO accounts (name, type, currency, reporting_scope, person_id)" +
+        " SELECT 'bank 1', 'bank', 'PLN', 'personal', id FROM persons",
+    );
+    await db.query(
+      "INSERT INTO categories (name, kind, type, position)" +
+        " SELECT 'Kategoria A', 'expense', 'standard', coalesce(max(position) + 1, 0)" +
+        " FROM categories WHERE parent_id IS NULL",
+    );
+    await db.query(
+      "INSERT INTO transactions (account_id, booking_date, amount_minor, origin)" +
+        " SELECT id, '2026-03-01', -1250, 'manual' FROM accounts",
+    );
+    await db.query(
+      "INSERT INTO history_entries (kind, source, transaction_id, details)" +
+        " SELECT 'classification_assigned', 'manual', id, '{\"before\": [], \"after\": []}' FROM transactions",
+    );
+    const snapshot = async () => ({
+      transactions: (await connect().query("SELECT to_jsonb(t) AS row FROM transactions t")).rows,
+      history: (await connect().query("SELECT to_jsonb(h) AS row FROM history_entries h")).rows,
+    });
+    const before = await snapshot();
+    await disconnect();
+
+    await applyMigrations(url);
+
+    expect(await snapshot()).toEqual(before);
+    for (const table of ["chat_proposals", "chat_proposal_items"]) {
+      const rows = await connect().query<{ rows: number }>(
+        `SELECT count(*)::int AS rows FROM ${table}`,
+      );
+      expect(rows.rows[0].rows, table).toBe(0);
+    }
+    const sources = await connect().query<{ value: string }>(
+      "SELECT unnest(enum_range(NULL::history_entry_source))::text AS value",
+    );
+    expect(sources.rows.map((row) => row.value)).toEqual(["manual", "migration", "bank", "chat"]);
+
+    const insert = (status: string, decided: boolean) =>
+      connect().query(
+        "INSERT INTO chat_proposals (status, category_id, model_name, item_count, decided_at)" +
+          ` SELECT $1, id, 'model 1', 1, ${decided ? "now()" : "NULL"} FROM categories WHERE name = 'Kategoria A'`,
+        [status],
+      );
+    await insert("pending", false);
+    await insert("rejected", true);
+    await expect(insert("expired", true)).rejects.toThrow(/invalid input value for enum/);
+    await expect(insert("pending", true)).rejects.toThrow(/chat_proposals_decided_at_check/);
+    await expect(insert("applied", false)).rejects.toThrow(/chat_proposals_decided_at_check/);
+    await expect(
+      connect().query(
+        "INSERT INTO chat_proposals (status, category_id, model_name, item_count, decided_at, applied_batch_id)" +
+          " SELECT 'rejected', id, 'model 1', 1, now(), uuidv7() FROM categories WHERE name = 'Kategoria A'",
+      ),
+    ).rejects.toThrow(/chat_proposals_applied_batch_id_check/);
+  });
+});

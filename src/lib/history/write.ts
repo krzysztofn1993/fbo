@@ -13,12 +13,18 @@
 // batches with one insert each, and their subjects after them, also in
 // batches, since PostgreSQL takes at most 65 535 parameters per statement.
 //
+// A decision about many transactions takes its batch ID from the database
+// (`newHistoryBatchId`, `SELECT uuidv7()` in the same transaction), as every
+// new ID, never from the application.
+//
 // Loaded by the database tests and by plain `node` scripts, so it imports only
 // packages and relative `.ts` paths.
 
+import { sql } from "drizzle-orm";
+
 import { historyEntries, historyEntrySubjects } from "../db/schema.ts";
 import type { DbTransaction } from "../db/transaction.ts";
-import type { HistoryBatchId, TransactionId } from "../ids.ts";
+import { type HistoryBatchId, HistoryBatchIdSchema, type TransactionId } from "../ids.ts";
 import {
   detailsProblem,
   detailsSchemaOf,
@@ -115,4 +121,13 @@ export async function appendHistoryEntries(
  */
 export async function appendHistoryEntry(tx: DbTransaction, entry: NewHistoryEntry): Promise<void> {
   await appendHistoryEntries(tx, [entry]);
+}
+
+/**
+ * A new batch ID for the entries of one decision about several transactions,
+ * from the database (`uuidv7()`) inside the open database transaction `tx`.
+ */
+export async function newHistoryBatchId(tx: DbTransaction): Promise<HistoryBatchId> {
+  const result = await tx.execute<{ id: string }>(sql`SELECT uuidv7()::text AS id`);
+  return HistoryBatchIdSchema.parse(result.rows[0].id);
 }

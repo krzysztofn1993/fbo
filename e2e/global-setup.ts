@@ -1,7 +1,7 @@
 // Playwright global setup: recreates the `_e2e` database, applies the
 // migrations (which give it the starter person and the built-in refunds
 // category) and writes the made-up people, accounts, categories,
-// transactions, opening balances, budgets, connection to a bank and history
+// transactions, opening balances, budgets, fixed items, connection to a bank and history
 // entries the pages show. It also writes the made-up key of the application at the
 // fake bank intermediary (`e2e/e2e-env.ts`), after Playwright has emptied
 // `test-results/`.
@@ -21,6 +21,9 @@ import {
   budgetItems,
   budgets,
   categories,
+  fixedPlanItems,
+  fixedPlanItemTerms,
+  fixedPlanOccurrences,
   legacyTransactionSources,
   openingBalances,
   possibleDuplicates,
@@ -51,6 +54,7 @@ import { bankKeyFile, e2ePort, writeBankKey } from "./e2e-env.ts";
 import { fixtureOpeningBalances } from "./fixtures/balances.ts";
 import { fixtureBankConnections } from "./fixtures/banking.ts";
 import { fixtureBudgets } from "./fixtures/budget.ts";
+import { fixtureFixedItems } from "./fixtures/fixed-items.ts";
 import { fixtureAccounts, fixtureCategories, fixturePeople } from "./fixtures/catalog.ts";
 import {
   type FixtureHistoryEntry,
@@ -209,6 +213,25 @@ export default async function globalSetup(): Promise<void> {
           budgetId: budget.id,
           categoryId: lookUp(categoryIds, category),
         });
+      }
+    }
+
+    // Plain rows too, ended in the past with every occurrence decided.
+    for (const { terms, skipped, ...fixture } of fixtureFixedItems) {
+      const [item] = await db
+        .insert(fixedPlanItems)
+        .values(fixture)
+        .returning({ id: fixedPlanItems.id });
+      for (const { category, account, ...term } of terms) {
+        await db.insert(fixedPlanItemTerms).values({
+          ...term,
+          itemId: item.id,
+          categoryId: lookUp(categoryIds, category),
+          accountId: account === undefined ? null : lookUp(accountIds, account),
+        });
+      }
+      for (const dueDate of skipped) {
+        await db.insert(fixedPlanOccurrences).values({ itemId: item.id, dueDate, skipped: true });
       }
     }
 

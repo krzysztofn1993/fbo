@@ -3,7 +3,12 @@ import { describe, expect, it } from "vitest";
 import { budgetSections } from "@/lib/budget/budget-groups";
 import type { BudgetLine } from "@/lib/budget/month-budget";
 import type { CategoryTreeRoot } from "@/lib/catalog/queries";
-import { BudgetItemIdSchema, type CategoryId, CategoryIdSchema } from "@/lib/ids";
+import {
+  BudgetItemIdSchema,
+  type CategoryId,
+  CategoryIdSchema,
+  FixedPlanItemIdSchema,
+} from "@/lib/ids";
 
 // The lines of a month in the sections and groups of the budget page, on a
 // made-up tree: the order of the tree, the sums of groups and sections, an
@@ -57,11 +62,14 @@ function line(
     executed,
     label = null,
     problem = null,
+    fixed = [],
   }: {
     planned: bigint | null;
     executed: bigint;
     label?: string | null;
     problem?: BudgetLine["itemProblem"];
+    /** Occurrences of fixed items: their amount, and whether they are skipped. */
+    fixed?: { amountMinor: bigint; skipped?: boolean }[];
   },
 ): BudgetLine {
   itemNumber += 1;
@@ -87,6 +95,19 @@ function line(
           },
     itemProblem: problem,
     plannedManual: planned ?? 0n,
+    plannedFixed: fixed.reduce(
+      (sum, occurrence) => (occurrence.skipped === true ? sum : sum + occurrence.amountMinor),
+      0n,
+    ),
+    fixedOccurrences: fixed.map((occurrence, index) => ({
+      itemId: FixedPlanItemIdSchema.parse(
+        `01900000-0000-7000-8000-0000000005${String(index).padStart(2, "0")}`,
+      ),
+      name: `Pozycja ${index + 1}`,
+      dueDate: "2026-03-10",
+      amountMinor: occurrence.amountMinor,
+      status: occurrence.skipped === true ? "skipped" : "expected",
+    })),
     executed,
   };
 }
@@ -132,6 +153,48 @@ describe("budgetSections", () => {
     expect(sections.income.groups).toHaveLength(1);
     expect(sections.income.groups[0].rows[0]).toMatchObject({ left: -100000n, overrun: false });
     expect(sections.income).toMatchObject({ planned: 800000n, executed: 900000n });
+  });
+
+  it("adds the fixed plan to the plan by hand, in the rows and apart in the sums", () => {
+    const sections = budgetSections(
+      [
+        // By hand and fixed in one line, beyond its plan.
+        line(id(7), id(9), "expense", {
+          planned: 10000n,
+          executed: 40000n,
+          fixed: [{ amountMinor: 20000n }, { amountMinor: 5000n, skipped: true }],
+        }),
+        // Fixed alone: a line of the plan, not outside it.
+        line(id(8), id(9), "expense", { planned: null, executed: 0n, fixed: [{ amountMinor: 3000n }] }),
+      ],
+      tree,
+    );
+
+    expect(sections).toMatchObject({ hasManualPlan: true, hasFixedPlan: true, hasPlan: true });
+    const [fixedOnly, both] = sections.expense.groups[0].rows;
+    expect(fixedOnly).toMatchObject({ outsidePlan: false, planned: 3000n, left: 3000n });
+    expect(both).toMatchObject({ planned: 30000n, left: -10000n, overrun: true });
+    expect(sections.expense).toMatchObject({
+      planned: 33000n,
+      plannedManual: 10000n,
+      plannedFixed: 23000n,
+      left: -7000n,
+    });
+  });
+
+  it("a month with only skipped occurrences has a plan, but nothing by hand", () => {
+    const sections = budgetSections(
+      [
+        line(id(7), id(9), "expense", {
+          planned: null,
+          executed: 0n,
+          fixed: [{ amountMinor: 5000n, skipped: true }],
+        }),
+      ],
+      tree,
+    );
+    expect(sections).toMatchObject({ hasManualPlan: false, hasFixedPlan: true, hasPlan: true });
+    expect(sections.expense.groups[0].rows[0]).toMatchObject({ outsidePlan: false, planned: 0n });
   });
 
   it("an expense outside the plan is no overrun", () => {

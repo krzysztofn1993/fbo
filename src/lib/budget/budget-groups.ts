@@ -8,9 +8,12 @@
 //
 // In a group the root comes first, then its subcategories in the order of
 // the tree; the lines of one category go without a label first, then by
-// label in Polish order. "Left" is the plan minus the execution; an expense
-// line with an item that is executed beyond its plan is an overrun. A line
-// without an item is execution outside the plan.
+// label in Polish order. The plan of a line is what was planned by hand plus
+// what the occurrences of fixed items plan; the groups and sections sum both
+// parts apart too, for their columns. "Left" is the plan minus the execution;
+// an expense line with a plan that is executed beyond it is an overrun. A
+// line without an item and without an occurrence is execution outside the
+// plan.
 //
 // Pure: takes the lines and the tree, reads nothing. Imports only relative
 // `.ts` paths, like the query it orders.
@@ -27,30 +30,36 @@ export type BudgetRow = {
   categoryName: string | null;
   /** The category is the root of its group, not one of its subcategories. */
   isRoot: boolean;
-  /** Execution without an item. */
+  /** Execution without an item and without an occurrence of a fixed item. */
   outsidePlan: boolean;
-  /** `plannedManual − executed`. */
+  /** `plannedManual + plannedFixed`. */
+  planned: bigint;
+  /** `planned − executed`. */
   left: bigint;
-  /** An expense item executed beyond its plan. */
+  /** An expense plan executed beyond it. */
   overrun: boolean;
 };
 
-export type BudgetGroup = {
+/** The sums of a group or a section. */
+type PlanSums = {
+  /** By hand plus fixed. */
+  planned: bigint;
+  plannedManual: bigint;
+  plannedFixed: bigint;
+  executed: bigint;
+  left: bigint;
+};
+
+export type BudgetGroup = PlanSums & {
   rootCategoryId: CategoryId;
   /** Null for a root that is not in the tree any more. */
   rootName: string | null;
   rows: BudgetRow[];
-  planned: bigint;
-  executed: bigint;
-  left: bigint;
 };
 
-export type BudgetSection = {
+export type BudgetSection = PlanSums & {
   side: BudgetSide;
   groups: BudgetGroup[];
-  planned: bigint;
-  executed: bigint;
-  left: bigint;
 };
 
 export type BudgetFixRow = {
@@ -65,6 +74,10 @@ export type BudgetSections = {
   expense: BudgetSection;
   toFix: BudgetFixRow[];
   /** Whether the month has an item entered by hand, in a section or to fix. */
+  hasManualPlan: boolean;
+  /** Whether the month has an occurrence of a fixed item, skipped or not, in a section or to fix. */
+  hasFixedPlan: boolean;
+  /** Either of them. */
   hasPlan: boolean;
 };
 
@@ -112,8 +125,20 @@ function compareLabels(a: string | null, b: string | null): number {
   return polishOrder.compare(a, b);
 }
 
+function emptySums(): PlanSums {
+  return { planned: 0n, plannedManual: 0n, plannedFixed: 0n, executed: 0n, left: 0n };
+}
+
 function emptySection(side: BudgetSide): BudgetSection {
-  return { side, groups: [], planned: 0n, executed: 0n, left: 0n };
+  return { side, groups: [], ...emptySums() };
+}
+
+function addRow(sums: PlanSums, row: BudgetRow): void {
+  sums.planned += row.planned;
+  sums.plannedManual += row.line.plannedManual;
+  sums.plannedFixed += row.line.plannedFixed;
+  sums.executed += row.line.executed;
+  sums.left += row.left;
 }
 
 /** The lines of a month in sections and groups, and the items to fix. */
@@ -163,17 +188,20 @@ export function budgetSections(
       });
       continue;
     }
-    // Only an item can be in a transfer, and it then has a problem.
+    // Only a plan can be in a transfer, and it then has a problem.
     const side: BudgetSide = line.categoryKind === "income" ? "income" : "expense";
     const section = sections[side];
-    const left = line.plannedManual - line.executed;
+    const outsidePlan = line.item === null && line.fixedOccurrences.length === 0;
+    const planned = line.plannedManual + line.plannedFixed;
+    const left = planned - line.executed;
     const row: BudgetRow = {
       line,
       categoryName: place?.name ?? null,
       isRoot: place?.isRoot ?? line.categoryId === line.rootCategoryId,
-      outsidePlan: line.item === null,
+      outsidePlan,
+      planned,
       left,
-      overrun: side === "expense" && line.item !== null && left < 0n,
+      overrun: side === "expense" && !outsidePlan && left < 0n,
     };
     let group = section.groups.at(-1);
     if (group === undefined || group.rootCategoryId !== line.rootCategoryId) {
@@ -181,24 +209,22 @@ export function budgetSections(
         rootCategoryId: line.rootCategoryId,
         rootName: places.get(line.rootCategoryId)?.name ?? null,
         rows: [],
-        planned: 0n,
-        executed: 0n,
-        left: 0n,
+        ...emptySums(),
       };
       section.groups.push(group);
     }
     group.rows.push(row);
-    group.planned += line.plannedManual;
-    group.executed += line.executed;
-    group.left += left;
-    section.planned += line.plannedManual;
-    section.executed += line.executed;
-    section.left += left;
+    addRow(group, row);
+    addRow(section, row);
   }
 
+  const hasManualPlan = lines.some((line) => line.item !== null);
+  const hasFixedPlan = lines.some((line) => line.fixedOccurrences.length > 0);
   return {
     ...sections,
     toFix,
-    hasPlan: lines.some((line) => line.item !== null),
+    hasManualPlan,
+    hasFixedPlan,
+    hasPlan: hasManualPlan || hasFixedPlan,
   };
 }

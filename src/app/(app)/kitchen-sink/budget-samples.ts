@@ -7,7 +7,9 @@
 // plan whose execution is all outside it, and the transactions of a month
 // that are not approved. Last, for the editor of the plan: the labels its
 // label fields suggest, a draft refused at two fields, and the answer to a
-// save from a plan changed meanwhile.
+// save from a plan changed meanwhile. And the same month with fixed items:
+// occurrences in lines planned by hand too, a line planned by a fixed item
+// alone, a skipped occurrence and one in a category that became a transfer.
 
 import type { PlanSeed } from "@/components/budget/budget-editor";
 import type { BudgetPending } from "@/components/budget/budget-view";
@@ -16,8 +18,10 @@ import {
   budgetPlanErrorState,
   budgetPlanInvalidState,
 } from "@/lib/budget/budget-action-state";
-import type { BudgetLine, MonthBudget } from "@/lib/budget/month-budget";
+import type { BudgetFixedOccurrence, BudgetLine, MonthBudget } from "@/lib/budget/month-budget";
 import { BudgetIdSchema, BudgetItemIdSchema, type CategoryId, CategoryIdSchema } from "@/lib/ids";
+
+import { sampleFixedItemId } from "./fixed-item-samples";
 
 /** The IDs of `sampleTree` in page.tsx. */
 const categoryId = (n: number): CategoryId =>
@@ -36,6 +40,8 @@ type SampleLine = {
   executed: bigint;
   item?: Partial<NonNullable<BudgetLine["item"]>>;
   problem?: BudgetLine["itemProblem"];
+  /** Occurrences of fixed items: the number of the item, its name, due date, amount and state. */
+  fixed?: [number, string, string, bigint, BudgetFixedOccurrence["status"]][];
 };
 
 let itemNumber = 0;
@@ -49,7 +55,17 @@ function line({
   executed,
   item,
   problem = null,
+  fixed = [],
 }: SampleLine): BudgetLine {
+  const fixedOccurrences = fixed.map(
+    ([number, name, dueDate, amountMinor, status]): BudgetFixedOccurrence => ({
+      itemId: sampleFixedItemId(number),
+      name,
+      dueDate,
+      amountMinor,
+      status,
+    }),
+  );
   itemNumber += 1;
   return {
     categoryId: categoryId(category),
@@ -72,6 +88,10 @@ function line({
           },
     itemProblem: problem,
     plannedManual: planned ?? 0n,
+    plannedFixed: fixedOccurrences
+      .filter((occurrence) => occurrence.status !== "skipped")
+      .reduce((sum, occurrence) => sum + occurrence.amountMinor, 0n),
+    fixedOccurrences,
     executed,
   };
 }
@@ -147,6 +167,59 @@ export const sampleBudget: MonthBudget = {
       planned: 10000n,
       executed: 0n,
       problem: "label-required",
+    }),
+  ],
+};
+
+/** The month of `sampleBudget` with fixed items, on the day of `SAMPLE_FIXED_TODAY`. */
+export const sampleBudgetWithFixed: MonthBudget = {
+  budget: sampleBudget.budget,
+  lines: [
+    line({
+      category: 6,
+      root: 5,
+      kind: "income",
+      planned: null,
+      executed: 850000n,
+      fixed: [[2, "Wynagrodzenie testowe", "2026-03-10", 800000n, "matched"]],
+    }),
+    line({
+      category: 2,
+      root: 1,
+      kind: "expense",
+      planned: 20000n,
+      executed: 158400n,
+      fixed: [
+        [1, "Czynsz testowy", "2026-03-01", 150000n, "overdue"],
+        [3, "Abonament testowy", "2026-03-05", 4900n, "skipped"],
+      ],
+    }),
+    line({ category: 1, root: 1, kind: "expense", planned: null, executed: 2500n }),
+    line({
+      category: 4,
+      root: 4,
+      kind: "expense",
+      label: "Etykieta 1",
+      planned: 100000n,
+      executed: 23456n,
+    }),
+    line({
+      category: 4,
+      root: 4,
+      kind: "expense",
+      label: "Subskrypcja",
+      planned: null,
+      executed: 0n,
+      fixed: [[4, "Subskrypcja", "2026-03-28", 5900n, "expected"]],
+    }),
+    line({
+      category: 3,
+      root: 1,
+      kind: "transfer",
+      planned: null,
+      executed: 0n,
+      problem: "category-not-plannable",
+      fixed: [[5, "Pozycja w przelewie", "2026-03-15", 30000n, "expected"]],
     }),
   ],
 };

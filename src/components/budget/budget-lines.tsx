@@ -2,16 +2,21 @@
 // root category with its sums, a row per category and label with the plan,
 // the execution and what is left, and the total of the section; and the
 // group "Do poprawy" of the items whose category can no longer be planned as
-// they are. A table from `md`, cards on a phone. Takes the grouped lines
-// (`budgetSections`) as props and reads nothing, so the kitchen sink can show
-// it with made-up numbers.
+// they are. In a month with fixed items the plan is shown in two more
+// columns too, "Stałe" (the occurrences of fixed items, read only, each
+// named under its row with a link to its item) and "Ręcznie" (the item
+// planned by hand). A table from `md`, cards on a phone. Takes the grouped
+// lines (`budgetSections`) as props and reads nothing, so the kitchen sink
+// can show it with made-up numbers.
 
 import { TriangleAlert } from "lucide-react";
+import Link from "next/link";
 import type { ReactNode } from "react";
 
 import { cn } from "@/lib/utils";
 
 import { Amount } from "@/components/amount";
+import { DateText } from "@/components/date-text";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import {
@@ -29,6 +34,7 @@ import {
   budgetSectionNames,
   budgetTexts,
   categoryMatrixDirectRowName,
+  occurrenceStatusNames,
   reportingClassNames,
 } from "@/i18n/pl";
 import type {
@@ -37,6 +43,7 @@ import type {
   BudgetRow,
   BudgetSection,
 } from "@/lib/budget/budget-groups";
+import type { BudgetLine } from "@/lib/budget/month-budget";
 
 /** The name of a row in its group: the subcategory, the label, or the root itself. */
 function rowName(row: BudgetRow, group: BudgetGroup): string {
@@ -85,6 +92,43 @@ function RowMarks({ row }: { row: BudgetRow }) {
   );
 }
 
+/**
+ * The occurrences of fixed items in a row, read only: each with its item,
+ * which it links to, its due date, its amount and its state.
+ */
+function FixedOccurrenceList({ line, currency }: { line: BudgetLine; currency: string }) {
+  if (line.fixedOccurrences.length === 0) {
+    return null;
+  }
+  return (
+    <ul aria-label={budgetTexts.fixedOccurrences} className="flex flex-col gap-1 text-sm">
+      {line.fixedOccurrences.map((occurrence) => (
+        <li
+          key={`${occurrence.itemId}-${occurrence.dueDate}`}
+          className="flex flex-wrap items-baseline gap-x-2 text-muted-foreground"
+        >
+          <Link
+            href={`/fixed-items/${occurrence.itemId}`}
+            className="fbo-label font-medium text-foreground underline-offset-4 hover:underline"
+          >
+            {occurrence.name}
+          </Link>
+          <DateText value={occurrence.dueDate} />
+          <Amount
+            amountMinor={occurrence.amountMinor}
+            currency={currency}
+            className={cn(
+              "text-muted-foreground",
+              occurrence.status === "skipped" && "line-through",
+            )}
+          />
+          <span>{occurrenceStatusNames[occurrence.status]}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 /** A planned or executed amount, in the text colour: the section says which side it is. */
 function PlainAmount({ amountMinor, currency }: { amountMinor: bigint; currency: string }) {
   return <Amount amountMinor={amountMinor} currency={currency} className="text-foreground" />;
@@ -113,14 +157,45 @@ function NoAmount() {
   return <span className="text-muted-foreground">—</span>;
 }
 
-/** The planned and the left amount of a row; a dash outside the plan. */
-function rowAmounts(row: BudgetRow, currency: string): { planned: ReactNode; left: ReactNode } {
+type RowAmounts = { fixed: ReactNode; manual: ReactNode; planned: ReactNode; left: ReactNode };
+
+/** The amounts of a row; a dash outside the plan, and for a part of the plan it has not. */
+function rowAmounts(row: BudgetRow, currency: string): RowAmounts {
   if (row.outsidePlan) {
-    return { planned: <NoAmount />, left: <NoAmount /> };
+    return { fixed: <NoAmount />, manual: <NoAmount />, planned: <NoAmount />, left: <NoAmount /> };
   }
+  const { line } = row;
   return {
-    planned: <PlainAmount amountMinor={row.line.plannedManual} currency={currency} />,
+    fixed:
+      line.fixedOccurrences.length === 0 ? (
+        <NoAmount />
+      ) : (
+        <PlainAmount amountMinor={line.plannedFixed} currency={currency} />
+      ),
+    manual:
+      line.item === null ? (
+        <NoAmount />
+      ) : (
+        <PlainAmount amountMinor={line.plannedManual} currency={currency} />
+      ),
+    planned: <PlainAmount amountMinor={row.planned} currency={currency} />,
     left: <LeftAmount amountMinor={row.left} currency={currency} overrun={row.overrun} />,
+  };
+}
+
+/** The sums of a group or a section, as the cells of its row show them. */
+function sumAmounts(
+  sums: BudgetGroup | BudgetSection,
+  side: BudgetSection["side"],
+  currency: string,
+): RowAmounts {
+  return {
+    fixed: <PlainAmount amountMinor={sums.plannedFixed} currency={currency} />,
+    manual: <PlainAmount amountMinor={sums.plannedManual} currency={currency} />,
+    planned: <PlainAmount amountMinor={sums.planned} currency={currency} />,
+    left: (
+      <LeftAmount amountMinor={sums.left} currency={currency} overrun={overspent(side, sums.left)} />
+    ),
   };
 }
 
@@ -129,25 +204,68 @@ function overspent(side: BudgetSection["side"], left: bigint): boolean {
   return side === "expense" && left < 0n;
 }
 
-function SectionTable({ section, currency }: { section: BudgetSection; currency: string }) {
+/** The cells of the plan of a row: fixed and by hand when shown, then the whole plan. */
+function PlanCells({
+  amounts,
+  showFixed,
+  className,
+}: {
+  amounts: RowAmounts;
+  showFixed: boolean;
+  className?: string;
+}) {
+  return (
+    <>
+      {showFixed && (
+        <>
+          <TableCell className={cn("text-right", className)}>{amounts.fixed}</TableCell>
+          <TableCell className={cn("text-right", className)}>{amounts.manual}</TableCell>
+        </>
+      )}
+      <TableCell className={cn("text-right", className)}>{amounts.planned}</TableCell>
+    </>
+  );
+}
+
+function SectionTable({
+  section,
+  currency,
+  showFixed,
+}: {
+  section: BudgetSection;
+  currency: string;
+  showFixed: boolean;
+}) {
+  const amountColumn = showFixed ? "w-32 text-right" : "w-36 text-right";
   return (
     <Table className="hidden md:table">
       <TableHeader>
         <TableRow className="hover:bg-transparent">
           <TableHead scope="col">{budgetTexts.category}</TableHead>
-          <TableHead scope="col" className="w-36 text-right">
+          {showFixed && (
+            <>
+              <TableHead scope="col" className={amountColumn}>
+                {budgetTexts.plannedFixed}
+              </TableHead>
+              <TableHead scope="col" className={amountColumn}>
+                {budgetTexts.plannedManual}
+              </TableHead>
+            </>
+          )}
+          <TableHead scope="col" className={amountColumn}>
             {budgetTexts.plan}
           </TableHead>
-          <TableHead scope="col" className="w-36 text-right">
+          <TableHead scope="col" className={amountColumn}>
             {budgetTexts.executed}
           </TableHead>
-          <TableHead scope="col" className="w-36 text-right">
+          <TableHead scope="col" className={amountColumn}>
             {budgetTexts.left}
           </TableHead>
         </TableRow>
       </TableHeader>
       {section.groups.map((group) => {
         const sole = isSoleRow(group);
+        const sums = sumAmounts(group, section.side, currency);
         return (
           <TableBody key={group.rootCategoryId} className="border-b last:border-b-0">
             {!sole && (
@@ -158,23 +276,15 @@ function SectionTable({ section, currency }: { section: BudgetSection; currency:
                 >
                   <span className="fbo-label">{group.rootName ?? budgetTexts.unknownCategory}</span>
                 </TableHead>
-                <TableCell className="text-right font-medium">
-                  <PlainAmount amountMinor={group.planned} currency={currency} />
-                </TableCell>
+                <PlanCells amounts={sums} showFixed={showFixed} className="font-medium" />
                 <TableCell className="text-right font-medium">
                   <PlainAmount amountMinor={group.executed} currency={currency} />
                 </TableCell>
-                <TableCell className="text-right font-medium">
-                  <LeftAmount
-                    amountMinor={group.left}
-                    currency={currency}
-                    overrun={overspent(section.side, group.left)}
-                  />
-                </TableCell>
+                <TableCell className="text-right font-medium">{sums.left}</TableCell>
               </TableRow>
             )}
             {group.rows.map((row) => {
-              const { planned, left } = rowAmounts(row, currency);
+              const amounts = rowAmounts(row, currency);
               return (
                 <TableRow key={`${row.line.categoryId}-${row.line.labelKey ?? ""}`}>
                   <TableHead
@@ -187,13 +297,14 @@ function SectionTable({ section, currency }: { section: BudgetSection; currency:
                     <span className="flex flex-col gap-1">
                       <span className="fbo-label">{rowName(row, group)}</span>
                       <RowMarks row={row} />
+                      <FixedOccurrenceList line={row.line} currency={currency} />
                     </span>
                   </TableHead>
-                  <TableCell className="text-right">{planned}</TableCell>
+                  <PlanCells amounts={amounts} showFixed={showFixed} />
                   <TableCell className="text-right">
                     <PlainAmount amountMinor={row.line.executed} currency={currency} />
                   </TableCell>
-                  <TableCell className="text-right">{left}</TableCell>
+                  <TableCell className="text-right">{amounts.left}</TableCell>
                 </TableRow>
               );
             })}
@@ -205,18 +316,12 @@ function SectionTable({ section, currency }: { section: BudgetSection; currency:
           <TableHead scope="row" className="text-foreground">
             {budgetTexts.total}
           </TableHead>
-          <TableCell className="text-right">
-            <PlainAmount amountMinor={section.planned} currency={currency} />
-          </TableCell>
+          <PlanCells amounts={sumAmounts(section, section.side, currency)} showFixed={showFixed} />
           <TableCell className="text-right">
             <PlainAmount amountMinor={section.executed} currency={currency} />
           </TableCell>
           <TableCell className="text-right">
-            <LeftAmount
-              amountMinor={section.left}
-              currency={currency}
-              overrun={overspent(section.side, section.left)}
-            />
+            {sumAmounts(section, section.side, currency).left}
           </TableCell>
         </TableRow>
       </TableFooter>
@@ -224,29 +329,45 @@ function SectionTable({ section, currency }: { section: BudgetSection; currency:
   );
 }
 
-/** Plan, execution and what is left, one under another, as on a phone card. */
+/** The plan (with its fixed and manual parts when shown), execution and what is left, as on a phone card. */
 function AmountList({
-  planned,
+  amounts,
   executed,
-  left,
+  showFixed,
 }: {
-  planned: ReactNode;
+  amounts: RowAmounts;
   executed: ReactNode;
-  left: ReactNode;
+  showFixed: boolean;
 }) {
   return (
     <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
+      {showFixed && (
+        <>
+          <dt className="text-muted-foreground">{budgetTexts.plannedFixed}</dt>
+          <dd className="text-right">{amounts.fixed}</dd>
+          <dt className="text-muted-foreground">{budgetTexts.plannedManual}</dt>
+          <dd className="text-right">{amounts.manual}</dd>
+        </>
+      )}
       <dt className="text-muted-foreground">{budgetTexts.plan}</dt>
-      <dd className="text-right">{planned}</dd>
+      <dd className="text-right">{amounts.planned}</dd>
       <dt className="text-muted-foreground">{budgetTexts.executed}</dt>
       <dd className="text-right">{executed}</dd>
       <dt className="text-muted-foreground">{budgetTexts.left}</dt>
-      <dd className="text-right">{left}</dd>
+      <dd className="text-right">{amounts.left}</dd>
     </dl>
   );
 }
 
-function SectionCards({ section, currency }: { section: BudgetSection; currency: string }) {
+function SectionCards({
+  section,
+  currency,
+  showFixed,
+}: {
+  section: BudgetSection;
+  currency: string;
+  showFixed: boolean;
+}) {
   return (
     <div className="flex flex-col md:hidden">
       {section.groups.map((group) => {
@@ -259,15 +380,9 @@ function SectionCards({ section, currency }: { section: BudgetSection; currency:
                   {group.rootName ?? budgetTexts.unknownCategory}
                 </h3>
                 <AmountList
-                  planned={<PlainAmount amountMinor={group.planned} currency={currency} />}
+                  amounts={sumAmounts(group, section.side, currency)}
                   executed={<PlainAmount amountMinor={group.executed} currency={currency} />}
-                  left={
-                    <LeftAmount
-                      amountMinor={group.left}
-                      currency={currency}
-                      overrun={overspent(section.side, group.left)}
-                    />
-                  }
+                  showFixed={showFixed}
                 />
               </div>
             )}
@@ -275,25 +390,23 @@ function SectionCards({ section, currency }: { section: BudgetSection; currency:
               aria-label={group.rootName ?? budgetTexts.unknownCategory}
               className="flex flex-col divide-y"
             >
-              {group.rows.map((row) => {
-                const { planned, left } = rowAmounts(row, currency);
-                return (
-                  <li
-                    key={`${row.line.categoryId}-${row.line.labelKey ?? ""}`}
-                    className="flex flex-col gap-2 px-4 py-3"
-                  >
-                    <span className={cn("fbo-label", sole && "font-medium")}>
-                      {rowName(row, group)}
-                    </span>
-                    <RowMarks row={row} />
-                    <AmountList
-                      planned={planned}
-                      executed={<PlainAmount amountMinor={row.line.executed} currency={currency} />}
-                      left={left}
-                    />
-                  </li>
-                );
-              })}
+              {group.rows.map((row) => (
+                <li
+                  key={`${row.line.categoryId}-${row.line.labelKey ?? ""}`}
+                  className="flex flex-col gap-2 px-4 py-3"
+                >
+                  <span className={cn("fbo-label", sole && "font-medium")}>
+                    {rowName(row, group)}
+                  </span>
+                  <RowMarks row={row} />
+                  <FixedOccurrenceList line={row.line} currency={currency} />
+                  <AmountList
+                    amounts={rowAmounts(row, currency)}
+                    executed={<PlainAmount amountMinor={row.line.executed} currency={currency} />}
+                    showFixed={showFixed}
+                  />
+                </li>
+              ))}
             </ul>
           </div>
         );
@@ -301,15 +414,9 @@ function SectionCards({ section, currency }: { section: BudgetSection; currency:
       <div className="flex flex-col gap-2 border-t bg-muted/50 px-4 py-3 font-medium">
         <span>{budgetTexts.total}</span>
         <AmountList
-          planned={<PlainAmount amountMinor={section.planned} currency={currency} />}
+          amounts={sumAmounts(section, section.side, currency)}
           executed={<PlainAmount amountMinor={section.executed} currency={currency} />}
-          left={
-            <LeftAmount
-              amountMinor={section.left}
-              currency={currency}
-              overrun={overspent(section.side, section.left)}
-            />
-          }
+          showFixed={showFixed}
         />
       </div>
     </div>
@@ -320,9 +427,12 @@ function SectionCards({ section, currency }: { section: BudgetSection; currency:
 export function BudgetSectionCard({
   section,
   currency,
+  showFixed = false,
 }: {
   section: BudgetSection;
   currency: string;
+  /** Whether the plan is also shown in its fixed and manual parts. */
+  showFixed?: boolean;
 }) {
   const titleId = `budzet-${section.side}`;
   return (
@@ -336,8 +446,8 @@ export function BudgetSectionCard({
         <CardContent className="py-4 text-muted-foreground">{budgetTexts.noLines}</CardContent>
       ) : (
         <>
-          <SectionTable section={section} currency={currency} />
-          <SectionCards section={section} currency={currency} />
+          <SectionTable section={section} currency={currency} showFixed={showFixed} />
+          <SectionCards section={section} currency={currency} showFixed={showFixed} />
         </>
       )}
     </Card>
@@ -376,9 +486,13 @@ export function BudgetToFix({
               </span>
               <span className="text-sm text-muted-foreground">
                 {budgetTexts.plan}:{" "}
-                <PlainAmount amountMinor={line.plannedManual} currency={currency} />
+                <PlainAmount
+                  amountMinor={line.plannedManual + line.plannedFixed}
+                  currency={currency}
+                />
               </span>
             </div>
+            <FixedOccurrenceList line={line} currency={currency} />
             <p className="flex items-start gap-2 text-sm text-warning-foreground">
               <TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
               {budgetItemProblemTexts[problem]}

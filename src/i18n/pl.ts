@@ -34,6 +34,14 @@ import type {
 import type { BudgetSide } from "@/lib/budget/budget-groups";
 import type { BudgetItemProblem } from "@/lib/budget/month-budget";
 import { BUDGET_NOTE_MAX_LENGTH, type PlanItemReason } from "@/lib/budget/plan-rules";
+import type { OccurrenceStatus } from "@/lib/fixed-plan/occurrences";
+import type { FixedTermProblem } from "@/lib/fixed-plan/queries";
+import {
+  FIXED_ITEM_NAME_MAX_LENGTH,
+  FIXED_ITEM_NOTE_MAX_LENGTH,
+  type FixedItemReason,
+} from "@/lib/fixed-plan/rules";
+import type { AmountInputProblem } from "@/lib/money/parse";
 import type { HistoryArea } from "@/lib/history/areas";
 import type {
   AccountUpdatedDetails,
@@ -604,6 +612,176 @@ export function fixedPlanFrequencyText(
   }
 }
 
+/** How often a fixed item comes back, as a choice of its form. */
+export const fixedPlanFrequencyNames: Record<EnumValue<typeof fixedPlanFrequency>, string> = {
+  once: "Jednorazowo",
+  weekly: "Co tydzień",
+  monthly: "Co miesiąc",
+  yearly: "Co rok",
+};
+
+/** The state of an occurrence of a fixed item on a day. */
+export const occurrenceStatusNames: Record<OccurrenceStatus, string> = {
+  expected: "spodziewane",
+  overdue: "po terminie",
+  matched: "zapłacone",
+  skipped: "pominięte",
+};
+
+/** Why the terms of a fixed item are to be fixed, next to it. */
+export const fixedTermProblemTexts: Record<FixedTermProblem, string> = {
+  "category-not-plannable":
+    "Kategorii tej pozycji nie można już planować: jest przelewem albo ma podkategorie. Wybierz inną kategorię od bieżącego miesiąca.",
+  "category-kind-mismatch":
+    "Rodzaj kategorii nie pasuje do kierunku pozycji, więc jej wystąpienia liczą się w planie po drugiej stronie. Wybierz kategorię zgodną z kierunkiem od bieżącego miesiąca.",
+};
+
+/** The texts of the pages of fixed items that are not names of values. */
+export const fixedItemTexts = {
+  pageTitle: "Stałe pozycje",
+  pageDescription:
+    "Wpływy i wydatki, które wracają co tydzień, co miesiąc albo co rok, albo zdarzą się raz. Ich wystąpienia wchodzą do planu budżetu.",
+  itemTitle: "Stała pozycja",
+  backToList: "← Stałe pozycje",
+  add: "Dodaj stałą pozycję",
+  addTitle: "Nowa stała pozycja",
+  addDescription:
+    "Termin każdego wystąpienia wynika z daty „od”: co miesiąc ten sam dzień (w krótszym miesiącu ostatni), co rok ten sam dzień i miesiąc.",
+  adding: "Dodawanie…",
+  cancel: "Anuluj",
+  direction: "Kierunek",
+  name: "Nazwa",
+  amount: "Kwota",
+  amountNote: "Bez znaku; o tym, czy to wydatek, czy wpływ, decyduje kierunek.",
+  currency: "Waluta",
+  category: "Kategoria",
+  chooseCategory: "Wybierz kategorię",
+  label: "Etykieta",
+  account: "Konto (opcjonalnie)",
+  noAccount: "Bez konta",
+  reportingClass: "Klasa",
+  frequency: "Częstotliwość",
+  interval: "Co ile",
+  intervalNote: "Na przykład 3 przy „co miesiąc” to co 3 miesiące.",
+  startDate: "Od (pierwszy termin)",
+  endDate: "Do (opcjonalnie)",
+  endDateNote: "Ostatni dzień, w którym może wypaść termin.",
+  note: "Notatka (opcjonalnie)",
+  overdueTitle: "Po terminie",
+  overdueDescription:
+    "Wystąpienia ze wszystkich miesięcy, które nie są pominięte, a od ich terminu minęło ponad 14 dni.",
+  monthTitle: "Wystąpienia miesiąca",
+  noOccurrences: "W tym miesiącu nie ma wystąpień stałych pozycji w tej walucie.",
+  skip: "Pomiń",
+  skipMonth: "Pomiń w tym miesiącu",
+  otherAmount: "Inna kwota w tym miesiącu",
+  amountInMonth: "Kwota w tym miesiącu",
+  saveAmount: "Zapisz kwotę",
+  restore: "Przywróć",
+  insteadOf: "zamiast",
+  dueDate: "Termin",
+  listTitle: "Pozycje",
+  active: "Aktywne",
+  ended: "Zakończone",
+  noActive: "Nie ma aktywnych stałych pozycji.",
+  noActiveNote: "Dodaj pierwszą, na przykład czynsz co miesiąc albo ubezpieczenie co rok.",
+  noEnded: "Nie ma zakończonych stałych pozycji.",
+  noEndedNote: "Pozycja jest tu, gdy nie ma już żadnego terminu od dziś.",
+  nextDue: "Najbliższy termin",
+  lastDue: "Do",
+  toFix: "Do poprawy",
+  history: "Historia zmian",
+  schedule: "Harmonogram",
+  from: "Od",
+  to: "Do",
+  noEnd: "bez końca",
+  none: "—",
+  changeTitle: "Zmień od miesiąca",
+  changeDescription:
+    "Zmiana działa od wybranego miesiąca. Wcześniejsze miesiące zostają, jak były zaplanowane, a zmiany zaplanowane na później zostają zastąpione tą.",
+  fromMonth: "Od miesiąca",
+  fromMonthNote: "Najwcześniej bieżący miesiąc.",
+  scheduleLocked:
+    "Harmonogramu (częstotliwości i dat) nie można już zmienić, bo pozycja miała wystąpienie przed bieżącym miesiącem albo ma zapisane decyzje o wystąpieniach. Żeby go zmienić, zakończ pozycję i dodaj nową.",
+  save: "Zapisz zmianę",
+  saving: "Zapisywanie…",
+  termsTitle: "Historia warunków",
+  termsDescription: "Każde warunki obowiązują od pierwszego dnia miesiąca do następnej zmiany.",
+  endTitle: "Zakończ",
+  endDescription:
+    "Ostatni dzień, w którym może wypaść termin: najwcześniej ostatni dzień poprzedniego miesiąca. Decyzje o wystąpieniach po tej dacie zostaną usunięte.",
+  endField: "Data końca",
+  end: "Zakończ pozycję",
+  onceNoEnd: "Pozycja jednorazowa ma jeden termin i nie ma daty końca.",
+  deleteTitle: "Usuń pozycję",
+  deleteDescription:
+    "Usunąć można pozycję bez wystąpienia przed bieżącym miesiącem. Wpisy o niej zostaną w historii zmian.",
+  deleteNotAllowed:
+    "Tej pozycji nie można usunąć, bo miała wystąpienia przed bieżącym miesiącem. Można ją zakończyć.",
+  delete: "Usuń pozycję",
+  confirmDelete: "Tak, usuń pozycję",
+  keep: "Nie usuwaj",
+  deleting: "Usuwanie…",
+} as const;
+
+/** The question before a fixed item is deleted. */
+export function deleteFixedItemQuestion(name: string): string {
+  return `Usunąć stałą pozycję „${name}”? Tego nie można cofnąć.`;
+}
+
+/** The answers to the writes of a fixed item, above its form. */
+export const fixedItemMessages = {
+  changed: "Zmiana zapisana.",
+  unchanged: "Bez zmian: pozycja jest już taka.",
+  ended: "Data końca zapisana.",
+  endUnchanged: "Bez zmian: pozycja ma już tę datę końca.",
+  invalid: "Popraw zaznaczone pola.",
+  stale: "Pozycja zmieniła się w międzyczasie. Odśwież stronę, żeby zobaczyć aktualną.",
+  notFound: "Nie ma już takiej stałej pozycji.",
+  scheduleLocked:
+    "Harmonogramu tej pozycji nie można już zmienić. Odśwież stronę, żeby zobaczyć aktualną.",
+  hasHistory: "Tej pozycji nie można usunąć, bo miała wystąpienia przed bieżącym miesiącem.",
+  formInvalid: "Nie udało się odczytać formularza. Odśwież stronę i spróbuj ponownie.",
+} as const;
+
+/**
+ * Why a field of a fixed item was refused, next to it; a label that is too
+ * long and an amount with too many decimal places have shared messages.
+ */
+export const fixedItemFieldMessages: Record<
+  Exclude<FixedItemReason | AmountInputProblem, "label-too-long" | "amount-too-precise">,
+  string
+> = {
+  "name-required": "Podaj nazwę.",
+  "name-too-long": `Nazwa może mieć najwyżej ${FIXED_ITEM_NAME_MAX_LENGTH} znaków.`,
+  "currency-invalid": "Wybierz walutę z listy.",
+  "interval-invalid": "Wpisz liczbę od 1 do 120 (przy pozycji jednorazowej 1).",
+  "date-invalid": "Wpisz poprawną datę.",
+  "end-before-start": "Data końca nie może być przed datą początku.",
+  "end-not-allowed": "Pozycja jednorazowa nie ma daty końca.",
+  "end-too-early": "Data końca może być najwcześniej ostatnim dniem poprzedniego miesiąca.",
+  "start-before-current-month":
+    "Nowy harmonogram może zacząć się najwcześniej w bieżącym miesiącu.",
+  "note-too-long": `Notatka może mieć najwyżej ${FIXED_ITEM_NOTE_MAX_LENGTH} znaków.`,
+  "from-month-past": "Zmiana może działać najwcześniej od bieżącego miesiąca.",
+  "amount-missing": "Wpisz kwotę, np. 250,00.",
+  "amount-invalid": "Wpisz kwotę większą od zera, bez znaku, np. 250,00.",
+  "category-not-plannable": "Wybierz z listy kategorię wpływu albo wydatku.",
+  "category-kind-mismatch": "Wybierz kategorię zgodną z kierunkiem: wpływu albo wydatku.",
+  "label-required": "Podaj etykietę.",
+  "account-not-found": "Wybierz konto z listy.",
+  "account-currency-mismatch": "Wybierz konto w walucie pozycji.",
+};
+
+/** The answers to a decision about one occurrence, next to it. */
+export const occurrenceMessages = {
+  saved: "Zapisano.",
+  unchanged: "Bez zmian.",
+  notFound: "Nie ma już takiej stałej pozycji. Odśwież stronę.",
+  notDueDate: "To nie jest termin tej pozycji. Odśwież stronę.",
+  formInvalid: "Nie udało się odczytać formularza. Odśwież stronę i spróbuj ponownie.",
+} as const;
+
 /** Why an item of the budget is in the group "Do poprawy", next to it. */
 export const budgetItemProblemTexts: Record<BudgetItemProblem, string> = {
   "category-not-plannable":
@@ -630,7 +808,17 @@ export const budgetTexts = {
     "Te pozycje nie wchodzą do planu ani do sum sekcji, dopóki nie zostaną poprawione.",
   noPlanOutsideNote: "Wykonanie tego miesiąca jest poniżej jako „poza planem”.",
   noPlanNoExecution: "W tym miesiącu nie ma też zatwierdzonych transakcji w tej walucie.",
+  plannedFixed: "Stałe",
+  plannedManual: "Ręcznie",
+  fixedOccurrences: "Stałe pozycje",
+  fixedNote:
+    "Plan to pozycje wpisane ręcznie i wystąpienia stałych pozycji; stałe zmienia się na stronie „Stałe pozycje”.",
 } as const;
+
+/** The link to the occurrences of the month still expected: "Spodziewane jeszcze w tym miesiącu: 2". */
+export function expectedFixedText(count: number): string {
+  return `Spodziewane jeszcze w tym miesiącu: ${count}`;
+}
 
 /** The answers to a save of the plan of a month, above the editor. */
 export const budgetPlanMessages = {
@@ -682,6 +870,8 @@ export const budgetEditorTexts = {
   methodChangedNote: "Po zmianie kwoty pozycja będzie wpisana ręcznie.",
   unsavedWarning: "Plan ma niezapisane zmiany. Opuścić stronę bez zapisu?",
   amountUnread: "Kwoty, której nie da się odczytać, nie ma w sumie.",
+  fixedPlan: "Stałe pozycje (bez edycji tutaj)",
+  totalWithFixed: "Plan razem ze stałymi",
 } as const;
 
 /** "Skopiuj z lutego 2026": the button that copies the plan of the month before into the draft. */

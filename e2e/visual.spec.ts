@@ -15,7 +15,7 @@ import { e2eDatabaseUrl } from "./global-setup";
 // The visual gate of the UI contract: the kitchen sink (every component and
 // state of the views on the theme, made-up data), the transaction list (also
 // filtered), the history (also of one transaction and of one batch), the month overview, the
-// budget of a month (also with the editor of its plan open), the annual report (with its category matrices unfolded), the accounts (also the forms of a new and of an edited account, and the preview of a merge), the 404 of a transaction, an account, a category and a person, the people and the category tree (also the forms of a new and of an edited category, the labels of one with the preview of a rename, and the previews of a move and of a merge of a category) with the E2E data, on a desktop and on a phone, plus hover and keyboard focus (on the
+// budget of a month (also with the editor of its plan open), the fixed items (their list with the occurrences of a month, and the page of one), the annual report (with its category matrices unfolded), the accounts (also the forms of a new and of an edited account, and the preview of a merge), the 404 of a transaction, an account, a category, a person and a fixed item, the people and the category tree (also the forms of a new and of an edited category, the labels of one with the preview of a rename, and the previews of a move and of a merge of a category) with the E2E data, on a desktop and on a phone, plus hover and keyboard focus (on the
 // category tree with a folded group), and at the narrowest tablet width (next
 // to the sidebar) the month overview and the parts table of the details; also
 // the form of a new transaction and the details of one added by hand, which
@@ -318,6 +318,13 @@ for (const [name, viewport] of [
         heading: "Nie znaleziono połączenia",
         section: "Banki",
       },
+      {
+        title: "a fixed item",
+        file: "fixed-item",
+        path: "/fixed-items/abc",
+        heading: "Nie znaleziono stałej pozycji",
+        section: "Stałe pozycje",
+      },
     ]) {
       test(`the 404 of ${record.title} that does not exist`, async ({ page }) => {
         await signIn(page);
@@ -413,6 +420,37 @@ for (const [name, viewport] of [
       await expect(page.getByRole("heading", { name: "Edycja planu" })).toBeFocused();
       await page.mouse.move(0, 0);
       await expect(page).toHaveScreenshot(`budget-editor-${name}.png`, { fullPage: true });
+    });
+
+    // A fixed month: the default one follows the clock. The item of the
+    // fixtures ended in the past with every occurrence skipped, so nothing
+    // here depends on the day; fixed-items.spec.ts deletes the item it adds.
+    test("the fixed items", async ({ page }) => {
+      await signIn(page);
+      await page.goto("/fixed-items?month=2026-03&currency=PLN");
+      await settled(page, "Stałe pozycje", "Stałe pozycje");
+      await expect(
+        page.getByRole("list", { name: "Wystąpienia miesiąca" }).getByText("Czynsz testowy"),
+      ).toBeVisible();
+      await expect(page).toHaveScreenshot(`fixed-items-${name}.png`, { fullPage: true });
+    });
+
+    test("the page of a fixed item", async ({ page }) => {
+      await signIn(page);
+      await page.goto("/fixed-items?month=2026-03&currency=PLN");
+      await settled(page, "Stałe pozycje", "Stałe pozycje");
+      await page
+        .getByRole("list", { name: "Wystąpienia miesiąca" })
+        .getByRole("link", { name: "Czynsz testowy" })
+        .click();
+      await settled(page, "Stała pozycja", "Stałe pozycje");
+      await expect(page.getByRole("heading", { name: "Czynsz testowy" })).toBeVisible();
+      await page.mouse.move(0, 0);
+      // The month a change works from at first is the current one: it follows the clock.
+      await expect(page).toHaveScreenshot(`fixed-item-${name}.png`, {
+        fullPage: true,
+        mask: [page.getByLabel("Od miesiąca", { exact: true })],
+      });
     });
 
     test("the accounts", async ({ page }) => {

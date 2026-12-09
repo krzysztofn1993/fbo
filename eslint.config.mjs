@@ -62,6 +62,7 @@ const eslintConfig = defineConfig([
       "src/app/(app)/month-overview.tsx",
       "src/app/(app)/annual-report/**/*.{ts,tsx}",
       "src/app/(app)/budget/**/*.{ts,tsx}",
+      "src/app/(app)/fixed-items/**/*.{ts,tsx}",
       "src/app/(app)/kitchen-sink/**/*.{ts,tsx}",
       "src/app/(app)/accounts/**/*.{ts,tsx}",
       "src/app/(app)/bank-connections/**/*.{ts,tsx}",

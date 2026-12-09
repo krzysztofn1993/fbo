@@ -9,7 +9,8 @@
 // they are), a row per item (category, label in a labeled category, amount,
 // reporting class, note), the plan of each section summed while typing, "Dodaj
 // pozycję" in a section, and "Zapisz plan", which sends the whole draft at
-// once, or "Anuluj". Copying the month before only fills the draft: nothing is
+// once, or "Anuluj". The occurrences of fixed items are no part of the draft:
+// a section with them shows their sum read only, and the plan with them. Copying the month before only fills the draft: nothing is
 // saved before "Zapisz plan".
 //
 // A refused save keeps the draft and marks the refused fields; a save from a
@@ -106,6 +107,8 @@ export type BudgetEditorData = {
   options: readonly CategoryApprovalOption[];
   /** The items of the month. */
   seeds: readonly PlanSeed[];
+  /** What the occurrences of fixed items plan in each section, read only; 0 without. */
+  fixed: { income: bigint; expense: bigint };
   /** The items of the month before, offered for a copy when this month has no plan. */
   copy: { month: Month; seeds: readonly PlanSeed[] } | null;
 };
@@ -673,6 +676,26 @@ function BudgetEditor({
                   </span>
                   {plan.unread && (
                     <span className="text-muted-foreground">{budgetEditorTexts.amountUnread}</span>
+                  )}
+                  {section !== "toFix" && data.fixed[section] > 0n && (
+                    <>
+                      <span className="text-muted-foreground">
+                        {budgetEditorTexts.fixedPlan}:{" "}
+                        <Amount
+                          amountMinor={data.fixed[section]}
+                          currency={currency}
+                          className="text-muted-foreground"
+                        />
+                      </span>
+                      <span>
+                        {budgetEditorTexts.totalWithFixed}:{" "}
+                        <Amount
+                          amountMinor={plan.sum + data.fixed[section]}
+                          currency={currency}
+                          className="font-medium text-foreground"
+                        />
+                      </span>
+                    </>
                   )}
                 </p>
               </div>

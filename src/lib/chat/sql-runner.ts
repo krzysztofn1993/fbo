@@ -152,6 +152,11 @@ export async function runChatQuery(
     await client.query("SET LOCAL search_path = chat, pg_catalog");
     const backend = await client.query<{ pid: number }>("SELECT pg_backend_pid() AS pid");
     const pid = backend.rows[0].pid;
+    // A stop while the connection was taken and the transaction began: the
+    // query is not sent at all, since a cancel reaches only a running query.
+    if (isAborted(signal)) {
+      return { error: cancelledMessage("abort") };
+    }
 
     const cancel = (reason: "timeout" | "abort") => {
       cancelled ??= { reason, done: cancelBackend(ownerPool, pid) };
@@ -159,10 +164,6 @@ export async function runChatQuery(
     const timer = setTimeout(() => cancel("timeout"), CHAT_QUERY_TIMEOUT_MS);
     const onAbort = () => cancel("abort");
     signal?.addEventListener("abort", onAbort, { once: true });
-    // A stop while the connection was taken and the transaction began fired no listener.
-    if (isAborted(signal)) {
-      onAbort();
-    }
     try {
       // `queryMode` is not in the types of `pg`, so the config is a variable.
       const config: pg.QueryArrayConfig & { queryMode: "extended" } = {

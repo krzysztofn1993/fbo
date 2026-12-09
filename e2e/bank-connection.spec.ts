@@ -539,6 +539,8 @@ test("a removal the intermediary did not confirm waits for a retry", async ({ pa
   await expect(card.getByTestId("revocation-failed")).toContainText(
     "Odwołanie zgody nie powiodło się",
   );
+  // The pressed "Tak, usuń połączenie" is gone: its place takes the focus.
+  await expect(card.getByRole("button", { name: `Spróbuj ponownie: ${BANK}` })).toBeFocused();
   // The connection is not used any more.
   await expect(page.getByRole("button", { name: `Pobierz teraz: ${BANK}` })).toHaveCount(0);
 

@@ -8,9 +8,12 @@
 // Each comes from the request of the user: `psu-ip-address` from the first
 // address of `x-forwarded-for` (which the server fills with the address of
 // the connection when no proxy did), without the `::ffff:` of an IPv4 address
-// in IPv6 form; `psu-geo-location` from nowhere; any other `psu-<name>` from
-// the header `<name>` (`psu-user-agent` from `user-agent`, `psu-accept-language`
-// from `accept-language`...). Their values are never logged.
+// in IPv6 form; the others of `FORWARDED_HEADERS` from the header of the same
+// name without `psu-` (`psu-user-agent` from `user-agent`...). Any other
+// required header (`psu-geo-location`, or a name the list of banks might give
+// such as `psu-cookie`) cannot be known, so none is sent: a header of the
+// request reaches the intermediary only when it is one of these. Their values
+// are never logged.
 //
 // Imports nothing, so the unit tests and the Server Action load it alike.
 
@@ -18,6 +21,16 @@
 export type RequestHeaders = { get(name: string): string | null };
 
 const PSU_PREFIX = "psu-";
+
+/** The PSU headers copied from the request header of the same name without `psu-`. */
+const FORWARDED_HEADERS: ReadonlySet<string> = new Set([
+  "psu-user-agent",
+  "psu-referer",
+  "psu-accept",
+  "psu-accept-charset",
+  "psu-accept-encoding",
+  "psu-accept-language",
+]);
 
 /** The address of the user: the first of `x-forwarded-for`, without `::ffff:`. */
 function clientAddress(headers: RequestHeaders): string | null {
@@ -31,7 +44,7 @@ function psuHeaderValue(name: string, headers: RequestHeaders): string | null {
   if (name === "psu-ip-address") {
     return clientAddress(headers);
   }
-  if (!name.startsWith(PSU_PREFIX) || name === "psu-geo-location") {
+  if (!FORWARDED_HEADERS.has(name)) {
     return null;
   }
   const value = headers.get(name.slice(PSU_PREFIX.length))?.trim() ?? "";

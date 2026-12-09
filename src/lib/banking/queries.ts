@@ -61,6 +61,8 @@ export type BankConnectionListItem = Pick<
   unassignedAccounts: number;
   /** The next hour of the automatic downloads (`nextSyncSlot`); null for a connection that is not active. */
   nextSyncAt: Date | null;
+  /** Transactions of its bank that wait for a decision. */
+  heldRecords: number;
 };
 
 /**
@@ -84,6 +86,10 @@ export async function listBankConnections(
       accounts: sql<number>`(count(${bankConnectionAccounts.id}))::int`,
       assignedAccounts: sql<number>`(count(${bankConnectionAccounts.id}) filter (where ${bankConnectionAccounts.mapping} = 'assigned'))::int`,
       unassignedAccounts: sql<number>`(count(${bankConnectionAccounts.id}) filter (where ${bankConnectionAccounts.mapping} = 'unassigned'))::int`,
+      // Counted apart, so the join of the accounts does not multiply them.
+      heldRecords: sql<number>`(select count(*) from ${bankHeldRecords}
+        join ${bankConnectionAccounts} held_account on held_account.id = ${bankHeldRecords.connectionAccountId}
+        where held_account.connection_id = ${bankConnections.id} and ${bankHeldRecords.status} = 'open')::int`,
     })
     .from(bankConnections)
     .leftJoin(bankConnectionAccounts, eq(bankConnectionAccounts.connectionId, bankConnections.id))

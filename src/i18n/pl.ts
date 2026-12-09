@@ -975,7 +975,7 @@ export const bankDeletedConnectionsTexts = {
   details: "Szczegóły",
 } as const;
 
-/** The transactions of a deleted connection that still wait for a decision: "2 do decyzji". */
+/** The transactions of a connection, or a deleted one, that wait for a decision: "2 do decyzji". */
 export function bankHeldOnDeletedText(count: number): string {
   return `${count} do decyzji`;
 }

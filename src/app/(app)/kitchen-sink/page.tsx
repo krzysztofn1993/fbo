@@ -63,6 +63,8 @@ import {
 } from "@/components/categories/category-merge";
 import { CategoryMoveFormPreview, CategoryNotMovable } from "@/components/categories/category-move";
 import { CategoryOrderButtonsPreview } from "@/components/categories/category-row-actions";
+import { ChatNotConfigured, ChatProblem } from "@/components/chat/chat-states";
+import { ChatViewPreview } from "@/components/chat/chat-view";
 import { DatabaseNotConfigured } from "@/components/database-not-configured";
 import {
   HistoryFilterCards,
@@ -125,6 +127,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { categoryMatrixTexts, parentHasPlanItemsText } from "@/i18n/pl";
+import { CHAT_ERROR_CODES } from "@/lib/chat/events";
 import { balanceErrorState, balanceSavedState } from "@/lib/balances/balance-action-state";
 import type { OpeningBalancesSummary } from "@/lib/balances/opening-balances";
 import {
@@ -234,6 +237,15 @@ import {
 } from "./history-samples";
 import { sampleMatrices, sampleRefund } from "./annual-matrix-samples";
 import {
+  sampleChatAnswered,
+  sampleChatCorrected,
+  sampleChatFailed,
+  sampleChatInProgress,
+  sampleChatQueued,
+  sampleChatSessionExpired,
+  sampleChatTruncated,
+} from "./chat-samples";
+import {
   sampleMonthPlan,
   sampleNoMonthPlan,
   sampleQuietMonthPlan,
@@ -308,6 +320,16 @@ const SAMPLE_TODAY = "2026-03-14";
 const SAMPLE_LABELED_CATEGORY = sampleApprovalOptions.find((option) => option.type === "labeled")!.id;
 
 export const metadata: Metadata = { title: "Stany komponentów — FBO" };
+
+/** A state inside a section that shows several, under its own heading. */
+function State({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <div className="flex flex-col gap-3">
+      <h3 className="text-base font-medium">{title}</h3>
+      {children}
+    </div>
+  );
+}
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -3434,6 +3456,42 @@ export default function KitchenSinkPage() {
           <NoSubjectHistory kind="fixed_plan_item" />
           <UnknownSubjectHistory kind="fixed_plan_item" />
         </div>
+      </Section>
+
+      <Section title="Czat">
+        <State title="Pusta rozmowa">
+          <ChatViewPreview turns={[]} />
+        </State>
+        <State title="Czeka w kolejce">
+          <ChatViewPreview turns={sampleChatQueued} />
+        </State>
+        <State title="W toku — zapytanie wykonane, odpowiedź się pisze">
+          <ChatViewPreview turns={sampleChatInProgress} />
+        </State>
+        <State title="Odpowiedź z tabelą zapytania i sumami miesiąca">
+          <ChatViewPreview turns={sampleChatAnswered} draft="A w lutym?" />
+        </State>
+        <State title="Odpowiedź z uciętą tabelą">
+          <ChatViewPreview turns={sampleChatTruncated} />
+        </State>
+        <State title="Błąd zapytania poprawiony przez model">
+          <ChatViewPreview turns={sampleChatCorrected} />
+        </State>
+        <State title="Każdy błąd — część odpowiedzi i przekroczony czas, potem wszystkie kody">
+          <ChatViewPreview turns={sampleChatFailed} />
+          <div className="flex flex-col gap-3">
+            {CHAT_ERROR_CODES.map((code) => (
+              <ChatProblem key={code} problem={code} />
+            ))}
+            <ChatProblem problem="aborted" />
+          </div>
+        </State>
+        <State title="Nie skonfigurowano">
+          <ChatNotConfigured variables={["MODEL_BASE_URL", "MODEL_NAME", "CHAT_DATABASE_URL"]} />
+        </State>
+        <State title="Sesja wygasła">
+          <ChatViewPreview turns={sampleChatSessionExpired} />
+        </State>
       </Section>
     </>
   );

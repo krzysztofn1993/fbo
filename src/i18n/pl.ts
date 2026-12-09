@@ -7,6 +7,7 @@ import type { OpeningBalanceStatus } from "@/lib/balances/opening-balances";
 import type { BankBalanceWarningItem, BankSyncResultCounts } from "@/lib/banking/action-state";
 import type { SkipReason } from "@/lib/banking/entries";
 import type { SyncErrorKind } from "@/lib/banking/sync-error";
+import type { ChatProgress, ChatTurnProblem } from "@/lib/chat/conversation";
 import { UNLABELED_PART_LABEL } from "@/lib/catalog/labels";
 import { formatDateTime, formatMonthGenitiveName } from "@/lib/dates/format";
 import type {
@@ -1802,3 +1803,89 @@ export function bankSyncRunNumbersText(run: {
     pluralForm(run.skipped, "pominięta", "pominięte", "pominiętych"),
   ].join(" · ");
 }
+
+/** The texts of the chat page that are not names of values. */
+export const chatTexts = {
+  title: "Czat",
+  description: "Pytania o dane gospodarstwa. Rozmowa zostaje tylko w tej karcie przeglądarki.",
+  questionLabel: "Pytanie",
+  questionNote: "Enter wysyła, Shift+Enter dodaje nową linię.",
+  send: "Wyślij",
+  sending: "Wysyłanie…",
+  abort: "Przerwij",
+  newConversation: "Nowa rozmowa",
+  conversationName: "Rozmowa",
+  emptyTitle: "Zapytaj o swoje dane",
+  emptyDescription:
+    "Czat liczy z tych samych danych co raporty i pokazuje zapytania, z których policzył odpowiedź. Na przykład:",
+  howCounted: "Jak policzono",
+  queryName: (index: number) => `Zapytanie ${index}`,
+  queryFailed: "Zapytanie się nie udało, model je poprawił albo pominął:",
+  noRows: "Zapytanie nie zwróciło wierszy.",
+  truncated: (count: number) => `Wynik ma więcej wierszy; pokazano: ${count}.`,
+  totalsName: "Sumy miesięcy",
+  totalsColumns: {
+    month: "Miesiąc",
+    currency: "Waluta",
+    view: "Ujęcie",
+    income: "Przychody",
+    expense: "Wydatki",
+    net: "Wynik",
+    approved: "Zatwierdzone",
+  },
+  approvedOf: (approved: number, total: number) => `${approved} z ${total}`,
+  sessionExpired: "Sesja wygasła — zaloguj się ponownie",
+  signIn: "Zaloguj się",
+  notConfiguredTitle: "Czat nie jest skonfigurowany",
+  notConfiguredDescription:
+    "Ustaw te zmienne środowiska serwera i uruchom go ponownie, żeby włączyć czat:",
+} as const;
+
+/** Example questions of an empty conversation; one of them asks about people. */
+export const chatExampleQuestions: readonly string[] = [
+  "Ile wydaliśmy w marcu 2026?",
+  "Na co poszło najwięcej pieniędzy w tym roku?",
+  "Ile wydała każda osoba w ostatnim miesiącu?",
+];
+
+/** What a question waits for while its answer comes: "Czekam w kolejce (2)", "Liczę". */
+export function chatProgressText(progress: ChatProgress): string {
+  switch (progress.kind) {
+    case "sending":
+      return "Wysyłam pytanie";
+    case "accepted":
+      return "Pytanie przyjęte";
+    case "queued":
+      return `Czekam w kolejce (${progress.position})`;
+    case "model":
+      return "Model pisze zapytanie";
+    case "query":
+    case "totals":
+      return "Liczę";
+    case "answer":
+      return "Model pisze odpowiedź";
+  }
+}
+
+/** Why a question got no answer, or not all of it. */
+export const chatProblemTexts: Record<ChatTurnProblem, string> = {
+  "not-configured":
+    "Czat nie jest skonfigurowany: brakuje ustawień modelu albo bazy danych czatu.",
+  "chat-role-missing":
+    "Czat nie może odczytać danych: rola bazy danych czatu nie istnieje albo nie przyjmuje hasła. Trzeba ją utworzyć poleceniem „npm run db:chat-role”.",
+  "chat-role-unsafe":
+    "Czat jest wyłączony: rola bazy danych czatu ma więcej uprawnień, niż powinna.",
+  "model-not-local":
+    "Czat jest wyłączony: model nie działa w sieci domowej, a dane nie mogą jej opuścić.",
+  "model-cloud-tag":
+    "Czat jest wyłączony: wybrany model działa w chmurze Ollama, a dane nie mogą opuścić sieci domowej.",
+  "model-unavailable":
+    "Model niedostępny: nie odpowiada albo nie można się z nim połączyć. Spróbuj ponownie później.",
+  "model-auth": "Model odrzucił klucz dostępu. Trzeba sprawdzić ustawienie klucza.",
+  "out-of-credits": "Skończyły się tokeny lub środki u dostawcy modelu.",
+  "time-limit": "Odpowiedź trwała zbyt długo i została przerwana. Spróbuj zadać prostsze pytanie.",
+  failed: "Nie udało się odpowiedzieć na pytanie. Spróbuj ponownie.",
+  "session-expired": "Sesja wygasła — zaloguj się ponownie",
+  aborted: "Przerwano odpowiedź.",
+};
+

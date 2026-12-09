@@ -13,6 +13,7 @@ import {
   Landmark,
   LayoutGrid,
   type LucideIcon,
+  MessagesSquare,
   PiggyBank,
   Repeat,
   Tag,
@@ -34,6 +35,7 @@ type NavItem = {
     | "/annual-report"
     | "/transactions"
     | "/history"
+    | "/chat"
     | "/accounts"
     | "/bank-connections"
     | "/people"
@@ -49,6 +51,7 @@ const NAV_ITEMS: readonly NavItem[] = [
   { segment: "annual-report", href: "/annual-report", label: "Raport roczny", icon: CalendarRange },
   { segment: "transactions", href: "/transactions", label: "Transakcje", icon: ArrowLeftRight },
   { segment: "history", href: "/history", label: "Historia zmian", icon: History },
+  { segment: "chat", href: "/chat", label: "Czat", icon: MessagesSquare },
   { segment: "accounts", href: "/accounts", label: "Konta", icon: WalletCards },
   { segment: "bank-connections", href: "/bank-connections", label: "Banki", icon: Landmark },
   { segment: "people", href: "/people", label: "Osoby", icon: Users },

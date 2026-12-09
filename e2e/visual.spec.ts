@@ -13,7 +13,8 @@ import { password, username } from "./fixtures/test-account";
 import { e2eDatabaseUrl } from "./global-setup";
 
 // The visual gate of the UI contract: the kitchen sink (every component and
-// state of the views on the theme, made-up data), the transaction list (also
+// state of the views on the theme, made-up data; the states of the chat also
+// on their own), the chat with an empty conversation, the transaction list (also
 // filtered), the history (also of one transaction and of one batch), the month overview (with the plan of its month), the
 // budget of a month (also with the editor of its plan open), the fixed items (their list with the occurrences of a month, the page of one, and the details of a transaction that paid one), the annual report (with its category matrices unfolded), the accounts (also the forms of a new and of an edited account, and the preview of a merge), the 404 of a transaction, an account, a category, a person and a fixed item, the people and the category tree (also the forms of a new and of an edited category, the labels of one with the preview of a rename, and the previews of a move and of a merge of a category) with the E2E data, on a desktop and on a phone, plus hover and keyboard focus (on the
 // category tree with a folded group), and at the narrowest tablet width (next
@@ -195,6 +196,26 @@ for (const [name, viewport] of [
       expect(baselines, "delete the baselines of slices the page no longer has").toEqual(
         shot.sort(),
       );
+    });
+
+    // The states of the chat on made-up turns, apart from the slices of the
+    // whole page, so a change of the chat shows in its own baseline.
+    test("the states of the chat in the kitchen sink", async ({ page }) => {
+      await signIn(page);
+      await page.goto("/kitchen-sink");
+      await settled(page, "Stany komponentów");
+      const chat = page.getByRole("region", { name: "Czat", exact: true });
+      await expect(chat.getByRole("heading", { level: 3, name: "Sesja wygasła" })).toBeVisible();
+      await expect(chat).toHaveScreenshot(`kitchen-sink-chat-${name}.png`, { timeout: 20_000 });
+    });
+
+    // The model setting points at the fake model, so the chat is configured.
+    test("the chat with an empty conversation", async ({ page }) => {
+      await signIn(page);
+      await page.goto("/chat");
+      await settled(page, "Czat", "Czat");
+      await expect(page.getByText("Zapytaj o swoje dane")).toBeVisible();
+      await expect(page).toHaveScreenshot(`chat-${name}.png`, { fullPage: true });
     });
 
     test("the transaction list", async ({ page }) => {

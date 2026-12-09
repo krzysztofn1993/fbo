@@ -881,6 +881,40 @@ export function expectedFixedText(count: number): string {
   return `Spodziewane jeszcze w tym miesiącu: ${count}`;
 }
 
+/** The texts of the section "Plan miesiąca" of the month overview and of its attention items. */
+export const monthPlanTexts = {
+  title: "Plan miesiąca",
+  description: "Plan budżetu i jego wykonanie w kategoriach głównych.",
+  sharedPlanNote:
+    "Plan budżetu jest wspólny dla całego gospodarstwa; wykonanie dotyczy wybranego ujęcia.",
+  openBudget: "Otwórz budżet",
+  noPlan: "Ten miesiąc nie ma planu budżetu w tej walucie.",
+  noRows: "Brak planu i wykonania.",
+  ofPlan: "z planu",
+  progressName: (name: string) => `${name}: wykonanie planu`,
+  overrunBy: "o",
+  noBudget: "Brak budżetu na ten miesiąc",
+  planBudget: "Zaplanuj budżet",
+  topOverruns: "Największe przekroczenia planu",
+  showBudget: "Pokaż budżet",
+  showOverdue: "Pokaż po terminie",
+  showExpected: "Pokaż spodziewane",
+} as const;
+
+/** The overdue occurrences of fixed items: "1 stała pozycja po terminie", "2 stałe pozycje…", "5 stałych pozycji…". */
+export function overdueFixedText(count: number): string {
+  const forms: Partial<Record<Intl.LDMLPluralRule, string>> = {
+    one: "stała pozycja",
+    few: "stałe pozycje",
+  };
+  return `${count} ${forms[polishPlural.select(count)] ?? "stałych pozycji"} po terminie`;
+}
+
+/** The occurrences of fixed items of the month still expected, on the month overview: "Spodziewane jeszcze: 2". */
+export function expectedFixedShortText(count: number): string {
+  return `Spodziewane jeszcze: ${count}`;
+}
+
 /** The answers to a save of the plan of a month, above the editor. */
 export const budgetPlanMessages = {
   saved: "Plan zapisany.",

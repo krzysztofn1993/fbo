@@ -1,28 +1,35 @@
 // The month overview of the home page: the selection form, the month totals as
-// cards (the income with its share of refunds), the opening balances of the
+// cards (the income with its share of refunds), the plan of the budget next
+// to its execution (`month-plan.tsx`), the opening balances of the
 // accounts, how complete the classification is, and what needs attention,
 // each item with a link to the transaction list
-// filtered to the same selection, to the opening balances, or with the forms
+// filtered to the same selection, to the opening balances, to the budget or
+// the fixed items of the month (no budget, its largest overruns, fixed items
+// overdue or still expected), or with the forms
 // that decide a difference between a stored and a computed balance. Takes the
 // data as props and reads nothing, so the kitchen sink can show it with
 // made-up numbers.
 
 import {
   CalendarClock,
+  CalendarDays,
+  CalendarX,
   CircleCheck,
   CircleDashed,
   CircleHelp,
   Info,
   Landmark,
+  PiggyBank,
   Scale,
   type LucideIcon,
   SearchCheck,
+  TrendingUp,
   TriangleAlert,
   Undo2,
   Unplug,
 } from "lucide-react";
 import Link from "next/link";
-import type { ReactNode } from "react";
+import { Fragment, type ReactNode } from "react";
 
 import { cn } from "@/lib/utils";
 
@@ -37,16 +44,22 @@ import {
   accountCountName,
   attentionFilterNames,
   bankAttentionTexts,
+  expectedFixedShortText,
   monthMetricNames,
+  monthPlanTexts,
+  overdueFixedText,
   reportingViewNames,
 } from "@/i18n/pl";
 import { isUnresolved, type OpeningBalancesSummary } from "@/lib/balances/opening-balances";
 import { type BankAttention, CONSENT_WARNING_DAYS } from "@/lib/banking/attention";
+import type { MonthPlanOverview } from "@/lib/budget/plan-overview";
 import { formatMonthName } from "@/lib/dates/format";
 import { type Month, monthBounds, monthLastDay } from "@/lib/reporting/month";
 import type { MonthTotals, ReportingView } from "@/lib/reporting/month-totals";
 import { type TransactionFilters, transactionsHref } from "@/lib/transactions/filters";
 
+import { formatBps } from "./format-bps";
+import { budgetHref, fixedItemsHref, MonthPlan } from "./month-plan";
 import {
   BalanceDecision,
   BalanceDecisionPreview,
@@ -71,10 +84,7 @@ const DETAIL_METRICS = (Object.keys(monthMetricNames) as Metric[]).filter(
   (metric) => !(LEAD_METRICS as readonly Metric[]).includes(metric),
 );
 
-/** Basis points as a Polish percentage with two decimals, e.g. 8571 → "85,71%". */
-export function formatBps(bps: number): string {
-  return `${Math.floor(bps / 100)},${String(bps % 100).padStart(2, "0")}%`;
-}
+export { formatBps };
 
 export type MonthOverviewData = {
   month: Month;
@@ -90,6 +100,8 @@ export type MonthOverviewData = {
   openingBalances: OpeningBalancesSummary;
   /** What of the connections to banks needs attention, whatever the month. */
   bank: BankAttention;
+  /** The plan of the budget of the month next to its execution in the view. */
+  plan: MonthPlanOverview;
   /** Made-up states of the balance forms in the kitchen sink, which then never submit. */
   balancePreviews?: OpeningBalancePreviews;
 };
@@ -248,10 +260,15 @@ function Attention(data: MonthOverviewData) {
     refundCandidates,
     openingBalances,
     bank,
+    plan,
     balancePreviews,
   } = data;
   const differences = openingBalances.accounts.filter(isUnresolved);
   const nothing =
+    plan.hasPlan &&
+    plan.topOverruns.length === 0 &&
+    plan.overdueFixed === 0 &&
+    plan.expectedFixed === 0 &&
     bank.heldRecords === 0 &&
     bank.expiringConsents === 0 &&
     bank.reconnectRequired === 0 &&
@@ -348,6 +365,53 @@ function Attention(data: MonthOverviewData) {
                   Brak salda otwarcia: {accountCountName(openingBalances.missingCount)}
                 </AttentionItem>
               )}
+              {!plan.hasPlan && (
+                <AttentionItem
+                  icon={PiggyBank}
+                  href={budgetHref(month, currency)}
+                  linkName={monthPlanTexts.planBudget}
+                >
+                  {monthPlanTexts.noBudget}
+                </AttentionItem>
+              )}
+              {plan.topOverruns.length > 0 && (
+                <AttentionItem
+                  icon={TrendingUp}
+                  href={budgetHref(month, currency)}
+                  linkName={monthPlanTexts.showBudget}
+                >
+                  {monthPlanTexts.topOverruns}:{" "}
+                  {plan.topOverruns.map((overrun, index) => (
+                    <Fragment key={overrun.rootCategoryId}>
+                      {index > 0 && ", "}
+                      <span className="fbo-label">{overrun.name}</span> {monthPlanTexts.overrunBy}{" "}
+                      <Amount
+                        amountMinor={overrun.overBy}
+                        currency={currency}
+                        className="text-foreground"
+                      />
+                    </Fragment>
+                  ))}
+                </AttentionItem>
+              )}
+              {plan.overdueFixed > 0 && (
+                <AttentionItem
+                  icon={CalendarX}
+                  href={fixedItemsHref(month, currency)}
+                  linkName={monthPlanTexts.showOverdue}
+                >
+                  {overdueFixedText(plan.overdueFixed)}
+                </AttentionItem>
+              )}
+              {plan.expectedFixed > 0 && (
+                <AttentionItem
+                  icon={CalendarDays}
+                  href={fixedItemsHref(month, currency)}
+                  linkName={monthPlanTexts.showExpected}
+                >
+                  {expectedFixedShortText(plan.expectedFixed)}
+                </AttentionItem>
+              )}
               {differences.map((row) => {
                 if (row.computed === null || row.amountMinor === null) {
                   return null;
@@ -388,7 +452,7 @@ function Attention(data: MonthOverviewData) {
 }
 
 export function MonthOverviewView(data: MonthOverviewData) {
-  const { month, currency, view, totals, openingBalances, balancePreviews } = data;
+  const { month, currency, view, totals, openingBalances, plan, balancePreviews } = data;
   return (
     <div className="flex flex-col gap-6">
       <SelectionForm
@@ -422,6 +486,8 @@ export function MonthOverviewView(data: MonthOverviewData) {
           ))}
         </dl>
       </div>
+
+      <MonthPlan plan={plan} month={month} currency={currency} />
 
       <OpeningBalances
         summary={openingBalances}
@@ -467,6 +533,7 @@ export function MonthOverviewSkeleton() {
           ))}
         </div>
       </div>
+      <Skeleton className="h-80" />
       <Skeleton className="h-72" />
       <div className="grid gap-4 lg:grid-cols-2">
         <Skeleton className="h-48" />

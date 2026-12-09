@@ -90,6 +90,7 @@ import { CandidateListPreview } from "@/components/fixed-plan/occurrence-match";
 import { FixedItemsSkeleton, FixedItemsView } from "@/components/fixed-plan/fixed-items-view";
 import { CategoryMatrixView } from "@/components/annual-report/category-matrix";
 import { MonthOverviewSkeleton, MonthOverviewView } from "@/components/month-overview/month-overview";
+import { MonthPlan } from "@/components/month-overview/month-plan";
 import type { OpeningBalancePreviews } from "@/components/month-overview/opening-balances";
 import { NoAccounts } from "@/components/no-accounts";
 import { PageError } from "@/components/page-error";
@@ -232,6 +233,12 @@ import {
   sampleTransactionSettingsHistoryItems,
 } from "./history-samples";
 import { sampleMatrices, sampleRefund } from "./annual-matrix-samples";
+import {
+  sampleMonthPlan,
+  sampleNoMonthPlan,
+  sampleQuietMonthPlan,
+  sampleSharedMonthPlan,
+} from "./month-plan-samples";
 import {
   sampleBudget,
   sampleBudgetEmpty,
@@ -1188,8 +1195,13 @@ export default function KitchenSinkPage() {
           refundCandidates={3}
           openingBalances={sampleOpeningBalances}
           bank={NO_BANK_ATTENTION}
+          plan={sampleMonthPlan}
           balancePreviews={sampleBalancePreviews}
         />
+      </Section>
+
+      <Section title="Pulpit miesiąca — plan wspólny w ujęciu prywatnym">
+        <MonthPlan plan={sampleSharedMonthPlan} month="2026-03" currency="PLN" />
       </Section>
 
       <Section title="Pulpit miesiąca — miesiąc bez transakcji">
@@ -1203,6 +1215,7 @@ export default function KitchenSinkPage() {
           refundCandidates={0}
           openingBalances={emptyOpeningBalances}
           bank={NO_BANK_ATTENTION}
+          plan={sampleNoMonthPlan}
           balancePreviews={{}}
         />
       </Section>
@@ -2914,6 +2927,7 @@ export default function KitchenSinkPage() {
           refundCandidates={0}
           openingBalances={emptyOpeningBalances}
           bank={{ heldRecords: 3, expiringConsents: 0, reconnectRequired: 0 }}
+          plan={sampleQuietMonthPlan}
           balancePreviews={{}}
         />
       </Section>
@@ -3054,6 +3068,7 @@ export default function KitchenSinkPage() {
           refundCandidates={0}
           openingBalances={emptyOpeningBalances}
           bank={{ heldRecords: 2, expiringConsents: 1, reconnectRequired: 1 }}
+          plan={sampleQuietMonthPlan}
           balancePreviews={{}}
         />
       </Section>

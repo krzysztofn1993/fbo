@@ -84,6 +84,29 @@ function text(page: Page, value: string): Locator {
   return overview(page).getByText(value, { exact: true });
 }
 
+const NO_BUDGET = "Brak budżetu na ten miesiąc";
+
+/** The items of "Wymaga uwagi". */
+function attentionItems(page: Page): Locator {
+  return overview(page)
+    .locator('[data-slot="card"]')
+    .filter({ has: page.getByRole("heading", { name: "Wymaga uwagi" }) })
+    .getByRole("listitem");
+}
+
+/**
+ * A month without a budget: "Wymaga uwagi" says so, with a link to plan it,
+ * and nothing else.
+ */
+async function expectOnlyNoBudget(page: Page, month: string, currency = "PLN"): Promise<void> {
+  await expect(attentionItems(page)).toHaveCount(1);
+  await expect(attentionItems(page)).toContainText(NO_BUDGET);
+  await expect(
+    attentionItems(page).getByRole("link", { name: "Zaplanuj budżet", exact: true }),
+  ).toHaveAttribute("href", `/budget?month=${month}&currency=${currency}`);
+  await expect(text(page, "Nic nie wymaga uwagi.")).toHaveCount(0);
+}
+
 /**
  * "12 z 14" approved, and the share as the completeness bar and the number
  * next to it say it: "85,71%" as text, 85.71 of 100 as the bar's value.
@@ -162,7 +185,8 @@ test("without parameters the overview shows the current month in PLN for all vie
     "Wydatki bez podatków firmowych i oszczędności": zl("0,00"),
     Wynik: zl("0,00"),
   });
-  await expect(text(page, "Nic nie wymaga uwagi.")).toBeVisible();
+  // No fixture plans the current month.
+  await expectOnlyNoBudget(page, currentMonthInWarsaw().month);
 });
 
 test("March 2026 in PLN for all views counts approved transactions only", async ({ page }) => {
@@ -274,7 +298,8 @@ test("March 2026 in EUR: the override moves the only transaction to the personal
     Wynik: eur("0,00"),
   });
   await expectCompleteness(page, "0 z 0", "100,00%");
-  await expect(text(page, "Nic nie wymaga uwagi.")).toBeVisible();
+  // No budget of EUR.
+  await expectOnlyNoBudget(page, "2026-03", "EUR");
 });
 
 test("April 2026 counts the transaction booked on 1 April with its operation in March", async ({
@@ -294,7 +319,7 @@ test("April 2026 counts the transaction booked on 1 April with its operation in 
     Wynik: zl("-20,00"),
   });
   await expectCompleteness(page, "1 z 1", "100,00%");
-  await expect(text(page, "Nic nie wymaga uwagi.")).toBeVisible();
+  await expectOnlyNoBudget(page, "2026-04");
 });
 
 test("the form shows the chosen month, currency and view", async ({ page }) => {
@@ -607,7 +632,8 @@ test("\"Zostaw wpisane\" keeps the stored balance and takes the item away", asyn
   const status = attention(page).getByRole("status");
   await expect(status).toHaveText("bank 1: Zostawiono wpisane saldo.");
   await expect(status).toBeFocused();
-  await expect(attention(page).getByText("Nic nie wymaga uwagi.")).toBeVisible();
+  // Only the month without a budget is left.
+  await expectOnlyNoBudget(page, "2026-06");
   await expectBalance(page, "bank 1", "wpisane", zl("16 000,00"));
   await expect(balanceRow(page, "bank 1")).toContainText("Różnica zostawiona.");
 });
@@ -628,7 +654,7 @@ test("\"Przyjmij wyliczone\" takes the computed balance as the stored one", asyn
   const status = attention(page).getByRole("status");
   await expect(status).toHaveText("bank 1: Przyjęto wyliczone saldo.");
   await expect(status).toBeFocused();
-  await expect(attention(page).getByText("Nic nie wymaga uwagi.")).toBeVisible();
+  await expectOnlyNoBudget(page, "2026-08");
   await expectBalance(page, "bank 1", "wpisane", zl("16 000,00"));
   await expect(balanceRow(page, "bank 1")).not.toContainText("Wyliczone:");
 });
@@ -658,4 +684,126 @@ test("a balance entered by hand is deleted after its question and computed again
   await expect(row.getByRole("status")).toHaveText("Usunięto wpisane saldo otwarcia.");
   await expect(row.getByText("wyliczone z sierpnia 2026", { exact: true })).toBeVisible();
   await expect(row.getByRole("button", { name: "Wpisz saldo: bank 1" })).toBeFocused();
+});
+
+// The plan of the month. The budget of PLN in March 2026 (e2e/fixtures/budget.ts)
+// plans 8 000,00 zł of income in "Kategoria C" and 2 350,00 zł of expense:
+// 1 200,00 zł in "Kategoria B" and 1 000,00 + 150,00 zł in "Kategoria A"; its
+// only fixed occurrence is skipped, and every fixed item of the fixtures
+// ended with each occurrence decided, so nothing is overdue or expected
+// whatever the day the tests run on.
+
+function monthPlan(page: Page): Locator {
+  return overview(page).getByRole("region", { name: "Plan miesiąca" });
+}
+
+function planSide(page: Page, side: "Wpływy" | "Wydatki"): Locator {
+  return monthPlan(page).getByRole("region", { name: side });
+}
+
+function planRow(page: Page, side: "Wpływy" | "Wydatki", root: string): Locator {
+  return planSide(page, side)
+    .getByRole("listitem")
+    .filter({ has: page.getByText(root, { exact: true }) });
+}
+
+async function expectPlanRow(
+  page: Page,
+  side: "Wpływy" | "Wydatki",
+  root: string,
+  amounts: string,
+  percent: string,
+): Promise<void> {
+  const row = planRow(page, side, root);
+  await expect(row).toContainText(amounts);
+  const bar = row.getByRole("progressbar", { name: `${root}: wykonanie planu` });
+  await expect(bar).toHaveAttribute("aria-valuetext", percent);
+  await expect(row.getByText(percent, { exact: true })).toBeVisible();
+}
+
+const SHARED_PLAN_NOTE =
+  "Plan budżetu jest wspólny dla całego gospodarstwa; wykonanie dotyczy wybranego ujęcia.";
+
+test("March 2026 shows the plan next to its execution and its largest overruns", async ({
+  page,
+}) => {
+  await signIn(page);
+  await page.goto("/?month=2026-03&currency=PLN&scope=all");
+
+  // Between the amount cards and the opening balances.
+  const result = (await metricCard(page, "Wynik").boundingBox())?.y ?? Infinity;
+  const plan = (await monthPlan(page).boundingBox())?.y ?? -Infinity;
+  const balancesTop = (await balances(page).boundingBox())?.y ?? -Infinity;
+  expect(plan).toBeGreaterThan(result);
+  expect(balancesTop).toBeGreaterThan(plan);
+
+  await expect(monthPlan(page).getByText(SHARED_PLAN_NOTE)).toHaveCount(0);
+  await expect(monthPlan(page).getByRole("link", { name: "Otwórz budżet" })).toHaveAttribute(
+    "href",
+    "/budget?month=2026-03&currency=PLN",
+  );
+
+  await expect(planSide(page, "Wpływy")).toContainText(
+    `Wykonanie ${zl("9 000,00")} z planu ${zl("8 000,00")}`,
+  );
+  await expect(planSide(page, "Wydatki")).toContainText(
+    `Wykonanie ${zl("2 666,56")} z planu ${zl("2 350,00")}`,
+  );
+  // The roots in the order of the tree: "Kategoria B" before "Kategoria A".
+  await expect(planSide(page, "Wydatki").getByRole("listitem")).toHaveCount(2);
+  await expect(planSide(page, "Wydatki").getByRole("progressbar")).toHaveCount(2);
+  await expect(planSide(page, "Wydatki").getByRole("progressbar").first()).toHaveAccessibleName(
+    "Kategoria B: wykonanie planu",
+  );
+  const ofPlan = (executed: string, planned: string) => `${zl(executed)} z planu ${zl(planned)}`;
+  await expectPlanRow(page, "Wpływy", "Kategoria C", ofPlan("9 000,00", "8 000,00"), "112,50%");
+  // Both beyond their plan.
+  await expectPlanRow(page, "Wydatki", "Kategoria B", ofPlan("1 432,00", "1 200,00"), "119,33%");
+  await expectPlanRow(page, "Wydatki", "Kategoria A", ofPlan("1 234,56", "1 150,00"), "107,35%");
+  await expect(planRow(page, "Wydatki", "Kategoria B")).toContainText(
+    `Przekroczenie o ${zl("232,00")}`,
+  );
+  // Income beyond its plan is no overrun.
+  await expect(planRow(page, "Wpływy", "Kategoria C").getByText(/^Przekroczenie/)).toHaveCount(0);
+
+  // The overruns of expense, the larger first, lead to the budget.
+  const overruns = attentionItems(page).filter({ hasText: "Największe przekroczenia planu" });
+  await expect(overruns).toContainText(
+    `Największe przekroczenia planu: Kategoria B o ${zl("232,00")}, Kategoria A o ${zl("84,56")}`,
+  );
+  await overruns.getByRole("link", { name: "Pokaż budżet", exact: true }).click();
+  await expect(page).toHaveURL("/budget?month=2026-03&currency=PLN");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Budżet");
+
+  await page.goto("/?month=2026-03&currency=PLN&scope=all");
+  await expect(text(page, NO_BUDGET)).toHaveCount(0);
+  await expect(attentionItems(page).filter({ hasText: /po terminie|Spodziewane/ })).toHaveCount(0);
+});
+
+test("the plan is the whole household's in the personal view", async ({ page }) => {
+  await signIn(page);
+  await page.goto("/?month=2026-03&currency=PLN&scope=personal");
+
+  await expect(monthPlan(page).getByText(SHARED_PLAN_NOTE, { exact: true })).toBeVisible();
+  // The whole plan, the execution of the view.
+  await expect(planSide(page, "Wpływy")).toContainText(
+    `Wykonanie ${zl("8 000,00")} z planu ${zl("8 000,00")}`,
+  );
+  await expect(planSide(page, "Wydatki")).toContainText(
+    `Wykonanie ${zl("2 366,56")} z planu ${zl("2 350,00")}`,
+  );
+});
+
+test("a month without a budget says so and leads to the budget", async ({ page }) => {
+  await signIn(page);
+  await page.goto("/?month=2026-04&currency=PLN&scope=all");
+
+  await expect(
+    monthPlan(page).getByText("Ten miesiąc nie ma planu budżetu w tej walucie.", { exact: true }),
+  ).toBeVisible();
+  await expect(monthPlan(page).getByRole("progressbar")).toHaveCount(0);
+  await expectOnlyNoBudget(page, "2026-04");
+
+  await attentionItems(page).getByRole("link", { name: "Zaplanuj budżet", exact: true }).click();
+  await expect(page).toHaveURL("/budget?month=2026-04&currency=PLN");
 });

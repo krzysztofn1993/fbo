@@ -73,6 +73,10 @@
   --budget-over-foreground: oklch(0.34 0.06 45);
   --budget-under: oklch(0.9 0.03 220);
   --budget-under-foreground: oklch(0.3 0.04 220);
+  /* The fill of the progress of a plan: below 85%, from 85% to 100%, beyond. */
+  --plan-within: oklch(0.55 0.08 235);
+  --plan-near: oklch(0.72 0.13 85);
+  --plan-over: oklch(0.58 0.15 40);
   --balance-migrated: oklch(0.9 0.012 240);
   --balance-migrated-foreground: oklch(0.3 0.014 240);
   --balance-manual: oklch(0.9 0.035 175);
@@ -140,6 +144,9 @@
   --budget-over-foreground: oklch(0.91 0.055 65);
   --budget-under: oklch(0.26 0.03 220);
   --budget-under-foreground: oklch(0.88 0.045 220);
+  --plan-within: oklch(0.72 0.07 235);
+  --plan-near: oklch(0.85 0.11 90);
+  --plan-over: oklch(0.7 0.14 40);
   --balance-migrated: oklch(0.32 0.016 240);
   --balance-migrated-foreground: oklch(0.9 0.01 240);
   --balance-manual: oklch(0.3 0.035 175);
@@ -208,6 +215,9 @@
   --color-budget-over-foreground: var(--budget-over-foreground);
   --color-budget-under: var(--budget-under);
   --color-budget-under-foreground: var(--budget-under-foreground);
+  --color-plan-within: var(--plan-within);
+  --color-plan-near: var(--plan-near);
+  --color-plan-over: var(--plan-over);
   --color-balance-migrated: var(--balance-migrated);
   --color-balance-migrated-foreground: var(--balance-migrated-foreground);
   --color-balance-manual: var(--balance-manual);

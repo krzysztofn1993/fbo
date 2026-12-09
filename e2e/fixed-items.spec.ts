@@ -72,14 +72,22 @@ async function deletePayment(page: Page, url: string): Promise<void> {
   await expect(page).toHaveURL("/transactions");
 }
 
-/** The row of "Podkategoria 2" among the expenses of the budget of `month`. */
+/**
+ * The row of "Podkategoria 2" among the expenses of the budget of `month`, once
+ * it is shown. The budget streams behind `<Suspense>`, and React reveals a
+ * streamed boundary on a timer that may run after `page.goto` resolves, so a
+ * read that does not wait could find no row yet.
+ */
 async function budgetRow(page: Page, month: string): Promise<Locator> {
   await page.goto(`/budget?month=${month}&currency=PLN`);
   const budget = page.getByRole("region", { name: "Budżet miesiąca" });
-  return budget
+  const row = budget
     .getByRole("region", { name: "Wydatki", exact: true })
     .getByRole("row")
     .filter({ has: page.getByRole("rowheader", { name: /^Podkategoria 2/ }) });
+  await expect(row).toBeVisible();
+  await expect(row.getByRole("cell")).not.toHaveCount(0);
+  return row;
 }
 
 let pool: pg.Pool;
@@ -293,9 +301,7 @@ test("a payment of today is matched to an occurrence due today, undone, turned d
     await expect(row).toContainText(`(o ${zl("10,00")} więcej)`);
     await expect(row).toContainText("w terminie");
     await expect(row.getByRole("button", { name: `Cofnij dopasowanie: ${label}` })).toBeVisible();
-    expect(await (await budgetRow(page, month)).getByRole("cell").allTextContents()).toEqual(
-      budgetBefore,
-    );
+    await expect((await budgetRow(page, month)).getByRole("cell")).toHaveText(budgetBefore);
   });
 
   await test.step("the payment shows the item and suggests its category, and undoes the match", async () => {

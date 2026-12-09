@@ -24,6 +24,7 @@ import {
   SheetDescription,
   SheetHeader,
   SheetTitle,
+  SheetTrigger,
 } from "@/components/ui/sheet";
 import { dayDifferenceText, fixedMatchTexts } from "@/i18n/pl";
 import { formatDate } from "@/lib/dates/format";
@@ -266,17 +267,19 @@ export function MatchSuggestion({
         </MatchForm>
         {occurrence.candidates.length > 1 && (
           <Sheet open={sheetOpen} onOpenChange={setSheetOpen}>
-            <Button
-              type="button"
-              variant="outline"
-              disabled={pending}
-              className="w-full sm:w-auto"
-              onClick={() => setSheetOpen(true)}
-              aria-label={`${fixedMatchTexts.other}: ${describe}`}
-            >
-              <ListFilter aria-hidden="true" data-icon="inline-start" />
-              {fixedMatchTexts.other}
-            </Button>
+            {/* A trigger, so closing the sheet gives the focus back to it. */}
+            <SheetTrigger asChild>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={pending}
+                className="w-full sm:w-auto"
+                aria-label={`${fixedMatchTexts.other}: ${describe}`}
+              >
+                <ListFilter aria-hidden="true" data-icon="inline-start" />
+                {fixedMatchTexts.other}
+              </Button>
+            </SheetTrigger>
             <SheetContent
               side="right"
               className="overflow-y-auto data-[side=right]:w-full data-[side=right]:sm:max-w-md"

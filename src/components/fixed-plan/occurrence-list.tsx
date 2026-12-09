@@ -123,6 +123,16 @@ function OccurrenceRowView({
   const [amount, setAmount] = useState(
     initialAmount ?? formatAmountInput(occurrence.amountMinor, occurrence.currency),
   );
+  // The state an amount was sent from: the field stays open until the answer
+  // comes, and closes only when the amount was saved, so a refusal is shown
+  // next to it with the amount typed.
+  const [amountSentFrom, setAmountSentFrom] = useState<OccurrenceActionState | null>(null);
+  if (amountSentFrom !== null && !pending && state !== amountSentFrom) {
+    setAmountSentFrom(null);
+    if (state.status === "saved") {
+      setAmountOpen(false);
+    }
+  }
   const shown = pending ? initialOccurrenceActionState : state;
   const shownMatch = matchPending ? initialOccurrenceActionState : matchState;
   const busy = pending || matchPending;
@@ -136,12 +146,12 @@ function OccurrenceRowView({
       formData.set("dueDate", occurrence.dueDate);
       formData.set("currency", occurrence.currency);
       formData.set("change", change);
+      if (change === "amount") {
+        setAmountSentFrom(state);
+      }
       startTransition(() => {
         send(formData);
       });
-      if (change === "amount") {
-        setAmountOpen(false);
-      }
     };
   }
 
@@ -278,6 +288,8 @@ function OccurrenceRowView({
                     maxLength={AMOUNT_INPUT_MAX_LENGTH}
                     value={amount}
                     onChange={(event) => setAmount(event.target.value)}
+                    aria-invalid={shown.status === "error" || undefined}
+                    aria-describedby={shown.status === "error" ? errorId : undefined}
                     className="tabular-nums sm:w-40"
                   />
                   <span className="text-sm font-medium text-muted-foreground">

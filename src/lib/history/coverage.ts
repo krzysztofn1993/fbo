@@ -44,6 +44,7 @@ const BUDGET_CATALOG_WRITE = "src/lib/budget/catalog-write.ts";
 const BUDGET_PLAN_WRITE = "src/lib/budget/plan-write.ts";
 const FIXED_ITEM_WRITE = "src/lib/fixed-plan/fixed-item-write.ts";
 const OCCURRENCE_WRITE = "src/lib/fixed-plan/occurrence-write.ts";
+const MATCH_WRITE = "src/lib/fixed-plan/match-write.ts";
 const AUTHORIZATION_WRITE = "src/lib/banking/authorization-write.ts";
 const ACCOUNT_MAPPING_WRITE = "src/lib/banking/account-mapping-write.ts";
 const SYNC_RUN_WRITE = "src/lib/banking/sync-run-write.ts";
@@ -203,6 +204,12 @@ export const historyCoverage: readonly HistoryCoverage[] = [
   // One entry for a skip, another amount or a return to the terms of one
   // occurrence; a write that leaves it as it is writes nothing.
   { module: OCCURRENCE_WRITE, fn: "setOccurrence", kinds: ["fixed_occurrence_set"] },
+  // One entry for a match the user confirmed, one for a match undone and one
+  // for a candidate turned down, each with its transaction; turning down a
+  // candidate turned down already writes nothing.
+  { module: MATCH_WRITE, fn: "confirmMatch", kinds: ["fixed_occurrence_matched"] },
+  { module: MATCH_WRITE, fn: "undoMatch", kinds: ["fixed_occurrence_unmatched"] },
+  { module: MATCH_WRITE, fn: "dismissCandidate", kinds: ["fixed_candidate_dismissed"] },
   {
     module: "src/lib/legacy/write.ts",
     fn: "writeMigrationPlan",
@@ -239,6 +246,10 @@ export const historyExempt: readonly HistoryExemption[] = [
     fn: "joinBudgetItemLabels",
     reason: "Part of a write of the catalog that appends its own entry.",
   },
+  // The match and the turned-down candidacies of a transaction being deleted,
+  // with the rows of their occurrences left empty; the deletion appends
+  // `transaction_deleted` with the match it broke.
+  { module: MATCH_WRITE, fn: "releaseTransactionOccurrences", reason: PART_OF_A_WRITE },
   // The positions of the siblings of a category, contiguous from 0 again
   // after a change of their order, a delete or a move.
   { module: CATEGORY_WRITE, fn: "renumberSiblings", reason: PART_OF_A_WRITE },

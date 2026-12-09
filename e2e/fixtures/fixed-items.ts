@@ -4,15 +4,18 @@
 //
 // The server of the E2E tests has no test clock, while an occurrence is
 // expected or overdue by the date of today. So every item here ends in the
-// past and each of its occurrences is decided (skipped; matches come with the
-// matching of transactions): its states never change with the day the tests
-// run on. The states that depend on the day are shown by the kitchen sink
-// with a given day, and the E2E tests check them on an item added in the test
-// from the current month, which the test deletes at its end.
+// past and each of its occurrences is decided (skipped, or paid by a
+// transaction of `transactions.ts` it is matched to): its states never change
+// with the day the tests run on. The states that depend on the day are shown
+// by the kitchen sink with a given day, and the E2E tests check them on an
+// item added in the test from the current month, which the test deletes at
+// its end.
 //
 // "Czynsz testowy" plans "Kategoria B / Podkategoria 1" from January to March
 // 2026, the months of the budget fixtures, so those budgets show the fixed
-// part of their plan (nothing, every occurrence being skipped).
+// part of their plan: January and February paid by two of the fillers (the
+// match keeps the amount of the terms, 1 500,00 zł, in the plan), March
+// skipped, so the plan of March has no fixed part.
 
 export type FixtureFixedItem = {
   name: string;
@@ -36,6 +39,11 @@ export type FixtureFixedItem = {
   }[];
   /** The due dates skipped. */
   skipped: string[];
+  /**
+   * The due dates paid, each by the transaction of `transactions.ts` with
+   * this description, which the match freezes the terms of its month for.
+   */
+  matched: { dueDate: string; transaction: string }[];
 };
 
 export const fixtureFixedItems: FixtureFixedItem[] = [
@@ -55,6 +63,11 @@ export const fixtureFixedItems: FixtureFixedItem[] = [
         account: "bank 1",
       },
     ],
-    skipped: ["2026-01-10", "2026-02-10", "2026-03-10"],
+    skipped: ["2026-03-10"],
+    // Booked on 2026-01-01 and 2026-02-03, on "bank 1", within 14 days of their due dates.
+    matched: [
+      { dueDate: "2026-01-10", transaction: "Zakupy 45" },
+      { dueDate: "2026-02-10", transaction: "Zakupy 39" },
+    ],
   },
 ];

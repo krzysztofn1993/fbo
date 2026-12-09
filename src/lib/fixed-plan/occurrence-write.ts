@@ -6,10 +6,12 @@
 // the month of the occurrence.
 //
 // Allowed in a past month too, on purpose: a skip or another amount of a past
-// occurrence changes the plan of that month. A row of
-// `fixed_plan_occurrences` exists only while it records something: a write
-// that would leave it without a skip and without another amount deletes it,
-// and another amount equal to that of the terms is none. A write that
+// occurrence changes the plan of that month. An occurrence matched to a
+// transaction is paid: it is neither skipped nor given another amount until
+// its match is undone (`matched`). A row of `fixed_plan_occurrences` exists
+// only while it records something: a write that would leave it without a
+// skip, another amount and a turned-down candidate (`match-write.ts`) deletes
+// it, and another amount equal to that of the terms is none. A write that
 // changes nothing writes nothing.
 //
 // The item is locked (`FOR UPDATE`), so a change of its schedule or its end,
@@ -19,10 +21,16 @@
 // Takes the database handle as a parameter and is loaded by the database
 // tests, so it imports only packages and relative `.ts` paths.
 
-import { and, eq, sql } from "drizzle-orm";
+import { and, count, eq, sql } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 
-import { fixedPlanItems, fixedPlanItemTerms, fixedPlanOccurrences } from "../db/schema.ts";
+import {
+  fixedPlanDismissedCandidates,
+  fixedPlanItems,
+  fixedPlanItemTerms,
+  fixedPlanMatches,
+  fixedPlanOccurrences,
+} from "../db/schema.ts";
 import type { FixedOccurrenceState } from "../history/entries.ts";
 import { appendHistoryEntry } from "../history/write.ts";
 import type { FixedPlanItemId } from "../ids.ts";
@@ -42,7 +50,7 @@ export type SetOccurrenceInput = {
 
 export type SetOccurrenceResult =
   | { ok: true; changed: boolean }
-  | { ok: false; reason: "not-found" | "not-due-date" | "amount-invalid" };
+  | { ok: false; reason: "not-found" | "not-due-date" | "amount-invalid" | "matched" };
 
 function sameState(a: FixedOccurrenceState, b: FixedOccurrenceState): boolean {
   return a.skipped === b.skipped && a.amountMinor === b.amountMinor;
@@ -52,8 +60,8 @@ function sameState(a: FixedOccurrenceState, b: FixedOccurrenceState): boolean {
  * Skips the occurrence of the item on `dueDate`, gives it another amount, or
  * puts it back to the terms, and appends `fixed_occurrence_set` when that
  * changed it. Refused for an item that is gone, a date that is not a due
- * date of the item (`not-due-date`) and an amount the item cannot plan; a
- * refusal writes nothing.
+ * date of the item (`not-due-date`), an occurrence matched to a transaction
+ * (`matched`) and an amount the item cannot plan; a refusal writes nothing.
  */
 export async function setOccurrence(
   db: NodePgDatabase,
@@ -109,6 +117,18 @@ export async function setOccurrence(
       })
       .from(fixedPlanOccurrences)
       .where(where);
+    const [match] = await tx
+      .select({ rows: count() })
+      .from(fixedPlanMatches)
+      .where(
+        and(
+          eq(fixedPlanMatches.itemId, input.itemId),
+          eq(fixedPlanMatches.dueDate, input.dueDate),
+        ),
+      );
+    if (match.rows > 0) {
+      return { ok: false, reason: "matched" };
+    }
     const before: FixedOccurrenceState = row ?? { skipped: false, amountMinor: null };
     const after: FixedOccurrenceState =
       "skip" in change
@@ -120,7 +140,16 @@ export async function setOccurrence(
       return { ok: true, changed: false };
     }
 
-    if (!after.skipped && after.amountMinor === null) {
+    const [dismissed] = await tx
+      .select({ rows: count() })
+      .from(fixedPlanDismissedCandidates)
+      .where(
+        and(
+          eq(fixedPlanDismissedCandidates.itemId, input.itemId),
+          eq(fixedPlanDismissedCandidates.dueDate, input.dueDate),
+        ),
+      );
+    if (!after.skipped && after.amountMinor === null && dismissed.rows === 0) {
       await tx.delete(fixedPlanOccurrences).where(where);
     } else {
       await tx

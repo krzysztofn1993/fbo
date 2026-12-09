@@ -59,6 +59,7 @@ import {
   HistoryBatchIdSchema,
   type TransactionId,
 } from "../ids.ts";
+import { releaseTransactionOccurrences } from "../fixed-plan/match-write.ts";
 import type { Month } from "../reporting/month.ts";
 import { deletedTransactionSnapshot } from "../transactions/transaction-snapshot.ts";
 import { lockTransaction, NEXT_VERSION } from "../transactions/transaction-version-write.ts";
@@ -302,6 +303,7 @@ export async function resolveHeldRecord(
       if (parts.length > 0) {
         await tx.insert(transactionParts).values(parts.map((part) => ({ transactionId, ...part })));
       }
+      await releaseTransactionOccurrences(tx, existingId);
       await tx.delete(transactions).where(eq(transactions.id, existingId));
       const batchId = await newBatchId(tx);
       entries.push(

@@ -1,11 +1,17 @@
 import { describe, expect, it } from "vitest";
 
-import { fixedItemFieldMessages, fixedItemMessages, occurrenceMessages } from "@/i18n/pl";
+import {
+  dayDifferenceText,
+  fixedItemFieldMessages,
+  fixedItemMessages,
+  occurrenceMessages,
+} from "@/i18n/pl";
 import {
   fixedItemErrorState,
   fixedItemFieldMessage,
   fixedItemInvalidState,
   fixedItemSavedState,
+  matchSavedState,
   occurrenceErrorState,
   occurrenceSavedState,
 } from "@/lib/fixed-plan/fixed-item-action-state";
@@ -79,5 +85,33 @@ describe("occurrence states", () => {
       status: "saved",
       message: occurrenceMessages.unchanged,
     });
+  });
+});
+
+describe("match states", () => {
+  it("say why a match was refused and what a match did", () => {
+    expect(occurrenceErrorState("transaction-taken", "PLN")).toEqual({
+      status: "error",
+      message: occurrenceMessages.transactionTaken,
+    });
+    expect(occurrenceErrorState("already-matched", "PLN")).toEqual(
+      occurrenceErrorState("matched", "PLN"),
+    );
+    expect(occurrenceErrorState("not-candidate", "PLN").status).toBe("error");
+    expect(matchSavedState("matched")).toEqual({
+      status: "saved",
+      message: occurrenceMessages.matchConfirmed,
+    });
+    expect(matchSavedState("dismissed", false)).toEqual({
+      status: "saved",
+      message: occurrenceMessages.unchanged,
+    });
+  });
+
+  it("say how far a payment is from its due date", () => {
+    expect(dayDifferenceText(0)).toBe("w terminie");
+    expect(dayDifferenceText(1)).toBe("1 dzień po terminie");
+    expect(dayDifferenceText(-3)).toBe("3 dni przed terminem");
+    expect(dayDifferenceText(5)).toBe("5 dni po terminie");
   });
 });

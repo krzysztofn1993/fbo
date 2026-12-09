@@ -3,7 +3,10 @@
 // The occurrences of fixed items on the page "Stałe pozycje": those of the
 // chosen month, each with its state and the decisions about it ("Pomiń w tym
 // miesiącu", "Inna kwota w tym miesiącu", "Przywróć"), and the overdue ones of
-// every month, each with "Pomiń". A decision is sent at once and the page
+// every month, each with "Pomiń". An occurrence still expected or overdue
+// shows the transaction suggested as its payment, to confirm, choose another
+// or turn down, and one paid shows its transaction with "Cofnij dopasowanie"
+// (`occurrence-match.tsx`). A decision is sent at once and the page
 // refreshes with it; a refusal is said next to the occurrence. Each row has a
 // view that takes its state as props, so the kitchen sink shows the states
 // with made-up data and forms that never submit.
@@ -30,7 +33,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { fixedItemTexts, fixedPlanDirectionNames, occurrenceStatusNames } from "@/i18n/pl";
 import { formatDate } from "@/lib/dates/format";
-import { setOccurrenceAction } from "@/lib/fixed-plan/actions";
+import { matchOccurrenceAction, setOccurrenceAction } from "@/lib/fixed-plan/actions";
 import {
   initialOccurrenceActionState,
   type OccurrenceActionState,
@@ -38,6 +41,8 @@ import {
 import type { OccurrenceStatus } from "@/lib/fixed-plan/occurrences";
 import type { DatedOccurrence } from "@/lib/fixed-plan/queries";
 import { AMOUNT_INPUT_MAX_LENGTH, formatAmountInput } from "@/lib/money/parse";
+
+import { MatchedPayment, MatchSuggestion, type SendMatch } from "./occurrence-match";
 
 /** The state of an occurrence as a badge: an icon and its name, never colour alone. */
 export function OccurrenceStatusBadge({ status }: { status: OccurrenceStatus }) {
@@ -81,6 +86,10 @@ export type OccurrenceRowPreview = {
   /** The amount field open, with this text. */
   amount?: string;
   state?: OccurrenceActionState;
+  /** The answer to a match, confirmed, undone or turned down. */
+  matchState?: OccurrenceActionState;
+  /** The sheet of the candidates open. */
+  candidatesOpen?: boolean;
 };
 
 type RowViewProps = {
@@ -90,7 +99,11 @@ type RowViewProps = {
   pending: boolean;
   /** Sends one decision; never called in the kitchen sink. */
   send: (formData: FormData) => void;
+  matchState: OccurrenceActionState;
+  matchPending: boolean;
+  sendMatch: SendMatch;
   initialAmount?: string;
+  initialCandidatesOpen?: boolean;
 };
 
 function OccurrenceRowView({
@@ -99,7 +112,11 @@ function OccurrenceRowView({
   state,
   pending,
   send,
+  matchState,
+  matchPending,
+  sendMatch,
   initialAmount,
+  initialCandidatesOpen,
 }: RowViewProps) {
   const id = useId();
   const [amountOpen, setAmountOpen] = useState(initialAmount !== undefined);
@@ -107,6 +124,8 @@ function OccurrenceRowView({
     initialAmount ?? formatAmountInput(occurrence.amountMinor, occurrence.currency),
   );
   const shown = pending ? initialOccurrenceActionState : state;
+  const shownMatch = matchPending ? initialOccurrenceActionState : matchState;
+  const busy = pending || matchPending;
   const describe = `${occurrence.name}, ${formatDate(occurrence.dueDate)}`;
 
   function submit(change: "skip" | "amount" | "reset") {
@@ -129,7 +148,7 @@ function OccurrenceRowView({
   const decided = occurrence.skipped || occurrence.overridden;
   const errorId = `${id}-error`;
   return (
-    <li className="flex flex-col gap-3 px-4 py-3 md:px-5" aria-busy={pending}>
+    <li className="flex flex-col gap-3 px-4 py-3 md:px-5" aria-busy={busy}>
       <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
         <div className="flex min-w-0 flex-col gap-1">
           <Link
@@ -179,6 +198,26 @@ function OccurrenceRowView({
       </div>
 
       {shown.status === "error" && <FieldError id={errorId}>{shown.message}</FieldError>}
+      {shownMatch.status === "error" && (
+        <FieldError id={`${id}-match-error`}>{shownMatch.message}</FieldError>
+      )}
+      {shownMatch.status === "saved" && (
+        <p role="status" className="text-sm text-muted-foreground">
+          {shownMatch.message}
+        </p>
+      )}
+
+      {occurrence.status === "matched" && (
+        <MatchedPayment occurrence={occurrence} pending={busy} send={sendMatch} />
+      )}
+      {(occurrence.status === "expected" || occurrence.status === "overdue") && (
+        <MatchSuggestion
+          occurrence={occurrence}
+          pending={busy}
+          send={sendMatch}
+          initialSheetOpen={initialCandidatesOpen}
+        />
+      )}
 
       {occurrence.status !== "matched" && (
         <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end">
@@ -275,6 +314,10 @@ function OccurrenceRow({
   mode: OccurrenceListMode;
 }) {
   const [state, send, pending] = useActionState(setOccurrenceAction, initialOccurrenceActionState);
+  const [matchState, sendMatch, matchPending] = useActionState(
+    matchOccurrenceAction,
+    initialOccurrenceActionState,
+  );
   return (
     <OccurrenceRowView
       occurrence={occurrence}
@@ -282,6 +325,9 @@ function OccurrenceRow({
       state={state}
       pending={pending}
       send={send}
+      matchState={matchState}
+      matchPending={matchPending}
+      sendMatch={sendMatch}
     />
   );
 }
@@ -319,7 +365,11 @@ export function OccurrenceList({
             state={preview?.state ?? initialOccurrenceActionState}
             pending={false}
             send={() => {}}
+            matchState={preview?.matchState ?? initialOccurrenceActionState}
+            matchPending={false}
+            sendMatch={() => {}}
             initialAmount={preview?.amount}
+            initialCandidatesOpen={preview?.candidatesOpen}
           />
         );
       })}

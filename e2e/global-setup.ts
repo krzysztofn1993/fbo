@@ -23,6 +23,7 @@ import {
   categories,
   fixedPlanItems,
   fixedPlanItemTerms,
+  fixedPlanMatches,
   fixedPlanOccurrences,
   legacyTransactionSources,
   openingBalances,
@@ -217,7 +218,7 @@ export default async function globalSetup(): Promise<void> {
     }
 
     // Plain rows too, ended in the past with every occurrence decided.
-    for (const { terms, skipped, ...fixture } of fixtureFixedItems) {
+    for (const { terms, skipped, matched, ...fixture } of fixtureFixedItems) {
       const [item] = await db
         .insert(fixedPlanItems)
         .values(fixture)
@@ -232,6 +233,22 @@ export default async function globalSetup(): Promise<void> {
       }
       for (const dueDate of skipped) {
         await db.insert(fixedPlanOccurrences).values({ itemId: item.id, dueDate, skipped: true });
+      }
+      for (const { dueDate, transaction } of matched) {
+        const term = [...terms].reverse().find((each) => each.effectiveFrom <= dueDate);
+        if (term === undefined) {
+          throw new Error(`No terms of ${fixture.name} on ${dueDate}.`);
+        }
+        await db.insert(fixedPlanOccurrences).values({ itemId: item.id, dueDate });
+        await db.insert(fixedPlanMatches).values({
+          itemId: item.id,
+          dueDate,
+          transactionId: lookUp(transactionIds, transaction),
+          resolvedAmountMinor: term.amountMinor,
+          resolvedCategoryId: lookUp(categoryIds, term.category),
+          resolvedLabel: term.label ?? null,
+          resolvedReportingClass: term.reportingClass ?? "standard",
+        });
       }
     }
 

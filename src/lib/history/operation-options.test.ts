@@ -103,6 +103,9 @@ describe("historyOperationOptions", () => {
           "Zakończono stałą pozycję",
           "Usunięto stałą pozycję",
           "Zmieniono wystąpienie stałej pozycji",
+          "Dopasowano transakcję do stałej pozycji",
+          "Cofnięto dopasowanie do stałej pozycji",
+          "Odrzucono podpowiedź do stałej pozycji",
         ],
       },
       {
@@ -145,6 +148,7 @@ describe("searchGroups over the operations", () => {
   it("ignores case and Polish diacritics", () => {
     expect(shape(searchGroups(groups, "COFNIETO"))).toEqual([
       { heading: "Klasyfikacja", labels: ["Cofnięto zatwierdzenie"] },
+      { heading: "Planowanie", labels: ["Cofnięto dopasowanie do stałej pozycji"] },
     ]);
   });
 

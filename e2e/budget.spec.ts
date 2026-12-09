@@ -234,7 +234,8 @@ test("the form changes the currency and the links the month", async ({ page }) =
   await budget(page).getByRole("link", { name: "Poprzedni miesiąc" }).click();
   await expect(page).toHaveURL("/budget?month=2026-02&currency=PLN");
   await expect(budget(page).getByRole("heading", { name: /^luty 2026, PLN$/i })).toBeVisible();
-  // February has a skipped occurrence of the fixed item too: the plan by hand is the second cell.
+  // February has a paid occurrence of the fixed item in "Podkategoria 1": the
+  // plan by hand of "Podkategoria 2" is still its second cell.
   await expect(
     row(section(page, "Wydatki"), "Podkategoria 2").getByRole("cell").nth(1),
   ).toHaveText(zl("300,00"));

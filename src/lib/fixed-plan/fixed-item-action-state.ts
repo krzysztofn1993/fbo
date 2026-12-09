@@ -111,6 +111,12 @@ export const initialOccurrenceActionState: OccurrenceActionState = { status: "id
 export type OccurrenceActionProblem =
   | "not-found"
   | "not-due-date"
+  | "matched"
+  | "skipped"
+  | "already-matched"
+  | "transaction-taken"
+  | "not-candidate"
+  | "not-matched"
   | "form-invalid"
   | "database-not-configured"
   | "write-failed"
@@ -126,6 +132,17 @@ export function occurrenceErrorState(
       return { status: "error", message: occurrenceMessages.notFound };
     case "not-due-date":
       return { status: "error", message: occurrenceMessages.notDueDate };
+    case "matched":
+    case "already-matched":
+      return { status: "error", message: occurrenceMessages.matched };
+    case "skipped":
+      return { status: "error", message: occurrenceMessages.skipped };
+    case "transaction-taken":
+      return { status: "error", message: occurrenceMessages.transactionTaken };
+    case "not-candidate":
+      return { status: "error", message: occurrenceMessages.notCandidate };
+    case "not-matched":
+      return { status: "error", message: occurrenceMessages.notMatched };
     case "form-invalid":
       return { status: "error", message: occurrenceMessages.formInvalid };
     case "database-not-configured":
@@ -142,5 +159,24 @@ export function occurrenceSavedState(changed: boolean): OccurrenceActionState {
   return {
     status: "saved",
     message: changed ? occurrenceMessages.saved : occurrenceMessages.unchanged,
+  };
+}
+
+/** The state of a match confirmed, undone or a candidate turned down; one that changed nothing is no error. */
+export function matchSavedState(
+  outcome: "matched" | "unmatched" | "dismissed",
+  changed = true,
+): OccurrenceActionState {
+  if (!changed) {
+    return { status: "saved", message: occurrenceMessages.unchanged };
+  }
+  return {
+    status: "saved",
+    message:
+      outcome === "matched"
+        ? occurrenceMessages.matchConfirmed
+        : outcome === "unmatched"
+          ? occurrenceMessages.matchUndone
+          : occurrenceMessages.candidateDismissed,
   };
 }

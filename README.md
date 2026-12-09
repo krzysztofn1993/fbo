@@ -206,6 +206,30 @@ any, each occurrence links to its item, and "Spodziewane jeszcze w tym
 miesiącu" leads to those still expected. The fixed part is changed only on the
 pages of the items, never in the editor of the plan, and copying the plan of
 the month before copies only the items entered by hand.
+An occurrence is paid when it is matched to the transaction that paid it, and
+only after the user confirms the match. Next to an occurrence still expected or
+overdue the page suggests a transaction in the currency and direction of the
+item, booked at most 14 days before or after the due date and not matched to
+another occurrence, of any amount, account and state of its classification:
+those on the account of the item first, then those with a part in its category
+and label, then the closest in amount and in date. "Potwierdź" matches it,
+"Inna…" lists every candidate to choose another, and "Odrzuć" turns it down
+for that occurrence. A paid occurrence shows the date of its payment with the
+difference of amount and days, links to the transaction and can have its match
+undone; it is neither skipped nor given another amount while it is paid. The
+match keeps what the occurrence planned (amount, category, label and class) as
+it was, so a later change of the terms leaves it alone, and it changes no total:
+the transaction counts in the execution of the budget by its own parts once
+approved. The page of an item shows its latest occurrences with the same
+choices; an item with a paid occurrence is not deleted and does not end before
+it. The page of a transaction that paid an occurrence shows the card "Stała
+pozycja" with the item, the due date and the difference, and undoes the match
+there; a transaction without a category starts its approval at the category,
+label and class of the occurrence, which the user still saves. Deleting a
+transaction added by hand that paid an occurrence makes that occurrence
+expected again, and the history entry of the deletion names it. Each match,
+undoing and candidate turned down is recorded in the history of decisions about
+the transaction, the item and the category.
 The Compose project is always called `fbo-dev`, whatever the directory is
 named; `COMPOSE_PROJECT_NAME` or `docker compose -p <name>` still override it,
 for example to give parallel worktrees separate stacks; only one of them can

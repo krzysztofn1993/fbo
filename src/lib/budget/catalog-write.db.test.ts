@@ -401,6 +401,7 @@ describe("a rename of a label", () => {
           references: [
             { table: "budget_items", updated: 1, merged: 0 },
             { table: "fixed_plan_item_terms", updated: 0, merged: 0 },
+            { table: "fixed_plan_matches", updated: 0, merged: 0 },
           ],
         }),
       },
@@ -466,6 +467,7 @@ describe("a rename of a label", () => {
           references: [
             { table: "budget_items", updated: 1, merged: 1 },
             { table: "fixed_plan_item_terms", updated: 0, merged: 0 },
+            { table: "fixed_plan_matches", updated: 0, merged: 0 },
           ],
         }),
       },

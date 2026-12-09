@@ -11,6 +11,8 @@ import { previewCategoryMerge } from "@/lib/catalog/merge-queries";
 import {
   fixedPlanItems,
   fixedPlanItemTerms,
+  fixedPlanMatches,
+  fixedPlanOccurrences,
   historyEntries,
   transactionParts,
   transactions,
@@ -19,10 +21,11 @@ import { testDatabaseUrl, truncateTables } from "@/lib/db/test-database";
 import { insertAccount, insertRootCategory } from "@/lib/db/test-rows";
 import type { AccountId, CategoryId, FixedPlanItemId } from "@/lib/ids";
 
-// The terms of fixed items of the plan in the writes of the catalog, on
-// made-up data: a merge of categories moves them with the label a part of
-// their label gets and counts them in its entry, a category they name is not
-// deleted, and a rename of a label renames them, never joining two terms.
+// The terms of fixed items of the plan and the matches of their occurrences
+// in the writes of the catalog, on made-up data: a merge of categories moves
+// them with the label a part of their label gets and counts them in its
+// entry, a category they name is not deleted, and a rename of a label renames
+// them, never joining two terms.
 
 const pool = new pg.Pool({ connectionString: testDatabaseUrl(), max: 2 });
 const db = drizzle({ client: pool });
@@ -85,6 +88,43 @@ async function insertPart(categoryId: CategoryId, label: string | null): Promise
     .values({ transactionId: row.id, categoryId, amountMinor: -100n, label, approved: true });
 }
 
+/**
+ * A match of the occurrence of `itemId` due on `dueDate` to a new transaction,
+ * frozen in `categoryId` with `label`.
+ */
+async function insertMatch(
+  itemId: FixedPlanItemId,
+  dueDate: string,
+  categoryId: CategoryId,
+  label: string | null,
+): Promise<void> {
+  const [row] = await db
+    .insert(transactions)
+    .values({ accountId: account, amountMinor: -4_900n, bookingDate: dueDate, origin: "manual" })
+    .returning({ id: transactions.id });
+  await db.insert(fixedPlanOccurrences).values({ itemId, dueDate });
+  await db.insert(fixedPlanMatches).values({
+    itemId,
+    dueDate,
+    transactionId: row.id,
+    resolvedAmountMinor: 4_900n,
+    resolvedCategoryId: categoryId,
+    resolvedLabel: label,
+    resolvedReportingClass: "standard",
+  });
+}
+
+async function matches() {
+  return db
+    .select({
+      dueDate: fixedPlanMatches.dueDate,
+      categoryId: fixedPlanMatches.resolvedCategoryId,
+      label: fixedPlanMatches.resolvedLabel,
+    })
+    .from(fixedPlanMatches)
+    .orderBy(asc(fixedPlanMatches.dueDate));
+}
+
 async function terms() {
   return db
     .select({
@@ -135,6 +175,50 @@ describe("a merge of categories", () => {
         details: expect.objectContaining({ sourceId: source, targetId: target, fixedPlanTerms: 2 }),
       },
     ]);
+  });
+
+  it("moves the matches frozen in the source like the parts and counts them", async () => {
+    const source = await insertRootCategory(db, { name: "basen", kind: "expense" });
+    const target = await insertRootCategory(db, {
+      name: "Sport",
+      kind: "expense",
+      type: "labeled",
+    });
+    const item = await insertItem();
+    await insertTerm(item, target, "Basen");
+    await insertMatch(item, "2026-01-05", source, null);
+    await insertMatch(item, "2026-02-05", source, null);
+
+    const preview = await previewCategoryMerge(db, source, target);
+    if (!preview.ok) {
+      throw new Error(`The merge is refused: ${preview.reason}`);
+    }
+    expect(preview.counts).toMatchObject({ fixedPlanTerms: 0, fixedPlanMatches: 2 });
+    expect(
+      await mergeCategories(db, { sourceId: source, targetId: target, expected: preview.counts }),
+    ).toMatchObject({ ok: true });
+    expect(await matches()).toEqual([
+      { dueDate: "2026-01-05", categoryId: target, label: "Basen" },
+      { dueDate: "2026-02-05", categoryId: target, label: "Basen" },
+    ]);
+    const [entry] = await historyDetails();
+    expect(entry.details).toMatchObject({ fixedPlanMatches: 2 });
+    expect(entry.details).not.toHaveProperty("fixedPlanTerms");
+  });
+
+  it("refuses when a match was frozen in the source after the preview", async () => {
+    const source = await insertRootCategory(db, { name: "Kategoria A", kind: "expense" });
+    const target = await insertRootCategory(db, { name: "Kategoria B", kind: "expense" });
+    const preview = await previewCategoryMerge(db, source, target);
+    if (!preview.ok) {
+      throw new Error(`The merge is refused: ${preview.reason}`);
+    }
+    const item = await insertItem();
+    await insertTerm(item, target, null);
+    await insertMatch(item, "2026-01-05", source, null);
+    expect(
+      await mergeCategories(db, { sourceId: source, targetId: target, expected: preview.counts }),
+    ).toEqual({ ok: false, reason: "count-changed" });
   });
 
   it("gives a term the spelling of a label the target already has", async () => {
@@ -204,6 +288,50 @@ describe("a delete of a category", () => {
 });
 
 describe("a rename of a label", () => {
+  it("renames the label frozen in a match of an occurrence", async () => {
+    const category = await insertRootCategory(db, {
+      name: "Sport",
+      kind: "expense",
+      type: "labeled",
+    });
+    await insertPart(category, "Basen");
+    const item = await insertItem();
+    await insertTerm(item, category, "Basen");
+    await insertMatch(item, "2026-01-05", category, "Basen");
+
+    expect(
+      await renameLabel(db, {
+        categoryId: category,
+        fromKey: "basen",
+        to: "Pływalnia",
+        expectedParts: 1,
+        expectedJoinedParts: 0,
+      }),
+    ).toEqual({ ok: true, parts: 1, joinedParts: 0 });
+    expect(await matches()).toEqual([
+      { dueDate: "2026-01-05", categoryId: category, label: "Pływalnia" },
+    ]);
+    expect(await historyDetails()).toEqual([
+      {
+        kind: "label_renamed",
+        details: expect.objectContaining({
+          references: expect.arrayContaining([
+            { table: "fixed_plan_matches", updated: 1, merged: 0 },
+          ]),
+        }),
+      },
+    ]);
+  });
+
+  it("keeps a category with a match from being deleted", async () => {
+    const category = await insertRootCategory(db, { name: "Kategoria A", kind: "expense" });
+    const other = await insertRootCategory(db, { name: "Kategoria B", kind: "expense" });
+    const item = await insertItem();
+    await insertTerm(item, other, null);
+    await insertMatch(item, "2026-01-05", category, null);
+    expect(await deleteCategory(db, { id: category })).toEqual({ ok: false, reason: "in-use" });
+  });
+
   it("renames the terms of the label in the category and counts them in its entry", async () => {
     const category = await insertRootCategory(db, {
       name: "Sport",

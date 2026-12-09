@@ -248,6 +248,9 @@ export async function mergeCategories(
               budgetItemsJoined: plan.counts.budgetItemsJoined,
             }),
         ...(plan.counts.fixedPlanTerms === 0 ? {} : { fixedPlanTerms: plan.counts.fixedPlanTerms }),
+        ...(plan.counts.fixedPlanMatches === 0
+          ? {}
+          : { fixedPlanMatches: plan.counts.fixedPlanMatches }),
       },
     });
     return { ok: true, ...plan.counts };

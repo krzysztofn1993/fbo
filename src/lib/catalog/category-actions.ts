@@ -407,13 +407,14 @@ const MergeFormSchema = z.object({
   budgetItems: CountSchema,
   budgetItemsJoined: CountSchema,
   fixedPlanTerms: CountSchema,
+  fixedPlanMatches: CountSchema,
 });
 
 /**
  * Merges the category `categoryId` into the category the form names and goes
  * to the tree, where it is gone. Fields: `targetId` and the numbers of the
  * preview the page showed (`parts`, `approvedTransactions`, `labelsAssigned`,
- * `labelsUnified`, `legacyResults`, `budgetItems`, `budgetItemsJoined`, `fixedPlanTerms`) with
+ * `labelsUnified`, `legacyResults`, `budgetItems`, `budgetItemsJoined`, `fixedPlanTerms`, `fixedPlanMatches`) with
  * the kinds it showed (`sourceKind`, `targetKind`); the write refuses when
  * they no longer hold.
  */
@@ -436,6 +437,7 @@ export async function mergeCategoriesAction(
     budgetItems: formData.get("budgetItems"),
     budgetItemsJoined: formData.get("budgetItemsJoined"),
     fixedPlanTerms: formData.get("fixedPlanTerms"),
+    fixedPlanMatches: formData.get("fixedPlanMatches"),
   });
   const sourceId = CategoryIdSchema.safeParse(categoryId);
   if (!sourceId.success) {
@@ -453,6 +455,7 @@ export async function mergeCategoriesAction(
     budgetItems,
     budgetItemsJoined,
     fixedPlanTerms,
+    fixedPlanMatches,
   } = form;
   if (targetId === null) {
     return categoryMergeErrorState("target-missing");
@@ -466,6 +469,7 @@ export async function mergeCategoriesAction(
     budgetItems === null ||
     budgetItemsJoined === null ||
     fixedPlanTerms === null ||
+    fixedPlanMatches === null ||
     sourceKind === null ||
     targetKind === null
   ) {
@@ -484,6 +488,7 @@ export async function mergeCategoriesAction(
     budgetItems,
     budgetItemsJoined,
     fixedPlanTerms,
+    fixedPlanMatches,
     sourceKind,
     targetKind,
   };

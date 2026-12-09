@@ -81,6 +81,7 @@ export type FixedItemReason =
   | "end-before-start"
   | "end-not-allowed"
   | "end-too-early"
+  | "matched-after-end"
   | "start-before-current-month"
   | "note-too-long"
   | "from-month-past"

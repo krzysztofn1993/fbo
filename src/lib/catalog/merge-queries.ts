@@ -35,7 +35,9 @@
 // label the target has in the same budget is summed into it
 // (`budgetItemMergeCounts` in `src/lib/budget/merge-counts.ts`). The terms
 // of fixed items of the plan in the source move to the target and take the
-// label a part with their label gets (`fixedPlanTermMergeCounts`).
+// label a part with their label gets (`fixedPlanTermMergeCounts`), and so do
+// the matches of occurrences to transactions that froze the source
+// (`fixedPlanMatchMergeCounts`).
 //
 // Reads only. Takes the database handle, or an open transaction, as a
 // parameter and is loaded by the database tests, so it imports only packages
@@ -50,6 +52,7 @@ import {
 } from "../balances/account-merge-counts.ts";
 import { budgetItemMergeCounts } from "../budget/merge-counts.ts";
 import {
+  fixedPlanMatchMergeCounts,
   type FixedPlanTermMergeCounts,
   fixedPlanTermMergeCounts,
 } from "../fixed-plan/merge-counts.ts";
@@ -317,6 +320,8 @@ export type CategoryMergeCounts = {
   budgetItemsJoined: number;
   /** The terms of fixed items in the source, all of which move to the target. */
   fixedPlanTerms: number;
+  /** The matches of occurrences to transactions frozen in the source, all of which move to the target. */
+  fixedPlanMatches: number;
   /** The kind the parts of the source have, and the kind of the target they take. */
   sourceKind: MergedCategory["kind"];
   targetKind: MergedCategory["kind"];
@@ -476,6 +481,7 @@ export async function categoryMergePlan(
     labelOf: relabel,
   });
   const terms = await fixedPlanTermMergeCounts(db, { column: "categoryId", sourceId: source.id });
+  const matches = await fixedPlanMatchMergeCounts(db, source.id);
 
   const relabels = new Map<string | null, CategoryMergeRelabel>();
   const counts: CategoryMergeCounts = {
@@ -486,6 +492,7 @@ export async function categoryMergePlan(
     legacyResults: 0,
     ...budget,
     ...terms,
+    ...matches,
     sourceKind: source.kind,
     targetKind: target.kind,
   };

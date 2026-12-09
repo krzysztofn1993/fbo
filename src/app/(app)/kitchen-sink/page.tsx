@@ -85,6 +85,8 @@ import { AnnualReportSkeleton, AnnualReportView } from "@/components/annual-repo
 import { BudgetSkeleton, BudgetView } from "@/components/budget/budget-view";
 import { FixedItemSkeleton } from "@/components/fixed-plan/fixed-item-details";
 import { FixedItemView } from "@/components/fixed-plan/fixed-item-view";
+import { MatchedItemCardPreview } from "@/components/fixed-plan/matched-item-card";
+import { CandidateListPreview } from "@/components/fixed-plan/occurrence-match";
 import { FixedItemsSkeleton, FixedItemsView } from "@/components/fixed-plan/fixed-items-view";
 import { CategoryMatrixView } from "@/components/annual-report/category-matrix";
 import { MonthOverviewSkeleton, MonthOverviewView } from "@/components/month-overview/month-overview";
@@ -251,11 +253,15 @@ import {
   sampleFixedItemSaved,
   sampleFixedItemStale,
   sampleFixedItemToFix,
+  sampleItemOccurrences,
+  sampleMatchRefused,
   sampleMonthOccurrences,
   sampleNewFixedItem,
   sampleNoFixedItems,
   sampleOccurrenceRefused,
   sampleOverdueOccurrences,
+  sampleRentOccurrence,
+  sampleTransactionFixedPlanMatch,
 } from "./fixed-item-samples";
 import {
   sampleAddedByHandTransactionDetails,
@@ -268,6 +274,8 @@ import {
   sampleLabeledClassification,
   sampleLongLabelClassification,
   sampleManualTransactionDetails,
+  sampleMatchedTransactionDetails,
+  sampleMatchedTransactionSuggestion,
   sampleMergedClassification,
   sampleNeedsReviewClassification,
   sampleSplitClassification,
@@ -932,6 +940,7 @@ const sampleCategoryMergeIntoLabeled: CategoryMergePreview = {
     budgetItems: 0,
     budgetItemsJoined: 0,
     fixedPlanTerms: 0,
+    fixedPlanMatches: 0,
     sourceKind: "expense",
     targetKind: "expense",
   },
@@ -957,6 +966,7 @@ const sampleCategoryMergeKindChange: CategoryMergePreview = {
     budgetItems: 0,
     budgetItemsJoined: 0,
     fixedPlanTerms: 0,
+    fixedPlanMatches: 0,
     sourceKind: "expense",
     targetKind: "income",
   },
@@ -3188,6 +3198,7 @@ export default function KitchenSinkPage() {
       <Section title="Stała pozycja — historia warunków, zmiana zapisana, bez usuwania">
         <FixedItemView
           item={sampleFixedItem}
+          occurrences={sampleItemOccurrences}
           today={SAMPLE_FIXED_TODAY}
           options={sampleBudgetOptions}
           accounts={sampleFixedAccounts}
@@ -3198,6 +3209,7 @@ export default function KitchenSinkPage() {
       <Section title="Stała pozycja — od przyszłego miesiąca, z harmonogramem i pytaniem o usunięcie">
         <FixedItemView
           item={sampleNewFixedItem}
+          occurrences={[]}
           today={SAMPLE_FIXED_TODAY}
           options={sampleBudgetOptions}
           accounts={sampleFixedAccounts}
@@ -3208,6 +3220,7 @@ export default function KitchenSinkPage() {
       <Section title="Stała pozycja — do poprawy, zmiana w międzyczasie w innej karcie">
         <FixedItemView
           item={sampleFixedItemToFix}
+          occurrences={[]}
           today={SAMPLE_FIXED_TODAY}
           options={sampleBudgetOptions}
           accounts={sampleFixedAccounts}
@@ -3243,6 +3256,44 @@ export default function KitchenSinkPage() {
             categoryPaths={sampleHistoryCategoryPaths}
           />
         </FilteredHistory>
+      </Section>
+
+      <Section title="Stałe pozycje — transakcje do dopasowania (lista z „Inna…”)">
+        <div className="max-w-md">
+          <CandidateListPreview occurrence={sampleRentOccurrence} />
+        </div>
+      </Section>
+
+      <Section title="Stałe pozycje — podpowiedź z odmową dopasowania">
+        <FixedItemsView
+          month="2026-03"
+          currency="PLN"
+          currencies={sampleCurrencies}
+          overdue={[]}
+          occurrences={sampleMonthOccurrences.slice(0, 1)}
+          lists={sampleNoFixedItems}
+          form={sampleFixedForm}
+          preview={{ occurrences: [{ matchState: sampleMatchRefused }] }}
+        />
+      </Section>
+
+      <Section title="Szczegóły transakcji — zapłaciła stałą pozycję, podpowiedź kategorii">
+        <TransactionDetailsView
+          transaction={sampleMatchedTransactionDetails}
+          classification={
+            <ClassificationFormPreview
+              transaction={sampleMatchedTransactionDetails}
+              suggestion={sampleMatchedTransactionSuggestion}
+              options={sampleApprovalOptions}
+            />
+          }
+          fixedPlan={
+            <MatchedItemCardPreview
+              match={sampleTransactionFixedPlanMatch}
+              transactionId={sampleMatchedTransactionDetails.id}
+            />
+          }
+        />
       </Section>
 
       <Section title="Historia zmian — karty filtra stałej pozycji">

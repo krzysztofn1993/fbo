@@ -22,6 +22,7 @@
     "bank:scheduler": "node --env-file-if-exists=.env.local --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/bank-scheduler.ts"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "1.14.0",
     "class-variance-authority": "0.7.1",
     "cmdk": "1.1.1",
     "cn": "0.5.2",

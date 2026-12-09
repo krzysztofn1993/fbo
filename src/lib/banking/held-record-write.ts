@@ -14,8 +14,9 @@
 //   transaction added by hand, which is deleted. The amount is the same, so
 //   the classification state stays. The transaction added by hand is locked
 //   with the version the page showed it with (`lockTransaction`): changed
-//   since, the decision is refused as `stale`; gone, or no longer added by
-//   hand, as `manual-gone`, and the page offers the choices of `uncertain`;
+//   since, the decision is refused as `stale`; gone, no longer added by hand,
+//   or with another amount or account than the bank's, as `manual-gone`, and
+//   the page offers the choices of `uncertain`;
 // - `changed` (a known entry the bank now gives with other data): `apply`
 //   takes the booking date, the operation date, the amount, the description
 //   and the name of the other party of the bank into the known transaction,
@@ -157,6 +158,7 @@ export async function resolveHeldRecord(
       .select({
         status: bankHeldRecords.status,
         reason: bankHeldRecords.reason,
+        accountId: bankHeldRecords.accountId,
         existingTransactionId: bankHeldRecords.existingTransactionId,
       })
       .from(bankHeldRecords)
@@ -189,6 +191,17 @@ export async function resolveHeldRecord(
       }
     }
 
+    if (decision === "add" || decision === "replace") {
+      // Kept until the transaction is in, so the account cannot go before it;
+      // taken before the waiting row, as a merge of accounts locks the
+      // accounts before it moves the waiting rows.
+      await tx
+        .select({ id: accounts.id })
+        .from(accounts)
+        .where(eq(accounts.id, seen.accountId))
+        .for("share");
+    }
+
     const [held] = await tx
       .select()
       .from(bankHeldRecords)
@@ -200,9 +213,10 @@ export async function resolveHeldRecord(
     if (held.status !== "open") {
       return refuse("already-decided");
     }
-    // Only a deletion changes it while the row is open, and the lock above
-    // keeps the transaction there; another value means the page is behind.
-    if (held.existingTransactionId !== existingId) {
+    // Only a deletion or a merge of accounts changes these while the row is
+    // open, and the locks above keep the transaction and the account there;
+    // another value means the page is behind.
+    if (held.existingTransactionId !== existingId || held.accountId !== seen.accountId) {
       return refuse("stale");
     }
 
@@ -238,12 +252,6 @@ export async function resolveHeldRecord(
       if (alreadyKnown.has(held.entryHash)) {
         return refuse("already-known");
       }
-      // Kept until the transaction is in, so the account cannot go before it.
-      await tx
-        .select({ id: accounts.id })
-        .from(accounts)
-        .where(eq(accounts.id, held.accountId))
-        .for("share");
     }
 
     const base = {
@@ -257,7 +265,15 @@ export async function resolveHeldRecord(
 
     if (decision === "replace" && existingId !== null) {
       const snapshot = await deletedTransactionSnapshot(tx, existingId);
-      if (snapshot === null || snapshot.origin !== "manual") {
+      // The one added by hand must still be the same operation: changed to
+      // another amount or moved to another account since the download, it no
+      // longer is, and its parts would not fit the amount of the bank.
+      if (
+        snapshot === null ||
+        snapshot.origin !== "manual" ||
+        snapshot.details.amountMinor !== held.amountMinor ||
+        snapshot.details.accountId !== held.accountId
+      ) {
         return refuse("manual-gone");
       }
       const [manual] = await tx

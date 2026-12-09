@@ -286,6 +286,19 @@ describe("the registry of labels", () => {
       join: undefined,
     });
   });
+
+  it("lists the label frozen in a match of an occurrence, without a join", () => {
+    const listed = LABEL_REFERENCES.map((reference) => ({
+      column: `${getTableName(reference.table)}.${reference.column.name}`,
+      category: reference.categoryColumn.name,
+      join: reference.join,
+    }));
+    expect(listed).toContainEqual({
+      column: "fixed_plan_matches.resolved_label",
+      category: "resolved_category_id",
+      join: undefined,
+    });
+  });
 });
 
 describe("the registries of fixed items of the plan", () => {
@@ -300,5 +313,14 @@ describe("the registries of fixed items of the plan", () => {
     );
     expect(category).toMatchObject({ rule: "repoint-label", labels: "like-parts" });
     expect(category?.column.name).toBe("category_id");
+  });
+
+  it("move a frozen match with its category like the parts", () => {
+    const match = CATEGORY_REFERENCES.find(
+      ({ column }) => getTableName(column.table) === "fixed_plan_matches",
+    );
+    expect(match).toMatchObject({ rule: "repoint-label", labels: "like-parts" });
+    expect(match?.column.name).toBe("resolved_category_id");
+    expect(match?.rule === "repoint-label" ? match.labelColumn.name : null).toBe("resolved_label");
   });
 });

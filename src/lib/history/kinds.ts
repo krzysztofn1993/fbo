@@ -223,6 +223,36 @@ function fixedItemTermSubjects(
   return [fixedItemSubject(details), ...termSubjects(details)];
 }
 
+/**
+ * A match of an occurrence to a transaction, its undoing and a candidate
+ * turned down are about the item and the category of the occurrence; the
+ * transaction is the transaction of the entry.
+ */
+function fixedOccurrenceMatchSubjects(
+  details: HistoryDetails<"fixed_occurrence_matched"> | HistoryDetails<"fixed_occurrence_unmatched">,
+): HistorySubject[] {
+  return [fixedItemSubject(details), { kind: "category", id: details.resolved.categoryId }];
+}
+
+function fixedCandidateDismissedSubjects(
+  details: HistoryDetails<"fixed_candidate_dismissed">,
+): HistorySubject[] {
+  return [fixedItemSubject(details), { kind: "category", id: details.categoryId }];
+}
+
+/**
+ * A transaction deleted by hand is about its account, and when it paid an
+ * occurrence of a fixed item, about that item too, whose match broke.
+ */
+function transactionDeletedSubjects(
+  details: HistoryDetails<"transaction_deleted">,
+): HistorySubject[] {
+  return [
+    ...accountSubject(details),
+    ...(details.fixedPlanMatch === undefined ? [] : [fixedItemSubject(details.fixedPlanMatch)]),
+  ];
+}
+
 /** A fixed item deleted is about the item and the categories and accounts of all its terms. */
 function fixedItemDeletedSubjects(details: HistoryDetails<"fixed_item_deleted">): HistorySubject[] {
   return [fixedItemSubject(details), ...details.terms.flatMap(termSubjects)];
@@ -246,11 +276,12 @@ export const historyKinds: { [K in HistoryEntryKind]: HistoryKindDefinition<K> }
   transaction_comment_changed: { area: "transactions", subjects: noSubjects },
   transaction_account_changed: { area: "transactions", subjects: transactionAccountSubjects },
   account_merged: { area: "catalog", subjects: accountMergedSubjects },
-  // A transaction added or deleted by hand is about its account; the
-  // transaction itself is the transaction of the entry.
+  // A transaction added or deleted by hand is about its account (and a
+  // deleted one about the fixed item whose match it broke); the transaction
+  // itself is the transaction of the entry.
   transaction_created: { area: "transactions", subjects: accountSubject },
   transaction_updated: { area: "transactions", subjects: noSubjects },
-  transaction_deleted: { area: "transactions", subjects: accountSubject },
+  transaction_deleted: { area: "transactions", subjects: transactionDeletedSubjects },
   label_spellings_unified: { area: "catalog", subjects: categorySubject },
   category_created: { area: "catalog", subjects: categorySubject },
   category_updated: { area: "catalog", subjects: categorySubject },
@@ -281,6 +312,10 @@ export const historyKinds: { [K in HistoryEntryKind]: HistoryKindDefinition<K> }
   fixed_item_ended: { area: "planning", subjects: fixedItemTermSubjects },
   fixed_item_deleted: { area: "planning", subjects: fixedItemDeletedSubjects },
   fixed_occurrence_set: { area: "planning", subjects: fixedItemTermSubjects },
+  // About the transaction of the entry too, which `transaction_id` holds.
+  fixed_occurrence_matched: { area: "planning", subjects: fixedOccurrenceMatchSubjects },
+  fixed_occurrence_unmatched: { area: "planning", subjects: fixedOccurrenceMatchSubjects },
+  fixed_candidate_dismissed: { area: "planning", subjects: fixedCandidateDismissedSubjects },
 };
 
 /**

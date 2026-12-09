@@ -3,6 +3,7 @@ import { Suspense } from "react";
 
 import { PageHeader } from "@/components/app-shell/page-header";
 import { DatabaseNotConfigured } from "@/components/database-not-configured";
+import { MatchedItemCard } from "@/components/fixed-plan/matched-item-card";
 import { ClassificationForm } from "@/components/transactions/classification-form";
 import { DeleteTransactionCard } from "@/components/transactions/manual-transaction-form";
 import { TransactionSettingsForm } from "@/components/transactions/transaction-settings-form";
@@ -19,6 +20,7 @@ import {
   listPeople,
 } from "@/lib/catalog/queries";
 import { getDb } from "@/lib/db/client";
+import { getTransactionFixedPlanMatch } from "@/lib/fixed-plan/queries";
 import { TransactionIdSchema } from "@/lib/ids";
 import {
   parseTransactionFilters,
@@ -96,15 +98,17 @@ async function TransactionDetails({
   if (!id.success) {
     notFound();
   }
-  const [transaction, tree, labels, taxLabels, accounts, people, returnTo] = await Promise.all([
-    getTransaction(result.db, id.data),
-    listCategoryTree(result.db),
-    listLabeledCategoryLabels(result.db),
-    listTaxLabels(result.db),
-    listAccounts(result.db),
-    listPeople(result.db),
-    readReturnTo(searchParams),
-  ]);
+  const [transaction, fixedPlanMatch, tree, labels, taxLabels, accounts, people, returnTo] =
+    await Promise.all([
+      getTransaction(result.db, id.data),
+      getTransactionFixedPlanMatch(result.db, id.data),
+      listCategoryTree(result.db),
+      listLabeledCategoryLabels(result.db),
+      listTaxLabels(result.db),
+      listAccounts(result.db),
+      listPeople(result.db),
+      readReturnTo(searchParams),
+    ]);
   if (transaction === null) {
     notFound();
   }
@@ -116,9 +120,15 @@ async function TransactionDetails({
       classification={
         <ClassificationForm
           transaction={transaction}
+          suggestion={fixedPlanMatch ?? undefined}
           options={categoryApprovalOptions(tree, labels)}
           taxLabels={taxLabels}
         />
+      }
+      fixedPlan={
+        fixedPlanMatch === null ? null : (
+          <MatchedItemCard match={fixedPlanMatch} transactionId={transaction.id} />
+        )
       }
       settings={
         <TransactionSettingsForm transaction={transaction} accounts={accounts} people={people} />

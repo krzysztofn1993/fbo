@@ -1601,13 +1601,102 @@ const FIXED_TERMS = {
   accountId: SAMPLE_ACCOUNT,
 } as const;
 
+/** The matched transaction of the rent of May, still there. */
+const RENT_PAYMENT = {
+  id: transactionId(60),
+  bookingDate: "2026-05-11",
+  amountMinor: -152000n,
+  accountName: "bank 1",
+  currency: "PLN",
+} as const;
+
 /**
- * The decisions about fixed items, newest first: an occurrence given another
- * amount and one skipped, the item ended, changed from April (another amount
- * and a labeled category, a later change replaced, a new name), its schedule
- * changed before its first occurrence, added, and one item deleted since.
+ * The decisions about fixed items, newest first: a transaction added by hand
+ * deleted, which broke the match of an occurrence, the match of an occurrence
+ * confirmed, one undone and a candidate turned down, an occurrence given
+ * another amount and one skipped, the item ended, changed from April (another
+ * amount and a labeled category, a later change replaced, a new name), its
+ * schedule changed before its first occurrence, added, and one item deleted
+ * since.
  */
 export const sampleFixedItemHistoryItems: HistoryListItem[] = [
+  {
+    id: fixedEntryId(11),
+    batch: null,
+    subjects: [FIXED_ACCOUNT_SUBJECT, FIXED_ITEM_SUBJECT],
+    recordedAt: new Date("2026-06-02T10:00:00Z"),
+    kind: "transaction_deleted",
+    source: "manual",
+    details: {
+      accountId: SAMPLE_ACCOUNT,
+      bookingDate: "2026-06-01",
+      amountMinor: -150000n,
+      currency: "PLN",
+      parts: [],
+      fixedPlanMatch: { itemId: FIXED_ITEM, dueDate: "2026-06-01" },
+    },
+    transactionId: transactionId(61),
+    transaction: null,
+  },
+  {
+    id: fixedEntryId(10),
+    batch: null,
+    subjects: [FIXED_ITEM_SUBJECT, { kind: "category", id: LABELED }],
+    recordedAt: new Date("2026-05-12T09:15:00Z"),
+    kind: "fixed_occurrence_matched",
+    source: "manual",
+    details: {
+      itemId: FIXED_ITEM,
+      dueDate: "2026-05-10",
+      currency: "PLN",
+      resolved: {
+        amountMinor: 162050n,
+        categoryId: LABELED,
+        label: "Etykieta 1",
+        reportingClass: "business_expense",
+      },
+    },
+    transactionId: RENT_PAYMENT.id,
+    transaction: RENT_PAYMENT,
+  },
+  {
+    id: fixedEntryId(9),
+    batch: null,
+    subjects: [FIXED_ITEM_SUBJECT, { kind: "category", id: LABELED }],
+    recordedAt: new Date("2026-05-12T09:10:00Z"),
+    kind: "fixed_occurrence_unmatched",
+    source: "manual",
+    details: {
+      itemId: FIXED_ITEM,
+      dueDate: "2026-05-10",
+      currency: "PLN",
+      resolved: {
+        amountMinor: 162050n,
+        categoryId: LABELED,
+        label: "Etykieta 1",
+        reportingClass: "business_expense",
+      },
+    },
+    transactionId: transactionId(62),
+    transaction: null,
+  },
+  {
+    id: fixedEntryId(8),
+    batch: null,
+    subjects: [FIXED_ITEM_SUBJECT, { kind: "category", id: LABELED }],
+    recordedAt: new Date("2026-05-12T09:05:00Z"),
+    kind: "fixed_candidate_dismissed",
+    source: "manual",
+    details: { itemId: FIXED_ITEM, dueDate: "2026-05-10", categoryId: LABELED },
+    transactionId: transactionId(63),
+    transaction: {
+      id: transactionId(63),
+      bookingDate: "2026-05-08",
+      amountMinor: -4500n,
+      accountName: "bank 1",
+      currency: "PLN",
+    },
+  },
   {
     id: fixedEntryId(1),
     batch: null,

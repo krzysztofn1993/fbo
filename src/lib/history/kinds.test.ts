@@ -549,6 +549,39 @@ const ENTRIES: { [K in NewHistoryEntry["kind"]]: Extract<NewHistoryEntry, { kind
       accountId: OTHER_ACCOUNT,
     },
   },
+  fixed_occurrence_matched: {
+    kind: "fixed_occurrence_matched",
+    source: "manual",
+    transactionId: TRANSACTION_ID,
+    details: {
+      itemId: FIXED_ITEM,
+      dueDate: "2026-03-10",
+      currency: "PLN",
+      resolved: { amountMinor: 5000n, categoryId: CATEGORY, label: null, reportingClass: "standard" },
+    },
+  },
+  fixed_occurrence_unmatched: {
+    kind: "fixed_occurrence_unmatched",
+    source: "manual",
+    transactionId: TRANSACTION_ID,
+    details: {
+      itemId: FIXED_ITEM,
+      dueDate: "2026-03-10",
+      currency: "PLN",
+      resolved: {
+        amountMinor: 5000n,
+        categoryId: OTHER_CATEGORY,
+        label: "Etykieta 1",
+        reportingClass: "standard",
+      },
+    },
+  },
+  fixed_candidate_dismissed: {
+    kind: "fixed_candidate_dismissed",
+    source: "manual",
+    transactionId: TRANSACTION_ID,
+    details: { itemId: FIXED_ITEM, dueDate: "2026-03-10", categoryId: CATEGORY },
+  },
 };
 
 /** The kinds whose entries are about one person, named in their details. */
@@ -601,6 +634,9 @@ const KINDS_WITH_SUBJECTS: readonly string[] = [
   "fixed_item_ended",
   "fixed_item_deleted",
   "fixed_occurrence_set",
+  "fixed_occurrence_matched",
+  "fixed_occurrence_unmatched",
+  "fixed_candidate_dismissed",
 ];
 
 describe("historyKinds", () => {
@@ -667,6 +703,9 @@ describe("historyKinds", () => {
       fixed_item_ended: "planning",
       fixed_item_deleted: "planning",
       fixed_occurrence_set: "planning",
+      fixed_occurrence_matched: "planning",
+      fixed_occurrence_unmatched: "planning",
+      fixed_candidate_dismissed: "planning",
     });
   });
 });
@@ -875,6 +914,37 @@ describe("subjectsOf", () => {
       item,
       { kind: "category", id: CATEGORY },
       { kind: "account", id: OTHER_ACCOUNT },
+    ]);
+  });
+
+  it("gives the item and the frozen category of a match, its undoing and a candidate turned down", () => {
+    const item = { kind: "fixed_plan_item", id: FIXED_ITEM } as const;
+    expect(subjectsOf(ENTRIES.fixed_occurrence_matched)).toEqual([
+      item,
+      { kind: "category", id: CATEGORY },
+    ]);
+    expect(subjectsOf(ENTRIES.fixed_occurrence_unmatched)).toEqual([
+      item,
+      { kind: "category", id: OTHER_CATEGORY },
+    ]);
+    expect(subjectsOf(ENTRIES.fixed_candidate_dismissed)).toEqual([
+      item,
+      { kind: "category", id: CATEGORY },
+    ]);
+  });
+
+  it("gives the fixed item whose match a deleted transaction broke", () => {
+    expect(
+      subjectsOf({
+        ...ENTRIES.transaction_deleted,
+        details: {
+          ...ENTRIES.transaction_deleted.details,
+          fixedPlanMatch: { itemId: FIXED_ITEM, dueDate: "2026-03-10" },
+        },
+      }),
+    ).toEqual([
+      { kind: "account", id: ACCOUNT },
+      { kind: "fixed_plan_item", id: FIXED_ITEM },
     ]);
   });
 

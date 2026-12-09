@@ -3,8 +3,11 @@
 // account "bank 1", seen on the day `SAMPLE_FIXED_TODAY`: active items of
 // every frequency and both directions, one whose category became a transfer
 // ("Do poprawy"), ended items, the occurrences of March 2026 in every state
-// (with another amount, skipped, matched, overdue), the overdue ones of every
-// month, an item with the history of its terms, and the answers of its forms.
+// (with another amount, skipped, paid by a matched transaction, overdue with
+// the transactions that may have paid it), the overdue ones of every month,
+// an item with the history of its terms and its latest occurrences, the
+// occurrence a transaction paid as its page shows it, and the answers of the
+// forms.
 
 import type { FixedItemActionState } from "@/lib/fixed-plan/fixed-item-action-state";
 import {
@@ -13,6 +16,12 @@ import {
   fixedItemSavedState,
   occurrenceErrorState,
 } from "@/lib/fixed-plan/fixed-item-action-state";
+import {
+  type CandidateTransaction,
+  candidateOf,
+  type MatchCandidate,
+  rankCandidates,
+} from "@/lib/fixed-plan/matching-rank";
 import type { OccurrenceStatus } from "@/lib/fixed-plan/occurrences";
 import {
   type DatedOccurrence,
@@ -21,7 +30,9 @@ import {
   fixedItemSummary,
   type FixedItemTermsView,
   type FixedTermCategory,
+  type OccurrenceMatchView,
   termProblem,
+  type TransactionFixedPlanMatch,
 } from "@/lib/fixed-plan/queries";
 import type { FixedPlanSchedule } from "@/lib/fixed-plan/recurrence";
 import type { FixedPlanDirection } from "@/lib/fixed-plan/rules";
@@ -34,6 +45,8 @@ import {
   CategoryIdSchema,
   type FixedPlanItemId,
   FixedPlanItemIdSchema,
+  type TransactionId,
+  TransactionIdSchema,
 } from "@/lib/ids";
 import type { ReportingClass } from "@/lib/transactions/filters";
 
@@ -48,8 +61,13 @@ export const sampleFixedItemId = (n: number): FixedPlanItemId =>
 const categoryId = (n: number): CategoryId =>
   CategoryIdSchema.parse(`01900000-0000-7000-8000-0000000001${String(n).padStart(2, "0")}`);
 
-/** "bank 1" of `sampleAccounts` in page.tsx. */
+/** "bank 1" and "bank 2" of `sampleAccounts` in page.tsx. */
 const BANK_1: AccountId = AccountIdSchema.parse("01900000-0000-7000-8000-000000000101");
+const BANK_2: AccountId = AccountIdSchema.parse("01900000-0000-7000-8000-000000000102");
+
+/** The IDs of the made-up transactions matched to the occurrences, or offered for them. */
+const sampleMatchTransactionId = (n: number): TransactionId =>
+  TransactionIdSchema.parse(`01900000-0000-7000-8000-0000000008${String(n).padStart(2, "0")}`);
 
 /** The categories of `sampleTree` the samples plan, by their number there. */
 const sampleCategories: Record<number, FixedTermCategory> = {
@@ -125,6 +143,7 @@ type SampleItem = {
   terms: SampleTerms[];
   note?: string;
   eventCount?: number;
+  lastMatchedDueDate?: string;
 };
 
 function item({
@@ -135,6 +154,7 @@ function item({
   terms: itemTerms,
   note,
   eventCount = 0,
+  lastMatchedDueDate,
 }: SampleItem): FixedItemDetails {
   return {
     id: sampleFixedItemId(number),
@@ -146,6 +166,7 @@ function item({
     version: "1774000000000000",
     terms: itemTerms.map(terms),
     eventCount,
+    lastMatchedDueDate: lastMatchedDueDate ?? null,
   };
 }
 
@@ -169,6 +190,7 @@ export const sampleFixedItem = item({
   ],
   note: "Płatne do pierwszego dnia miesiąca",
   eventCount: 2,
+  lastMatchedDueDate: "2026-02-01",
 });
 
 /** An item that starts next month: its schedule may still change and it may be deleted. */
@@ -253,11 +275,36 @@ type SampleOccurrence = {
   status: OccurrenceStatus;
   /** Another amount for this occurrence. */
   amount?: bigint;
+  /** The transaction that paid it, for a matched one. */
+  match?: OccurrenceMatchView;
+  /** The transactions that may have paid it, in any order. */
+  candidates?: CandidateTransaction[];
 };
 
-function occurrence({ item: of, dueDate, status, amount }: SampleOccurrence): DatedOccurrence {
+function occurrence({
+  item: of,
+  dueDate,
+  status,
+  amount,
+  match,
+  candidates = [],
+}: SampleOccurrence): DatedOccurrence {
   const itemTerms = of.terms.filter((each) => each.effectiveFrom <= dueDate).at(-1) ?? of.terms[0];
+  const target = {
+    itemId: of.id,
+    dueDate,
+    direction: of.direction,
+    currency: of.currency,
+    amountMinor: amount ?? itemTerms.amountMinor,
+    accountId: itemTerms.accountId,
+    categoryId: itemTerms.categoryId,
+    label: itemTerms.label,
+  };
   return {
+    match: match ?? null,
+    candidates: rankCandidates(
+      candidates.map((each): MatchCandidate => candidateOf(target, each)),
+    ),
     itemId: of.id,
     dueDate,
     amountMinor: amount ?? itemTerms.amountMinor,
@@ -288,11 +335,59 @@ const byNumber = (n: number): FixedItemDetails => {
   return found;
 };
 
+/** A made-up transaction that may pay an occurrence of the rent. */
+function rentPayment(
+  n: number,
+  bookingDate: string,
+  amountMinor: bigint,
+  onBank1: boolean,
+  inRentCategory: boolean,
+): CandidateTransaction {
+  return {
+    id: sampleMatchTransactionId(n),
+    bookingDate,
+    amountMinor,
+    description: `Przelew testowy ${n}`,
+    accountId: onBank1 ? BANK_1 : BANK_2,
+    accountName: onBank1 ? "bank 1" : "bank 2",
+    currency: "PLN",
+    parts: inRentCategory
+      ? [{ categoryId: categoryId(2), categoryPath: "Kategoria A / Podkategoria 1", label: null }]
+      : [],
+  };
+}
+
+/** The transactions that may have paid the rent due on 1 March: the first is suggested. */
+const sampleRentCandidates: CandidateTransaction[] = [
+  rentPayment(2, "2026-02-26", -150000n, false, false),
+  rentPayment(1, "2026-03-02", -152000n, true, true),
+  rentPayment(3, "2026-03-09", -149000n, true, false),
+];
+
+/** The salary of March, paid a day late and a little more. */
+const sampleSalaryPaid: OccurrenceMatchView = {
+  transactionId: sampleMatchTransactionId(10),
+  bookingDate: "2026-03-11",
+  amountMinor: 805000n,
+  description: "Wynagrodzenie testowe",
+  accountName: "bank 1",
+};
+
 /** The occurrences of March 2026 in PLN on the day `SAMPLE_FIXED_TODAY`, in every state. */
 export const sampleMonthOccurrences: DatedOccurrence[] = [
-  occurrence({ item: byNumber(1), dueDate: "2026-03-01", status: "overdue" }),
+  occurrence({
+    item: byNumber(1),
+    dueDate: "2026-03-01",
+    status: "overdue",
+    candidates: sampleRentCandidates,
+  }),
   occurrence({ item: byNumber(3), dueDate: "2026-03-05", status: "skipped" }),
-  occurrence({ item: byNumber(2), dueDate: "2026-03-10", status: "matched" }),
+  occurrence({
+    item: byNumber(2),
+    dueDate: "2026-03-10",
+    status: "matched",
+    match: sampleSalaryPaid,
+  }),
   occurrence({ item: byNumber(5), dueDate: "2026-03-15", status: "expected" }),
   occurrence({ item: byNumber(4), dueDate: "2026-03-28", status: "expected", amount: 5900n }),
 ];
@@ -303,6 +398,42 @@ export const sampleOverdueOccurrences: DatedOccurrence[] = [
   occurrence({ item: byNumber(5), dueDate: "2026-02-15", status: "overdue" }),
   occurrence({ item: byNumber(1), dueDate: "2026-03-01", status: "overdue" }),
 ];
+
+/** The latest occurrences of the rent on the day `SAMPLE_FIXED_TODAY`, the latest first. */
+export const sampleItemOccurrences: DatedOccurrence[] = [
+  occurrence({ item: sampleFixedItem, dueDate: "2026-03-01", status: "overdue" }),
+  occurrence({
+    item: sampleFixedItem,
+    dueDate: "2026-02-01",
+    status: "matched",
+    match: {
+      transactionId: sampleMatchTransactionId(11),
+      bookingDate: "2026-02-01",
+      amountMinor: -150000n,
+      description: "Przelew testowy 11",
+      accountName: "bank 1",
+    },
+  }),
+  occurrence({ item: sampleFixedItem, dueDate: "2026-01-01", status: "skipped" }),
+];
+
+/** The rent due on 1 March with the transactions that may have paid it, for the list of the sheet. */
+export const sampleRentOccurrence: DatedOccurrence = sampleMonthOccurrences[0];
+
+/** The occurrence a transaction paid, as the card "Stała pozycja" of its page shows it. */
+export const sampleTransactionFixedPlanMatch: TransactionFixedPlanMatch = {
+  itemId: sampleFixedItemId(1),
+  itemName: "Czynsz testowy",
+  dueDate: "2026-03-01",
+  currency: "PLN",
+  amountMinor: 150000n,
+  categoryId: categoryId(4),
+  categoryPath: "Kategoria B",
+  label: "Etykieta 1",
+  reportingClass: "standard",
+  transactionAmountMinor: -152000n,
+  bookingDate: "2026-03-02",
+};
 
 /** The form of a new item refused at two fields. */
 export const sampleFixedItemRefused: FixedItemActionState = fixedItemInvalidState(
@@ -323,3 +454,6 @@ export const sampleFixedItemStale: FixedItemActionState = fixedItemErrorState("s
 
 /** A decision about an occurrence refused: the amount could not be read. */
 export const sampleOccurrenceRefused = occurrenceErrorState("amount-invalid", "PLN");
+
+/** A match refused: the transaction paid another occurrence meanwhile. */
+export const sampleMatchRefused = occurrenceErrorState("transaction-taken", "PLN");

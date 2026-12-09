@@ -18,9 +18,13 @@
 //   start in the current month or later. The first terms then start in the
 //   month of the new start.
 // - An end is not before the last day of the previous month, nor before the
-//   start; the decisions about occurrences after it are deleted with it.
+//   start, nor before an occurrence matched to a transaction
+//   (`matched-after-end`); the decisions about occurrences after it are
+//   deleted with it.
 // - A delete is allowed only while the item has no occurrence before the
-//   current month (`has-history`).
+//   current month and no occurrence matched to a transaction (`has-history`).
+// - A change of the terms leaves the matched occurrences as they were: a
+//   match froze their amount, category, label and class (`occurrences.ts`).
 //
 // A change, an end and a delete lock the item (`FOR UPDATE`) and compare its
 // version (`fixedItemVersion`), else `stale`; a write that changed the item
@@ -43,6 +47,7 @@ import {
   categories,
   fixedPlanItems,
   fixedPlanItemTerms,
+  fixedPlanMatches,
   fixedPlanOccurrences,
 } from "../db/schema.ts";
 import type { DbTransaction } from "../db/transaction.ts";
@@ -509,9 +514,10 @@ export async function changeFixedItem(
  * deletes the decisions about occurrences after it; appends
  * `fixed_item_ended` when the end changed (`changed: false` for the end it
  * already has). Refused (`invalid`) for an end before the last day of the
- * previous month or before the start, and for an item that comes once, and
- * for an item that is gone or not of the version given; a refusal writes
- * nothing.
+ * previous month or before the start, for an end before an occurrence
+ * matched to a transaction (`matched-after-end`), for an item that comes
+ * once, and for an item that is gone or not of the version given; a refusal
+ * writes nothing.
  */
 export async function endFixedItem(
   db: NodePgDatabase,
@@ -533,6 +539,17 @@ export async function endFixedItem(
       problems.push({ field: "endDate", reason: "end-before-start" });
     } else if (input.endDate < earliest) {
       problems.push({ field: "endDate", reason: "end-too-early" });
+    }
+    if (problems.length === 0) {
+      const [matched] = await tx
+        .select({ rows: count() })
+        .from(fixedPlanMatches)
+        .where(
+          and(eq(fixedPlanMatches.itemId, input.itemId), gt(fixedPlanMatches.dueDate, input.endDate)),
+        );
+      if (matched.rows > 0) {
+        problems.push({ field: "endDate", reason: "matched-after-end" });
+      }
     }
     if (problems.length > 0) {
       return { ok: false, reason: "invalid", problems };
@@ -574,9 +591,9 @@ export async function endFixedItem(
 /**
  * Deletes a fixed item with its terms and the decisions about its
  * occurrences, and appends `fixed_item_deleted` with its name and terms.
- * Refused while the item has an occurrence before the current month
- * (`has-history`), and for an item that is gone or not of the version given;
- * a refusal writes nothing.
+ * Refused while the item has an occurrence before the current month or an
+ * occurrence matched to a transaction (`has-history`), and for an item that
+ * is gone or not of the version given; a refusal writes nothing.
  */
 export async function deleteFixedItem(
   db: NodePgDatabase,
@@ -589,6 +606,13 @@ export async function deleteFixedItem(
       return { ok: false, reason: item };
     }
     if (item.schedule.startDate < currentMonthStart(now)) {
+      return { ok: false, reason: "has-history" };
+    }
+    const [matched] = await tx
+      .select({ rows: count() })
+      .from(fixedPlanMatches)
+      .where(eq(fixedPlanMatches.itemId, input.itemId));
+    if (matched.rows > 0) {
       return { ok: false, reason: "has-history" };
     }
     const terms = await readTerms(tx, input.itemId);

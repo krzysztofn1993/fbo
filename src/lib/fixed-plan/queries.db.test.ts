@@ -3,7 +3,7 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import pg from "pg";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 
-import { categories, fixedPlanItems } from "@/lib/db/schema";
+import { categories, fixedPlanItems, transactions } from "@/lib/db/schema";
 import { testDatabaseUrl, truncateTables } from "@/lib/db/test-database";
 import { insertAccount, insertRootCategory, insertSubcategory } from "@/lib/db/test-rows";
 import {
@@ -11,21 +11,32 @@ import {
   createFixedItem,
   type CreateFixedItemInput,
 } from "@/lib/fixed-plan/fixed-item-write";
+import { confirmMatch } from "@/lib/fixed-plan/match-write";
 import { setOccurrence } from "@/lib/fixed-plan/occurrence-write";
 import {
+  getTransactionFixedPlanMatch,
   listFixedItems,
   listOverdueOccurrences,
   readFixedItem,
+  readItemOccurrences,
   readMonthOccurrences,
   termProblem,
 } from "@/lib/fixed-plan/queries";
 import { fixedItemVersion } from "@/lib/fixed-plan/version-sql";
-import { type AccountId, type CategoryId, type FixedPlanItemId, FixedPlanItemIdSchema } from "@/lib/ids";
+import {
+  type AccountId,
+  type CategoryId,
+  type FixedPlanItemId,
+  FixedPlanItemIdSchema,
+  type TransactionId,
+} from "@/lib/ids";
 
 // What the pages read of the fixed items, on made-up categories and items:
 // the list with the next due date and the terms of the day, one item with
-// its terms, the occurrences of a month with their states on a given day, and
-// every overdue occurrence from the start of each item.
+// its terms, the occurrences of a month with their states on a given day,
+// every overdue occurrence from the start of each item, each with its match
+// or its candidates, the latest occurrences of one item, and the occurrence a
+// transaction paid.
 
 const pool = new pg.Pool({ connectionString: testDatabaseUrl(), max: 1 });
 const db = drizzle({ client: pool });
@@ -254,5 +265,131 @@ describe("listOverdueOccurrences", () => {
       ["Czynsz testowy", "2026-03-02"],
     ]);
     expect(await listOverdueOccurrences(db, { currency: "PLN", today: "2026-03-16" })).toHaveLength(1);
+  });
+});
+
+/** A transaction of `amountMinor` on the account of the catalog, without parts. */
+async function insertTransaction(
+  catalog: Catalog,
+  bookingDate: string,
+  amountMinor: bigint,
+): Promise<TransactionId> {
+  const [row] = await db
+    .insert(transactions)
+    .values({
+      accountId: catalog.account,
+      amountMinor,
+      bookingDate,
+      origin: "manual",
+      description: "Przelew 1",
+    })
+    .returning({ id: transactions.id });
+  return row.id;
+}
+
+describe("the matches and candidates of the occurrences", () => {
+  it("give a matched occurrence its transaction, and the open ones their candidates when asked", async () => {
+    const catalog = await insertCatalog();
+    const rent = await create(catalog, { startDate: "2026-01-02" });
+    const paid = await insertTransaction(catalog, "2026-02-03", -101_000n);
+    const candidate = await insertTransaction(catalog, "2026-03-04", -100_000n);
+    await confirmMatch(db, { itemId: rent, dueDate: "2026-02-02", transactionId: paid });
+
+    const plain = await readMonthOccurrences(db, {
+      month: "2026-03",
+      currency: "PLN",
+      today: "2026-03-17",
+    });
+    expect(plain[0]).toMatchObject({ status: "overdue", match: null, candidates: [] });
+    const [march] = await readMonthOccurrences(db, {
+      month: "2026-03",
+      currency: "PLN",
+      today: "2026-03-17",
+      candidates: true,
+    });
+    expect(march.candidates.map((each) => [each.id, each.amountDifferenceMinor])).toEqual([
+      [candidate, 0n],
+    ]);
+    const [february] = await readMonthOccurrences(db, {
+      month: "2026-02",
+      currency: "PLN",
+      today: "2026-03-17",
+      candidates: true,
+    });
+    expect(february).toMatchObject({
+      status: "matched",
+      candidates: [],
+      match: {
+        transactionId: paid,
+        bookingDate: "2026-02-03",
+        amountMinor: -101_000n,
+        description: "Przelew 1",
+        accountName: "konto 1",
+      },
+    });
+    const overdue = await listOverdueOccurrences(db, {
+      currency: "PLN",
+      today: "2026-03-17",
+      candidates: true,
+    });
+    expect(overdue.map((occurrence) => [occurrence.dueDate, occurrence.candidates.length])).toEqual([
+      ["2026-01-02", 0],
+      ["2026-03-02", 1],
+    ]);
+  });
+
+  it("give the latest occurrences of an item, up to the end of the month of the day", async () => {
+    const catalog = await insertCatalog();
+    const rent = await create(catalog, { startDate: "2025-01-10" });
+    const paid = await insertTransaction(catalog, "2026-02-10", -100_000n);
+    await confirmMatch(db, { itemId: rent, dueDate: "2026-02-10", transactionId: paid });
+
+    const occurrences = await readItemOccurrences(db, { itemId: rent, today: "2026-03-17" });
+    expect(occurrences).toHaveLength(12);
+    expect(occurrences.slice(0, 3).map((each) => [each.dueDate, each.status])).toEqual([
+      ["2026-03-10", "expected"],
+      ["2026-02-10", "matched"],
+      ["2026-01-10", "overdue"],
+    ]);
+    expect(occurrences.at(-1)?.dueDate).toBe("2025-04-10");
+    const ended = await create(catalog, {
+      name: "Pozycja zakończona",
+      startDate: "2026-01-15",
+      endDate: "2026-02-28",
+    });
+    expect(
+      (await readItemOccurrences(db, { itemId: ended, today: "2026-03-17" })).map(
+        (each) => each.dueDate,
+      ),
+    ).toEqual(["2026-02-15", "2026-01-15"]);
+    expect(
+      await readItemOccurrences(db, {
+        itemId: FixedPlanItemIdSchema.parse("01900000-0000-7000-8000-000000000999"),
+        today: "2026-03-17",
+      }),
+    ).toEqual([]);
+  });
+
+  it("give the occurrence a transaction paid, and none for one that paid nothing", async () => {
+    const catalog = await insertCatalog();
+    const rent = await create(catalog, { startDate: "2026-01-02" });
+    const paid = await insertTransaction(catalog, "2026-02-03", -101_000n);
+    const other = await insertTransaction(catalog, "2026-02-04", -1_000n);
+    await confirmMatch(db, { itemId: rent, dueDate: "2026-02-02", transactionId: paid });
+
+    expect(await getTransactionFixedPlanMatch(db, paid)).toEqual({
+      itemId: rent,
+      itemName: "Czynsz testowy",
+      dueDate: "2026-02-02",
+      currency: "PLN",
+      amountMinor: 100_000n,
+      categoryId: catalog.rent,
+      categoryPath: "Kategoria 1 / Kategoria 1a",
+      label: null,
+      reportingClass: "standard",
+      transactionAmountMinor: -101_000n,
+      bookingDate: "2026-02-03",
+    });
+    expect(await getTransactionFixedPlanMatch(db, other)).toBeNull();
   });
 });

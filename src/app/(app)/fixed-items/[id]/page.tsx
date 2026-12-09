@@ -13,7 +13,7 @@ import { listPlanLabels, mergeLabelSuggestions } from "@/lib/budget/queries";
 import { listAccounts, listCategoryTree, listLabeledCategoryLabels } from "@/lib/catalog/queries";
 import { dayInWarsaw } from "@/lib/dates/day";
 import { getDb } from "@/lib/db/client";
-import { readFixedItem } from "@/lib/fixed-plan/queries";
+import { readFixedItem, readItemOccurrences } from "@/lib/fixed-plan/queries";
 import { FixedPlanItemIdSchema } from "@/lib/ids";
 
 // No generateStaticParams: the IDs are known only at request time, and with
@@ -61,10 +61,13 @@ async function FixedItem({ params }: { params: Params }) {
   }
   // The clock is read at request time only, after this suspension point.
   await io();
+  const today = dayInWarsaw(new Date());
+  const occurrences = await readItemOccurrences(db, { itemId: item.id, today });
   return (
     <FixedItemView
       item={item}
-      today={dayInWarsaw(new Date())}
+      occurrences={occurrences}
+      today={today}
       options={plannableCategoryOptions(tree, mergeLabelSuggestions(partLabels, planLabels))}
       accounts={accounts.map(({ id: accountId, name, currency }) => ({
         id: accountId,

@@ -903,6 +903,39 @@ function OccurrenceStateText({
   );
 }
 
+/**
+ * A match of an occurrence of a fixed item to the transaction of the entry,
+ * or its undoing: the due date, the state before → after, and what the match
+ * froze (the amount planned, the category with its label, the reporting
+ * class unless it is the standard one). The item is a subject of the entry.
+ */
+function OccurrenceMatchChange({
+  details,
+  context,
+  matched,
+}: {
+  details: HistoryDetails<"fixed_occurrence_matched" | "fixed_occurrence_unmatched">;
+  context: ChangeContext;
+  matched: boolean;
+}) {
+  const { resolved } = details;
+  return (
+    <ul className="flex flex-col gap-1">
+      <li>
+        Termin <DateText value={details.dueDate} />:{" "}
+        {matched ? "spodziewane → zapłacone" : "zapłacone → spodziewane"}
+      </li>
+      <li className="fbo-label">
+        W planie: <Amount amountMinor={resolved.amountMinor} currency={details.currency} />,{" "}
+        {categoryName(context.categoryPaths, resolved.categoryId)}
+        {resolved.label !== null && ` (${resolved.label})`}
+        {resolved.reportingClass !== "standard" &&
+          `, ${reportingClassNames[resolved.reportingClass]}`}
+      </li>
+    </ul>
+  );
+}
+
 /** How the details of every kind are shown; a kind missing here is a type error. */
 const entryChangeRenderers: {
   [K in HistoryEntryKind]: (details: HistoryDetails<K>, context: ChangeContext) => ReactNode;
@@ -1013,7 +1046,16 @@ const entryChangeRenderers: {
   // The transaction is gone, so its entry keeps what it was, without its
   // description and comment.
   transaction_deleted: (details, context) => (
-    <TransactionSnapshot details={details} context={context} />
+    <div className="flex flex-col gap-1">
+      <TransactionSnapshot details={details} context={context} />
+      {details.fixedPlanMatch !== undefined && (
+        <span className="fbo-label">
+          Zapłacone wystąpienie stałej pozycji{" "}
+          {subjectName(context, "fixed_plan_item", details.fixedPlanMatch.itemId)} z terminem{" "}
+          <DateText value={details.fixedPlanMatch.dueDate} /> jest znowu spodziewane
+        </span>
+      )}
+    </div>
   ),
   // The category by its current name, then each label: its old spellings → the one it has now.
   label_spellings_unified: (details, context) => (
@@ -1164,6 +1206,18 @@ const entryChangeRenderers: {
       <OccurrenceStateText state={details.before} currency={details.currency} />
       {" → "}
       <OccurrenceStateText state={details.after} currency={details.currency} />
+    </span>
+  ),
+  // The transaction is that of the entry; the item and the category are its subjects.
+  fixed_occurrence_matched: (details, context) => (
+    <OccurrenceMatchChange details={details} context={context} matched />
+  ),
+  fixed_occurrence_unmatched: (details, context) => (
+    <OccurrenceMatchChange details={details} context={context} matched={false} />
+  ),
+  fixed_candidate_dismissed: (details) => (
+    <span>
+      Termin <DateText value={details.dueDate} />: transakcja nie będzie już podpowiadana
     </span>
   ),
 };

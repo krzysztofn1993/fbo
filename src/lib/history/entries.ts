@@ -247,9 +247,19 @@ export const TransactionCreatedDetailsSchema = TransactionSnapshotSchema;
 
 /**
  * A transaction added by hand deleted: a snapshot of it as it was, since the
- * record is gone; the description and the comment stay out of it.
+ * record is gone; the description and the comment stay out of it. When the
+ * transaction paid an occurrence of a fixed item, the match broken with it:
+ * the item and the due date of the occurrence, which is expected again (an
+ * optional field: entries written before the matches have none).
  */
-export const TransactionDeletedDetailsSchema = TransactionSnapshotSchema;
+export const TransactionDeletedDetailsSchema = TransactionSnapshotSchema.extend({
+  fixedPlanMatch: z
+    .strictObject({
+      itemId: FixedPlanItemIdSchema,
+      dueDate: IsoDateSchema,
+    })
+    .optional(),
+});
 
 /** The fields of a transaction added by hand that a correction changed, on one side of it. */
 const TransactionFieldChangesSchema = z.strictObject({
@@ -400,7 +410,9 @@ export const CategoryMovedDetailsSchema = z.strictObject({
  * them were summed into an item of the target (`budgetItems`,
  * `budgetItemsJoined`, written when the source had items), and how many
  * terms of fixed items of the plan moved over (`fixedPlanTerms`, written when
- * the source had any). One entry for the whole merge, none for each
+ * the source had any), and how many matches of occurrences of fixed items to
+ * transactions froze the source and moved over (`fixedPlanMatches`, written
+ * when there were any). One entry for the whole merge, none for each
  * transaction.
  */
 export const CategoryMergedDetailsSchema = z.strictObject({
@@ -422,6 +434,8 @@ export const CategoryMergedDetailsSchema = z.strictObject({
   budgetItemsJoined: z.int().nonnegative().optional(),
   /** Absent before the fixed items, and for a source without terms of fixed items. */
   fixedPlanTerms: z.int().nonnegative().optional(),
+  /** Absent before the matches of occurrences, and for a source without any. */
+  fixedPlanMatches: z.int().nonnegative().optional(),
 });
 export type CategoryMergedDetails = z.output<typeof CategoryMergedDetailsSchema>;
 
@@ -762,6 +776,45 @@ export const FixedOccurrenceSetDetailsSchema = z.strictObject({
 });
 export type FixedOccurrenceSetDetails = z.output<typeof FixedOccurrenceSetDetailsSchema>;
 
+/**
+ * The values of an occurrence of a fixed item frozen by its match to a
+ * transaction: what it planned (its amount without a sign, in the currency of
+ * the item), its category with the label and its reporting class.
+ */
+export const FixedOccurrenceResolvedSchema = z.strictObject({
+  amountMinor: AmountMinorSchema,
+  categoryId: CategoryIdSchema,
+  label: z.string().nullable(),
+  reportingClass: z.enum(reportingClass.enumValues),
+});
+export type FixedOccurrenceResolved = z.output<typeof FixedOccurrenceResolvedSchema>;
+
+/**
+ * An occurrence of a fixed item matched to the transaction of the entry, after
+ * the user confirmed it, or that match undone: the item, the due date, the
+ * currency of the item and the values the match froze. The match changes no
+ * total: the transaction counts in the execution by its own parts.
+ */
+export const FixedOccurrenceMatchDetailsSchema = z.strictObject({
+  itemId: FixedPlanItemIdSchema,
+  dueDate: IsoDateSchema,
+  currency: CurrencySchema,
+  resolved: FixedOccurrenceResolvedSchema,
+});
+export type FixedOccurrenceMatchDetails = z.output<typeof FixedOccurrenceMatchDetailsSchema>;
+
+/**
+ * The transaction of the entry turned down as the match of one occurrence of
+ * a fixed item, which no longer suggests it: the item, the due date and the
+ * category of the terms of its month.
+ */
+export const FixedCandidateDismissedDetailsSchema = z.strictObject({
+  itemId: FixedPlanItemIdSchema,
+  dueDate: IsoDateSchema,
+  categoryId: CategoryIdSchema,
+});
+export type FixedCandidateDismissedDetails = z.output<typeof FixedCandidateDismissedDetailsSchema>;
+
 /** The details schema of every kind; a kind without one does not compile. */
 export const historyDetailsSchemas = {
   classification_assigned: ClassificationChangeDetailsSchema,
@@ -816,6 +869,9 @@ export const historyDetailsSchemas = {
   fixed_item_ended: FixedItemEndedDetailsSchema,
   fixed_item_deleted: FixedItemDeletedDetailsSchema,
   fixed_occurrence_set: FixedOccurrenceSetDetailsSchema,
+  fixed_occurrence_matched: FixedOccurrenceMatchDetailsSchema,
+  fixed_occurrence_unmatched: FixedOccurrenceMatchDetailsSchema,
+  fixed_candidate_dismissed: FixedCandidateDismissedDetailsSchema,
 } satisfies Record<HistoryEntryKind, z.ZodType>;
 
 /** The details of an entry of kind `K`, as code works with them. */

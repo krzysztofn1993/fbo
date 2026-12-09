@@ -77,8 +77,8 @@ async function FixedItemsContent({ searchParams }: { searchParams: SearchParams 
 
   const [lists, overdue, occurrences, accounts, tree, partLabels, planLabels] = await Promise.all([
     listFixedItems(db, { today }),
-    listOverdueOccurrences(db, { currency, today }),
-    readMonthOccurrences(db, { month, currency, today }),
+    listOverdueOccurrences(db, { currency, today, candidates: true }),
+    readMonthOccurrences(db, { month, currency, today, candidates: true }),
     listAccounts(db),
     listCategoryTree(db),
     listLabeledCategoryLabels(db),

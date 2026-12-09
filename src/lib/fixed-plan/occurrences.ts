@@ -5,10 +5,11 @@
 // An occurrence of the month M takes the terms with the latest
 // `effective_from` not after M (`termFor`), so a change of the terms from a
 // month on leaves the months before it as they were planned. What was
-// decided about one occurrence overrides the terms: its amount is that of the
-// transaction it was matched to (the values frozen at the match), else
-// another amount set for that month, else the amount of the terms; a skipped
-// occurrence stays in the list but plans nothing.
+// decided about one occurrence overrides the terms: an occurrence matched to
+// a transaction plans the amount, category, label and class its match froze
+// (what it planned when the user confirmed the match, never the amount of
+// the transaction), else another amount set for that month, else the amount
+// of the terms; a skipped occurrence stays in the list but plans nothing.
 //
 // Its state on a day (`occurrenceStatus`): `matched` once a transaction was
 // matched to it, `skipped`, `overdue` once its due date is more than

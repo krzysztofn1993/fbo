@@ -20,6 +20,7 @@ import {
   boolean,
   check,
   date,
+  foreignKey,
   index,
   integer,
   jsonb,
@@ -149,6 +150,9 @@ export const historyEntryKind = pgEnum("history_entry_kind", [
   "fixed_item_ended",
   "fixed_item_deleted",
   "fixed_occurrence_set",
+  "fixed_occurrence_matched",
+  "fixed_occurrence_unmatched",
+  "fixed_candidate_dismissed",
 ]);
 
 /**
@@ -930,9 +934,11 @@ export const fixedPlanItemTerms = pgTable(
 
 /**
  * What was decided about one occurrence of a fixed item, by its due date:
- * skipped in its month, or planned with another amount there (never both). A
- * row exists only while it records something: a write that would leave it
- * empty deletes it.
+ * skipped in its month, or planned with another amount there (never both),
+ * and, in the tables below that point at it, the transaction it was matched
+ * to and the candidates turned down for it. A row exists only while it
+ * records something: a write that would leave it without a skip, another
+ * amount, a match and a turned-down candidate deletes it.
  */
 export const fixedPlanOccurrences = pgTable(
   "fixed_plan_occurrences",
@@ -957,6 +963,79 @@ export const fixedPlanOccurrences = pgTable(
       "fixed_plan_occurrences_skipped_or_amount_check",
       sql`NOT (${t.skipped} AND ${t.amountOverrideMinor} IS NOT NULL)`,
     ),
+  ],
+);
+
+/**
+ * The transaction an occurrence of a fixed item was matched to, after the
+ * user confirmed it, with the values of the occurrence frozen at that moment
+ * (its amount, category, label and reporting class), so a later change of
+ * the terms leaves a paid occurrence as it was. One transaction pays one
+ * occurrence at most. The row goes with its occurrence, and with its
+ * transaction, which a delete of a transaction added by hand records in its
+ * history entry; a category with frozen matches is not deleted, and a merge
+ * moves them with the label a part of their label gets.
+ */
+export const fixedPlanMatches = pgTable(
+  "fixed_plan_matches",
+  {
+    itemId: uuid("item_id").$type<FixedPlanItemId>().notNull(),
+    dueDate: date("due_date", { mode: "string" }).notNull(),
+    transactionId: uuid("transaction_id")
+      .$type<TransactionId>()
+      .notNull()
+      .unique("fixed_plan_matches_transaction_id_key")
+      .references(() => transactions.id, { onDelete: "cascade" }),
+    /** In the smallest unit of the currency of the item; above zero, without a sign. */
+    resolvedAmountMinor: bigint("resolved_amount_minor", { mode: "bigint" }).notNull(),
+    resolvedCategoryId: uuid("resolved_category_id")
+      .$type<CategoryId>()
+      .notNull()
+      .references(() => categories.id, { onDelete: "restrict" }),
+    resolvedLabel: text("resolved_label"),
+    resolvedReportingClass: reportingClass("resolved_reporting_class").notNull(),
+    matchedAt: timestamp("matched_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.itemId, t.dueDate] }),
+    foreignKey({
+      name: "fixed_plan_matches_occurrence_fk",
+      columns: [t.itemId, t.dueDate],
+      foreignColumns: [fixedPlanOccurrences.itemId, fixedPlanOccurrences.dueDate],
+    }).onDelete("cascade"),
+    index("fixed_plan_matches_resolved_category_id_idx").on(t.resolvedCategoryId),
+    check("fixed_plan_matches_amount_check", sql`${t.resolvedAmountMinor} > 0`),
+    check(
+      "fixed_plan_matches_label_check",
+      sql`${t.resolvedLabel} IS NULL OR (char_length(${t.resolvedLabel}) <= 200 AND btrim(${t.resolvedLabel}) <> '')`,
+    ),
+  ],
+);
+
+/**
+ * A transaction the user turned down as the match of one occurrence of a
+ * fixed item: it is no longer suggested for it, nor listed among its
+ * candidates. The row goes with its occurrence and with its transaction.
+ */
+export const fixedPlanDismissedCandidates = pgTable(
+  "fixed_plan_dismissed_candidates",
+  {
+    itemId: uuid("item_id").$type<FixedPlanItemId>().notNull(),
+    dueDate: date("due_date", { mode: "string" }).notNull(),
+    transactionId: uuid("transaction_id")
+      .$type<TransactionId>()
+      .notNull()
+      .references(() => transactions.id, { onDelete: "cascade" }),
+    dismissedAt: timestamp("dismissed_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.itemId, t.dueDate, t.transactionId] }),
+    foreignKey({
+      name: "fixed_plan_dismissed_candidates_occurrence_fk",
+      columns: [t.itemId, t.dueDate],
+      foreignColumns: [fixedPlanOccurrences.itemId, fixedPlanOccurrences.dueDate],
+    }).onDelete("cascade"),
+    index("fixed_plan_dismissed_candidates_transaction_id_idx").on(t.transactionId),
   ],
 );
 

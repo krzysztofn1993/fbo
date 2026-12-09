@@ -1,6 +1,9 @@
 // What the history keeps of a transaction that is deleted: its account, its
 // booking date, its amount in the currency of its account and its parts, never
-// its description or comment (`transaction_deleted`). Shared by the deletion
+// its description or comment (`transaction_deleted`), and, when it paid an
+// occurrence of a fixed item of the plan, the match its deletion breaks (the
+// item and the due date; the match goes with the transaction, `ON DELETE
+// CASCADE`, and the occurrence is expected again). Shared by the deletion
 // of a transaction added by hand (`deleteManualTransaction` in
 // `manual-write.ts`) and its replacement by a transaction of a bank
 // (`resolveHeldRecord` in `src/lib/banking/held-record-write.ts`), so both
@@ -12,7 +15,7 @@
 
 import { asc, eq } from "drizzle-orm";
 
-import { accounts, transactionParts, transactions } from "../db/schema.ts";
+import { accounts, fixedPlanMatches, transactionParts, transactions } from "../db/schema.ts";
 import type { DbTransaction } from "../db/transaction.ts";
 import type { HistoryDetails, PartSnapshot } from "../history/entries.ts";
 import type { TransactionId } from "../ids.ts";
@@ -57,6 +60,13 @@ export async function deletedTransactionSnapshot(
     .from(transactionParts)
     .where(eq(transactionParts.transactionId, transactionId))
     .orderBy(asc(transactionParts.id));
+  const [match] = await tx
+    .select({ itemId: fixedPlanMatches.itemId, dueDate: fixedPlanMatches.dueDate })
+    .from(fixedPlanMatches)
+    .where(eq(fixedPlanMatches.transactionId, transactionId));
   const { origin, ...snapshot } = transaction;
-  return { origin, details: { ...snapshot, parts } };
+  return {
+    origin,
+    details: { ...snapshot, parts, ...(match === undefined ? {} : { fixedPlanMatch: match }) },
+  };
 }

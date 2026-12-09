@@ -25,6 +25,7 @@ import {
   bankHeldRecords,
   categories,
   fixedPlanItemTerms,
+  fixedPlanMatches,
   legacyAccountMap,
   legacyCategoryMap,
   legacyClassificationResults,
@@ -162,6 +163,15 @@ export const CATEGORY_REFERENCES: readonly RecordReference[] = [
     labelColumn: fixedPlanItemTerms.label,
     labels: "like-parts",
   },
+  // The category frozen in the match of an occurrence of a fixed item to a
+  // transaction: like the terms, it takes the label a part with its label
+  // gets, and matches are never summed (one per occurrence).
+  {
+    column: fixedPlanMatches.resolvedCategoryId,
+    rule: "repoint-label",
+    labelColumn: fixedPlanMatches.resolvedLabel,
+    labels: "like-parts",
+  },
   // The subcategories of a root: a category with any is neither deleted nor
   // merged, and the delete says so on its own (`has-children`).
   { column: categories.parentId, rule: "block-delete" },
@@ -215,5 +225,13 @@ export const LABEL_REFERENCES: readonly LabelReference[] = [
     table: fixedPlanItemTerms,
     column: fixedPlanItemTerms.label,
     categoryColumn: fixedPlanItemTerms.categoryId,
+  },
+  // The labels frozen in the matches of occurrences to transactions: a rename
+  // rewrites them too, so a paid occurrence stays on the line of its label;
+  // two matches are never joined.
+  {
+    table: fixedPlanMatches,
+    column: fixedPlanMatches.resolvedLabel,
+    categoryColumn: fixedPlanMatches.resolvedCategoryId,
   },
 ];

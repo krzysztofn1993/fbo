@@ -256,6 +256,9 @@ export const historyEntryKindNames: Record<EnumValue<typeof historyEntryKind>, s
   fixed_item_ended: "Zakończono stałą pozycję",
   fixed_item_deleted: "Usunięto stałą pozycję",
   fixed_occurrence_set: "Zmieniono wystąpienie stałej pozycji",
+  fixed_occurrence_matched: "Dopasowano transakcję do stałej pozycji",
+  fixed_occurrence_unmatched: "Cofnięto dopasowanie do stałej pozycji",
+  fixed_candidate_dismissed: "Odrzucono podpowiedź do stałej pozycji",
 };
 
 /** Where a stored opening balance came from. */
@@ -717,12 +720,56 @@ export const fixedItemTexts = {
   deleteDescription:
     "Usunąć można pozycję bez wystąpienia przed bieżącym miesiącem. Wpisy o niej zostaną w historii zmian.",
   deleteNotAllowed:
-    "Tej pozycji nie można usunąć, bo miała wystąpienia przed bieżącym miesiącem. Można ją zakończyć.",
+    "Tej pozycji nie można usunąć, bo miała wystąpienia przed bieżącym miesiącem albo ma zapłacone wystąpienie. Można ją zakończyć.",
   delete: "Usuń pozycję",
   confirmDelete: "Tak, usuń pozycję",
   keep: "Nie usuwaj",
   deleting: "Usuwanie…",
 } as const;
+
+/** The texts of matching an occurrence of a fixed item to the transaction that paid it. */
+export const fixedMatchTexts = {
+  suggestion: "Pasuje:",
+  confirm: "Potwierdź",
+  other: "Inna…",
+  dismiss: "Odrzuć",
+  choose: "Dopasuj",
+  more: "więcej",
+  less: "mniej",
+  sameAmount: "ta sama kwota",
+  paid: "zapłacone",
+  paidNote: "Zapłacone — kwota jest już w wykonaniu, jeśli transakcja jest zatwierdzona.",
+  undo: "Cofnij dopasowanie",
+  undoing: "Cofanie…",
+  noDescription: "Bez opisu",
+  noCategory: "Bez kategorii",
+  sameAccount: "konto pozycji",
+  sameCategory: "kategoria pozycji",
+  candidatesTitle: "Transakcje do dopasowania",
+  candidatesDescription:
+    "W walucie i kierunku pozycji, do 14 dni od terminu, jeszcze niedopasowane. Najpierw te z konta pozycji, potem z jej kategorią, potem najbliższe kwotą i datą.",
+  candidatesLabel: "Transakcje do dopasowania",
+  noCandidates: "Nie ma transakcji, które pasują do tego wystąpienia.",
+  itemOccurrencesTitle: "Ostatnie wystąpienia",
+  itemOccurrencesDescription:
+    "Do końca bieżącego miesiąca, najnowsze na górze. Dopasuj transakcję, która zapłaciła wystąpienie.",
+  noItemOccurrences: "Pozycja nie ma jeszcze wystąpień.",
+  cardTitle: "Stała pozycja",
+  cardDescription: "Ta transakcja zapłaciła wystąpienie stałej pozycji.",
+  dueDate: "Termin",
+  planned: "W planie",
+  difference: "Różnica",
+  classificationHint: "podpowiedź ze stałej pozycji",
+} as const;
+
+/** How far a booking date is from a due date: "w terminie", "3 dni po terminie", "1 dzień przed terminem". */
+export function dayDifferenceText(days: number): string {
+  if (days === 0) {
+    return "w terminie";
+  }
+  const count = pluralForm(Math.abs(days), "dzień", "dni", "dni");
+  return days > 0 ? `${count} po terminie` : `${count} przed terminem`;
+}
 
 /** The question before a fixed item is deleted. */
 export function deleteFixedItemQuestion(name: string): string {
@@ -740,7 +787,8 @@ export const fixedItemMessages = {
   notFound: "Nie ma już takiej stałej pozycji.",
   scheduleLocked:
     "Harmonogramu tej pozycji nie można już zmienić. Odśwież stronę, żeby zobaczyć aktualną.",
-  hasHistory: "Tej pozycji nie można usunąć, bo miała wystąpienia przed bieżącym miesiącem.",
+  hasHistory:
+    "Tej pozycji nie można usunąć, bo miała wystąpienia przed bieżącym miesiącem albo ma zapłacone wystąpienie.",
   formInvalid: "Nie udało się odczytać formularza. Odśwież stronę i spróbuj ponownie.",
 } as const;
 
@@ -760,6 +808,8 @@ export const fixedItemFieldMessages: Record<
   "end-before-start": "Data końca nie może być przed datą początku.",
   "end-not-allowed": "Pozycja jednorazowa nie ma daty końca.",
   "end-too-early": "Data końca może być najwcześniej ostatnim dniem poprzedniego miesiąca.",
+  "matched-after-end":
+    "Po tej dacie jest zapłacone wystąpienie. Cofnij jego dopasowanie albo wybierz późniejszą datę.",
   "start-before-current-month":
     "Nowy harmonogram może zacząć się najwcześniej w bieżącym miesiącu.",
   "note-too-long": `Notatka może mieć najwyżej ${FIXED_ITEM_NOTE_MAX_LENGTH} znaków.`,
@@ -780,6 +830,16 @@ export const occurrenceMessages = {
   notFound: "Nie ma już takiej stałej pozycji. Odśwież stronę.",
   notDueDate: "To nie jest termin tej pozycji. Odśwież stronę.",
   formInvalid: "Nie udało się odczytać formularza. Odśwież stronę i spróbuj ponownie.",
+  matched:
+    "To wystąpienie jest już zapłacone. Najpierw cofnij jego dopasowanie. Odśwież stronę, jeśli tego nie widać.",
+  skipped: "To wystąpienie jest pominięte. Najpierw przywróć je w planie.",
+  transactionTaken: "Ta transakcja jest już dopasowana do innego wystąpienia. Odśwież stronę.",
+  notCandidate:
+    "Ta transakcja nie pasuje już do tego wystąpienia (zmieniła się, zniknęła albo została odrzucona). Odśwież stronę.",
+  notMatched: "To wystąpienie nie jest już dopasowane do tej transakcji. Odśwież stronę.",
+  matchConfirmed: "Dopasowano. Wystąpienie jest zapłacone.",
+  matchUndone: "Cofnięto dopasowanie.",
+  candidateDismissed: "Odrzucono. Ta transakcja nie będzie już podpowiadana do tego wystąpienia.",
 } as const;
 
 /** Why an item of the budget is in the group "Do poprawy", next to it. */

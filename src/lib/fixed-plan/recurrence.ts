@@ -84,6 +84,11 @@ export function addDays(date: string, days: number): string {
   return fromDayNumber(dayNumber(date) + days);
 }
 
+/** Days from `from` to `to`: positive when `to` is later. */
+export function daysBetween(from: string, to: string): number {
+  return dayNumber(to) - dayNumber(from);
+}
+
 /** The month of a date, `YYYY-MM`. */
 export function monthOfDate(date: string): Month {
   parse(date);

@@ -2,8 +2,10 @@
 
 // The writes of fixed items as Server Actions, for the pages "Stałe pozycje"
 // and of one item: add an item, change it from a month on, end it, delete it,
-// and decide about one occurrence (skip it, give it another amount, put it
-// back). Each starts with the session, parses its form and bound arguments
+// decide about one occurrence (skip it, give it another amount, put it back),
+// and match an occurrence to a transaction that paid it (confirm a
+// suggestion or another candidate, undo a match, turn a candidate down,
+// through `match-write.ts`). Each starts with the session, parses its form and bound arguments
 // with Zod, reads the amounts in the currency of the item, writes through the
 // functions of `fixed-item-write.ts` and `occurrence-write.ts` (with the clock
 // of now, which the writes read the current month in Poland from), answers
@@ -28,6 +30,7 @@ import {
   fixedItemErrorState,
   fixedItemInvalidState,
   fixedItemSavedState,
+  matchSavedState,
   type OccurrenceActionState,
   occurrenceErrorState,
   occurrenceSavedState,
@@ -38,6 +41,7 @@ import {
   deleteFixedItem,
   endFixedItem,
 } from "@/lib/fixed-plan/fixed-item-write";
+import { confirmMatch, dismissCandidate, undoMatch } from "@/lib/fixed-plan/match-write";
 import { type OccurrenceChange, setOccurrence } from "@/lib/fixed-plan/occurrence-write";
 import type { FixedPlanSchedule } from "@/lib/fixed-plan/recurrence";
 import {
@@ -45,7 +49,12 @@ import {
   FIXED_ITEM_NOTE_MAX_LENGTH,
   type FixedItemTermsInput,
 } from "@/lib/fixed-plan/rules";
-import { AccountIdSchema, CategoryIdSchema, FixedPlanItemIdSchema } from "@/lib/ids";
+import {
+  AccountIdSchema,
+  CategoryIdSchema,
+  FixedPlanItemIdSchema,
+  TransactionIdSchema,
+} from "@/lib/ids";
 import { AMOUNT_INPUT_MAX_LENGTH, parseAmountInput } from "@/lib/money/parse";
 import { MonthSchema } from "@/lib/reporting/month";
 import { LABEL_MAX_LENGTH } from "@/lib/transactions/classification-approval";
@@ -422,4 +431,60 @@ export async function setOccurrenceAction(
     refreshPages();
   }
   return occurrenceSavedState(result.changed);
+}
+
+const MatchFormSchema = z.object({
+  operation: z.enum(["confirm", "undo", "dismiss"]),
+  itemId: FixedPlanItemIdSchema,
+  dueDate: z.iso.date(),
+  transactionId: TransactionIdSchema,
+});
+
+/**
+ * Matches an occurrence of a fixed item to a transaction (`confirm`, as the
+ * user confirmed it), undoes its match (`undo`, of the transaction the page
+ * showed), or turns a transaction down as its match (`dismiss`, so it is no
+ * longer suggested for it). Fields: `operation`, `itemId`, `dueDate`,
+ * `transactionId`.
+ */
+export async function matchOccurrenceAction(
+  _prev: OccurrenceActionState,
+  formData: FormData,
+): Promise<OccurrenceActionState> {
+  await verifySession();
+
+  const parsed = MatchFormSchema.safeParse(
+    fieldsOf(formData, ["operation", "itemId", "dueDate", "transactionId"]),
+  );
+  if (!parsed.success) {
+    return occurrenceErrorState("form-invalid", "PLN");
+  }
+  const { operation, ...input } = parsed.data;
+  const db = getDb();
+  if (!db.ok) {
+    return occurrenceErrorState("database-not-configured", "PLN");
+  }
+  const result = await tryWrite(async () => {
+    switch (operation) {
+      case "confirm":
+        return { ...(await confirmMatch(db.db, input)), changed: true };
+      case "undo":
+        return { ...(await undoMatch(db.db, input)), changed: true };
+      case "dismiss":
+        return dismissCandidate(db.db, input);
+    }
+  }, "A match of an occurrence of a fixed item failed:");
+  if (result === null) {
+    return occurrenceErrorState("write-failed", "PLN");
+  }
+  if (!result.ok) {
+    return occurrenceErrorState(result.reason, "PLN");
+  }
+  if (result.changed) {
+    refreshPages();
+  }
+  return matchSavedState(
+    operation === "confirm" ? "matched" : operation === "undo" ? "unmatched" : "dismissed",
+    result.changed,
+  );
 }

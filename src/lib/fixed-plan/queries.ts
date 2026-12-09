@@ -14,6 +14,12 @@
 // a problem of its terms (`termProblem`): it is to be fixed, while its
 // occurrences still count in the plan by the kind its category has now.
 //
+// An occurrence matched to a transaction carries that transaction (`match`)
+// and plans the category and label its match froze. The fixed items pages
+// ask for the candidates of each occurrence still expected or overdue too
+// (`candidates: true`, `occurrenceCandidates` in `matching.ts`); the budget
+// does not need them.
+//
 // Reads only. Takes the database handle as a parameter and is loaded by the
 // database tests, so it imports only packages and relative `.ts` paths.
 
@@ -28,11 +34,15 @@ import {
   categories,
   fixedPlanItems,
   fixedPlanItemTerms,
+  fixedPlanMatches,
   fixedPlanOccurrences,
+  transactions,
 } from "../db/schema.ts";
-import type { CategoryId, FixedPlanItemId } from "../ids.ts";
+import type { CategoryId, FixedPlanItemId, TransactionId } from "../ids.ts";
 import { addMonths, type Month } from "../reporting/month.ts";
 import { categoryHasChildren } from "../transactions/approval-sql.ts";
+import { occurrenceCandidates, occurrenceKey } from "./matching.ts";
+import type { MatchCandidate, MatchTarget } from "./matching-rank.ts";
 import {
   type FixedPlanTerms,
   monthOccurrences,
@@ -106,17 +116,43 @@ export type FixedItemDetails = FixedItemRecord & {
   terms: FixedItemTermsView[];
   /** The decisions about its occurrences that are stored, which lock its schedule. */
   eventCount: number;
+  /**
+   * The latest due date of an occurrence matched to a transaction, before
+   * which it cannot end; null without a match, which alone lets it be deleted
+   * (with no occurrence before the current month).
+   */
+  lastMatchedDueDate: string | null;
+};
+
+/** The transaction an occurrence was matched to, as the pages show it. */
+export type OccurrenceMatchView = {
+  transactionId: TransactionId;
+  bookingDate: string;
+  /** With its sign: below zero for money out. */
+  amountMinor: bigint;
+  description: string | null;
+  accountName: string;
 };
 
 /** An occurrence with its state, its item and what its terms plan. */
 export type DatedOccurrence = Occurrence & {
+  /** The transaction it was matched to; null for one not matched. */
+  match: OccurrenceMatchView | null;
+  /**
+   * The transactions that may pay it, in the order they are offered, the
+   * first being the suggestion; only when asked for, and only for an
+   * occurrence expected or overdue.
+   */
+  candidates: MatchCandidate[];
   status: OccurrenceStatus;
   name: string;
   direction: FixedPlanDirection;
   currency: string;
   /** What the terms plan, before another amount set for this occurrence. */
   termsAmountMinor: bigint;
+  /** The key of its label: that of its terms, or of the label its match froze. */
   labelKey: string | null;
+  /** The category it plans: that of its terms, or the one its match froze. */
   category: FixedTermCategory;
   accountName: string | null;
   termProblem: FixedTermProblem | null;
@@ -201,26 +237,44 @@ async function readTerms(
       reportingClass: row.reportingClass,
       accountId: row.accountId,
       accountName: row.accountName,
-      category: {
-        path: row.parentName === null ? row.categoryName : `${row.parentName} / ${row.categoryName}`,
-        rootId: row.parentId ?? row.categoryId,
-        parentId: row.parentId,
-        hasChildren: row.hasChildren,
-        kind: row.kind,
-        type: row.type,
-      },
+      category: categoryView(row),
     };
     byItem.set(row.itemId, [...(byItem.get(row.itemId) ?? []), terms]);
   }
   return byItem;
 }
 
-/** The stored decisions about the occurrences of the items, by item. */
+/** A stored decision about an occurrence, with its match as the pages show it. */
+type LoadedEvent = OccurrenceEvent & {
+  matchView: (OccurrenceMatchView & { category: FixedTermCategory; labelKey: string | null }) | null;
+};
+
+/** The category of a row read with its parent, as a view needs it. */
+function categoryView(row: {
+  categoryId: CategoryId;
+  categoryName: string;
+  parentName: string | null;
+  parentId: CategoryId | null;
+  hasChildren: boolean;
+  kind: FixedTermCategory["kind"];
+  type: FixedTermCategory["type"];
+}): FixedTermCategory {
+  return {
+    path: row.parentName === null ? row.categoryName : `${row.parentName} / ${row.categoryName}`,
+    rootId: row.parentId ?? row.categoryId,
+    parentId: row.parentId,
+    hasChildren: row.hasChildren,
+    kind: row.kind,
+    type: row.type,
+  };
+}
+
+/** The stored decisions about the occurrences of the items, with their matches, by item. */
 async function readEvents(
   db: NodePgDatabase,
   itemIds: readonly FixedPlanItemId[],
-): Promise<Map<FixedPlanItemId, OccurrenceEvent[]>> {
-  const byItem = new Map<FixedPlanItemId, OccurrenceEvent[]>();
+): Promise<Map<FixedPlanItemId, LoadedEvent[]>> {
+  const byItem = new Map<FixedPlanItemId, LoadedEvent[]>();
   if (itemIds.length === 0) {
     return byItem;
   }
@@ -230,12 +284,94 @@ async function readEvents(
       dueDate: fixedPlanOccurrences.dueDate,
       skipped: fixedPlanOccurrences.skipped,
       amountOverrideMinor: fixedPlanOccurrences.amountOverrideMinor,
+      transactionId: fixedPlanMatches.transactionId,
+      resolvedAmountMinor: fixedPlanMatches.resolvedAmountMinor,
+      resolvedCategoryId: fixedPlanMatches.resolvedCategoryId,
+      resolvedLabel: fixedPlanMatches.resolvedLabel,
+      resolvedLabelKey: sql<string | null>`${labelKeySql(fixedPlanMatches.resolvedLabel)}`,
+      resolvedReportingClass: fixedPlanMatches.resolvedReportingClass,
+      bookingDate: transactions.bookingDate,
+      transactionAmountMinor: transactions.amountMinor,
+      description: transactions.description,
+      accountName: accounts.name,
+      categoryName: categories.name,
+      parentName: parentCategories.name,
+      parentId: categories.parentId,
+      kind: categories.kind,
+      type: categories.type,
+      hasChildren: categoryHasChildren,
     })
     .from(fixedPlanOccurrences)
+    .leftJoin(
+      fixedPlanMatches,
+      and(
+        eq(fixedPlanMatches.itemId, fixedPlanOccurrences.itemId),
+        eq(fixedPlanMatches.dueDate, fixedPlanOccurrences.dueDate),
+      ),
+    )
+    .leftJoin(transactions, eq(transactions.id, fixedPlanMatches.transactionId))
+    .leftJoin(accounts, eq(accounts.id, transactions.accountId))
+    .leftJoin(categories, eq(categories.id, fixedPlanMatches.resolvedCategoryId))
+    .leftJoin(parentCategories, eq(parentCategories.id, categories.parentId))
     .where(inArray(fixedPlanOccurrences.itemId, [...itemIds]))
     .orderBy(asc(fixedPlanOccurrences.dueDate));
-  for (const { itemId, ...event } of rows) {
-    byItem.set(itemId, [...(byItem.get(itemId) ?? []), event]);
+  for (const row of rows) {
+    const {
+      transactionId,
+      resolvedAmountMinor,
+      resolvedCategoryId,
+      resolvedReportingClass,
+      bookingDate,
+      transactionAmountMinor,
+      accountName,
+      categoryName,
+      kind,
+      type,
+    } = row;
+    const matched =
+      transactionId !== null &&
+      resolvedAmountMinor !== null &&
+      resolvedCategoryId !== null &&
+      resolvedReportingClass !== null &&
+      bookingDate !== null &&
+      transactionAmountMinor !== null &&
+      accountName !== null &&
+      categoryName !== null &&
+      kind !== null &&
+      type !== null;
+    const event: LoadedEvent = {
+      dueDate: row.dueDate,
+      skipped: row.skipped,
+      amountOverrideMinor: row.amountOverrideMinor,
+      match: matched
+        ? {
+            amountMinor: resolvedAmountMinor,
+            categoryId: resolvedCategoryId,
+            label: row.resolvedLabel,
+            reportingClass: resolvedReportingClass,
+          }
+        : null,
+      matchView: matched
+        ? {
+            transactionId,
+            bookingDate,
+            amountMinor: transactionAmountMinor,
+            description: row.description,
+            accountName,
+            labelKey: row.resolvedLabelKey,
+            category: categoryView({
+              categoryId: resolvedCategoryId,
+              categoryName,
+              parentName: row.parentName,
+              parentId: row.parentId,
+              hasChildren: row.hasChildren,
+              kind,
+              type,
+            }),
+          }
+        : null,
+    };
+    byItem.set(row.itemId, [...(byItem.get(row.itemId) ?? []), event]);
   }
   return byItem;
 }
@@ -243,7 +379,7 @@ async function readEvents(
 /** Items with their terms and stored decisions. */
 type LoadedItem = FixedItemRecord & {
   terms: FixedItemTermsView[];
-  events: OccurrenceEvent[];
+  events: LoadedEvent[];
 };
 
 async function loadItems(db: NodePgDatabase, where: SQL | undefined): Promise<LoadedItem[]> {
@@ -351,7 +487,12 @@ export async function readFixedItem(
     return null;
   }
   const { events, ...rest } = item;
-  return { ...rest, eventCount: events.length };
+  const matched = events.filter((event) => event.matchView !== null).map((event) => event.dueDate);
+  return {
+    ...rest,
+    eventCount: events.length,
+    lastMatchedDueDate: matched.length === 0 ? null : matched.sort().at(-1) ?? null,
+  };
 }
 
 /** The occurrences of `item` due from `from` to `to` (both inclusive), with their state on `today`. */
@@ -366,6 +507,11 @@ function occurrencesBetween(
     return found;
   }
   const last = monthOfDate(to);
+  const matches = new Map(
+    item.events.flatMap((event) =>
+      event.matchView === null ? [] : [[event.dueDate, event.matchView] as const],
+    ),
+  );
   for (let month = monthOfDate(from); month <= last; month = addMonths(month, 1)) {
     const terms = termFor(item.terms, month);
     if (terms === null) {
@@ -380,15 +526,27 @@ function occurrencesBetween(
       if (occurrence.dueDate < from || occurrence.dueDate > to) {
         continue;
       }
+      const matchView = matches.get(occurrence.dueDate) ?? null;
       found.push({
         ...occurrence,
+        match:
+          matchView === null
+            ? null
+            : {
+                transactionId: matchView.transactionId,
+                bookingDate: matchView.bookingDate,
+                amountMinor: matchView.amountMinor,
+                description: matchView.description,
+                accountName: matchView.accountName,
+              },
+        candidates: [],
         status: occurrenceStatus(occurrence, today),
         name: item.name,
         direction: item.direction,
         currency: item.currency,
         termsAmountMinor: terms.amountMinor,
-        labelKey: terms.labelKey,
-        category: terms.category,
+        labelKey: matchView === null ? terms.labelKey : matchView.labelKey,
+        category: matchView === null ? terms.category : matchView.category,
         accountName: terms.accountName,
         termProblem: termProblem(item.direction, terms.category),
       });
@@ -405,10 +563,49 @@ function compareOccurrences(a: DatedOccurrence, b: DatedOccurrence): number {
   );
 }
 
-/** The occurrences of `month` of the items of `currency`, by due date, with their state on `today`. */
+/**
+ * `occurrences`, all in `currency`, each expected or overdue one with its
+ * candidates (`occurrenceCandidates`): two queries for all of them.
+ */
+async function withCandidates(
+  db: NodePgDatabase,
+  currency: string,
+  occurrences: DatedOccurrence[],
+): Promise<DatedOccurrence[]> {
+  const open = occurrences.filter(
+    (occurrence) => occurrence.status === "expected" || occurrence.status === "overdue",
+  );
+  const targets = open.map(
+    (occurrence): MatchTarget => ({
+      itemId: occurrence.itemId,
+      dueDate: occurrence.dueDate,
+      direction: occurrence.direction,
+      currency: occurrence.currency,
+      amountMinor: occurrence.amountMinor,
+      accountId: occurrence.accountId,
+      categoryId: occurrence.categoryId,
+      label: occurrence.label,
+    }),
+  );
+  const candidates = await occurrenceCandidates(db, currency, targets);
+  return occurrences.map((occurrence) => ({
+    ...occurrence,
+    candidates: candidates.get(occurrenceKey(occurrence)) ?? [],
+  }));
+}
+
+/**
+ * The occurrences of `month` of the items of `currency`, by due date, with
+ * their state on `today`, and with their candidates when asked for.
+ */
 export async function readMonthOccurrences(
   db: NodePgDatabase,
-  { month, currency, today }: { month: Month; currency: string; today: string },
+  {
+    month,
+    currency,
+    today,
+    candidates = false,
+  }: { month: Month; currency: string; today: string; candidates?: boolean },
 ): Promise<DatedOccurrence[]> {
   const { first, last } = monthDays(month);
   const items = await loadItems(
@@ -419,30 +616,117 @@ export async function readMonthOccurrences(
       or(isNull(fixedPlanItems.endDate), gte(fixedPlanItems.endDate, first)),
     ),
   );
-  return items
+  const occurrences = items
     .flatMap((item) => occurrencesBetween(item, first, last, today))
     .sort(compareOccurrences);
+  return candidates ? withCandidates(db, currency, occurrences) : occurrences;
 }
 
 /**
  * Every overdue occurrence of the items of `currency` on `today`, from the
  * start of each item: neither skipped nor matched, due more than
- * `OVERDUE_AFTER_DAYS` days before `today`. By due date.
+ * `OVERDUE_AFTER_DAYS` days before `today`. By due date, with their
+ * candidates when asked for.
  */
 export async function listOverdueOccurrences(
   db: NodePgDatabase,
-  { currency, today }: { currency: string; today: string },
+  {
+    currency,
+    today,
+    candidates = false,
+  }: { currency: string; today: string; candidates?: boolean },
 ): Promise<DatedOccurrence[]> {
   const lastDue = addDays(today, -(OVERDUE_AFTER_DAYS + 1));
   const items = await loadItems(
     db,
     and(eq(fixedPlanItems.currency, currency), lte(fixedPlanItems.startDate, lastDue)),
   );
-  return items
+  const occurrences = items
     .flatMap((item) =>
       occurrencesBetween(item, item.schedule.startDate, lastDue, today).filter(
         (occurrence) => occurrence.status === "overdue",
       ),
     )
     .sort(compareOccurrences);
+  return candidates ? withCandidates(db, currency, occurrences) : occurrences;
+}
+
+/** How many of the latest occurrences of an item its page shows. */
+export const ITEM_OCCURRENCES_SHOWN = 12;
+
+/**
+ * The latest occurrences of the item `itemId`, up to its end or the end of
+ * the month of `today`, whichever is first: at most `ITEM_OCCURRENCES_SHOWN`,
+ * the latest first, with their state on `today` and their candidates. None
+ * for an item that is not there.
+ */
+export async function readItemOccurrences(
+  db: NodePgDatabase,
+  { itemId, today }: { itemId: FixedPlanItemId; today: string },
+): Promise<DatedOccurrence[]> {
+  const [item] = await loadItems(db, eq(fixedPlanItems.id, itemId));
+  if (item === undefined) {
+    return [];
+  }
+  const monthEnd = monthDays(monthOfDate(today)).last;
+  const { endDate } = item.schedule;
+  const to = endDate !== null && endDate < monthEnd ? endDate : monthEnd;
+  const occurrences = occurrencesBetween(item, item.schedule.startDate, to, today)
+    .slice(-ITEM_OCCURRENCES_SHOWN)
+    .reverse();
+  return withCandidates(db, item.currency, occurrences);
+}
+
+/** The occurrence of a fixed item a transaction paid, for the page of the transaction. */
+export type TransactionFixedPlanMatch = {
+  itemId: FixedPlanItemId;
+  itemName: string;
+  dueDate: string;
+  currency: string;
+  /** What the match froze: the amount planned, without a sign. */
+  amountMinor: bigint;
+  categoryId: CategoryId;
+  /** "Root / Subcategory", or the root alone. */
+  categoryPath: string;
+  label: string | null;
+  reportingClass: FixedPlanTerms["reportingClass"];
+  /** The transaction's own amount, with its sign, and booking date, for the differences. */
+  transactionAmountMinor: bigint;
+  bookingDate: string;
+};
+
+/** The occurrence of a fixed item the transaction `transactionId` paid, or null for none. */
+export async function getTransactionFixedPlanMatch(
+  db: NodePgDatabase,
+  transactionId: TransactionId,
+): Promise<TransactionFixedPlanMatch | null> {
+  const [row] = await db
+    .select({
+      itemId: fixedPlanMatches.itemId,
+      itemName: fixedPlanItems.name,
+      dueDate: fixedPlanMatches.dueDate,
+      currency: fixedPlanItems.currency,
+      amountMinor: fixedPlanMatches.resolvedAmountMinor,
+      categoryId: fixedPlanMatches.resolvedCategoryId,
+      categoryName: categories.name,
+      parentName: parentCategories.name,
+      label: fixedPlanMatches.resolvedLabel,
+      reportingClass: fixedPlanMatches.resolvedReportingClass,
+      transactionAmountMinor: transactions.amountMinor,
+      bookingDate: transactions.bookingDate,
+    })
+    .from(fixedPlanMatches)
+    .innerJoin(fixedPlanItems, eq(fixedPlanItems.id, fixedPlanMatches.itemId))
+    .innerJoin(transactions, eq(transactions.id, fixedPlanMatches.transactionId))
+    .innerJoin(categories, eq(categories.id, fixedPlanMatches.resolvedCategoryId))
+    .leftJoin(parentCategories, eq(parentCategories.id, categories.parentId))
+    .where(eq(fixedPlanMatches.transactionId, transactionId));
+  if (row === undefined) {
+    return null;
+  }
+  const { categoryName, parentName, ...match } = row;
+  return {
+    ...match,
+    categoryPath: parentName === null ? categoryName : `${parentName} / ${categoryName}`,
+  };
 }

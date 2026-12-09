@@ -9,10 +9,14 @@
 // place. Roles belong to the whole PostgreSQL cluster and the grants to one
 // database, so several databases (and several processes at once) share one
 // role: a race of two runs ends in a retry, never in a failure. Messages name
-// variables and rights, never a password or a URL.
+// variables and rights, never a password or a URL, and the statements carry
+// the password only as its SCRAM-SHA-256 verifier (`scramVerifier`), so the
+// server's log of a failed statement and `pg_stat_activity` never hold it.
 //
 // Loaded by a plain `node` script and the test setups, so it imports only
 // packages and relative `.ts` paths.
+
+import { createHash, createHmac, pbkdf2Sync, randomBytes } from "node:crypto";
 
 import pg from "pg";
 import { z } from "zod";
@@ -230,6 +234,39 @@ function attributeClause(owner: Owner): string {
   return clauses.join(" ");
 }
 
+/**
+ * The password as PostgreSQL normalizes it before hashing (SASLprep, RFC 4013):
+ * non-ASCII spaces become a space, characters mapped to nothing go, then NFKC.
+ * The same steps as the `pg` client, so the role signs in from the app.
+ */
+function saslprep(password: string): string {
+  const mappedToNothing = /[\u00AD\u034F\u1806\u180B\u180C\u180D\u200C\u200D\u2060\uFE00-\uFE0F\uFEFF]/g;
+  return password
+    .replace(/[\u00A0\u1680\u2000-\u200B\u202F\u205F\u3000]/g, " ")
+    .replace(mappedToNothing, "")
+    .normalize("NFKC");
+}
+
+/** The number of iterations of a verifier, PostgreSQL's default. */
+const SCRAM_ITERATIONS = 4096;
+
+/**
+ * The SCRAM-SHA-256 verifier of `password` in the form PostgreSQL stores
+ * (`SCRAM-SHA-256$<iterations>:<salt>$<StoredKey>:<ServerKey>`, RFC 5802),
+ * which `PASSWORD` accepts as is, so the password itself never reaches the
+ * server. The salt is random unless given (tests).
+ */
+export function scramVerifier(password: string, salt: Buffer = randomBytes(16)): string {
+  const salted = pbkdf2Sync(saslprep(password), salt, SCRAM_ITERATIONS, 32, "sha256");
+  const clientKey = createHmac("sha256", salted).update("Client Key").digest();
+  const storedKey = createHash("sha256").update(clientKey).digest();
+  const serverKey = createHmac("sha256", salted).update("Server Key").digest();
+  return (
+    `SCRAM-SHA-256$${SCRAM_ITERATIONS}:${salt.toString("base64")}` +
+    `$${storedKey.toString("base64")}:${serverKey.toString("base64")}`
+  );
+}
+
 /** Whether the role can sign in with the password of `chatUrl`. */
 async function canSignIn(chatUrl: string): Promise<boolean> {
   const client = new pg.Client({ connectionString: chatUrl, connectionTimeoutMillis: 5_000 });
@@ -289,7 +326,7 @@ async function ensureOnce(
   if (before === null) {
     await client.query(
       `CREATE ROLE ${name} LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS NOREPLICATION` +
-        ` CONNECTION LIMIT ${ROLE_ATTRIBUTES.rolconnlimit} PASSWORD ${pg.escapeLiteral(password)}`,
+        ` CONNECTION LIMIT ${ROLE_ATTRIBUTES.rolconnlimit} PASSWORD ${pg.escapeLiteral(scramVerifier(password))}`,
     );
     changes.push("created");
   } else {
@@ -297,7 +334,7 @@ async function ensureOnce(
       await client.query(`ALTER ROLE ${name} ${attributeClause(owner)}`);
     }
     if (!(await canSignIn(chatUrl))) {
-      await client.query(`ALTER ROLE ${name} PASSWORD ${pg.escapeLiteral(password)}`);
+      await client.query(`ALTER ROLE ${name} PASSWORD ${pg.escapeLiteral(scramVerifier(password))}`);
       changes.push("password");
     }
   }

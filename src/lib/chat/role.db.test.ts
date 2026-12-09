@@ -7,7 +7,13 @@
 import pg from "pg";
 import { afterAll, describe, expect, it } from "vitest";
 
-import { CHAT_ROLE_SETTINGS, ChatRoleError, chatRoleCredentials, ensureChatRole } from "@/lib/chat/role";
+import {
+  CHAT_ROLE_SETTINGS,
+  ChatRoleError,
+  chatRoleCredentials,
+  ensureChatRole,
+  scramVerifier,
+} from "@/lib/chat/role";
 import {
   assertChatRoleIsSafe,
   ChatRoleMissingRightsError,
@@ -142,6 +148,27 @@ describe("ensureChatRole", () => {
     expect(() => chatRoleCredentials(noPassword.toString())).toThrow(
       "CHAT_DATABASE_URL must give a password.",
     );
+  });
+});
+
+describe("scramVerifier", () => {
+  it("gives the verifier PostgreSQL stores for a password, so the role is set without the password", async () => {
+    const probe = "fbo_scram_probe_test";
+    try {
+      for (const password of ["pencil-1", "zażółć gęślą", "a\u00A0b\uFB01"]) {
+        await ownerPool.query(`DROP ROLE IF EXISTS ${probe}`);
+        await ownerPool.query(`CREATE ROLE ${probe} PASSWORD ${pg.escapeLiteral(password)}`);
+        const { rows } = await ownerPool.query<{ stored: string }>(
+          "SELECT rolpassword AS stored FROM pg_authid WHERE rolname = $1",
+          [probe],
+        );
+        const stored = rows[0].stored;
+        const salt = Buffer.from(stored.split("$")[1].split(":")[1], "base64");
+        expect(scramVerifier(password, salt)).toBe(stored);
+      }
+    } finally {
+      await ownerPool.query(`DROP ROLE IF EXISTS ${probe}`);
+    }
   });
 });
 

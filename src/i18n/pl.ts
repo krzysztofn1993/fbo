@@ -1891,7 +1891,7 @@ export const chatProblemTexts: Record<ChatTurnProblem, string> = {
   "not-configured":
     "Czat nie jest skonfigurowany: brakuje ustawień modelu albo bazy danych czatu.",
   "chat-role-missing":
-    "Czat nie może odczytać danych: rola bazy danych czatu nie istnieje albo nie przyjmuje hasła. Trzeba ją utworzyć poleceniem „npm run db:chat-role”.",
+    "Czat nie może odczytać danych: rola bazy danych czatu nie istnieje, nie przyjmuje hasła albo nie ma dostępu do widoków czatu. Trzeba ją ustawić poleceniem „npm run db:chat-role”.",
   "chat-role-unsafe":
     "Czat jest wyłączony: rola bazy danych czatu ma więcej uprawnień, niż powinna.",
   "model-not-local":

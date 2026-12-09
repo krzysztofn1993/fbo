@@ -13,7 +13,7 @@
 //   ends the stream with its `error` event: the database and the model
 //   setting (`not-configured`), the pool of the chat role (`not-configured`),
 //   the rights of the chat role (`chat-role-unsafe`, or `chat-role-missing`
-//   when it cannot sign in) and the place of the model (`model-not-local`,
+//   when it cannot sign in or read the views of `chat`) and the place of the model (`model-not-local`,
 //   `model-cloud-tag`). The answer loop emits the rest.
 // - When the page stops reading (a new conversation, "Przerwij", a closed
 //   tab), the stream's `cancel` aborts the answer, its model request and its
@@ -34,7 +34,11 @@ import {
 } from "@/lib/chat/events";
 import { answerQuestion } from "@/lib/chat/loop";
 import { CHAT_STREAM_CONTENT_TYPE, encodeChatEvent } from "@/lib/chat/ndjson";
-import { assertChatRoleIsSafe, ChatRoleUnsafeError } from "@/lib/chat/sql-runner";
+import {
+  assertChatRoleIsSafe,
+  ChatRoleMissingRightsError,
+  ChatRoleUnsafeError,
+} from "@/lib/chat/sql-runner";
 import { getDb } from "@/lib/db/client";
 import { createModelClient } from "@/lib/model/client";
 import { readModelConfig } from "@/lib/model/config";
@@ -45,6 +49,9 @@ import { assertLocalModel, ModelLocationError } from "@/lib/model/private-networ
 function roleCheckFailure(error: unknown): ChatErrorCode {
   if (error instanceof ChatRoleUnsafeError) {
     return "chat-role-unsafe";
+  }
+  if (error instanceof ChatRoleMissingRightsError) {
+    return "chat-role-missing";
   }
   // Class 28: the role does not exist or its password is refused; 3D000: no such database.
   if (error instanceof pg.DatabaseError && (error.code?.startsWith("28") || error.code === "3D000")) {

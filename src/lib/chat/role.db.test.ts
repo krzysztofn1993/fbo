@@ -8,7 +8,11 @@ import pg from "pg";
 import { afterAll, describe, expect, it } from "vitest";
 
 import { CHAT_ROLE_SETTINGS, ChatRoleError, chatRoleCredentials, ensureChatRole } from "@/lib/chat/role";
-import { assertChatRoleIsSafe, ChatRoleUnsafeError } from "@/lib/chat/sql-runner";
+import {
+  assertChatRoleIsSafe,
+  ChatRoleMissingRightsError,
+  ChatRoleUnsafeError,
+} from "@/lib/chat/sql-runner";
 import { testChatDatabaseUrl, testDatabaseUrl } from "@/lib/db/test-database";
 
 const ownerPool = new pg.Pool({ connectionString: testDatabaseUrl(), max: 1 });
@@ -168,6 +172,51 @@ describe("assertChatRoleIsSafe", () => {
       await expect(assertChatRoleIsSafe(pool, now + 61_000)).resolves.toBeUndefined();
     } finally {
       await ownerPool.query(`REVOKE SELECT ON public.transactions FROM ${name}`);
+      await pool.end();
+    }
+  });
+
+  it("fails when the role can read one column of a table of public", async () => {
+    const name = pg.escapeIdentifier(chatRoleCredentials(testChatDatabaseUrl()).role);
+    const pool = new pg.Pool({ connectionString: testChatDatabaseUrl(), max: 1 });
+    try {
+      await ownerPool.query(`GRANT SELECT (description) ON public.transactions TO ${name}`);
+      await expect(assertChatRoleIsSafe(pool)).rejects.toMatchObject({
+        problems: ["it can read or write tables of the schema public (transactions)"],
+      });
+    } finally {
+      await ownerPool.query(`REVOKE SELECT (description) ON public.transactions FROM ${name}`);
+      await pool.end();
+    }
+  });
+
+  it("fails when the role is a member of another role", async () => {
+    const name = pg.escapeIdentifier(chatRoleCredentials(testChatDatabaseUrl()).role);
+    const pool = new pg.Pool({ connectionString: testChatDatabaseUrl(), max: 1 });
+    try {
+      await ownerPool.query(`GRANT pg_read_server_files TO ${name}`);
+      await expect(assertChatRoleIsSafe(pool)).rejects.toMatchObject({
+        problems: ["it is a member of other roles (pg_read_server_files)"],
+      });
+    } finally {
+      await ownerPool.query(`REVOKE pg_read_server_files FROM ${name}`);
+      await pool.end();
+    }
+  });
+
+  it("reports missing rights, not kept, when the role cannot read a view of chat", async () => {
+    const name = pg.escapeIdentifier(chatRoleCredentials(testChatDatabaseUrl()).role);
+    const pool = new pg.Pool({ connectionString: testChatDatabaseUrl(), max: 1 });
+    try {
+      await ownerPool.query(`REVOKE SELECT ON chat.persons FROM ${name}`);
+      const failure = assertChatRoleIsSafe(pool);
+      await expect(failure).rejects.toThrow(ChatRoleMissingRightsError);
+      await expect(failure).rejects.toMatchObject({ views: ["persons"] });
+
+      await ownerPool.query(`GRANT SELECT ON chat.persons TO ${name}`);
+      await expect(assertChatRoleIsSafe(pool)).resolves.toBeUndefined();
+    } finally {
+      await ownerPool.query(`GRANT SELECT ON chat.persons TO ${name}`);
       await pool.end();
     }
   });

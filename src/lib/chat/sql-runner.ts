@@ -10,6 +10,9 @@
 //   limit, and sent over the extended protocol, which refuses more than one
 //   statement (`pg` uses it for a query without parameters only with
 //   `queryMode: "extended"`); a subquery refuses a data-modifying `WITH`;
+// - the rows under the limit kept in the database first, and refused there
+//   when their size passes `CHAT_RESULT_MAX_BYTES`, so no large result ever
+//   reaches the app's memory;
 // - an outer timer, and the abort signal, cancel the backend through the
 //   owner pool (`pg_cancel_backend`), whatever the query did to its timeout;
 // - `ROLLBACK` and `DISCARD ALL` before the connection goes back to the
@@ -32,6 +35,7 @@ import {
   CHAT_MODEL_MAX_ROWS,
   CHAT_QUERY_MAX_LENGTH,
   CHAT_QUERY_TIMEOUT_MS,
+  CHAT_RESULT_MAX_BYTES,
   CHAT_RESULT_MAX_ROWS,
   CHAT_ROLE_CHECK_MAX_AGE_MS,
   CHAT_STATEMENT_TIMEOUT,
@@ -66,11 +70,36 @@ const resultTypes = {
       : (value: string) => value) as typeof pg.types.getTypeParser,
 };
 
-/** The query as the runner sends it: one subquery under the limit. */
+/** The start of the error the wrapper raises for a result larger than its limit. */
+const RESULT_TOO_LARGE = "chat result too large:";
+
+/**
+ * The query as the runner sends it: one subquery under the row limit, its rows
+ * kept in the database (`MATERIALIZED`) and refused there, before the first row
+ * is sent, when their size passes `CHAT_RESULT_MAX_BYTES`. The check does not
+ * depend on a row, so PostgreSQL runs it once ahead of the rows; it fails by
+ * casting a text to an integer, the one way plain SQL raises an error of its
+ * own, and `RESULT_TOO_LARGE` marks that error.
+ */
 export function wrapChatQuery(query: string): string {
   // A trailing semicolon, as a model often writes one, would break the subquery.
   const body = query.replace(/[\s;]+$/, "");
-  return `SELECT * FROM (\n${body}\n) AS q LIMIT ${CHAT_RESULT_MAX_ROWS + 1}`;
+  const size = "(SELECT sum(pg_column_size(r)) FROM chat_result AS r)";
+  return [
+    "WITH chat_result AS MATERIALIZED (",
+    "SELECT * FROM (",
+    body,
+    `) AS q LIMIT ${CHAT_RESULT_MAX_ROWS + 1}`,
+    ")",
+    "SELECT chat_result.* FROM chat_result",
+    `WHERE CASE WHEN ${size} > ${CHAT_RESULT_MAX_BYTES}`,
+    `THEN ('${RESULT_TOO_LARGE} ' || ${size})::int ELSE 1 END = 1`,
+  ].join("\n");
+}
+
+/** Whether `error` is the wrapper's refusal of a result larger than its limit. */
+function isResultTooLarge(error: pg.DatabaseError): boolean {
+  return error.code === "22P02" && error.message.includes(RESULT_TOO_LARGE);
 }
 
 /** The message of a PostgreSQL error, with its hint. */
@@ -150,7 +179,11 @@ export async function runChatQuery(
         return { error: cancelledMessage(cancelled.reason) };
       }
       if (error instanceof pg.DatabaseError) {
-        return { error: describeDatabaseError(error) };
+        return {
+          error: isResultTooLarge(error)
+            ? `The result is larger than ${CHAT_RESULT_MAX_BYTES / 1_000_000} MB; select fewer rows or shorter columns.`
+            : describeDatabaseError(error),
+        };
       }
       throw error;
     } finally {

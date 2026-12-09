@@ -413,7 +413,10 @@ MODEL_NAME=qwen3.8:27b
 address its host resolves to must be a loopback, private (`10.0.0.0/8`,
 `172.16.0.0/12`, `192.168.0.0/16`), link-local or IPv6 unique local address.
 A VPN address (`100.64.0.0/10`) or a public one is refused, and the chat then
-says that the model is outside the home network. When the computer with the
+says that the model is outside the home network. Give the address as an IP
+address rather than a host name: a name is checked before each question but
+resolved again for the request, so only an IP address is certain to be the
+one checked. The app refuses a redirect from the model server. When the computer with the
 model is off, the chat says that the model is not available. One model turn may
 take `MODEL_TIMEOUT_MS`, and a whole answer three minutes once its turn has
 come: the app asks the model one question at a time and tells the others

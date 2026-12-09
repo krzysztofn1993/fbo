@@ -82,7 +82,9 @@ function turnContent(content: Anthropic.ContentBlock[]): ModelTurnMessage["conte
  * The model of `config` through `@anthropic-ai/sdk`. A turn may take
  * `config.timeoutMs` in all, its streamed answer included; after that it
  * throws a connection timeout, which `classifyModelError` maps to an
- * unavailable model. The SDK does not retry, so the limit holds.
+ * unavailable model. The SDK does not retry, so the limit holds. A redirect
+ * is refused, not followed: `assertLocalModel` checked the address of
+ * `MODEL_BASE_URL`, and a redirect could lead the data anywhere else.
  */
 export function createModelClient(config: ModelConfig): ModelClient {
   const sdk = new Anthropic({
@@ -90,6 +92,7 @@ export function createModelClient(config: ModelConfig): ModelClient {
     apiKey: config.apiKey ?? LOCAL_MODEL_KEY,
     timeout: config.timeoutMs,
     maxRetries: 0,
+    fetchOptions: { redirect: "error" },
   });
 
   return {

@@ -10,7 +10,7 @@
 import { z } from "zod";
 
 import { MonthSchema } from "../reporting/month.ts";
-import { REPORTING_VIEWS } from "../reporting/month-totals.ts";
+import { REPORTING_VIEWS } from "../reporting/reporting-view.ts";
 import {
   CHAT_HISTORY_MESSAGE_MAX_LENGTH,
   CHAT_MAX_HISTORY_MESSAGES,

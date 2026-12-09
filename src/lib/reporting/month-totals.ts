@@ -49,10 +49,10 @@ import { hasPossibleDuplicate } from "../transactions/possible-duplicate-sql.ts"
 import { type Month, monthBounds } from "./month.ts";
 import { approvedTransaction, countsAsExpense, countsAsIncome } from "./part-rules-sql.ts";
 import { inRefundsCategory } from "./refunds-sql.ts";
+import { REPORTING_VIEWS, type ReportingView } from "./reporting-view.ts";
 import { inView } from "./view-sql.ts";
 
-export const REPORTING_VIEWS = ["all", "personal", "business"] as const;
-export type ReportingView = (typeof REPORTING_VIEWS)[number];
+export { REPORTING_VIEWS, type ReportingView } from "./reporting-view.ts";
 
 /** The totals of one view, month and currency; amounts in minor units of that currency. */
 export type MonthTotals = {

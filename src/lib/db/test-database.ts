@@ -40,14 +40,17 @@ export function testLegacyDatabaseUrl(env: Env = process.env): string {
 /**
  * The made-up user and password of the chat role of the local test databases,
  * a local-only credential like `fbo:fbo`. Roles belong to the whole cluster, so
- * one role serves every test database, each with its own grants.
+ * one role serves every test database, each with its own grants. Its name is
+ * one only tests use: the set-up sets this password on the role, so a name an
+ * instance might give its own chat role on the same server (`fbo_chat` in the
+ * README) would lose its password on every test run.
  */
-const DEFAULT_TEST_CHAT_CREDENTIALS = { user: "fbo_chat", password: "fbo_chat" };
+const DEFAULT_TEST_CHAT_CREDENTIALS = { user: "fbo_chat_test", password: "fbo_chat_test" };
 
 /**
  * The URL of the chat role on the database of `databaseUrl`: its host, port
  * and database, with the user and password of `TEST_CHAT_DATABASE_URL` when
- * that is set, else the made-up `fbo_chat:fbo_chat`.
+ * that is set, else the made-up `fbo_chat_test:fbo_chat_test`.
  */
 export function chatRoleUrlOn(databaseUrl: string, env: Env = process.env): string {
   const url = new URL(databaseUrl);

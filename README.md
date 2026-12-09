@@ -346,6 +346,10 @@ port and database of `DATABASE_URL`, for example (placeholders):
 CHAT_DATABASE_URL=postgres://fbo_chat:<chat-password>@127.0.0.1:5433/fbo
 ```
 
+A role belongs to the whole PostgreSQL server, so do not name it
+`fbo_chat_test`: the tests on the same server use that name and set its
+password to a made-up one on every run.
+
 `npm run db:chat-role` reads the name and the password from that URL, so the
 password exists in one place, and works through the owner in `DATABASE_URL`,
 which must be a superuser or have the `CREATEROLE` attribute (the local `fbo`
@@ -442,7 +446,7 @@ it, and that the model is in the home network, before it touches a database.
 It never reads `DATABASE_URL`: it recreates its own database,
 `fbo_chat_check_e2e` on the local PostgreSQL of `compose.yaml`, with the
 made-up data of the browser tests, and lets the made-up chat role of the tests
-(`fbo_chat`, or the user and password of `TEST_CHAT_DATABASE_URL`) read it.
+(`fbo_chat_test`, or the user and password of `TEST_CHAT_DATABASE_URL`) read it.
 Run it only against that local server. `CHAT_CHECK_DATABASE_URL` names
 another database, whose name must end in `_test`, `_test_legacy` or `_e2e`.
 An answer passes when every expected amount appears in it in the digits the

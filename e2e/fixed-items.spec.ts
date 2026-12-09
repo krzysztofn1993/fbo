@@ -1,7 +1,12 @@
 import { expect, test } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
+import { inArray } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/node-postgres";
+import pg from "pg";
 
+import { fixedPlanItems, transactions } from "../src/lib/db/schema.ts";
 import { password, username } from "./fixtures/test-account";
+import { e2eDatabaseUrl } from "./global-setup";
 
 // The pages of fixed items on the made-up data of e2e/fixtures/. The server
 // has no test clock, so the test adds its own item from today (in Poland),
@@ -76,6 +81,26 @@ async function budgetRow(page: Page, month: string): Promise<Locator> {
     .getByRole("row")
     .filter({ has: page.getByRole("rowheader", { name: /^Podkategoria 2/ }) });
 }
+
+let pool: pg.Pool;
+
+test.beforeAll(() => {
+  pool = new pg.Pool({ connectionString: e2eDatabaseUrl(), max: 1 });
+});
+
+test.afterAll(async () => {
+  await pool.end();
+});
+
+// Runs after a failed test too: a test deletes what it added in its last
+// steps, and this deletes what a test that stopped before them left, so the
+// specs after this one and the screenshots see the fixtures only. The items
+// take their terms, occurrences and matches with them.
+test.afterEach(async () => {
+  const db = drizzle({ client: pool });
+  await db.delete(transactions).where(inArray(transactions.description, [PAYMENT_A, PAYMENT_B]));
+  await db.delete(fixedPlanItems).where(inArray(fixedPlanItems.name, [NAME, MATCHED_NAME]));
+});
 
 test("the fixed items need a session", async ({ page }) => {
   await page.goto("/fixed-items");

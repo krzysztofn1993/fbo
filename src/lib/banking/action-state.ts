@@ -33,6 +33,8 @@ export type BankSyncResultCounts = {
   alreadyPresent: number;
   alreadyDecided: number;
   held: number;
+  /** Whose amount could not be read; absent in the made-up results of the kitchen sink. */
+  unreadable?: number;
   skipped: Record<SkipReason, number>;
 };
 
@@ -281,6 +283,7 @@ export function syncResultState(
           alreadyPresent: result.counts.alreadyPresent,
           alreadyDecided: result.counts.alreadyDecided,
           held: result.counts.held,
+          unreadable: result.counts.unreadable,
           skipped: { ...result.counts.skipped },
         },
         psuHeadersMissing: context.psuHeadersMissing,

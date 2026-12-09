@@ -65,6 +65,7 @@ import type {
 import {
   type BankEntry,
   classifyEntry,
+  type UnreadableEntry,
   pickBalance,
   SKIP_REASONS,
   versionHash,
@@ -74,6 +75,7 @@ import {
   findHeldRecords,
   findKnownEntries,
   findManualMatches,
+  type HeldVersion,
   migratedCutoff,
 } from "./known-entries.ts";
 import type { BankProvider, BankTransaction, PsuHeaders } from "./provider.ts";
@@ -156,6 +158,7 @@ export function emptySyncCounts(): SyncCounts {
     alreadyDecided: 0,
     held: 0,
     newHeld: 0,
+    unreadable: 0,
     counterpartiesFilled: 0,
     superseded: 0,
     skipped: Object.fromEntries(SKIP_REASONS.map((reason) => [reason, 0])) as SyncCounts["skipped"],
@@ -242,6 +245,38 @@ type PlanParts = {
   seen: BankHeldRecordId[];
 };
 
+/** Closes the open versions of an entry other than `versionHash`: at most one version waits. */
+function supersedeOthers(
+  versions: readonly HeldVersion[],
+  versionHash: string,
+  counts: SyncCounts,
+  plan: PlanParts,
+): void {
+  for (const open of versions) {
+    if (open.status === "open" && open.versionHash !== versionHash) {
+      plan.superseded.push(open.id);
+      counts.superseded += 1;
+    }
+  }
+}
+
+/**
+ * Whether the same version waits already or was decided on (`same`), so it is
+ * not put aside again; counts it and marks it seen by this run.
+ */
+function seenBefore(same: HeldVersion | undefined, counts: SyncCounts, plan: PlanParts): boolean {
+  if (same === undefined || same.status === "superseded") {
+    return false;
+  }
+  plan.seen.push(same.id);
+  if (same.status === "open") {
+    counts.held += 1;
+  } else {
+    counts.alreadyDecided += 1;
+  }
+  return true;
+}
+
 /** Decides what to do with the transactions the bank gave for one account (the rule above). */
 async function decideAccount(
   db: NodePgDatabase,
@@ -251,6 +286,7 @@ async function decideAccount(
   plan: PlanParts,
 ): Promise<void> {
   const candidates: BankEntry[] = [];
+  const unreadable: UnreadableEntry[] = [];
   const given = new Set<string>();
   for (const tx of bankTransactions) {
     counts.fetched += 1;
@@ -264,13 +300,17 @@ async function decideAccount(
       continue;
     }
     given.add(classified.entry.entryHash);
-    candidates.push(classified.entry);
+    if (classified.kind === "unreadable") {
+      unreadable.push(classified.entry);
+    } else {
+      candidates.push(classified.entry);
+    }
   }
-  if (candidates.length === 0) {
+  if (candidates.length === 0 && unreadable.length === 0) {
     return;
   }
 
-  const hashes = candidates.map((entry) => entry.entryHash);
+  const hashes = [...candidates, ...unreadable].map((entry) => entry.entryHash);
   const [known, held, cutoff] = await Promise.all([
     findKnownEntries(db, target.accountId, hashes),
     findHeldRecords(db, target.accountId, hashes),
@@ -283,14 +323,36 @@ async function decideAccount(
   );
 
   const base = { accountId: target.accountId, connectionAccountId: target.connectionAccountId };
+
+  // An unreadable one waits for the administrator, who adds it by hand; one
+  // the account holds already (inserted or migrated) cannot be compared and
+  // counts as present.
+  for (const entry of unreadable) {
+    counts.unreadable += 1;
+    const versions = held.get(entry.entryHash) ?? [];
+    supersedeOthers(versions, entry.versionHash, counts, plan);
+    if (known.has(entry.entryHash)) {
+      counts.alreadyPresent += 1;
+      continue;
+    }
+    const same = versions.find((version) => version.versionHash === entry.versionHash);
+    if (seenBefore(same, counts, plan)) {
+      continue;
+    }
+    plan.held.push({
+      ...base,
+      entry: { ...entry, amountMinor: null },
+      reason: "unreadable",
+      existingTransactionId: null,
+      reopenId: same?.status === "superseded" ? same.id : null,
+    });
+    counts.held += 1;
+    counts.newHeld += 1;
+  }
+
   for (const entry of candidates) {
     const versions = held.get(entry.entryHash) ?? [];
-    for (const open of versions) {
-      if (open.status === "open" && open.versionHash !== entry.versionHash) {
-        plan.superseded.push(open.id);
-        counts.superseded += 1;
-      }
-    }
+    supersedeOthers(versions, entry.versionHash, counts, plan);
     const same = versions.find((version) => version.versionHash === entry.versionHash);
     const hold = (
       reason: SyncHeld["reason"],
@@ -306,19 +368,7 @@ async function decideAccount(
       counts.held += 1;
       counts.newHeld += 1;
     };
-    // A version that waits already, or was decided on, is not put aside again.
-    const decidedBefore = (): boolean => {
-      if (same === undefined || same.status === "superseded") {
-        return false;
-      }
-      plan.seen.push(same.id);
-      if (same.status === "open") {
-        counts.held += 1;
-      } else {
-        counts.alreadyDecided += 1;
-      }
-      return true;
-    };
+    const decidedBefore = (): boolean => seenBefore(same, counts, plan);
 
     const existing = known.get(entry.entryHash);
     if (existing !== undefined) {

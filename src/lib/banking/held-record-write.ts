@@ -72,6 +72,9 @@ export const ALLOWED_DECISIONS: Record<HeldReason, readonly BankHeldDecision[]> 
   changed: ["apply", "keep"],
   uncertain: ["add", "skip"],
   manual_match: ["add", "skip", "replace"],
+  // Its amount cannot be read: the administrator adds it by hand and closes
+  // it ("Dodałem ręcznie / pomiń").
+  unreadable: ["skip"],
 };
 
 export type ResolveHeldRecordInput = {
@@ -220,16 +223,15 @@ export async function resolveHeldRecord(
       return refuse("stale");
     }
 
-    const entryOfBank = {
-      entryHash: held.entryHash,
-      bookingDate: held.bookingDate,
-      operationDate: held.operationDate,
-      amountMinor: held.amountMinor,
-      description: held.description,
-      counterpartyName: held.counterpartyName,
-      metadata: held.metadata,
-    };
-    const insertOne = async (carried?: CarriedSettings): Promise<TransactionId> => {
+    // Only an unreadable one has no amount, and it is only skipped.
+    const heldAmount = held.amountMinor;
+    if (heldAmount === null && decision !== "skip") {
+      return refuse("decision-not-allowed");
+    }
+    const insertOne = async (
+      amountMinor: bigint,
+      carried?: CarriedSettings,
+    ): Promise<TransactionId> => {
       const [bankAccount] = await tx
         .select({ connectionId: bankConnectionAccounts.connectionId })
         .from(bankConnectionAccounts)
@@ -240,7 +242,15 @@ export async function resolveHeldRecord(
           connectionId: bankAccount.connectionId,
           connectionAccountId: held.connectionAccountId,
           firstSyncRunId: held.firstSeenRunId,
-          entry: entryOfBank,
+          entry: {
+            entryHash: held.entryHash,
+            bookingDate: held.bookingDate,
+            operationDate: held.operationDate,
+            amountMinor,
+            description: held.description,
+            counterpartyName: held.counterpartyName,
+            metadata: held.metadata,
+          },
           ...(carried === undefined ? {} : { carried }),
         },
       ]);
@@ -263,7 +273,7 @@ export async function resolveHeldRecord(
     const entries: NewHistoryEntry[] = [];
     let result: Extract<ResolveHeldRecordResult, { ok: true }>;
 
-    if (decision === "replace" && existingId !== null) {
+    if (decision === "replace" && existingId !== null && heldAmount !== null) {
       const snapshot = await deletedTransactionSnapshot(tx, existingId);
       // The one added by hand must still be the same operation: changed to
       // another amount or moved to another account since the download, it no
@@ -285,6 +295,7 @@ export async function resolveHeldRecord(
         .from(transactions)
         .where(eq(transactions.id, existingId));
       const transactionId = await insertOne(
+        heldAmount,
         manual ?? { comment: null, personOverrideId: null, reportingScopeOverride: null },
       );
       const { parts } = snapshot.details;
@@ -315,13 +326,13 @@ export async function resolveHeldRecord(
       );
       const moved = monthChange(snapshot.details.bookingDate, held.bookingDate);
       result = { ok: true, transactionId, ...(moved === undefined ? {} : { monthChange: moved }) };
-    } else if (decision === "add") {
-      const transactionId = await insertOne();
+    } else if (decision === "add" && heldAmount !== null) {
+      const transactionId = await insertOne(heldAmount);
       entries.push({ kind: "bank_record_resolved", source: "manual", transactionId, details: base });
       result = { ok: true, transactionId };
-    } else if (decision === "apply" && known !== undefined && existingId !== null) {
+    } else if (decision === "apply" && known !== undefined && existingId !== null && heldAmount !== null) {
       const counterpartyName = held.counterpartyName ?? known.counterpartyName;
-      const amountChanged = known.amountMinor !== held.amountMinor;
+      const amountChanged = known.amountMinor !== heldAmount;
       const dateChanged = known.bookingDate !== held.bookingDate;
       const change: NonNullable<HistoryDetails<"bank_record_resolved">["change"]> = {
         before: {
@@ -330,7 +341,7 @@ export async function resolveHeldRecord(
         },
         after: {
           ...(dateChanged ? { bookingDate: held.bookingDate } : {}),
-          ...(amountChanged ? { amountMinor: held.amountMinor } : {}),
+          ...(amountChanged ? { amountMinor: heldAmount } : {}),
         },
         descriptionChanged: known.description !== held.description,
         counterpartyChanged: known.counterpartyName !== counterpartyName,
@@ -347,7 +358,7 @@ export async function resolveHeldRecord(
           .set({
             bookingDate: held.bookingDate,
             operationDate: held.operationDate,
-            amountMinor: held.amountMinor,
+            amountMinor: heldAmount,
             description: held.description,
             counterpartyName,
             updatedAt: NEXT_VERSION,
@@ -373,8 +384,9 @@ export async function resolveHeldRecord(
       };
     } else {
       // `skip` and `keep`: the transaction it was compared with, if any,
-      // stays as it is; an uncertain one was compared with none.
-      const transactionId = held.reason === "uncertain" ? null : existingId;
+      // stays as it is; an uncertain or unreadable one was compared with none.
+      const transactionId =
+        held.reason === "uncertain" || held.reason === "unreadable" ? null : existingId;
       entries.push({ kind: "bank_record_resolved", source: "manual", transactionId, details: base });
       result = { ok: true, ...(transactionId === null ? {} : { transactionId }) };
     }

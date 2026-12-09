@@ -208,10 +208,18 @@ export const bankSyncOutcome = pgEnum("bank_sync_outcome", [
 /**
  * Why a transaction of a bank waits for a decision: the bank changed a known
  * one (`changed`), it is not recognised and not later than the last migrated
- * one (`uncertain`), or it looks like a transaction added by hand
- * (`manual_match`).
+ * one (`uncertain`), it looks like a transaction added by hand
+ * (`manual_match`), or its amount cannot be read (`unreadable`: more decimal
+ * places than its currency has, not a decimal, or a currency without known
+ * decimal places), so it is never inserted and the administrator adds it by
+ * hand from what the bank sent.
  */
-export const bankHeldReason = pgEnum("bank_held_reason", ["changed", "uncertain", "manual_match"]);
+export const bankHeldReason = pgEnum("bank_held_reason", [
+  "changed",
+  "uncertain",
+  "manual_match",
+  "unreadable",
+]);
 
 /**
  * The state of a held transaction: waiting (`open`), taken in (`accepted`),
@@ -885,6 +893,8 @@ export const bankSyncRuns = pgTable(
     skippedZeroAmount: integer("skipped_zero_amount").notNull().default(0),
     skippedCurrency: integer("skipped_currency").notNull().default(0),
     skippedBeforeStart: integer("skipped_before_start").notNull().default(0),
+    /** Transactions whose amount could not be read, put aside or found waiting (`unreadable`). */
+    unreadable: integer("unreadable").notNull().default(0),
     /** Whether the download sent the headers about the user present to the bank. */
     psuHeadersSent: boolean("psu_headers_sent").notNull().default(false),
     /** A code only (`[a-z0-9_-]`, at most 40 characters). */
@@ -972,8 +982,16 @@ export const bankHeldRecords = pgTable(
     /** `YYYY-MM-DD`. */
     bookingDate: date("booking_date", { mode: "string" }).notNull(),
     operationDate: date("operation_date", { mode: "string" }),
-    /** In the smallest unit of the account currency; inflows positive, outflows negative. */
-    amountMinor: bigint("amount_minor", { mode: "bigint" }).notNull(),
+    /**
+     * In the smallest unit of the account currency; inflows positive, outflows
+     * negative. Null only for one whose amount cannot be read (`unreadable`).
+     */
+    amountMinor: bigint("amount_minor", { mode: "bigint" }),
+    /**
+     * The amount exactly as the bank sent it, with a minus sign for an
+     * outflow, for one whose amount cannot be read; null for the others.
+     */
+    amountText: text("amount_text"),
     description: text("description").notNull(),
     counterpartyName: text("counterparty_name"),
     metadata: jsonb("metadata").$type<BankEntryMetadata>().notNull(),
@@ -1002,6 +1020,10 @@ export const bankHeldRecords = pgTable(
     index("bank_held_records_existing_transaction_id_idx").on(t.existingTransactionId),
     index("bank_held_records_first_seen_run_id_idx").on(t.firstSeenRunId),
     index("bank_held_records_last_seen_run_id_idx").on(t.lastSeenRunId),
+    check(
+      "bank_held_records_amount_check",
+      sql`${t.amountMinor} IS NOT NULL OR ${t.amountText} IS NOT NULL`,
+    ),
   ],
 );
 

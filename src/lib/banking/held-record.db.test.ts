@@ -646,6 +646,38 @@ describe("resolveHeldRecord: a transaction like one added by hand", () => {
   });
 });
 
+describe("resolveHeldRecord: unreadable", () => {
+  it("closes one whose amount it cannot read, and refuses to add it", async () => {
+    const { account, connection } = await setUp();
+    const bank = fakeBank([shop({ entryReference: "entry-9", amount: { currency: "PLN", amount: "1.005" } })]);
+    expect((await download(bank.provider, connection)).counts).toMatchObject({
+      held: 1,
+      unreadable: 1,
+    });
+    const held = await openHeld();
+    expect(held).toMatchObject({ reason: "unreadable", amountMinor: null, amountText: "-1.005" });
+
+    for (const decision of ["add", "replace", "apply", "keep"] as const) {
+      expect(await decide(held.id, decision)).toEqual({ ok: false, reason: "decision-not-allowed" });
+    }
+    expect(await decisionEntries()).toEqual([]);
+
+    expect(await decide(held.id, "skip")).toEqual({ ok: true });
+    expect((await heldRows())[0]).toMatchObject({ status: "rejected" });
+    expect(await decisionEntries()).toEqual([
+      {
+        kind: "bank_record_resolved",
+        source: "manual",
+        transactionId: null,
+        batchId: null,
+        details: { heldRecordId: held.id, reason: "unreadable", decision: "skip", accountId: account },
+        subjects: [{ subjectKind: "account", subjectId: account }],
+      },
+    ]);
+    expect(await db.select().from(transactions)).toEqual([]);
+  });
+});
+
 describe("resolveHeldRecord: refusals", () => {
   it("refuses a decision taken already, a superseded version and a missing row", async () => {
     const { connection, bank, held } = await changedSetUp();

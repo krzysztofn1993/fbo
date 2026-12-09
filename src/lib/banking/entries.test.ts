@@ -12,7 +12,9 @@ import {
   operationDate,
   pickBalance,
   SKIP_REASONS,
+  unreadableVersionHash,
   versionHash,
+  withoutControls,
 } from "@/lib/banking/entries";
 import { fakeTransaction } from "@/lib/banking/fake-provider";
 import type { BankBalance } from "@/lib/banking/provider";
@@ -261,12 +263,71 @@ describe("classifyEntry", () => {
     ]);
   });
 
-  it("throws for an amount it cannot read rather than skip it", () => {
+  it("puts an amount it cannot read aside as unreadable, with the amount as the bank sent it", () => {
+    const tx = fakeTransaction({
+      entryReference: "fake-entry-0002",
+      amount: { currency: "PLN", amount: "10.505" },
+      bookingDate: "2025-03-04",
+      remittanceInformation: ["zakupy 2"],
+      creditorName: "sklep 2",
+    });
+
+    expect(classifyEntry(tx, account)).toEqual({
+      kind: "unreadable",
+      entry: {
+        entryHash: entryHash("fake-entry-0002"),
+        bookingDate: "2025-03-04",
+        operationDate: null,
+        amountText: "-10.505",
+        description: "zakupy 2 · sklep 2",
+        counterpartyName: "sklep 2",
+        versionHash: unreadableVersionHash({
+          bookingDate: "2025-03-04",
+          amountText: "-10.505",
+          description: "zakupy 2 · sklep 2",
+        }),
+        metadata: { direction: "DBIT", status: "BOOK", merchantCategoryCode: null },
+      },
+    });
+    // An account in a currency without known decimal places, and an amount
+    // that is no decimal, alike; an inflow keeps no sign.
     expect(
-      thrown(() =>
-        classifyEntry(fakeTransaction({ amount: { currency: "PLN", amount: "1.234" } }), account),
+      classifyEntry(
+        fakeTransaction({ amount: { currency: "RON", amount: "5.00" }, creditDebit: "CRDT" }),
+        { currency: "RON", fetchFrom: null },
       ),
-    ).toMatchObject({ kind: "invalid_response", code: "amount_too_precise" });
+    ).toMatchObject({ kind: "unreadable", entry: { amountText: "5.00" } });
+    expect(
+      classifyEntry(fakeTransaction({ amount: { currency: "PLN", amount: "1e3" } }), account),
+    ).toMatchObject({ kind: "unreadable", entry: { amountText: "-1e3" } });
+    // Booked before "Pobieraj od", it is skipped as any other.
+    expect(
+      classifyEntry(fakeTransaction({ amount: { currency: "PLN", amount: "1.234" } }), {
+        currency: "PLN",
+        fetchFrom: "2025-04-01",
+      }),
+    ).toEqual({ kind: "skip", reason: "before_start" });
+  });
+
+  it("never gives the version of a readable transaction to an unreadable one", () => {
+    expect(
+      unreadableVersionHash({ bookingDate: "2025-03-04", amountText: "-1050", description: "a" }),
+    ).not.toBe(versionHash({ bookingDate: "2025-03-04", amountMinor: -1050n, description: "a" }));
+  });
+});
+
+describe("withoutControls", () => {
+  it("drops control characters from the description and the other party, but not tabs or line breaks", () => {
+    const tx = fakeTransaction({
+      remittanceInformation: ["zakupy\u00001\u0007", "linia 1\nlinia 2\tkolumna"],
+      creditorName: "\u0000sklep 1\u007F",
+    });
+    expect(composeDescription(tx)).toBe("zakupy1 · linia 1\nlinia 2\tkolumna · sklep 1");
+    expect(counterpartyName(tx)).toBe("sklep 1");
+    expect(withoutControls("\u0000")).toBe("");
+    expect(
+      composeDescription(fakeTransaction({ remittanceInformation: ["\u0000"], creditorName: null })),
+    ).toBe(FALLBACK_DESCRIPTION);
   });
 });
 

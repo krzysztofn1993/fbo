@@ -16,6 +16,7 @@ import {
   bankConnectionRemovedText,
   bankConnectionRenewedText,
   bankHeldDecisionPhrases,
+  bankHeldUnreadableDonePhrase,
   bankHeldReasonNames,
   bankSyncChangeText,
   categoryKindNames,
@@ -627,7 +628,10 @@ function BankRecordResolved({
   return (
     <ul className="flex flex-col gap-1">
       <li className="fbo-label">
-        {bankHeldReasonNames[details.reason]} — {bankHeldDecisionPhrases[details.decision]}
+        {bankHeldReasonNames[details.reason]} —{" "}
+        {details.reason === "unreadable"
+          ? bankHeldUnreadableDonePhrase
+          : bankHeldDecisionPhrases[details.decision]}
       </li>
       {change?.before.bookingDate !== undefined && change.after.bookingDate !== undefined && (
         <li>

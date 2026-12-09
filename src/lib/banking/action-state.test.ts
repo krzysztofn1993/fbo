@@ -190,6 +190,12 @@ describe("the result of a download", () => {
     expect(bankSyncRunNumbersText({ inserted: 0, alreadyPresent: 1, held: 2, skipped: 22 })).toBe(
       "0 nowych · 1 już była · 2 do decyzji · 22 pominięte",
     );
+    expect(bankSyncResultText({ ...counts, unreadable: 1 })).toBe(
+      "Pobrano: 3 nowe, 2 już były, 1 do decyzji, 1 z nieczytelną kwotą, 2 pominięte",
+    );
+    expect(
+      bankSyncRunNumbersText({ inserted: 0, alreadyPresent: 0, held: 1, unreadable: 1, skipped: 0 }),
+    ).toBe("0 nowych · 0 już było · 1 do decyzji · 1 z nieczytelną kwotą · 0 pominiętych");
   });
 
   it("names the time of the next automatic download after a refusal for now", () => {

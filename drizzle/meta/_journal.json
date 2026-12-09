@@ -253,6 +253,13 @@
       "when": 1796756534351,
       "tag": "0035_bank_connection_renewed",
       "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1796817005789,
+      "tag": "0036_bank_held_unreadable",
+      "breakpoints": true
     }
   ]
 }

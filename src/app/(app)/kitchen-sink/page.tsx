@@ -2709,7 +2709,7 @@ export default function KitchenSinkPage() {
             }
           />
           <HeldRecordsPreview
-            records={sampleHeldRecords.slice(1)}
+            records={sampleHeldRecords.slice(1, 3)}
             message={heldDecidedState("replace", {}).message}
             states={{
               [sampleHeldRecords[2].id]: heldDecisionErrorState("stale"),
@@ -3219,6 +3219,7 @@ const sampleSyncRuns: BankSyncRunItem[] = [
     alreadyPresent: 12,
     alreadyDecided: 0,
     held: 1,
+    unreadable: 0,
     counterpartiesFilled: 1,
     errorCode: null,
     skipped: 7,
@@ -3234,6 +3235,7 @@ const sampleSyncRuns: BankSyncRunItem[] = [
     alreadyPresent: 0,
     alreadyDecided: 0,
     held: 0,
+    unreadable: 0,
     counterpartiesFilled: 0,
     errorCode: "aspsp_rate_limit_exceeded",
     skipped: 0,
@@ -3249,6 +3251,7 @@ const sampleSyncRuns: BankSyncRunItem[] = [
     alreadyPresent: 0,
     alreadyDecided: 0,
     held: 0,
+    unreadable: 0,
     counterpartiesFilled: 0,
     errorCode: "time_budget",
     skipped: 0,
@@ -3264,6 +3267,7 @@ const sampleSyncRuns: BankSyncRunItem[] = [
     alreadyPresent: 1,
     alreadyDecided: 0,
     held: 0,
+    unreadable: 0,
     counterpartiesFilled: 0,
     errorCode: null,
     skipped: 0,
@@ -3287,8 +3291,8 @@ const HELD_ACCOUNT = { id: MAPPING_BANK_1, name: "bank 1", currency: "PLN" };
 /**
  * The transactions of a bank that wait for a decision, one of each reason: a
  * migrated one the bank now gives with another date and amount, an uncertain
- * one without a transaction to compare, and one like a transaction added by
- * hand.
+ * one without a transaction to compare, one like a transaction added by hand,
+ * and one whose amount the app cannot read, shown as the bank sent it.
  */
 const sampleHeldRecords: HeldRecordItem[] = [
   {
@@ -3299,6 +3303,7 @@ const sampleHeldRecords: HeldRecordItem[] = [
       bookingDate: "2026-03-02",
       operationDate: "2026-03-01",
       amountMinor: -12500n,
+      amountText: null,
       description: "zakupy 1 · sklep 1",
       counterpartyName: "sklep 1",
     },
@@ -3320,6 +3325,7 @@ const sampleHeldRecords: HeldRecordItem[] = [
       bookingDate: "2026-02-20",
       operationDate: null,
       amountMinor: -1500n,
+      amountText: null,
       description: "Operacja bankowa",
       counterpartyName: null,
     },
@@ -3333,6 +3339,7 @@ const sampleHeldRecords: HeldRecordItem[] = [
       bookingDate: "2026-03-11",
       operationDate: "2026-03-10",
       amountMinor: -4250n,
+      amountText: null,
       description: "zakupy 2 · sklep 2",
       counterpartyName: "sklep 2",
     },
@@ -3345,5 +3352,19 @@ const sampleHeldRecords: HeldRecordItem[] = [
       origin: "manual",
       version: "1773100000000000",
     },
+  },
+  {
+    id: sampleHeldRecordId(4),
+    reason: "unreadable",
+    account: HELD_ACCOUNT,
+    bank: {
+      bookingDate: "2026-03-14",
+      operationDate: null,
+      amountMinor: null,
+      amountText: "-10.505",
+      description: "zakupy 3 · sklep 3",
+      counterpartyName: "sklep 3",
+    },
+    existing: null,
   },
 ];

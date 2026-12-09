@@ -1,8 +1,9 @@
 // One question of the conversation with its answer: the question at once, the
 // step the answer is at (in a polite live region, with a spinner) until it
 // ends, the answer as plain text with its line breaks (links in it are not
-// clickable), the problem that ended it, and "Jak policzono" with the queries
-// and totals it was counted from.
+// clickable), the card of each proposal it stored with the link to it, the
+// problem that ended it, and "Jak policzono" with the queries and totals it
+// was counted from.
 
 import { Spinner } from "@/components/form-field";
 import { Card, CardContent } from "@/components/ui/card";
@@ -10,6 +11,7 @@ import { chatProgressText } from "@/i18n/pl";
 import type { ChatTurn } from "@/lib/chat/conversation";
 
 import { ChatProblem } from "./chat-states";
+import { ProposalCard } from "./proposal-card";
 import { QueryEvidence } from "./query-evidence";
 
 export function ChatMessage({
@@ -33,6 +35,9 @@ export function ChatMessage({
           {turn.answer !== "" && (
             <p className="whitespace-pre-wrap break-words">{turn.answer}</p>
           )}
+          {turn.proposals.map((proposal) => (
+            <ProposalCard key={proposal.id} proposal={proposal} />
+          ))}
           <p
             role="status"
             aria-live="polite"

@@ -110,6 +110,7 @@ export const sampleChatQueued: ChatTurn[] = [
     progress: { kind: "queued", position: 2 },
     answer: "",
     evidence: [],
+    proposals: [],
   },
 ];
 
@@ -122,6 +123,7 @@ export const sampleChatInProgress: ChatTurn[] = [
     progress: { kind: "answer" },
     answer: "W marcu 2026 (ujęcie łączne) wydatki wyniosły",
     evidence: [categoryQuery],
+    proposals: [],
   },
 ];
 
@@ -134,6 +136,7 @@ export const sampleChatAnswered: ChatTurn[] = [
     progress: { kind: "answer" },
     answer: ANSWER,
     evidence: [categoryQuery, totals],
+    proposals: [],
   },
 ];
 
@@ -146,6 +149,7 @@ export const sampleChatTruncated: ChatTurn[] = [
     progress: { kind: "answer" },
     answer: "Oto transakcje z marca 2026. Jest ich więcej, niż mieści tabela.",
     evidence: [transactionsQuery],
+    proposals: [],
   },
 ];
 
@@ -158,6 +162,7 @@ export const sampleChatCorrected: ChatTurn[] = [
     progress: { kind: "answer" },
     answer: "W marcu 2026 (ujęcie łączne) wydatki wyniosły 2 466,56 zł oraz 42,00 €.",
     evidence: [failedQuery, correctedQuery],
+    proposals: [],
   },
 ];
 
@@ -170,6 +175,7 @@ export const sampleChatFailed: ChatTurn[] = [
     progress: { kind: "answer" },
     answer: "W marcu 2026 (ujęcie łączne) wydatki",
     evidence: [categoryQuery],
+    proposals: [],
     problem: "time-limit",
   },
 ];
@@ -183,6 +189,7 @@ export const sampleChatSessionExpired: ChatTurn[] = [
     progress: { kind: "sending" },
     answer: "",
     evidence: [],
+    proposals: [],
     problem: "session-expired",
   },
 ];

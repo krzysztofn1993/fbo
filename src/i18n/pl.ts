@@ -1908,3 +1908,124 @@ export const chatProblemTexts: Record<ChatTurnProblem, string> = {
   aborted: "Przerwano odpowiedź.",
 };
 
+
+/** "2 transakcje": how many transactions a proposal holds. */
+export function proposalItemCountText(count: number): string {
+  return pluralForm(count, "transakcja", "transakcje", "transakcji");
+}
+
+/** "zawiera 2 zatwierdzone": how many items of a proposal were approved when it was made. */
+export function proposalApprovedText(count: number): string {
+  return `zawiera ${pluralForm(count, "zatwierdzoną", "zatwierdzone", "zatwierdzonych")}`;
+}
+
+/** The texts of the proposals pages, their decisions, the menu and the marker of a transaction. */
+export const proposalTexts = {
+  title: "Propozycje",
+  description:
+    "Propozycje kategorii z czatu. Każdą zatwierdzasz albo odrzucasz w całości; do tego czasu nic się nie zmienia.",
+  itemTitle: "Propozycja",
+  backToList: "← Propozycje",
+  filterName: "Które propozycje",
+  filterOpen: "Otwarte",
+  filterFinished: "Zakończone",
+  listName: "Propozycje",
+  emptyTitle: "Brak propozycji — poproś czat o propozycję kategorii",
+  emptyDescription:
+    "Czat zapisuje tu propozycje kategorii dla grup transakcji, na przykład: „zaproponuj kategorię dla niesklasyfikowanych transakcji z marca”.",
+  openChat: "Otwórz czat",
+  emptyFinishedTitle: "Brak zakończonych propozycji",
+  emptyFinishedDescription:
+    "Tu pojawią się propozycje zatwierdzone, odrzucone i zastąpione nowszymi.",
+  columns: {
+    created: "Utworzona",
+    category: "Kategoria",
+    items: "Transakcje",
+    total: "Suma",
+    status: "Stan",
+  },
+  loading: "Ładowanie propozycji",
+  loadingOne: "Ładowanie propozycji",
+  summaryName: "Podsumowanie propozycji",
+  fields: {
+    category: "Proponowana kategoria",
+    label: "Etykieta",
+    created: "Utworzona",
+    decided: "Decyzja",
+    items: "Transakcje",
+    total: "Suma",
+    model: "Model",
+  },
+  noLabel: "—",
+  staleItemsTitle: "Propozycja jest nieaktualna",
+  staleItemsDescription:
+    "Transakcje oznaczone jako zmienione zmieniły się od utworzenia propozycji. Odśwież ją, żeby zobaczyć ją na aktualnych danych, albo usuń.",
+  staleCategoryTitle: "Kategoria się zmieniła: nie przyjmuje już tej propozycji",
+  staleCategoryDescription:
+    "Kategoria ma teraz podkategorie albo zmieniono jej etykiety. Takiej propozycji nie można zatwierdzić ani odświeżyć — usuń ją albo odrzuć.",
+  appliedHistory: "Zobacz wpisy w historii zmian",
+  supersededBy: "Zastąpiona nowszą propozycją",
+  openNewer: "Otwórz nowszą propozycję",
+  decisionTitle: "Decyzja",
+  decisionDescription: (count: number) =>
+    `Zatwierdzenie zapisze proponowaną kategorię i klasę naraz dla wszystkich (${proposalItemCountText(count)}) albo dla żadnej. Odrzucenie niczego nie zmienia.`,
+  staleDecisionDescription:
+    "Odświeżenie tworzy nową propozycję z tymi samymi transakcjami na ich aktualnych danych; ta zostaje zastąpiona. Usunięcie niczego nie zmienia w transakcjach.",
+  staleCategoryDecisionDescription:
+    "Usunięcie i odrzucenie niczego nie zmieniają w transakcjach.",
+  confirmApproved: (count: number) =>
+    `Tak, zmień także ${pluralForm(count, "zatwierdzoną transakcję", "zatwierdzone transakcje", "zatwierdzonych transakcji")}`,
+  confirmApprovedNote:
+    "Te transakcje mają już zatwierdzoną kategorię. Po zatwierdzeniu propozycji dostaną proponowaną kategorię i klasę.",
+  apply: "Zatwierdź",
+  applying: "Zatwierdzanie…",
+  reject: "Odrzuć",
+  rejecting: "Odrzucanie…",
+  refresh: "Odśwież",
+  refreshing: "Odświeżanie…",
+  remove: "Usuń",
+  removing: "Usuwanie…",
+  itemsTitle: "Transakcje propozycji",
+  itemsName: "Transakcje propozycji",
+  itemsDescription:
+    "Przy każdej transakcji kategoria i klasa, które ma teraz, a po strzałce te, które zapisze zatwierdzenie.",
+  itemsEmpty: "Transakcje tej propozycji zostały usunięte.",
+  itemColumns: {
+    date: "Data",
+    description: "Opis",
+    account: "Konto",
+    amount: "Kwota",
+    state: "Stan",
+    category: "Kategoria",
+    reportingClass: "Klasa",
+  },
+  noDescription: "Bez opisu",
+  noCategory: "—",
+  split: (count: number) => `Podzielona (${count})`,
+  changed: "zmieniona",
+  arrow: "→",
+  /** What a screen reader hears in place of the arrow. */
+  arrowName: "zmieni się na",
+  openCount: (count: number) => `, otwarte: ${count}`,
+  chatApproved: "Zatwierdzono z propozycji czatu",
+  chatApprovedLink: "Zobacz propozycję",
+} as const;
+
+/** The card of a proposal the chat stored, under its answer. */
+export const proposalCardTexts = {
+  title: "Propozycja zapisana",
+  items: proposalItemCountText,
+  approved: (count: number) => `Już zatwierdzone: ${count}`,
+  skippedSplit: (count: number) => `Pominięte, bo podzielone na części: ${count}`,
+  skippedUnchanged: (count: number) => `Pominięte, bo już są w tej kategorii: ${count}`,
+  note: "Nic się nie zmieni, dopóki nie zatwierdzisz propozycji.",
+  link: "Zobacz i zatwierdź",
+} as const;
+
+/** The 404 of the page of a proposal: a malformed or unknown ID, or a deleted proposal. */
+export const proposalNotFoundTexts = {
+  title: "Nie ma takiej propozycji",
+  description:
+    "Propozycja nie istnieje albo została usunięta. Link może być też niepełny.",
+  back: "Wróć do listy propozycji",
+} as const;

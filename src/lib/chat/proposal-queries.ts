@@ -34,7 +34,7 @@ import {
 } from "../db/schema.ts";
 import type { DbTransaction } from "../db/transaction.ts";
 import { historyKinds } from "../history/kinds.ts";
-import type { CategoryId, ChatProposalId, TransactionId } from "../ids.ts";
+import type { CategoryId, ChatProposalId, HistoryBatchId, TransactionId } from "../ids.ts";
 import { categoryHasChildren, transactionVersion } from "../transactions/approval-sql.ts";
 import {
   type CategoryType,
@@ -333,6 +333,8 @@ export type ProposalDetails = ProposalListItem & {
   /** The number of items the proposal had when it was made. */
   proposedItemCount: number;
   supersededById: ChatProposalId | null;
+  /** The batch of the history entries of an applied proposal; null for one item or another status. */
+  appliedBatchId: HistoryBatchId | null;
   items: ProposalItem[];
 };
 
@@ -357,6 +359,7 @@ export async function getProposal(
       createdAt: chatProposals.createdAt,
       decidedAt: chatProposals.decidedAt,
       supersededById: chatProposals.supersededById,
+      appliedBatchId: chatProposals.appliedBatchId,
     })
     .from(chatProposals)
     .innerJoin(categories, eq(categories.id, chatProposals.categoryId))

@@ -16,6 +16,11 @@
 // - "sumy": calls `month_totals` for 2026-03, then answers;
 // - "środki": answers 402 with a `billing_error`, as a provider out of
 //   credits does;
+// - "zaproponuj": calls `propose_classification` with the category whose ID
+//   the question holds and the transactions whose description starts with
+//   the text the question quotes („…”), each with a `reporting_class`
+//   (`business_expense` when its description holds "firma", `standard`
+//   otherwise), then answers with text;
 // - anything else: answers with text at once.
 // `GET /calls` gives the number of requests to `/v1/messages` so far, for a
 // test that checks the model was never asked. It listens on 127.0.0.1 only.
@@ -42,12 +47,34 @@ export const MARCH_EXPENSE_QUERY = [
 export const BROKEN_QUERY =
   "SELECT sum(expense) AS expense_minor FROM chat.category_month_totals WHERE month = '2026-03'";
 
+/**
+ * The query of a proposal: the transactions whose description starts with
+ * `prefix` (in lower case, as the question is read), with a class per row.
+ */
+export function proposalQuery(prefix: string): string {
+  return [
+    "SELECT id,",
+    "  CASE WHEN lower(description) LIKE '%firma%' THEN 'business_expense' ELSE 'standard' END",
+    "    AS reporting_class",
+    "FROM chat.transactions",
+    `WHERE lower(description) LIKE '${prefix}%'`,
+    "ORDER BY booking_date, id",
+  ].join("\n");
+}
+
+/** A category ID (UUIDv7) in the question. */
+const CATEGORY_ID_PATTERN = /[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}/;
+/** The quoted start of the descriptions; letters, digits and spaces only, so it is safe in SQL. */
+const QUOTED_PREFIX_PATTERN = /„([\p{L}\p{N} ]+)”/u;
+
 /** The answer text of every script. */
 export const FAKE_ANSWERS = {
   expense: "Wydatki w marcu 2026 w ujęciu łącznym są w tabeli pod odpowiedzią, osobno dla każdej waluty.",
   corrected: "Po poprawie zapytania: wydatki w marcu 2026 są w tabeli pod odpowiedzią.",
   totals: "Sumy marca 2026 w PLN są pod odpowiedzią.",
   other: "Na to pytanie fałszywy model nie ma odpowiedzi.",
+  proposal: "Zapisałem propozycję. Zatwierdź ją albo odrzuć na stronie Propozycje.",
+  proposalRefused: "Nie udało się zapisać propozycji.",
 } as const;
 
 /** The first step of the script "wydaliśmy" waits this long, so the page shows its step. */
@@ -131,6 +158,24 @@ function scriptedTurn(question: string, toolResults: number): Turn {
         },
       },
       { kind: "text", text: FAKE_ANSWERS.totals },
+    ];
+    return steps[Math.min(toolResults, steps.length - 1)];
+  }
+  if (question.includes("zaproponuj")) {
+    const categoryId = CATEGORY_ID_PATTERN.exec(question)?.[0];
+    const prefix = QUOTED_PREFIX_PATTERN.exec(question)?.[1];
+    if (categoryId === undefined || prefix === undefined) {
+      return { kind: "text", text: FAKE_ANSWERS.proposalRefused };
+    }
+    const steps: Turn[] = [
+      {
+        kind: "tool",
+        call: {
+          name: "propose_classification",
+          input: { transactions_query: proposalQuery(prefix), category_id: categoryId },
+        },
+      },
+      { kind: "text", text: FAKE_ANSWERS.proposal },
     ];
     return steps[Math.min(toolResults, steps.length - 1)];
   }

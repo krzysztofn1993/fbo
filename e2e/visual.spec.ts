@@ -13,8 +13,10 @@ import { password, username } from "./fixtures/test-account";
 import { e2eDatabaseUrl } from "./global-setup";
 
 // The visual gate of the UI contract: the kitchen sink (every component and
-// state of the views on the theme, made-up data; the states of the chat also
-// on their own), the chat with an empty conversation, the transaction list (also
+// state of the views on the theme, made-up data; the states of the chat and of
+// the proposals also on their own), the chat with an empty conversation, the
+// proposals with none open (no spec leaves one open, so no count is in the
+// menu of any capture), the transaction list (also
 // filtered), the history (also of one transaction and of one batch), the month overview (with the plan of its month), the
 // budget of a month (also with the editor of its plan open), the fixed items (their list with the occurrences of a month, the page of one, and the details of a transaction that paid one), the annual report (with its category matrices unfolded), the accounts (also the forms of a new and of an edited account, and the preview of a merge), the 404 of a transaction, an account, a category, a person and a fixed item, the people and the category tree (also the forms of a new and of an edited category, the labels of one with the preview of a rename, and the previews of a move and of a merge of a category) with the E2E data, on a desktop and on a phone, plus hover and keyboard focus (on the
 // category tree with a folded group), and at the narrowest tablet width (next
@@ -207,6 +209,32 @@ for (const [name, viewport] of [
       const chat = page.getByRole("region", { name: "Czat", exact: true });
       await expect(chat.getByRole("heading", { level: 3, name: "Sesja wygasła" })).toBeVisible();
       await expect(chat).toHaveScreenshot(`kitchen-sink-chat-${name}.png`, { timeout: 20_000 });
+    });
+
+    // The states of the proposals of the chat on made-up proposals, apart from
+    // the slices of the whole page, so a change of them shows in its own baseline.
+    test("the states of the proposals in the kitchen sink", async ({ page }) => {
+      await signIn(page);
+      await page.goto("/kitchen-sink");
+      await settled(page, "Stany komponentów");
+      const proposals = page.getByRole("region", { name: "Propozycje", exact: true });
+      await expect(
+        proposals.getByRole("heading", { level: 3, name: "Menu z liczbą otwartych propozycji" }),
+      ).toBeVisible();
+      await expect(proposals).toHaveScreenshot(`kitchen-sink-proposals-${name}.png`, {
+        timeout: 20_000,
+      });
+    });
+
+    // Every spec finishes the proposals it makes, so none is open here.
+    test("the proposals with none open", async ({ page }) => {
+      await signIn(page);
+      await page.goto("/proposals");
+      await settled(page, "Propozycje", "Propozycje");
+      await expect(
+        page.getByText("Brak propozycji — poproś czat o propozycję kategorii"),
+      ).toBeVisible();
+      await expect(page).toHaveScreenshot(`proposals-${name}.png`, { fullPage: true });
     });
 
     // The model setting points at the fake model, so the chat is configured.

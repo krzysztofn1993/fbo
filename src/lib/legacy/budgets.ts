@@ -353,8 +353,10 @@ export function translateBudgets(input: BudgetTranslationInput): BudgetTranslati
             `${LOOKBACK_MONTHS_MAX} months.`,
         );
       }
+      // Trimmed, as a save of the plan writes it, so a later save that
+      // changes nothing sees the same note.
       const note =
-        allocation.note === null || allocation.note.trim() === "" ? null : allocation.note;
+        allocation.note === null || allocation.note.trim() === "" ? null : allocation.note.trim();
       if (note !== null && [...note].length > NOTE_MAX_LENGTH) {
         problems.push(
           `${item}, field "note": it is longer than ${NOTE_MAX_LENGTH} characters, ` +

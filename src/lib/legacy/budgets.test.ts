@@ -170,7 +170,8 @@ describe("translateBudgets", () => {
           planningMethod: "historical_median",
           lookbackMonths: 12,
           reportingClass: "business_expense",
-          note: "notatka 1",
+          // Trimmed, as a save of the plan writes a note.
+          note: " notatka 1 ",
         }),
         item(2, MARCH, LEAF_ROOT, 1_000n, { note: "   ", sourceFileId: null, sourceFileName: null }),
         item(4, APRIL, SALARY, 0n),

@@ -23,10 +23,21 @@
 // history keeps its method until the amount is changed, after which the item
 // is one typed by hand.
 //
+// Above the sections, the suggestions from history: a method (median or
+// average) and a period (the last 3, 6 or 12 full months), a median of 12
+// to start with. Each item of a section shows the suggestion of its category,
+// the history minus what the fixed items of the category plan in the month,
+// with both numbers, and "Zastosuj", which puts it in the draft with its
+// method and months; "Zastosuj do wszystkich" does so for every item without
+// a label. An item of a labeled category only learns the suggestion of the
+// whole category: the history is not split by label. The page reads the 12
+// months once; the shorter periods are their end, worked out here, so a
+// change of the method or the period keeps the address and the draft.
+//
 // `BudgetPlanAreaPreview` shows made-up states in the kitchen sink and never
 // submits.
 
-import { CircleAlert, CircleCheck, Copy, Pencil, Plus, Trash2 } from "lucide-react";
+import { CircleAlert, CircleCheck, Copy, Lightbulb, Pencil, Plus, Trash2 } from "lucide-react";
 import {
   type FormEvent,
   type ReactNode,
@@ -40,7 +51,7 @@ import {
 import { flushSync } from "react-dom";
 
 import { Amount } from "@/components/amount";
-import { Spinner, useFieldIds } from "@/components/form-field";
+import { keepChoice, Spinner, useFieldIds } from "@/components/form-field";
 import { CategoryCombobox } from "@/components/transactions/category-combobox";
 import { LabelInput } from "@/components/transactions/label-input";
 import {
@@ -53,14 +64,19 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import {
+  applySuggestionLabel,
   budgetEditorTexts,
   budgetItemProblemTexts,
   budgetPlanningMethodText,
   budgetSectionNames,
+  budgetSuggestionTexts,
   budgetTexts,
   copyPlanFromText,
   planItemName,
+  suggestionMethodNames,
+  suggestionPeriodText,
 } from "@/i18n/pl";
 import { saveBudgetPlanAction } from "@/lib/budget/actions";
 import {
@@ -70,9 +86,20 @@ import {
 } from "@/lib/budget/budget-action-state";
 import type { BudgetItemProblem, BudgetPlanningMethod } from "@/lib/budget/month-budget";
 import { BUDGET_NOTE_MAX_LENGTH, type PlanItemField } from "@/lib/budget/plan-rules";
+import type { CategoryHistory } from "@/lib/budget/suggestion-history";
+import {
+  type CategorySuggestion,
+  categorySuggestion,
+  DEFAULT_SUGGESTION,
+  SUGGESTION_METHODS,
+  SUGGESTION_PERIODS,
+  type SuggestionMethod,
+  type SuggestionPeriod,
+  suggestionPlanningMethod,
+} from "@/lib/budget/suggestions";
 import type { CategoryApprovalOption } from "@/lib/catalog/category-options";
 import type { CategoryId } from "@/lib/ids";
-import { AMOUNT_INPUT_MAX_LENGTH, parseAmountInput } from "@/lib/money/parse";
+import { AMOUNT_INPUT_MAX_LENGTH, formatAmountInput, parseAmountInput } from "@/lib/money/parse";
 import type { Month } from "@/lib/reporting/month";
 import { LABEL_MAX_LENGTH } from "@/lib/transactions/classification-approval";
 import type { ReportingClass } from "@/lib/transactions/filters";
@@ -111,7 +138,20 @@ export type BudgetEditorData = {
   fixed: { income: bigint; expense: bigint };
   /** The items of the month before, offered for a copy when this month has no plan. */
   copy: { month: Month; seeds: readonly PlanSeed[] } | null;
+  /** What the suggestions are worked out from. */
+  suggestions: SuggestionData;
 };
+
+/** The history of execution of the months before and the fixed plan of the month, by category. */
+export type SuggestionData = {
+  /** The 12 full months before the month (`categoryHistory`). */
+  history: CategoryHistory;
+  /** What the occurrences of fixed items plan in the month, by category; none for 0. */
+  fixed: ReadonlyMap<CategoryId, bigint>;
+};
+
+/** The method and the period of the suggestions. */
+export type SuggestionChoice = { method: SuggestionMethod; months: SuggestionPeriod };
 
 /** The made-up state of the kitchen sink: the editor open, from these items, after this answer. */
 export type BudgetPlanPreview = {
@@ -119,13 +159,18 @@ export type BudgetPlanPreview = {
   /** The items the editor starts from in place of those of the month (a copy, a draft). */
   seeds?: readonly PlanSeed[];
   state?: BudgetPlanActionState;
+  /** The method and period of the suggestions in place of the default. */
+  suggestion?: SuggestionChoice;
 };
 
 type Row = PlanSeed & {
   /** The React key, which stays when rows around it come and go. */
   key: string;
-  /** The amount the item started with: changing it makes the item one typed by hand. */
-  startAmount: string;
+  /**
+   * The amount its method gave (the amount it started with, or a suggestion
+   * applied): changing it makes the item one typed by hand.
+   */
+  methodAmount: string;
   /** The category the item started in, where the reason of an item to fix holds. */
   startCategoryId: CategoryId | null;
   /** The amount field was left once: its problem shows from then on. */
@@ -149,7 +194,7 @@ function startRows(seeds: readonly PlanSeed[]): Rows {
   const rows = seeds.map((seed, index) => ({
     ...seed,
     key: `item-${index}`,
-    startAmount: seed.amount,
+    methodAmount: seed.amount,
     startCategoryId: seed.categoryId,
     amountLeft: false,
   }));
@@ -163,7 +208,7 @@ function orderedRows(rows: readonly Row[]): Row[] {
 
 /** The method of a row: its own until its amount changes, typed by hand after. */
 function rowMethod(row: Row): { planningMethod: BudgetPlanningMethod; lookbackMonths: number | null } {
-  return row.amount === row.startAmount
+  return row.amount === row.methodAmount
     ? { planningMethod: row.planningMethod, lookbackMonths: row.lookbackMonths }
     : { planningMethod: "manual", lookbackMonths: null };
 }
@@ -265,6 +310,60 @@ function RowField({
   );
 }
 
+/**
+ * The suggestion of the category of an item: "Podpowiedź: X (historia Y −
+ * stałe Z)" with "Zastosuj", or for an item of a labeled category the
+ * suggestion of the whole category, which is only information.
+ */
+function RowSuggestion({
+  suggestion,
+  labeled,
+  currency,
+  itemName,
+  pending,
+  onApply,
+}: {
+  suggestion: CategorySuggestion;
+  labeled: boolean;
+  currency: string;
+  itemName: string;
+  pending: boolean;
+  onApply: () => void;
+}) {
+  const amount = (value: bigint, strong = false) => (
+    <Amount
+      amountMinor={value}
+      currency={currency}
+      className={strong ? "font-medium text-foreground" : "text-muted-foreground"}
+    />
+  );
+  return (
+    <div className="flex flex-col gap-2 text-sm text-muted-foreground sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-4">
+      <p className="flex items-start gap-2">
+        <Lightbulb aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+        <span>
+          {labeled ? budgetSuggestionTexts.categorySuggestion : budgetSuggestionTexts.suggestion}:{" "}
+          {amount(suggestion.amount, true)} ({budgetSuggestionTexts.history}{" "}
+          {amount(suggestion.history)} − {budgetSuggestionTexts.fixed} {amount(suggestion.fixed)})
+          {labeled && <>. {budgetSuggestionTexts.labeledNote}</>}
+        </span>
+      </p>
+      {!labeled && (
+        <Button
+          type="button"
+          variant="outline"
+          className="w-full sm:w-auto"
+          disabled={pending}
+          aria-label={applySuggestionLabel(itemName)}
+          onClick={onApply}
+        >
+          {budgetSuggestionTexts.apply}
+        </Button>
+      )}
+    </div>
+  );
+}
+
 type RowEditorProps = {
   row: Row;
   number: number;
@@ -272,7 +371,10 @@ type RowEditorProps = {
   options: readonly CategoryApprovalOption[];
   errors: ReadonlyMap<string, string>;
   pending: boolean;
+  /** The suggestion of its category; null in the items to fix and without a category. */
+  suggestion: CategorySuggestion | null;
   onChange: (field: PlanItemField | "reportingClass", change: (row: Row) => Row) => void;
+  onApply: () => void;
   onAmountLeft: () => void;
   onRemove: () => void;
   register: (element: HTMLElement | null) => void;
@@ -285,7 +387,9 @@ function RowEditor({
   options,
   errors,
   pending,
+  suggestion,
   onChange,
+  onApply,
   onAmountLeft,
   onRemove,
   register,
@@ -433,6 +537,16 @@ function RowEditor({
             )}
           </RowField>
         </div>
+        {suggestion !== null && option !== undefined && (
+          <RowSuggestion
+            suggestion={suggestion}
+            labeled={option.type === "labeled"}
+            currency={currency}
+            itemName={name}
+            pending={pending}
+            onApply={onApply}
+          />
+        )}
         {(fromHistory !== null || error("lookbackMonths") !== null) && (
           <div className="flex flex-col gap-1 text-sm text-muted-foreground">
             {methodText !== null && (
@@ -469,7 +583,101 @@ type BudgetEditorProps = {
    * when it is shown open from the start, which would scroll the page to it.
    */
   focusOnOpen: boolean;
+  /** The method and period of the suggestions to start with. */
+  initialSuggestion: SuggestionChoice;
 };
+
+/**
+ * The choice of the method and the period of the suggestions, and "Zastosuj
+ * do wszystkich". The lists keep their choice when React resets the form
+ * after a refused save (`keepChoice`); they send nothing.
+ */
+function SuggestionControls({
+  choice,
+  pending,
+  onChoice,
+  onApplyAll,
+}: {
+  choice: SuggestionChoice;
+  pending: boolean;
+  onChoice: (choice: SuggestionChoice) => void;
+  onApplyAll: () => void;
+}) {
+  const id = useId();
+  return (
+    <section
+      aria-labelledby={`${id}-title`}
+      className="flex flex-col gap-4 rounded-lg border bg-card p-4"
+    >
+      <div className="flex flex-col gap-1">
+        <h3 id={`${id}-title`} className="flex items-center gap-2 font-medium">
+          <Lightbulb aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+          {budgetSuggestionTexts.title}
+        </h3>
+        <p className="text-sm text-muted-foreground">{budgetSuggestionTexts.note}</p>
+      </div>
+      <div className="grid grid-cols-2 items-end gap-3 sm:flex sm:flex-wrap">
+        <div className="flex min-w-0 flex-col gap-2">
+          <Label htmlFor={`${id}-method`} className="text-muted-foreground">
+            {budgetSuggestionTexts.method}
+          </Label>
+          <NativeSelect
+            id={`${id}-method`}
+            value={choice.method}
+            onChange={(event) => {
+              keepChoice(event);
+              const method = SUGGESTION_METHODS.find((value) => value === event.target.value);
+              if (method !== undefined) onChoice({ ...choice, method });
+            }}
+            className="w-full sm:w-36"
+          >
+            {SUGGESTION_METHODS.map((method) => (
+              <NativeSelectOption key={method} value={method}>
+                {suggestionMethodNames[method]}
+              </NativeSelectOption>
+            ))}
+          </NativeSelect>
+        </div>
+        <div className="flex min-w-0 flex-col gap-2">
+          <Label htmlFor={`${id}-period`} className="text-muted-foreground">
+            {budgetSuggestionTexts.period}
+          </Label>
+          <NativeSelect
+            id={`${id}-period`}
+            value={String(choice.months)}
+            onChange={(event) => {
+              keepChoice(event);
+              const months = SUGGESTION_PERIODS.find(
+                (value) => String(value) === event.target.value,
+              );
+              if (months !== undefined) onChoice({ ...choice, months });
+            }}
+            className="w-full sm:w-40"
+          >
+            {SUGGESTION_PERIODS.map((months) => (
+              <NativeSelectOption key={months} value={String(months)}>
+                {suggestionPeriodText(months)}
+              </NativeSelectOption>
+            ))}
+          </NativeSelect>
+        </div>
+        <Button
+          type="button"
+          variant="outline"
+          className="col-span-2 w-full sm:w-auto"
+          disabled={pending}
+          aria-describedby={`${id}-apply-note`}
+          onClick={onApplyAll}
+        >
+          {budgetSuggestionTexts.applyAll}
+        </Button>
+      </div>
+      <p id={`${id}-apply-note`} className="text-sm text-muted-foreground">
+        {budgetSuggestionTexts.applyAllNote}
+      </p>
+    </section>
+  );
+}
 
 function BudgetEditor({
   data,
@@ -481,10 +689,12 @@ function BudgetEditor({
   onCancel,
   warnOnLeave,
   focusOnOpen,
+  initialSuggestion,
 }: BudgetEditorProps) {
   const id = useId();
   const { currency } = data;
   const [{ rows, nextKey }, setRows] = useState(() => startRows(start));
+  const [choice, setChoice] = useState(initialSuggestion);
   // The draft of the plan of the month as it is saved, to tell a changed draft.
   const [savedJson] = useState(() => draftJson(startRows(data.seeds).rows));
   // The keys of the rows in the order they were last sent: the problems of the
@@ -525,6 +735,59 @@ function BudgetEditor({
     }
   }
 
+  // The type of each category an item can plan: a labeled one gets no suggestion to apply.
+  const optionTypes = new Map(data.options.map((option) => [option.id, option.type]));
+
+  /** The suggestion of the category of a row in a section; none to fix or without a category. */
+  function suggestionOf(row: Row): CategorySuggestion | null {
+    if (row.section === "toFix" || row.categoryId === null) {
+      return null;
+    }
+    const { history, fixed } = data.suggestions;
+    return categorySuggestion({
+      monthly: history.byCategory.get(row.categoryId),
+      historyMonths: history.months.length,
+      months: choice.months,
+      method: choice.method,
+      fixed: fixed.get(row.categoryId) ?? 0n,
+    });
+  }
+
+  /** Whether "Zastosuj do wszystkich" applies the suggestion of a row: one without a label. */
+  function appliesToAll(row: Row): boolean {
+    const type = row.categoryId === null ? undefined : optionTypes.get(row.categoryId);
+    return type !== undefined && type !== "labeled" && suggestionOf(row) !== null;
+  }
+
+  /** The rows `keys` with the suggestion in their amount, with its method and months. */
+  function applySuggestions(keys: readonly string[]) {
+    const applied = new Set(keys);
+    setRows((current) => ({
+      ...current,
+      rows: current.rows.map((row) => {
+        const suggestion = applied.has(row.key) ? suggestionOf(row) : null;
+        if (suggestion === null) {
+          return row;
+        }
+        const amount = formatAmountInput(suggestion.amount, currency);
+        return {
+          ...row,
+          amount,
+          methodAmount: amount,
+          planningMethod: suggestionPlanningMethod[choice.method],
+          lookbackMonths: choice.months,
+        };
+      }),
+    }));
+    setChanged((current) => {
+      const next = new Set(current);
+      for (const key of keys) {
+        next.add(`${key}:amount`).add(`${key}:lookbackMonths`);
+      }
+      return next;
+    });
+  }
+
   function addRow(section: PlanSection) {
     const key = `item-${nextKey}`;
     flushSync(() => {
@@ -542,7 +805,7 @@ function BudgetEditor({
             lookbackMonths: null,
             note: "",
             key,
-            startAmount: "",
+            methodAmount: "",
             startCategoryId: null,
             amountLeft: false,
           },
@@ -591,6 +854,12 @@ function BudgetEditor({
           <AlertTitle>{state.message}</AlertTitle>
         </Alert>
       )}
+      <SuggestionControls
+        choice={choice}
+        pending={pending}
+        onChoice={setChoice}
+        onApplyAll={() => applySuggestions(rows.filter(appliesToAll).map((row) => row.key))}
+      />
       <input type="hidden" name="month" value={data.month} />
       <input type="hidden" name="currency" value={currency} />
       <input type="hidden" name="version" value={data.version} />
@@ -630,7 +899,9 @@ function BudgetEditor({
                       options={optionsOf(section)}
                       errors={errors}
                       pending={pending}
+                      suggestion={suggestionOf(row)}
                       onChange={(field, change) => update(row.key, field, change)}
+                      onApply={() => applySuggestions([row.key])}
                       onAmountLeft={() =>
                         setRows((current) => ({
                           ...current,
@@ -765,6 +1036,7 @@ type PlanAreaViewProps = {
   session: number;
   savedRef?: Ref<HTMLDivElement>;
   warnOnLeave: boolean;
+  initialSuggestion: SuggestionChoice;
 };
 
 function PlanAreaView({
@@ -782,6 +1054,7 @@ function PlanAreaView({
   session,
   savedRef,
   warnOnLeave,
+  initialSuggestion,
 }: PlanAreaViewProps) {
   if (editing) {
     return (
@@ -796,6 +1069,7 @@ function PlanAreaView({
         onCancel={onClose}
         warnOnLeave={warnOnLeave}
         focusOnOpen={session > 0}
+        initialSuggestion={initialSuggestion}
       />
     );
   }
@@ -885,6 +1159,7 @@ export function BudgetPlanArea({
       onSubmit={() => setSentSession(session)}
       savedRef={saved}
       warnOnLeave
+      initialSuggestion={DEFAULT_SUGGESTION}
     >
       {children}
     </PlanAreaView>
@@ -923,6 +1198,7 @@ export function BudgetPlanAreaPreview({
       pending={false}
       onSubmit={(event) => event.preventDefault()}
       warnOnLeave={false}
+      initialSuggestion={preview.suggestion ?? DEFAULT_SUGGESTION}
     >
       {children}
     </PlanAreaView>

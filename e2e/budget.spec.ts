@@ -13,15 +13,17 @@ import { e2eDatabaseUrl } from "./global-setup";
 // e2e/fixtures/transactions.ts. The expected amounts are worked out by hand
 // from those fixtures, as in month-overview.spec.ts. The tests of the editor
 // write only in months no other spec or screenshot opens (February, March
-// and May 2025; April 2025 is the fixture the copy reads); the budgets of
-// 2026 are only read, the one of March 2026 opened in the editor without a
-// save. The budgets those tests save are deleted with their items after the
+// and May 2025, May 2026; April 2025 is the fixture the copy reads); the
+// budgets of 2026 are only read, the one of March 2026 opened in the editor
+// without a save. The suggestions work on the history the fixtures already
+// have: the fillers of January and February 2026 in "Kategoria B /
+// Podkategoria 2" and the approved parts of March 2026. The budgets those tests save are deleted with their items after the
 // file, since a preview of a merge of categories in the screenshots counts
 // the items of every month. Only correct sign-ins here: the sign-in throttle
 // is shared by the server.
 
 /** The months the tests of the editor save a budget of PLN in. */
-const EDITED_MONTHS = ["2025-02-01", "2025-03-01", "2025-05-01"];
+const EDITED_MONTHS = ["2025-02-01", "2025-03-01", "2025-05-01", "2026-05-01"];
 
 test.afterAll(async () => {
   const pool = new pg.Pool({ connectionString: e2eDatabaseUrl(), max: 1 });
@@ -436,4 +438,112 @@ test("a save from a plan changed in another tab is refused and overwrites nothin
     zl("45,00"),
   );
   await other.close();
+});
+
+/** The suggestion of an item of the editor, the line that starts with "Podpowiedź". */
+function suggestion(row: Locator): Locator {
+  return row.getByText(/^Podpowiedź/);
+}
+
+test("the editor suggests amounts from the history of the months before", async ({ page }) => {
+  await signIn(page);
+  await page.goto("/budget?month=2026-03&currency=PLN");
+  await budget(page).getByRole("button", { name: "Edytuj plan" }).click();
+
+  // A median of 12 months to start with.
+  const method = editor(page).getByLabel("Metoda", { exact: true });
+  const period = editor(page).getByLabel("Okres", { exact: true });
+  await expect(method).toHaveValue("median");
+  await expect(period).toHaveValue("12");
+
+  // Income first ("Kategoria C / Podkategoria 3"), then the expense in the
+  // order of the page: "Kategoria B / Podkategoria 1", "Kategoria A" twice.
+  // Nothing was executed in them before March: the suggestions are 0, and the
+  // fixed item of "Podkategoria 1" plans nothing in March (skipped).
+  await expect(suggestion(item(page, 2))).toHaveText(
+    `Podpowiedź: ${zl("0,00")} (historia ${zl("0,00")} − stałe ${zl("0,00")})`,
+  );
+  // A labeled category learns the suggestion of the whole category, with nothing to apply.
+  await expect(suggestion(item(page, 3))).toContainText(
+    `Podpowiedź dla całej kategorii: ${zl("0,00")}`,
+  );
+  await expect(item(page, 3).getByRole("button", { name: /^Zastosuj/ })).toHaveCount(0);
+
+  // "Kategoria B / Podkategoria 2" spent 380,50 zł in January and 173,00 zł
+  // in February 2026, nothing in the ten months before.
+  await addItem(page, "Wydatki");
+  await chooseCategory(item(page, 5), "podkategoria 2", "Kategoria B / Podkategoria 2");
+  const added = suggestion(item(page, 5));
+  await expect(added).toContainText(`Podpowiedź: ${zl("0,00")}`);
+  await period.selectOption("3");
+  await expect(added).toContainText(`Podpowiedź: ${zl("173,00")}`);
+  await method.selectOption("average");
+  await expect(added).toContainText(`Podpowiedź: ${zl("184,50")}`);
+  // 553,50 zł / 12 = 46,125 zł: a half of a grosz is rounded away from zero.
+  await period.selectOption("12");
+  await expect(added).toContainText(`Podpowiedź: ${zl("46,13")}`);
+  // The choice changes no address, so the draft stays.
+  await expect(page).toHaveURL("/budget?month=2026-03&currency=PLN");
+
+  await item(page, 5).getByRole("button", { name: "Zastosuj podpowiedź: Pozycja 5" }).click();
+  await expect(item(page, 5).getByLabel("Kwota planu")).toHaveValue("46,13");
+  await expect(item(page, 5)).toContainText("Sposób: średnia z 12 mies.");
+  // An amount typed by hand makes the item one typed by hand again.
+  await item(page, 5).getByLabel("Kwota planu").fill("50,00");
+  await expect(item(page, 5)).toContainText("Po zmianie kwoty pozycja będzie wpisana ręcznie.");
+
+  // Every item without a label takes its suggestion; the labeled ones keep their amounts.
+  await period.selectOption("3");
+  await editor(page).getByRole("button", { name: "Zastosuj do wszystkich" }).click();
+  await expect(item(page, 1).getByLabel("Kwota planu")).toHaveValue("0,00");
+  await expect(item(page, 2).getByLabel("Kwota planu")).toHaveValue("0,00");
+  await expect(item(page, 5).getByLabel("Kwota planu")).toHaveValue("184,50");
+  await expect(item(page, 5)).toContainText("Sposób: średnia z 3 mies.");
+  await expect(item(page, 3).getByLabel("Kwota planu")).toHaveValue("1000,00");
+  await expect(item(page, 4).getByLabel("Kwota planu")).toHaveValue("150,00");
+
+  // Only the draft changed: nothing is saved.
+  await editor(page).getByRole("button", { name: "Anuluj" }).click();
+  await page.reload();
+  await expectAmounts(row(section(page, "Wydatki"), "Podkategoria 1"), [
+    zl("0,00"),
+    zl("1 200,00"),
+    zl("1 200,00"),
+    zl("984,00"),
+    zl("216,00"),
+  ]);
+});
+
+test("a suggestion applied is saved with its method and months", async ({ page }) => {
+  await signIn(page);
+  await page.goto("/budget?month=2026-05&currency=PLN");
+  await budget(page).getByRole("button", { name: "Zaplanuj" }).click();
+  await addItem(page, "Wydatki");
+  await chooseCategory(item(page, 1), "podkategoria 1", "Kategoria B / Podkategoria 1");
+
+  // February, March and April 2026: 0,00 + 984,00 + 0,00 zł.
+  await editor(page).getByLabel("Metoda", { exact: true }).selectOption("average");
+  await editor(page).getByLabel("Okres", { exact: true }).selectOption("3");
+  await expect(suggestion(item(page, 1))).toHaveText(
+    `Podpowiedź: ${zl("328,00")} (historia ${zl("328,00")} − stałe ${zl("0,00")})`,
+  );
+  await item(page, 1).getByRole("button", { name: "Zastosuj podpowiedź: Pozycja 1" }).click();
+  await editor(page).getByRole("button", { name: "Zapisz plan" }).click();
+  await expect(budget(page).getByRole("status").filter({ hasText: "Plan zapisany." })).toBeVisible();
+
+  await page.reload();
+  const saved = row(section(page, "Wydatki"), "Podkategoria 1");
+  await expectAmounts(saved, [zl("328,00"), zl("0,00"), zl("328,00")]);
+  await expect(saved.getByText("średnia z 3 mies.", { exact: true })).toBeVisible();
+
+  await page.goto("/history?area=planning");
+  const entry = page
+    .getByRole("row")
+    .filter({ hasText: "Zapisano plan budżetu" })
+    .filter({ hasText: "maj 2026, PLN" })
+    .filter({ visible: true });
+  await expect(entry).toHaveCount(1);
+  await expect(entry).toContainText(
+    `Dodano: Kategoria B / Podkategoria 1 · średnia z 3 mies. ${zl("328,00")}`,
+  );
 });

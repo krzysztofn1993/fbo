@@ -1408,7 +1408,7 @@ export function categoryKindPlanItemsText(counts: {
   if (counts.budgetItems === 0 && counts.fixedItems === 0) {
     return null;
   }
-  return `Zmiana rodzaju dotyczy ${planItemsGenitive(counts)}. Pozycja w kategorii przelewu, albo stała pozycja o kierunku innym niż rodzaj kategorii, trafi w budżecie do grupy „Do poprawy”.`;
+  return `Zmiana rodzaju dotyczy ${planItemsGenitive(counts)}. Pozycja w kategorii przelewu trafi w budżecie do grupy „Do poprawy”; stała pozycja o kierunku innym niż rodzaj kategorii będzie oznaczona „Do poprawy” na stronie „Stałe pozycje”.`;
 }
 
 /** A root refused as the place of a new subcategory because it holds items of the plan. */

@@ -38,7 +38,7 @@ import {
 } from "@/lib/catalog/category-action-state";
 import type {
   CategoryMovePreview,
-  CategoryMoveProblem,
+  CategoryMoveRefusal,
   CategoryPlace,
 } from "@/lib/catalog/category-move-queries";
 import type { CategoryOption } from "@/lib/catalog/category-options";
@@ -83,7 +83,7 @@ function PlaceForm({
   parents: readonly CategoryOption[];
   /** The root chosen, "" for the level of the roots, null for no choice yet. */
   chosen: string | null;
-  refusal: CategoryMoveProblem | null;
+  refusal: CategoryMoveRefusal | null;
 }) {
   const id = useId();
   const noteId = `${id}-note`;
@@ -254,7 +254,7 @@ function CategoryMoveView({
         source={source}
         parents={parents}
         chosen={chosen}
-        refusal={preview !== null && !preview.ok ? preview.reason : null}
+        refusal={preview !== null && !preview.ok ? preview : null}
       />
       {preview !== null && preview.ok && (
         <PreviewCard preview={preview} state={state} pending={pending} submit={submit} />

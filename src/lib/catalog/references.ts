@@ -17,7 +17,11 @@
 import type { AnyPgColumn, PgTable } from "drizzle-orm/pg-core";
 
 import { mergeOpeningBalances } from "../balances/account-merge-write.ts";
-import { joinBudgetItemLabels, mergeBudgetItems } from "../budget/catalog-write.ts";
+import {
+  joinBudgetItemLabels,
+  mergeBudgetItems,
+  toggleBudgetItemLabels,
+} from "../budget/catalog-write.ts";
 import {
   accounts,
   bankConnectionAccounts,
@@ -190,6 +194,18 @@ export type LabelJoin = (
 ) => Promise<{ updated: number; merged: number }>;
 
 /**
+ * What a column of labels of another area does when the labels of its
+ * category are turned on (`labeled: true`) or off, inside the open database
+ * transaction of the edit: the rows of the category without a label take
+ * `UNLABELED_PART_LABEL`, or the rows with that label (any case) lose it.
+ * Gives how many rows changed.
+ */
+export type LabelToggle = (
+  tx: DbTransaction,
+  change: { categoryId: CategoryId; labeled: boolean },
+) => Promise<number>;
+
+/**
  * A column that holds a label of a labeled category outside the parts of
  * transactions (a budget line, a fixed item, a rule), with the column of the
  * category the label belongs to, in the same table. The spelling of a label in
@@ -207,28 +223,43 @@ export type LabelReference = {
   column: AnyPgColumn;
   categoryColumn: AnyPgColumn;
   join?: LabelJoin;
+  /**
+   * Whether the column follows the labels of its category being turned on or
+   * off, as the parts do (`updateCategory` in `category-write.ts`): turning
+   * them on gives its rows without a label `UNLABELED_PART_LABEL`, turning
+   * them off is refused while a row has another label and else takes that
+   * label away. `true` rewrites the column; a function rewrites the rows
+   * itself (budget lines that meet on one label, say). Left out for a frozen
+   * copy of a label that no one edits, which neither changes nor stops it.
+   */
+  toggle?: true | LabelToggle;
 };
 
 /** Every column that holds a label of a category, besides the parts. */
 export const LABEL_REFERENCES: readonly LabelReference[] = [
   // The items of budgets: a rename that lands two items of one budget on the
-  // same label sums them into one (`joinBudgetItemLabels`).
+  // same label sums them into one (`joinBudgetItemLabels`), and so does
+  // turning the labels on or off (`toggleBudgetItemLabels`).
   {
     table: budgetItems,
     column: budgetItems.label,
     categoryColumn: budgetItems.categoryId,
     join: joinBudgetItemLabels,
+    toggle: toggleBudgetItemLabels,
   },
   // The terms of fixed items: a rename only rewrites the label, two terms of
-  // one item are never joined.
+  // one item are never joined; turning the labels on or off rewrites it too.
   {
     table: fixedPlanItemTerms,
     column: fixedPlanItemTerms.label,
     categoryColumn: fixedPlanItemTerms.categoryId,
+    toggle: true,
   },
   // The labels frozen in the matches of occurrences to transactions: a rename
   // rewrites them too, so a paid occurrence stays on the line of its label;
-  // two matches are never joined.
+  // two matches are never joined. Turning the labels of the category on or
+  // off leaves them as they were, as the old classification results: a copy
+  // of the moment of the match that no one edits, which never stops it.
   {
     table: fixedPlanMatches,
     column: fixedPlanMatches.resolvedLabel,

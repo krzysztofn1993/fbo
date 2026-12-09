@@ -306,6 +306,9 @@ describe("a rename of a label", () => {
         to: "Pływalnia",
         expectedParts: 1,
         expectedJoinedParts: 0,
+        // The term and the match of the label.
+        expectedPlanRows: 2,
+        expectedJoinedPlanRows: 0,
       }),
     ).toEqual({ ok: true, parts: 1, joinedParts: 0 });
     expect(await matches()).toEqual([
@@ -359,6 +362,8 @@ describe("a rename of a label", () => {
         to: "Siłownia",
         expectedParts: 1,
         expectedJoinedParts: 1,
+        expectedPlanRows: 1,
+        expectedJoinedPlanRows: 1,
       }),
     ).toEqual({ ok: true, parts: 1, joinedParts: 1 });
 

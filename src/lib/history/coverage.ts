@@ -246,6 +246,11 @@ export const historyExempt: readonly HistoryExemption[] = [
     fn: "joinBudgetItemLabels",
     reason: "Part of a write of the catalog that appends its own entry.",
   },
+  {
+    module: BUDGET_CATALOG_WRITE,
+    fn: "toggleBudgetItemLabels",
+    reason: "Part of a write of the catalog that appends its own entry.",
+  },
   // The match and the turned-down candidacies of a transaction being deleted,
   // with the rows of their occurrences left empty; the deletion appends
   // `transaction_deleted` with the match it broke.

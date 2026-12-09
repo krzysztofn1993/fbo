@@ -230,6 +230,21 @@ transaction added by hand that paid an occurrence makes that occurrence
 expected again, and the history entry of the deletion names it. Each match,
 undoing and candidate turned down is recorded in the history of decisions about
 the transaction, the item and the category.
+The catalog of categories treats the items of budgets and the terms of fixed
+items like the parts of transactions. Turning the labels of a category on gives
+those without a label "Bez etykiety"; turning them off is refused while one of
+them has another label, and the refusal says how many parts and items stop it;
+otherwise it takes that label away. The match of a paid occurrence keeps the
+label it froze either way. A root with an item of a budget or of a fixed item
+takes no first subcategory, and no category moves under it, with the number of
+items in the refusal. A new kind of a category is allowed: its edit form says
+how many items of the plan it concerns, and an item whose category then turns
+into a transfer shows under "Do poprawy" in its budget. The preview of a merge
+of categories and its entry in the history count the items of budgets moved and
+summed and the terms and matches of fixed items moved. The page of the labels
+of a category also lists the labels that only the plan uses, with their number
+of items of the plan next to the number of parts, and renames and joins them
+like the others.
 The Compose project is always called `fbo-dev`, whatever the directory is
 named; `COMPOSE_PROJECT_NAME` or `docker compose -p <name>` still override it,
 for example to give parallel worktrees separate stacks; only one of them can

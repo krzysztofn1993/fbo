@@ -6,8 +6,9 @@
 // the roots, and keeps its kind and labels. The tree keeps its rules: two
 // levels (a root with subcategories does not go under another root), labels
 // only on a root, no subcategory under a labeled root or under a root that
-// holds parts (its parts could no longer be chosen; they are moved or the
-// root merged first), names unique among the new siblings regardless of case.
+// holds parts or items of the plan (items of budgets, terms of fixed items:
+// they could no longer be chosen; they are moved or the root merged first),
+// names unique among the new siblings regardless of case.
 // The built-in category stays a root, as the app recognises it by that.
 //
 // Reads only. Takes the database handle, or an open transaction, as a
@@ -17,6 +18,7 @@
 import { and, count, eq, inArray, isNull, ne, type SQL, sql } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 
+import { countPlanItems, hasPlanItems, type PlanItemCounts } from "../budget/catalog-queries.ts";
 import { categories, transactionParts } from "../db/schema.ts";
 import type { DbTransaction } from "../db/transaction.ts";
 import type { CategoryId } from "../ids.ts";
@@ -33,7 +35,16 @@ export type CategoryMoveProblem =
   | "parent-not-root"
   | "parent-labeled"
   | "parent-has-parts"
+  | "parent-has-plan-items"
   | "name-taken";
+
+/**
+ * Why a category does not move, with the items of the plan of the root chosen
+ * for `parent-has-plan-items`, so the message can say how many.
+ */
+export type CategoryMoveRefusal =
+  | { reason: Exclude<CategoryMoveProblem, "parent-has-plan-items"> }
+  | ({ reason: "parent-has-plan-items" } & PlanItemCounts);
 
 /** The fields of a category a move checks. */
 export type MovedCategory = Pick<
@@ -60,38 +71,42 @@ export async function categoryMoveProblem(
   db: NodePgDatabase | DbTransaction,
   category: MovedCategory,
   newParentId: CategoryId | null,
-): Promise<CategoryMoveProblem | null> {
+): Promise<CategoryMoveRefusal | null> {
   if (category.builtinRole !== null) {
-    return "builtin";
+    return { reason: "builtin" };
   }
   // The category itself is no place to move it to either.
   if (newParentId === category.parentId || newParentId === category.id) {
-    return "same-parent";
+    return { reason: "same-parent" };
   }
   if (newParentId !== null) {
     if ((await countWhere(db, categories, eq(categories.parentId, category.id))) > 0) {
-      return "has-children";
+      return { reason: "has-children" };
     }
     if (category.type === "labeled") {
-      return "labeled-needs-root";
+      return { reason: "labeled-needs-root" };
     }
     const [parent] = await db
       .select({ parentId: categories.parentId, type: categories.type })
       .from(categories)
       .where(eq(categories.id, newParentId));
     if (parent === undefined) {
-      return "parent-not-found";
+      return { reason: "parent-not-found" };
     }
     if (parent.parentId !== null) {
-      return "parent-not-root";
+      return { reason: "parent-not-root" };
     }
     if (parent.type === "labeled") {
-      return "parent-labeled";
+      return { reason: "parent-labeled" };
     }
     if (
       (await countWhere(db, transactionParts, eq(transactionParts.categoryId, newParentId))) > 0
     ) {
-      return "parent-has-parts";
+      return { reason: "parent-has-parts" };
+    }
+    const planItems = await countPlanItems(db, newParentId);
+    if (hasPlanItems(planItems)) {
+      return { reason: "parent-has-plan-items", ...planItems };
     }
   }
   const siblingsTaken = await countWhere(
@@ -103,7 +118,7 @@ export async function categoryMoveProblem(
       ne(categories.id, category.id),
     ),
   );
-  return siblingsTaken > 0 ? "name-taken" : null;
+  return siblingsTaken > 0 ? { reason: "name-taken" } : null;
 }
 
 /** A place in the tree: under a root, by its name, or the level of the roots (null). */
@@ -116,7 +131,7 @@ export type CategoryMovePreview =
       from: CategoryPlace;
       to: CategoryPlace;
     }
-  | { ok: false; reason: CategoryMoveProblem };
+  | ({ ok: false } & CategoryMoveRefusal);
 
 /**
  * What moving the category `id` under the root `newParentId` (null for the
@@ -134,9 +149,9 @@ export async function previewCategoryMove(
   if (category === null) {
     return { ok: false, reason: "not-found" };
   }
-  const problem = await categoryMoveProblem(db, category, newParentId);
-  if (problem !== null) {
-    return { ok: false, reason: problem };
+  const refusal = await categoryMoveProblem(db, category, newParentId);
+  if (refusal !== null) {
+    return { ok: false, ...refusal };
   }
   return {
     ok: true,

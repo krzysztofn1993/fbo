@@ -6,6 +6,7 @@ import { CategoryPlaceSkeleton } from "@/components/categories/category-merge";
 import { CategoryMoveForm, CategoryNotMovable } from "@/components/categories/category-move";
 import { DatabaseNotConfigured } from "@/components/database-not-configured";
 import { verifySession } from "@/lib/auth/dal";
+import { categoriesWithPlanItems } from "@/lib/budget/catalog-queries";
 import {
   type CategoryMovePreview,
   previewCategoryMove,
@@ -80,11 +81,13 @@ async function MoveCategory({
   if (category.type === "labeled") {
     return <CategoryNotMovable reason="labeled" />;
   }
-  const withParts = await rootsWithParts(
-    db,
-    tree.map((root) => root.id),
-  );
-  const parents = categoryMoveParentOptions(tree, category, withParts);
+  // A root with parts or items of the plan takes no subcategory.
+  const rootIds = tree.map((root) => root.id);
+  const [withParts, withPlanItems] = await Promise.all([
+    rootsWithParts(db, rootIds),
+    categoriesWithPlanItems(db, rootIds),
+  ]);
+  const parents = categoryMoveParentOptions(tree, category, new Set([...withParts, ...withPlanItems]));
   const subcategory = category.parentId !== null;
   if (parents.length === 0 && !subcategory) {
     return <CategoryNotMovable reason="no-places" />;

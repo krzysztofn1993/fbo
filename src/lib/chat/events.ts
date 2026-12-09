@@ -92,6 +92,22 @@ export const ChatEventSchema = z.discriminatedUnion("type", [
   }),
   /** The rows of a `month_totals` call. */
   z.strictObject({ type: z.literal("totals"), rows: z.array(ChatTotalsRowSchema) }),
+  /**
+   * A proposal the model stored (`propose_classification`): its category
+   * path and label, its items, those approved already, and the transactions
+   * left out as split or as unchanged. The user decides on it on the
+   * proposals page.
+   */
+  z.strictObject({
+    type: z.literal("proposal"),
+    id: z.uuid(),
+    categoryPath: z.string(),
+    label: z.string().nullable(),
+    itemCount: z.number().int().positive(),
+    approvedCount: z.number().int().nonnegative(),
+    skippedSplit: z.number().int().nonnegative(),
+    skippedUnchanged: z.number().int().nonnegative(),
+  }),
   /** A piece of the answer text. */
   z.strictObject({ type: z.literal("text"), delta: z.string() }),
   /** The answer is complete. */

@@ -746,10 +746,32 @@ export async function moveCategory(
 }
 
 /**
+ * Deletes the rows that point at the category `id` through a column of
+ * `CATEGORY_REFERENCES` with `inUseWhen` and do not count as use (the
+ * finished proposals of the chat), inside the open database transaction of
+ * its delete, so the category can go.
+ */
+async function deleteUnusedReferences(tx: DbTransaction, id: CategoryId): Promise<void> {
+  for (const reference of CATEGORY_REFERENCES) {
+    if (
+      (reference.rule === "repoint" || reference.rule === "repoint-label") &&
+      reference.inUseWhen !== undefined
+    ) {
+      await tx
+        .delete(reference.column.table)
+        .where(and(eq(reference.column, id), sql`(${reference.inUseWhen}) IS NOT TRUE`));
+    }
+  }
+}
+
+/**
  * Deletes the category `id` when it is not built in, has no subcategories and
- * no other row points at it (`CATEGORY_REFERENCES`): no part, no old category
- * it was made from, no classification result of the old version. Its
- * siblings close the gap. Its entry keeps a snapshot of its name.
+ * no other row in use points at it (`CATEGORY_REFERENCES`): no part, no old
+ * category it was made from, no classification result of the old version, no
+ * pending proposal of the chat. Rows that do not count as use (`inUseWhen`:
+ * the finished proposals of the chat) are deleted with it, and its entry says
+ * nothing of them. Its siblings close the gap. Its entry keeps a snapshot of
+ * its name.
  */
 export async function deleteCategory(
   db: NodePgDatabase,
@@ -781,6 +803,7 @@ export async function deleteCategory(
       return { ok: false, reason: "in-use" };
     }
 
+    await deleteUnusedReferences(tx, input.id);
     await tx.delete(categories).where(eq(categories.id, input.id));
     await renumberSiblings(
       tx,

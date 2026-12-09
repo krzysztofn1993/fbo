@@ -531,3 +531,37 @@ export async function latestChatApproval(
   }
   return { proposalId: proposal.proposalId, decidedAt: proposal.decidedAt };
 }
+
+/** What the chat shows of a proposal it just stored: the path of its category and its label. */
+export type ProposalTarget = {
+  /** "Root / Subcategory", or the name of a root. */
+  categoryPath: string;
+  label: string | null;
+};
+
+/** The category path and the label of the proposal `id`, or null when there is none. */
+export async function proposalTarget(
+  db: NodePgDatabase,
+  id: ChatProposalId,
+): Promise<ProposalTarget | null> {
+  const [row] = await db
+    .select({
+      label: chatProposals.label,
+      categoryName: categories.name,
+      parentCategoryName: parentCategories.name,
+    })
+    .from(chatProposals)
+    .innerJoin(categories, eq(categories.id, chatProposals.categoryId))
+    .leftJoin(parentCategories, eq(parentCategories.id, categories.parentId))
+    .where(eq(chatProposals.id, id));
+  if (row === undefined) {
+    return null;
+  }
+  return {
+    categoryPath:
+      row.parentCategoryName === null
+        ? row.categoryName
+        : `${row.parentCategoryName} / ${row.categoryName}`,
+    label: row.label,
+  };
+}

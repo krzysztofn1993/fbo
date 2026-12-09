@@ -95,6 +95,9 @@ export function applyChatEvent(turn: ChatTurn, event: ChatEvent): ChatTurn {
     }
     case "totals":
       return { ...turn, evidence: [...turn.evidence, { kind: "totals", rows: event.rows }] };
+    case "proposal":
+      // The page shows no card of a proposal yet; its query is in the evidence.
+      return turn;
     case "text":
       return { ...turn, answer: turn.answer + event.delta };
     case "done":

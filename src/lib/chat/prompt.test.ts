@@ -19,6 +19,19 @@ describe("buildSystemPrompt", () => {
     expect(prompt).toContain("month_status");
   });
 
+  it("explains proposals, the class of every row and an example query that computes it", () => {
+    expect(prompt).toContain("# Proposals");
+    expect(prompt).toContain("approve or reject the whole proposal on the Proposals page");
+    expect(prompt).toContain("Give every row a class");
+    expect(prompt).toContain("an approved part keeps");
+    expect(prompt).toContain("Leave out approved transactions");
+    expect(prompt).toContain("never invent an ID");
+    expect(prompt).toContain("small, uniform groups");
+    expect(prompt).toMatch(/^Example request: .+$/m);
+    expect(prompt).toContain("SELECT 1 FROM business_tax_labels b");
+    expect(prompt).toContain("ELSE coalesce(p.reporting_class, 'standard')");
+  });
+
   it("gives the decimal places of every currency", () => {
     expect(prompt).toContain("- EUR: 2 decimal places, so amount_minor 100 is 1 EUR.");
     expect(prompt).toContain("- JPY: 0 decimal places, so amount_minor 1 is 1 JPY.");

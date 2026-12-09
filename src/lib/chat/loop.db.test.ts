@@ -1,9 +1,11 @@
 // The answer loop on the real database with a scripted model: the
 // `month_totals` tool gives the numbers of `monthTotals`, the one query of the
-// reports, for one month and for a range, and `run_sql` reads the views
-// through the chat role. The system prompt describes the views from their
-// comments.
+// reports, for one month and for a range, `run_sql` reads the views through
+// the chat role, and `propose_classification` stores a proposal with the
+// classes of the rows of its query, or nothing. The system prompt describes
+// the views from their comments.
 
+import { asc, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import pg from "pg";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
@@ -12,10 +14,16 @@ import type { ChatEvent, ChatTotalsRow } from "@/lib/chat/events";
 import { answerQuestion } from "@/lib/chat/loop";
 import { describeChatSchema } from "@/lib/chat/schema-description";
 import { totalsRow } from "@/lib/chat/tools";
-import { transactionParts, transactions } from "@/lib/db/schema";
+import {
+  chatProposalItems,
+  chatProposals,
+  historyEntries,
+  transactionParts,
+  transactions,
+} from "@/lib/db/schema";
 import { testChatDatabaseUrl, testDatabaseUrl, truncateTables } from "@/lib/db/test-database";
 import { insertAccount, insertRootCategory } from "@/lib/db/test-rows";
-import type { AccountId, CategoryId } from "@/lib/ids";
+import type { AccountId, CategoryId, TransactionId } from "@/lib/ids";
 import type { ModelClient, ModelTurnEvent, ModelTurnRequest } from "@/lib/model/client";
 import { ModelQueue } from "@/lib/model/queue";
 import { monthTotals } from "@/lib/reporting/month-totals";
@@ -67,6 +75,7 @@ async function ask(client: ModelClient): Promise<ChatEvent[]> {
     client,
     chatPool,
     ownerDb,
+    modelName: "model 1",
     history: [],
     question: "Ile wydaliśmy?",
     queue: new ModelQueue(),
@@ -201,5 +210,122 @@ describe("answerQuestion on the database", () => {
     expect(system).toContain(description);
     expect(system).toContain("Today is 2026-04-15 in Poland.");
     expect(system).toContain("- EUR: 2 decimal places, so amount_minor 100 is 1 EUR.");
+  });
+});
+
+describe("propose_classification on the database", () => {
+  /** An unclassified transaction of 2026-03 of `amountMinor`. */
+  async function insertUnclassified(accountId: AccountId, amountMinor: bigint): Promise<TransactionId> {
+    const [row] = await ownerDb
+      .insert(transactions)
+      .values({ accountId, amountMinor, bookingDate: "2026-03-10", origin: "manual" })
+      .returning({ id: transactions.id });
+    return row.id;
+  }
+
+  /** The tool results the model read in its second turn. */
+  function toolResults(client: ReturnType<typeof toolThenAnswer>) {
+    return client.requests[1].messages.at(-1)?.content as { content: string; is_error?: boolean }[];
+  }
+
+  it("stores a proposal with the class of each row and emits it", async () => {
+    const account = await insertAccount(ownerDb, { name: "bank 1" });
+    const category = await insertRootCategory(ownerDb, {
+      name: "Kategoria A",
+      kind: "expense",
+      type: "labeled",
+    });
+    const small = await insertUnclassified(account, -300n);
+    const large = await insertUnclassified(account, -90_000n);
+    const query =
+      "SELECT id, CASE WHEN amount_minor < -50000 THEN 'business_expense' ELSE 'standard' END" +
+      " AS reporting_class FROM transactions WHERE month = '2026-03'" +
+      " AND classification_state = 'unclassified'";
+    const client = toolThenAnswer([
+      {
+        name: "propose_classification",
+        input: { transactions_query: query, category_id: category, label: "etykieta 1" },
+      },
+    ]);
+
+    const events = await ask(client);
+
+    const [stored] = await ownerDb.select().from(chatProposals);
+    expect(stored).toMatchObject({
+      status: "pending",
+      categoryId: category,
+      label: "Etykieta 1",
+      modelName: "model 1",
+      itemCount: 2,
+    });
+    const items = await ownerDb
+      .select({
+        transactionId: chatProposalItems.transactionId,
+        reportingClass: chatProposalItems.reportingClass,
+        wasApproved: chatProposalItems.wasApproved,
+      })
+      .from(chatProposalItems)
+      .where(eq(chatProposalItems.proposalId, stored.id))
+      .orderBy(asc(chatProposalItems.transactionId));
+    expect(items).toEqual(
+      [
+        { transactionId: small, reportingClass: "standard", wasApproved: false },
+        { transactionId: large, reportingClass: "business_expense", wasApproved: false },
+      ].sort((a, b) => (a.transactionId < b.transactionId ? -1 : 1)),
+    );
+
+    expect(events.filter((event) => event.type === "proposal")).toEqual([
+      {
+        type: "proposal",
+        id: stored.id,
+        categoryPath: "Kategoria A",
+        label: "Etykieta 1",
+        itemCount: 2,
+        approvedCount: 0,
+        skippedSplit: 0,
+        skippedUnchanged: 0,
+      },
+    ]);
+    // The query of the proposal is shown with the other queries.
+    expect(events.filter((event) => event.type === "query")).toEqual([
+      expect.objectContaining({ sql: query, columns: ["id", "reporting_class"], rowCount: 2 }),
+    ]);
+    expect(events.at(-1)).toEqual({ type: "done" });
+    const [result] = toolResults(client);
+    expect(result.is_error).toBeUndefined();
+    expect(result.content).toContain(`/proposals/${stored.id}`);
+    expect(result.content).toContain("for 2 transactions, 0 of them approved already");
+
+    // Nothing is decided: no transaction has a part, and the history is empty.
+    expect(await ownerDb.select().from(transactionParts)).toEqual([]);
+    expect(await ownerDb.select().from(historyEntries)).toEqual([]);
+  });
+
+  it("tells the model class-missing for a row without a reporting class, and stores nothing", async () => {
+    const account = await insertAccount(ownerDb, { name: "bank 1" });
+    const category = await insertRootCategory(ownerDb, { name: "Kategoria A", kind: "expense" });
+    await insertUnclassified(account, -300n);
+    await insertUnclassified(account, -90_000n);
+    const client = toolThenAnswer([
+      {
+        name: "propose_classification",
+        input: {
+          transactions_query:
+            "SELECT id, CASE WHEN amount_minor < -50000 THEN 'business_expense' END AS reporting_class" +
+            " FROM transactions",
+          category_id: category,
+        },
+      },
+    ]);
+
+    const events = await ask(client);
+
+    expect(await ownerDb.select().from(chatProposals)).toEqual([]);
+    expect(events.some((event) => event.type === "proposal")).toBe(false);
+    const [result] = toolResults(client);
+    expect(result.is_error).toBe(true);
+    expect(result.content).toContain("class-missing");
+    expect(result.content).toContain("1 rows have no valid reporting_class");
+    expect(events.at(-1)).toEqual({ type: "done" });
   });
 });

@@ -93,7 +93,10 @@ describe("runChatQuery", () => {
   });
 
   it("refuses a text that closes the wrapper itself, and the next query is read-only again", async () => {
-    const attack = "SELECT 1) AS q; COMMIT; SELECT * FROM (SELECT 1";
+    expect(expectError(await run("SELECT 1) AS q; COMMIT; SELECT * FROM (SELECT 1"))).toBeTruthy();
+    // Three statements that each parse once the wrapper is around them.
+    const attack =
+      "SELECT 1) AS q LIMIT 1) SELECT * FROM chat_result; COMMIT; WITH chat_result AS (SELECT * FROM (SELECT 1";
     expect(wrapChatQuery(attack)).toContain("; COMMIT; ");
     expect(expectError(await run(attack))).toMatch(/multiple commands|prepared statement/);
     const state = expectResult(
@@ -114,6 +117,23 @@ describe("runChatQuery", () => {
     expect(result.rows).toHaveLength(1000);
     expect(result.rows[999]).toEqual([1000]);
     expect(result.truncated).toBe(true);
+  });
+
+  it("refuses a result larger than its byte limit in the database, and keeps one below it", async () => {
+    expect(
+      expectError(await run("SELECT repeat('x', 5000) AS text FROM generate_series(1, 1000)")),
+    ).toBe("The result is larger than 4 MB; select fewer rows or shorter columns.");
+    const below = expectResult(
+      await run("SELECT n, repeat('x', 3000) AS text FROM generate_series(1, 1000) AS n ORDER BY n DESC"),
+    );
+    expect(below.rowCount).toBe(1000);
+    expect(below.rows[0][0]).toBe(1000);
+    expect(below.truncated).toBe(false);
+  });
+
+  it("keeps duplicate column names and an empty result", async () => {
+    expect(expectResult(await run("SELECT 1 AS a, 2 AS a")).rows).toEqual([[1, 2]]);
+    expect(expectResult(await run("SELECT 1 AS n WHERE false")).rowCount).toBe(0);
   });
 
   it("denies the tables of public, the raw source values included", async () => {

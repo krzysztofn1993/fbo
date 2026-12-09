@@ -19,6 +19,13 @@ export const CHAT_QUERY_TIMEOUT_MS = 8_000;
 /** The most rows of a result kept for the user. */
 export const CHAT_RESULT_MAX_ROWS = 1_000;
 
+/**
+ * The most bytes of the rows of a result, as PostgreSQL counts them
+ * (`pg_column_size`): a larger result is refused in the database before any
+ * row reaches the app.
+ */
+export const CHAT_RESULT_MAX_BYTES = 4_000_000;
+
 /** The most rows of a result sent to the model. */
 export const CHAT_MODEL_MAX_ROWS = 200;
 

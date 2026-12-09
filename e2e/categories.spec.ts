@@ -38,6 +38,9 @@ const MONTH = "2025-06";
 const FIXTURE_ROOTS = ["Zwroty", "Kategoria B", "Kategoria A", "Kategoria C"];
 
 let pool: pg.Pool;
+/** A label of the budget of March 2026 of the fixtures that no part uses, and its name in the rename test. */
+const PLAN_LABEL = "Etykieta 2";
+const RENAMED_PLAN_LABEL = "Etykieta planu testowa";
 const addedTransactions: TransactionId[] = [];
 const addedBudgets: BudgetId[] = [];
 const addedCategories: string[] = [];
@@ -56,9 +59,14 @@ test.afterAll(async () => {
 
 // Runs after a failed test too: whatever a test added and did not delete goes,
 // the parts with their transactions, the budgets with their items, the
-// subcategories before their roots.
+// subcategories before their roots, and a label of the plan renamed by a test
+// gets its name of the fixtures back.
 test.afterEach(async () => {
   const db = database();
+  await db
+    .update(budgetItems)
+    .set({ label: PLAN_LABEL })
+    .where(eq(budgetItems.label, RENAMED_PLAN_LABEL));
   if (addedTransactions.length > 0) {
     await db.delete(transactions).where(inArray(transactions.id, addedTransactions.splice(0)));
   }

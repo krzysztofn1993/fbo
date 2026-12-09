@@ -266,6 +266,19 @@ summed and the terms and matches of fixed items moved. The page of the labels
 of a category also lists the labels that only the plan uses, with their number
 of items of the plan next to the number of parts, and renames and joins them
 like the others.
+The month overview on the home page shows the plan of its month and currency
+in the section "Plan miesiąca", between the amount cards and "Salda otwarcia":
+the planned income and expense next to what was earned and spent, and each
+root category with a bar of its progress, coloured below 85% of its plan, from
+85% to 100% and beyond it, with its share as a number; a root category with
+subcategories of both kinds has a row on each side, and one without a plan is
+marked "poza planem" without a bar. The plan is always the whole plan of the
+household, while what was earned and spent follows the chosen view, which a
+note says in the personal and the business view. "Wymaga uwagi" adds "Brak
+budżetu na ten miesiąc" for a month without a plan, the three largest overruns
+of expense (by the amount beyond the plan, then the share, then the name),
+both leading to the budget, and the fixed items overdue (of any month) and
+still expected in the month, leading to "Stałe pozycje".
 The Compose project is always called `fbo-dev`, whatever the directory is
 named; `COMPOSE_PROJECT_NAME` or `docker compose -p <name>` still override it,
 for example to give parallel worktrees separate stacks; only one of them can

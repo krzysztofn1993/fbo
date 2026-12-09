@@ -13,7 +13,7 @@
 // Takes the database handle as a parameter and is loaded by the database
 // tests, so it imports only packages and relative `.ts` paths.
 
-import { and, asc, eq, ne, sql } from "drizzle-orm";
+import { and, asc, DrizzleQueryError, eq, ne, sql } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 
 import {
@@ -23,10 +23,11 @@ import {
   bankSyncRuns,
 } from "../db/schema.ts";
 import { appendHistoryEntry } from "../history/write.ts";
-import type { AccountId, BankConnectionId } from "../ids.ts";
+import type { DbTransaction } from "../db/transaction.ts";
+import type { AccountId, BankConnectionId, BankSyncRunId } from "../ids.ts";
 import { maskAccountNumber } from "./entries.ts";
 import type { BankRef, ProviderAccount, PsuType } from "./provider.ts";
-import { LOCK_LOST_CODE } from "./sync-run-write.ts";
+import { LOCK_LOST_CODE, SYNC_LOCK_TAKEOVER_MS } from "./sync-run-write.ts";
 
 /** The intermediary every connection goes through. */
 export const BANK_PROVIDER_NAME = "enable_banking";
@@ -158,6 +159,22 @@ export type SaveBankConnectionResult =
   | { ok: true; connectionId: BankConnectionId }
   | { ok: false; reason: "bank-already-connected" };
 
+/** The unique index on the bank of the connections that are not deleted. */
+const LIVE_BANK_INDEX = "bank_connections_bank_key";
+
+/** Whether `error` is the unique index of `LIVE_BANK_INDEX` refusing a second live connection. */
+function isLiveBankConflict(error: unknown): boolean {
+  const cause = error instanceof DrizzleQueryError ? error.cause : error;
+  return (
+    typeof cause === "object" &&
+    cause !== null &&
+    "code" in cause &&
+    cause.code === "23505" &&
+    "constraint" in cause &&
+    cause.constraint === LIVE_BANK_INDEX
+  );
+}
+
 /**
  * Saves a new connection to `bank`, active, with every account of its
  * session once by its `identification_hash` (the first one when the session
@@ -168,6 +185,22 @@ export type SaveBankConnectionResult =
  * has a connection that is not deleted is refused, and nothing is written.
  */
 export async function saveBankConnection(
+  db: NodePgDatabase,
+  input: NewBankConnection,
+): Promise<SaveBankConnectionResult> {
+  try {
+    return await insertBankConnection(db, input);
+  } catch (error) {
+    // Two returns of the same bank at once: both passed the check below, and
+    // the unique index refused the second.
+    if (isLiveBankConflict(error)) {
+      return { ok: false, reason: "bank-already-connected" };
+    }
+    throw error;
+  }
+}
+
+async function insertBankConnection(
   db: NodePgDatabase,
   input: NewBankConnection,
 ): Promise<SaveBankConnectionResult> {
@@ -225,11 +258,40 @@ export async function saveBankConnection(
   });
 }
 
+/**
+ * Whether the lock of the connection is held by its removal (`beginDisconnect`
+ * in `disconnect-write.ts`), whose lock has no run of a download, and is not
+ * yet to be taken over: the user asked to remove the connection, so it is not
+ * renewed.
+ */
+async function removalHoldsLock(
+  tx: DbTransaction,
+  connection: { syncRunId: BankSyncRunId | null; syncStartedAt: Date | null },
+  now: Date,
+): Promise<boolean> {
+  const { syncRunId, syncStartedAt } = connection;
+  const stale =
+    syncStartedAt !== null && syncStartedAt.getTime() < now.getTime() - SYNC_LOCK_TAKEOVER_MS;
+  if (syncRunId === null || stale) {
+    return false;
+  }
+  const [run] = await tx
+    .select({ id: bankSyncRuns.id })
+    .from(bankSyncRuns)
+    .where(eq(bankSyncRuns.id, syncRunId));
+  return run === undefined;
+}
+
 /** A new session of the intermediary for an existing connection, as `renewBankConnection` keeps it. */
 export type RenewedBankConnection = NewBankConnection & { connectionId: BankConnectionId };
 
 export type RenewBankConnectionResult =
-  | { ok: true; connectionId: BankConnectionId }
+  | {
+      ok: true;
+      connectionId: BankConnectionId;
+      /** The session the new one replaced, which the caller ends at the intermediary; null when there was none. */
+      replacedSessionId: string | null;
+    }
   | { ok: false; reason: "connection-not-renewable" };
 
 /**
@@ -252,8 +314,9 @@ export type RenewBankConnectionResult =
  * about the accounts of the app the accounts of the bank are assigned to.
  *
  * A connection that is not there, deleted, waiting for its removal
- * (`revocation_failed`: the user asked to remove it) or of another bank than
- * the session is refused (`connection-not-renewable`), and nothing is written.
+ * (`revocation_failed`: the user asked to remove it), being removed (its lock
+ * held by `beginDisconnect`) or of another bank than the session is refused
+ * (`connection-not-renewable`), and nothing is written.
  */
 export async function renewBankConnection(
   db: NodePgDatabase,
@@ -266,11 +329,16 @@ export async function renewBankConnection(
         provider: bankConnections.provider,
         aspspName: bankConnections.aspspName,
         aspspCountry: bankConnections.aspspCountry,
+        sessionId: bankConnections.sessionId,
         syncRunId: bankConnections.syncRunId,
+        syncStartedAt: bankConnections.syncStartedAt,
       })
       .from(bankConnections)
       .where(eq(bankConnections.id, input.connectionId))
       .for("update");
+    if (connection !== undefined && (await removalHoldsLock(tx, connection, input.now))) {
+      return { ok: false, reason: "connection-not-renewable" };
+    }
     if (
       connection === undefined ||
       (connection.status !== "active" && connection.status !== "reconnect_required") ||
@@ -360,6 +428,10 @@ export async function renewBankConnection(
         accountIds,
       },
     });
-    return { ok: true, connectionId: input.connectionId };
+    return {
+      ok: true,
+      connectionId: input.connectionId,
+      replacedSessionId: connection.sessionId === input.sessionId ? null : connection.sessionId,
+    };
   });
 }

@@ -66,6 +66,11 @@ export async function GET(request: NextRequest): Promise<Response> {
     );
     return failed("provider-error");
   }
+  if (result.unendedSessionCode !== undefined) {
+    // A session the app does not keep could not be ended: it expires at the
+    // intermediary with its consent. Only the code of the error.
+    console.warn("Ending a session of a bank the app does not keep failed:", result.unendedSessionCode);
+  }
   if (!result.ok) {
     console.warn("A return from a bank was refused:", result.reason);
     return failed(result.reason);

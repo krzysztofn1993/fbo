@@ -34,7 +34,7 @@ import {
 } from "@/lib/db/schema";
 import { testDatabaseUrl, truncateTables } from "@/lib/db/test-database";
 import { insertAccount, insertRootCategory } from "@/lib/db/test-rows";
-import type { AccountId, BankConnectionId } from "@/lib/ids";
+import { type AccountId, type BankConnectionId, BankSyncRunIdSchema } from "@/lib/ids";
 
 const pool = new pg.Pool({ connectionString: testDatabaseUrl(), max: 3 });
 const db = drizzle({ client: pool });
@@ -201,6 +201,9 @@ async function downloaded(): Promise<{ account: AccountId; connection: BankConne
   expect(await sync(connection)).toMatchObject({ outcome: "succeeded", counts: { newHeld: 1 } });
   return { account, connection };
 }
+
+/** A lock ID no download or removal took. */
+const OTHER_LOCK = BankSyncRunIdSchema.parse("01900000-0000-7000-8000-000000000999");
 
 describe("disconnectBank", () => {
   it("ends the session, deletes the connection and keeps every transaction and its trace", async () => {
@@ -408,13 +411,48 @@ describe("disconnectBank", () => {
       ok: false,
       reason: "running",
     });
-    // The write refuses too, should a download start after the check.
+    // The write refuses too, without the lock of a removal: the lock it
+    // names is not the one the connection holds.
+    expect(lock.ok && lock.runId).not.toBe(OTHER_LOCK);
     expect(
-      await recordDisconnect(db, { connectionId: connection, outcome: { status: "deleted" }, now: NOW }),
+      await recordDisconnect(db, {
+        connectionId: connection,
+        lockId: OTHER_LOCK,
+        outcome: { status: "deleted" },
+        now: NOW,
+      }),
     ).toEqual({ ok: false, reason: "running" });
     expect(fake.callsOf("deleteSession")).toHaveLength(0);
     expect(await connectionRow(connection)).toMatchObject({ status: "active" });
     expect(await removedEntries()).toEqual([]);
+  });
+
+  it("holds the lock while the intermediary ends the session, so no download starts meanwhile", async () => {
+    const account = await insertAccount(db);
+    const connection = await connect(account);
+    let duringRemoval: unknown;
+    const endSession = fake.deleteSession.bind(fake);
+    fake.deleteSession = async (sessionId) => {
+      // A download asked for while the intermediary ends the session.
+      duringRemoval = await syncConnection(db, fake, connection, {
+        trigger: "manual",
+        psuHeaders: null,
+        now: NOW,
+      });
+      await endSession(sessionId);
+    };
+
+    expect(await disconnectBank(db, fake, connection, NOW)).toMatchObject({
+      ok: true,
+      status: "deleted",
+    });
+    expect(duringRemoval).toMatchObject({ outcome: "skipped-running" });
+    expect(await connectionRow(connection)).toMatchObject({
+      status: "deleted",
+      syncRunId: null,
+      syncStartedAt: null,
+    });
+    expect(await db.select().from(bankSyncRuns)).toEqual([]);
   });
 
   it("takes the lock of a download that died and ends its run", async () => {

@@ -13,7 +13,11 @@
 // minutes), then the bank is looked up again for the headers it requires, the
 // code the bank returned is exchanged for a session, and the connection is
 // saved with the accounts of the session. The code and the state never reach
-// a log, an error or the history.
+// a log, an error or the history. A session the app does not keep (a save
+// refused, a session of another bank, or the one a renewal replaced) is ended
+// at the intermediary at once, so no consent is left there that the app
+// cannot see or revoke; a failure of that leaves it to expire and only gives
+// its code (`unendedSessionCode`).
 //
 // Renewal ("Połącz ponownie"): a sign-in started for an existing connection
 // keeps its ID with the state, and its return renews that connection
@@ -176,9 +180,29 @@ export type AuthorizationFailure =
   | "bank-already-connected"
   | "connection-not-renewable";
 
+/** The code of the error of the intermediary when a session the app does not keep could not be ended. */
+type UnendedSession = { unendedSessionCode?: string };
+
 export type CompleteAuthorizationResult =
-  | { ok: true; connectionId: BankConnectionId }
-  | { ok: false; reason: AuthorizationFailure };
+  | ({ ok: true; connectionId: BankConnectionId } & UnendedSession)
+  | ({ ok: false; reason: AuthorizationFailure } & UnendedSession);
+
+/**
+ * Ends at the intermediary the session `sessionId` the app does not keep;
+ * gives the code of the error when that fails, and nothing when it ended or
+ * was gone already.
+ */
+async function endUnkeptSession(provider: BankProvider, sessionId: string): Promise<UnendedSession> {
+  try {
+    await provider.deleteSession(sessionId);
+    return {};
+  } catch (error) {
+    if (!(error instanceof BankProviderError)) {
+      throw error;
+    }
+    return error.status === 404 || error.kind === "reconnect" ? {} : { unendedSessionCode: error.code };
+  }
+}
 
 /**
  * Ends a sign-in on the return from the bank with `code` and `state`: uses
@@ -220,7 +244,7 @@ export async function completeAuthorization(
     throw error;
   }
   if (session.bank.name !== bank.name || session.bank.country !== bank.country) {
-    return { ok: false, reason: "provider-error" };
+    return { ok: false, reason: "provider-error", ...(await endUnkeptSession(provider, session.sessionId)) };
   }
   const saved = {
     bank,
@@ -232,7 +256,18 @@ export async function completeAuthorization(
     now: input.now,
   };
   const { connectionId } = consumed.authorization;
-  return connectionId === null
-    ? saveBankConnection(db, saved)
-    : renewBankConnection(db, { ...saved, connectionId });
+  if (connectionId === null) {
+    const created = await saveBankConnection(db, saved);
+    return created.ok
+      ? created
+      : { ...created, ...(await endUnkeptSession(provider, session.sessionId)) };
+  }
+  const renewed = await renewBankConnection(db, { ...saved, connectionId });
+  if (!renewed.ok) {
+    return { ...renewed, ...(await endUnkeptSession(provider, session.sessionId)) };
+  }
+  const { replacedSessionId, ...result } = renewed;
+  return replacedSessionId === null
+    ? result
+    : { ...result, ...(await endUnkeptSession(provider, replacedSessionId)) };
 }

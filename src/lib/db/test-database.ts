@@ -13,6 +13,7 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import pg from "pg";
 
+import { ensureChatRole } from "../chat/role.ts";
 import { type Env, nonBlankOr } from "../env.ts";
 
 export const DEFAULT_TEST_DATABASE_URL = "postgres://fbo:fbo@127.0.0.1:5433/fbo_test";
@@ -34,6 +35,54 @@ export function testDatabaseUrl(env: Env = process.env): string {
 /** Database shaped like the old version: `TEST_LEGACY_DATABASE_URL` or the local default. */
 export function testLegacyDatabaseUrl(env: Env = process.env): string {
   return nonBlankOr(env, "TEST_LEGACY_DATABASE_URL", DEFAULT_TEST_LEGACY_DATABASE_URL);
+}
+
+/**
+ * The made-up user and password of the chat role of the local test databases,
+ * a local-only credential like `fbo:fbo`. Roles belong to the whole cluster, so
+ * one role serves every test database, each with its own grants.
+ */
+const DEFAULT_TEST_CHAT_CREDENTIALS = { user: "fbo_chat", password: "fbo_chat" };
+
+/**
+ * The URL of the chat role on the database of `databaseUrl`: its host, port
+ * and database, with the user and password of `TEST_CHAT_DATABASE_URL` when
+ * that is set, else the made-up `fbo_chat:fbo_chat`.
+ */
+export function chatRoleUrlOn(databaseUrl: string, env: Env = process.env): string {
+  const url = new URL(databaseUrl);
+  const given = nonBlankOr(env, "TEST_CHAT_DATABASE_URL", "");
+  if (given === "") {
+    url.username = DEFAULT_TEST_CHAT_CREDENTIALS.user;
+    url.password = DEFAULT_TEST_CHAT_CREDENTIALS.password;
+  } else {
+    const credentials = new URL(given);
+    url.username = credentials.username;
+    url.password = credentials.password;
+  }
+  return url.toString();
+}
+
+/**
+ * The chat role on the database of the tests: `TEST_CHAT_DATABASE_URL`, or the
+ * made-up role on the host, port and database of `testDatabaseUrl()`.
+ */
+export function testChatDatabaseUrl(env: Env = process.env): string {
+  return nonBlankOr(env, "TEST_CHAT_DATABASE_URL", chatRoleUrlOn(testDatabaseUrl(env), env));
+}
+
+/**
+ * Creates or updates the chat role of `chatUrl` and grants it the views of
+ * the test database of `url`, which must have the migrations applied.
+ */
+export async function prepareChatRole(url: string, chatUrl: string): Promise<void> {
+  disposableDatabaseName(url);
+  const pool = new pg.Pool({ connectionString: url, max: 1 });
+  try {
+    await ensureChatRole(pool, chatUrl);
+  } finally {
+    await pool.end();
+  }
 }
 
 /**
@@ -122,7 +171,7 @@ async function migrateUntil(pool: pg.Pool, tag: string): Promise<void> {
 
 /**
  * Makes the database of `url` exist and start empty: creates it if needed,
- * drops the `public` and `drizzle` schemas with everything in them, recreates
+ * drops the `chat`, `public` and `drizzle` schemas with everything in them, recreates
  * `public` and, unless `migrations` is false, applies the migrations, all of
  * them or those up to `untilMigration`.
  */
@@ -136,7 +185,10 @@ export async function prepareTestDatabase(
   const pool = new pg.Pool({ connectionString: url, max: 1 });
   try {
     await pool.query(
-      "DROP SCHEMA IF EXISTS drizzle CASCADE;" +
+      // The views of `chat` depend on `public`, which drops them but not
+      // their schema, so `chat` goes first and the migration can create it again.
+      "DROP SCHEMA IF EXISTS chat CASCADE;" +
+        " DROP SCHEMA IF EXISTS drizzle CASCADE;" +
         " DROP SCHEMA IF EXISTS public CASCADE;" +
         " CREATE SCHEMA public;",
     );

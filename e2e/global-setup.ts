@@ -1,6 +1,6 @@
 // Playwright global setup: recreates the `_e2e` database, applies the
 // migrations (which give it the starter person and the built-in refunds
-// category) and writes the made-up people, accounts, categories,
+// category), lets the made-up chat role read its `chat` views and writes the made-up people, accounts, categories,
 // transactions, opening balances, budgets, fixed items, connection to a bank and history
 // entries the pages show. It also writes the made-up key of the application at the
 // fake bank intermediary (`e2e/e2e-env.ts`), after Playwright has emptied
@@ -31,7 +31,11 @@ import {
   transactionParts,
   transactions,
 } from "../src/lib/db/schema.ts";
-import { prepareTestDatabase } from "../src/lib/db/test-database.ts";
+import {
+  chatRoleUrlOn,
+  prepareChatRole,
+  prepareTestDatabase,
+} from "../src/lib/db/test-database.ts";
 import {
   insertAccount,
   insertPerson,
@@ -72,11 +76,21 @@ export function e2eDatabaseUrl(env: Env = process.env): string {
   return nonBlankOr(env, "E2E_DATABASE_URL", DEFAULT_E2E_DATABASE_URL);
 }
 
+/**
+ * The chat role on the database of the browser tests: the made-up local role
+ * (or the user and password of `TEST_CHAT_DATABASE_URL`) on the host, port and
+ * database of `e2eDatabaseUrl()`.
+ */
+export function e2eChatDatabaseUrl(env: Env = process.env): string {
+  return chatRoleUrlOn(e2eDatabaseUrl(env), env);
+}
+
 export default async function globalSetup(): Promise<void> {
   writeBankKey(bankKeyFile(e2ePort()));
   const url = e2eDatabaseUrl();
   // Refuses any database whose name does not end in `_e2e` or another test suffix.
   await prepareTestDatabase(url);
+  await prepareChatRole(url, e2eChatDatabaseUrl());
 
   const pool = new pg.Pool({ connectionString: url, max: 1 });
   try {

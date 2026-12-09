@@ -4,7 +4,7 @@ import { defineConfig, devices } from "@playwright/test";
 
 import { bankProviderEnv, e2ePort, fakeBankPort } from "./e2e/e2e-env";
 import { passwordHash, username } from "./e2e/fixtures/test-account";
-import { e2eDatabaseUrl } from "./e2e/global-setup";
+import { e2eChatDatabaseUrl, e2eDatabaseUrl } from "./e2e/global-setup";
 
 // Another server may already listen on the default port on a shared machine,
 // and outside CI an existing server is reused, so the port can be overridden.
@@ -61,6 +61,8 @@ export default defineConfig({
         SESSION_SECRET: sessionSecret,
         SESSION_COOKIE_SECURE: "true",
         DATABASE_URL: e2eDatabaseUrl(),
+        // The made-up chat role, which the global setup allows to read the views of `chat`.
+        CHAT_DATABASE_URL: e2eChatDatabaseUrl(),
         ...bankProviderEnv(PORT, FAKE_BANK_PORT),
       },
     },

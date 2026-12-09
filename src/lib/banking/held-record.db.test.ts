@@ -613,6 +613,31 @@ describe("resolveHeldRecord: a transaction like one added by hand", () => {
     ]);
   });
 
+  it("refuses to replace one added by hand whose amount or account changed since the download", async () => {
+    const { held, manual } = await manualSetUp();
+    await db
+      .update(transactions)
+      .set({ amountMinor: -5500n, updatedAt: new Date("2030-01-01T00:00:00Z") })
+      .where(eq(transactions.id, manual));
+    expect(await decide(held.id, "replace", { expectedVersion: await version(manual) })).toEqual({
+      ok: false,
+      reason: "manual-gone",
+    });
+
+    const other = await insertAccount(db, { name: "bank 2" });
+    await db
+      .update(transactions)
+      .set({ amountMinor: -4250n, accountId: other, updatedAt: new Date("2030-01-02T00:00:00Z") })
+      .where(eq(transactions.id, manual));
+    expect(await decide(held.id, "replace", { expectedVersion: await version(manual) })).toEqual({
+      ok: false,
+      reason: "manual-gone",
+    });
+    expect(await decisionEntries()).toEqual([]);
+    expect((await heldRows())[0]).toMatchObject({ status: "open" });
+    expect(await decide(held.id, "add")).toMatchObject({ ok: true });
+  });
+
   it("skips one whose transaction added by hand is gone", async () => {
     const { held, manual } = await manualSetUp();
     await deleteManualTransaction(db, { transactionId: manual, version: await version(manual) });

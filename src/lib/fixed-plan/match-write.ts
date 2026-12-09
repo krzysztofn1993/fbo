@@ -152,17 +152,20 @@ export async function confirmMatch(
       return { ok: false, reason: "already-matched" };
     }
     const [transaction] = await tx
-      .select({
-        id: transactions.id,
-        taken: sql<boolean>`exists (select 1 from ${fixedPlanMatches} where ${fixedPlanMatches.transactionId} = ${transactions.id})`,
-      })
+      .select({ id: transactions.id })
       .from(transactions)
       .where(eq(transactions.id, input.transactionId))
       .for("no key update");
     if (transaction === undefined) {
       return { ok: false, reason: "not-candidate" };
     }
-    if (transaction.taken) {
+    // Read after the lock, in a statement of its own: a confirmation of the
+    // same transaction for another occurrence that held the lock is seen.
+    const [taken] = await tx
+      .select({ itemId: fixedPlanMatches.itemId })
+      .from(fixedPlanMatches)
+      .where(eq(fixedPlanMatches.transactionId, input.transactionId));
+    if (taken !== undefined) {
       return { ok: false, reason: "transaction-taken" };
     }
     const candidates = await matchCandidates(tx, input);

@@ -30,6 +30,9 @@ import {
 import { getTransaction } from "@/lib/transactions/queries";
 import { updateTransactionSettings } from "@/lib/transactions/settings-write";
 
+/** When the fixed items of these tests are added: before any of their starts. */
+const ADDED_ON = new Date("2024-12-15T12:00:00Z");
+
 const pool = new pg.Pool({ connectionString: testDatabaseUrl(), max: 1 });
 const db = drizzle({ client: pool });
 
@@ -451,20 +454,24 @@ describe("a transaction added by hand that paid an occurrence of a fixed item", 
   async function matchedExpense() {
     const account = await insertAccount(db);
     const category = await insertRootCategory(db, { name: "Kategoria 1", kind: "expense" });
-    const item = await createFixedItem(db, {
-      name: "Subskrypcja",
-      direction: "expense",
-      currency: "PLN",
-      schedule: { frequency: "monthly", interval: 1, startDate: "2026-01-15", endDate: null },
-      note: null,
-      terms: {
-        amountMinor: 1_250n,
-        categoryId: category,
-        label: null,
-        reportingClass: "standard",
-        accountId: null,
+    const item = await createFixedItem(
+      db,
+      {
+        name: "Subskrypcja",
+        direction: "expense",
+        currency: "PLN",
+        schedule: { frequency: "monthly", interval: 1, startDate: "2026-01-15", endDate: null },
+        note: null,
+        terms: {
+          amountMinor: 1_250n,
+          categoryId: category,
+          label: null,
+          reportingClass: "standard",
+          accountId: null,
+        },
       },
-    });
+      ADDED_ON,
+    );
     if (!item.ok) {
       throw new Error("The item was not created.");
     }

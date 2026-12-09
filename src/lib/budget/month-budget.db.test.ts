@@ -14,6 +14,9 @@ import { changeFixedItem, createFixedItem } from "@/lib/fixed-plan/fixed-item-wr
 import { setOccurrence } from "@/lib/fixed-plan/occurrence-write";
 import { monthTotals } from "@/lib/reporting/month-totals";
 
+/** When the fixed items of these tests are added: before any of their starts. */
+const ADDED_ON = new Date("2024-12-15T12:00:00Z");
+
 // The budget of a month with its execution, on made-up data: the items
 // entered by hand and the approved parts of the month in the view `all`,
 // joined by category and label key, and the execution in agreement with the
@@ -263,25 +266,29 @@ describe("readMonthBudget", () => {
       amountMinor: bigint,
       values: { direction?: "income" | "expense"; label?: string; startDate?: string } = {},
     ) => {
-      const result = await createFixedItem(db, {
-        name,
-        direction: values.direction ?? "expense",
-        currency: "PLN",
-        schedule: {
-          frequency: "monthly",
-          interval: 1,
-          startDate: values.startDate ?? "2026-01-10",
-          endDate: null,
+      const result = await createFixedItem(
+        db,
+        {
+          name,
+          direction: values.direction ?? "expense",
+          currency: "PLN",
+          schedule: {
+            frequency: "monthly",
+            interval: 1,
+            startDate: values.startDate ?? "2026-01-10",
+            endDate: null,
+          },
+          note: null,
+          terms: {
+            amountMinor,
+            categoryId,
+            label: values.label ?? null,
+            reportingClass: "standard",
+            accountId: null,
+          },
         },
-        note: null,
-        terms: {
-          amountMinor,
-          categoryId,
-          label: values.label ?? null,
-          reportingClass: "standard",
-          accountId: null,
-        },
-      });
+        ADDED_ON,
+      );
       if (!result.ok) {
         throw new Error("the fixed item was refused");
       }
@@ -289,14 +296,18 @@ describe("readMonthBudget", () => {
     };
     await create("Czynsz testowy", rent, 150_000n);
     // Two occurrences in March, one of them skipped.
-    const weekly = await createFixedItem(db, {
-      name: "Pozycja tygodniowa",
-      direction: "expense",
-      currency: "PLN",
-      schedule: { frequency: "weekly", interval: 2, startDate: "2026-03-02", endDate: null },
-      note: null,
-      terms: { amountMinor: 1_000n, categoryId: media, label: null, reportingClass: "standard", accountId: null },
-    });
+    const weekly = await createFixedItem(
+      db,
+      {
+        name: "Pozycja tygodniowa",
+        direction: "expense",
+        currency: "PLN",
+        schedule: { frequency: "weekly", interval: 2, startDate: "2026-03-02", endDate: null },
+        note: null,
+        terms: { amountMinor: 1_000n, categoryId: media, label: null, reportingClass: "standard", accountId: null },
+      },
+      ADDED_ON,
+    );
     if (!weekly.ok) {
       throw new Error("the fixed item was refused");
     }
@@ -413,14 +424,18 @@ describe("readMonthBudget", () => {
 
   it("keeps the plan of the month before a change of the terms from the current month", async () => {
     const category = await insertRootCategory(db, { name: "Kategoria 1", kind: "expense" });
-    const created = await createFixedItem(db, {
-      name: "Czynsz testowy",
-      direction: "expense",
-      currency: "PLN",
-      schedule: { frequency: "monthly", interval: 1, startDate: "2026-01-10", endDate: null },
-      note: null,
-      terms: { amountMinor: 100_000n, categoryId: category, label: null, reportingClass: "standard", accountId: null },
-    });
+    const created = await createFixedItem(
+      db,
+      {
+        name: "Czynsz testowy",
+        direction: "expense",
+        currency: "PLN",
+        schedule: { frequency: "monthly", interval: 1, startDate: "2026-01-10", endDate: null },
+        note: null,
+        terms: { amountMinor: 100_000n, categoryId: category, label: null, reportingClass: "standard", accountId: null },
+      },
+      ADDED_ON,
+    );
     if (!created.ok) {
       throw new Error("the fixed item was refused");
     }

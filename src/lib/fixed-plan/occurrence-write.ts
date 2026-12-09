@@ -11,8 +11,9 @@
 // its match is undone (`matched`). A row of `fixed_plan_occurrences` exists
 // only while it records something: a write that would leave it without a
 // skip, another amount and a turned-down candidate (`match-write.ts`) deletes
-// it, and another amount equal to that of the terms is none. A write that
-// changes nothing writes nothing.
+// it. Another amount equal to that of the terms is kept as it is: it pins the
+// amount of the occurrence, so a later change of the terms leaves it. A write
+// that changes nothing writes nothing.
 //
 // The item is locked (`FOR UPDATE`), so a change of its schedule or its end,
 // which counts and deletes these rows, waits for it; a decision about an
@@ -133,7 +134,7 @@ export async function setOccurrence(
     const after: FixedOccurrenceState =
       "skip" in change
         ? { skipped: true, amountMinor: null }
-        : "amountMinor" in change && change.amountMinor !== terms.amountMinor
+        : "amountMinor" in change
           ? { skipped: false, amountMinor: change.amountMinor }
           : { skipped: false, amountMinor: null };
     if (sameState(before, after)) {

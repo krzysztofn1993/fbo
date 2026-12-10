@@ -1,6 +1,7 @@
 // Database schema of the new version: people, accounts, categories, transactions and
-// their parts, the history of decisions about them, the connections to banks with
-// their downloads, and the tables that map rows of the old version to the records
+// their parts, the budgets of the months and the fixed items of the plan, the
+// history of decisions about them, the connections to banks with their
+// downloads, and the tables that map rows of the old version to the records
 // created from them or keep old data that has no target model yet.
 //
 // Loaded by the Next server, by plain `node` scripts and by drizzle-kit, so it
@@ -19,6 +20,7 @@ import {
   boolean,
   check,
   date,
+  foreignKey,
   index,
   integer,
   jsonb,
@@ -39,19 +41,25 @@ import type {
   BankConnectionId,
   BankHeldRecordId,
   BankSyncRunId,
+  BudgetId,
+  BudgetItemId,
   CategoryId,
+  FixedPlanItemId,
   HistoryBatchId,
   HistoryEntryId,
   LegacyAccountId,
   LegacyBalanceSnapshotId,
   LegacyBankConnectionId,
   LegacyBankSyncRunId,
+  LegacyBudgetAllocationId,
+  LegacyBudgetId,
   LegacyCategoryId,
   LegacyClassificationResultId,
   LegacyClassificationRuleId,
   LegacyHistoricalProposalId,
   LegacyImportRunId,
   LegacyMerchantId,
+  LegacyRecurringExpenseId,
   LegacySourceFileId,
   LegacyTransactionId,
   OpeningBalanceId,
@@ -136,6 +144,15 @@ export const historyEntryKind = pgEnum("history_entry_kind", [
   "bank_record_resolved",
   "bank_connection_removed",
   "bank_connection_renewed",
+  "budget_saved",
+  "fixed_item_created",
+  "fixed_item_changed",
+  "fixed_item_ended",
+  "fixed_item_deleted",
+  "fixed_occurrence_set",
+  "fixed_occurrence_matched",
+  "fixed_occurrence_unmatched",
+  "fixed_candidate_dismissed",
 ]);
 
 /**
@@ -153,6 +170,7 @@ export const historySubjectKind = pgEnum("history_subject_kind", [
   "account",
   "category",
   "person",
+  "fixed_plan_item",
 ]);
 
 /**
@@ -238,6 +256,31 @@ export const bankHeldStatus = pgEnum("bank_held_status", [
  * or entered by hand (also a moved one someone corrected).
  */
 export const openingBalanceSource = pgEnum("opening_balance_source", ["migrated", "manual"]);
+
+/**
+ * How the amount of a budget item was arrived at: typed by hand, or taken
+ * from the average or the median of the months before the month of the
+ * budget (`lookback_months` of them).
+ */
+export const budgetPlanningMethod = pgEnum("budget_planning_method", [
+  "manual",
+  "historical_average",
+  "historical_median",
+]);
+
+/**
+ * How often a fixed item of the plan comes back: once on its start date, or
+ * every `interval` weeks, months or years from it.
+ */
+export const fixedPlanFrequency = pgEnum("fixed_plan_frequency", [
+  "once",
+  "weekly",
+  "monthly",
+  "yearly",
+]);
+
+/** Whether a fixed item of the plan is money that comes in or money that goes out. */
+export const fixedPlanDirection = pgEnum("fixed_plan_direction", ["income", "expense"]);
 
 /** Where a transaction of the old version came from. */
 export const legacySourceKind = pgEnum("legacy_source_kind", [
@@ -664,6 +707,351 @@ export const legacyOpeningBalanceSources = pgTable(
     ),
   ],
 );
+
+// The budget: one plan per month and currency, shared by the personal and the
+// business part, with the items entered by hand. What was spent and earned is
+// never stored here: it is counted from the approved transactions on every
+// read (`src/lib/budget/month-budget.ts`).
+
+/**
+ * The plan of one month in one currency, created by its first save. Its
+ * `updated_at` is its version, which a save compares and moves on, and so
+ * does a write of the catalog that changes its items.
+ */
+export const budgets = pgTable(
+  "budgets",
+  {
+    id: uuid("id").$type<BudgetId>().primaryKey().default(sql`uuidv7()`),
+    /** `YYYY-MM-01`. */
+    month: date("month", { mode: "string" }).notNull(),
+    /** ISO 4217 code in capitals, for example "PLN". */
+    currency: text("currency").notNull(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    unique("budgets_month_currency_key").on(t.month, t.currency),
+    check("budgets_month_check", sql`extract(day from ${t.month}) = 1`),
+    check("budgets_currency_check", sql`${t.currency} ~ '^[A-Z]{3}$'`),
+  ],
+);
+
+/**
+ * An item of a budget entered by hand: a category of income or expense, with
+ * a label in a labeled category, and the amount planned, without a sign (the
+ * kind of the category gives the direction). One item per category and label
+ * in a budget, labels compared by their key (`labelKey`): Drizzle cannot
+ * declare that expression index with NULLS NOT DISTINCT, so
+ * `budget_items_budget_id_category_id_label_key` on (budget_id, category_id,
+ * `labelKeySql(label)`) lives in a custom migration in drizzle/. A category
+ * with items is not deleted; a merge of categories moves them, summing the
+ * items that meet on one label (`mergeBudgetItems` in
+ * `src/lib/budget/catalog-write.ts`).
+ */
+export const budgetItems = pgTable(
+  "budget_items",
+  {
+    id: uuid("id").$type<BudgetItemId>().primaryKey().default(sql`uuidv7()`),
+    budgetId: uuid("budget_id")
+      .$type<BudgetId>()
+      .notNull()
+      .references(() => budgets.id, { onDelete: "cascade" }),
+    categoryId: uuid("category_id")
+      .$type<CategoryId>()
+      .notNull()
+      .references(() => categories.id, { onDelete: "restrict" }),
+    /** Set in a `labeled` category. */
+    label: text("label"),
+    /** In the smallest unit of the currency of the budget; never below zero. */
+    plannedAmountMinor: bigint("planned_amount_minor", { mode: "bigint" }).notNull(),
+    reportingClass: reportingClass("reporting_class").notNull().default("standard"),
+    planningMethod: budgetPlanningMethod("planning_method").notNull().default("manual"),
+    /** The months of history an average or a median took; null for `manual`. */
+    lookbackMonths: integer("lookback_months"),
+    /** A note of the user, at most 1000 characters; none is null, never blank text. */
+    note: text("note"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    index("budget_items_budget_id_idx").on(t.budgetId),
+    index("budget_items_category_id_idx").on(t.categoryId),
+    check("budget_items_planned_amount_check", sql`${t.plannedAmountMinor} >= 0`),
+    check(
+      "budget_items_label_check",
+      sql`${t.label} IS NULL OR (char_length(${t.label}) <= 200 AND btrim(${t.label}) <> '')`,
+    ),
+    // The method is of a type created in the same migration, so its values may
+    // be used in its SQL (see `bank_connections_bank_key`).
+    check(
+      "budget_items_lookback_months_check",
+      sql`(${t.planningMethod} = 'manual') = (${t.lookbackMonths} IS NULL) AND (${t.lookbackMonths} IS NULL OR ${t.lookbackMonths} BETWEEN 1 AND 24)`,
+    ),
+    check(
+      "budget_items_note_check",
+      sql`${t.note} IS NULL OR (char_length(${t.note}) <= 1000 AND btrim(${t.note}) <> '')`,
+    ),
+  ],
+);
+
+/** Old budget ID → budget created from it, one to one. */
+export const legacyBudgetMap = pgTable("legacy_budget_map", {
+  legacyId: uuid("legacy_id").$type<LegacyBudgetId>().primaryKey(),
+  budgetId: uuid("budget_id")
+    .$type<BudgetId>()
+    .notNull()
+    .references(() => budgets.id, { onDelete: "restrict" }),
+  migratedAt: timestamp("migrated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/**
+ * Where a migrated budget item came from: the old item (its
+ * `budget_allocations` row) with the cell of the spreadsheet it was read
+ * from. Several rows may point at one item: two items joined into one (a
+ * rename of a label, a merge of categories) keep both traces. `planned_refund`
+ * marks an old negative item of an expense category moved over as planned
+ * income in the built-in refunds. The old source file ID has no foreign key,
+ * since the file is not migrated.
+ */
+export const legacyBudgetItems = pgTable(
+  "legacy_budget_items",
+  {
+    legacyId: uuid("legacy_id").$type<LegacyBudgetAllocationId>().primaryKey(),
+    budgetItemId: uuid("budget_item_id")
+      .$type<BudgetItemId>()
+      .notNull()
+      .references(() => budgetItems.id, { onDelete: "cascade" }),
+    legacySourceFileId: uuid("legacy_source_file_id").$type<LegacySourceFileId>(),
+    sourceFileName: text("source_file_name"),
+    sourceSheet: text("source_sheet"),
+    sourceCell: text("source_cell"),
+    plannedRefund: boolean("planned_refund").notNull().default(false),
+    migratedAt: timestamp("migrated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("legacy_budget_items_budget_item_id_idx").on(t.budgetItemId)],
+);
+
+// The fixed items of the plan: an income or an expense that comes back on a
+// schedule (or once), with the terms it is planned with from a month on. Its
+// occurrences are worked out from the schedule and the terms on every read
+// (`src/lib/fixed-plan/occurrences.ts`), never stored; a row of
+// `fixed_plan_occurrences` only records what was decided about one of them.
+
+/**
+ * A fixed item: its name, direction, currency and schedule (the frequency,
+ * every how many of it, the first due date and the last day it may fall on,
+ * inclusive), and a note. A `once` item falls on its start date only, so its
+ * interval is 1 and it has no end. Its `updated_at` is its version, which a
+ * change of the item compares and moves on.
+ */
+export const fixedPlanItems = pgTable(
+  "fixed_plan_items",
+  {
+    id: uuid("id").$type<FixedPlanItemId>().primaryKey().default(sql`uuidv7()`),
+    name: text("name").notNull(),
+    direction: fixedPlanDirection("direction").notNull(),
+    /** ISO 4217 code in capitals, for example "PLN". */
+    currency: text("currency").notNull(),
+    frequency: fixedPlanFrequency("frequency").notNull(),
+    interval: integer("interval").notNull().default(1),
+    startDate: date("start_date", { mode: "string" }).notNull(),
+    /** The last day an occurrence may fall on, inclusive; null for none. */
+    endDate: date("end_date", { mode: "string" }),
+    /** A note of the user, at most 1000 characters; none is null, never blank text. */
+    note: text("note"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    check(
+      "fixed_plan_items_name_check",
+      sql`char_length(${t.name}) <= 200 AND btrim(${t.name}) <> ''`,
+    ),
+    check("fixed_plan_items_currency_check", sql`${t.currency} ~ '^[A-Z]{3}$'`),
+    // The frequency is of a type created in the same migration, so its values
+    // may be used in its SQL (see `bank_connections_bank_key`).
+    check(
+      "fixed_plan_items_interval_check",
+      sql`${t.interval} BETWEEN 1 AND 120 AND (${t.frequency} <> 'once' OR ${t.interval} = 1)`,
+    ),
+    check(
+      "fixed_plan_items_end_date_check",
+      sql`${t.endDate} IS NULL OR (${t.endDate} >= ${t.startDate} AND ${t.frequency} <> 'once')`,
+    ),
+    check(
+      "fixed_plan_items_note_check",
+      sql`${t.note} IS NULL OR (char_length(${t.note}) <= 1000 AND btrim(${t.note}) <> '')`,
+    ),
+  ],
+);
+
+/**
+ * The terms of a fixed item from a month on (`effective_from`, the first day
+ * of the month): the amount without a sign, the category with its label in a
+ * labeled category, the reporting class and, optionally, the account. An
+ * occurrence of the month M takes the terms with the latest `effective_from`
+ * not after M, so a change from a month on leaves the months before it as
+ * they were planned. A category or an account with terms is not deleted; a
+ * merge moves the terms, with the label a part of their label gets.
+ */
+export const fixedPlanItemTerms = pgTable(
+  "fixed_plan_item_terms",
+  {
+    itemId: uuid("item_id")
+      .$type<FixedPlanItemId>()
+      .notNull()
+      .references(() => fixedPlanItems.id, { onDelete: "cascade" }),
+    /** `YYYY-MM-01`. */
+    effectiveFrom: date("effective_from", { mode: "string" }).notNull(),
+    /** In the smallest unit of the currency of the item; above zero. */
+    amountMinor: bigint("amount_minor", { mode: "bigint" }).notNull(),
+    categoryId: uuid("category_id")
+      .$type<CategoryId>()
+      .notNull()
+      .references(() => categories.id, { onDelete: "restrict" }),
+    /** Set in a `labeled` category. */
+    label: text("label"),
+    reportingClass: reportingClass("reporting_class").notNull().default("standard"),
+    accountId: uuid("account_id")
+      .$type<AccountId>()
+      .references(() => accounts.id, { onDelete: "restrict" }),
+  },
+  (t) => [
+    primaryKey({ columns: [t.itemId, t.effectiveFrom] }),
+    index("fixed_plan_item_terms_category_id_idx").on(t.categoryId),
+    index("fixed_plan_item_terms_account_id_idx").on(t.accountId),
+    check(
+      "fixed_plan_item_terms_effective_from_check",
+      sql`extract(day from ${t.effectiveFrom}) = 1`,
+    ),
+    check("fixed_plan_item_terms_amount_check", sql`${t.amountMinor} > 0`),
+    check(
+      "fixed_plan_item_terms_label_check",
+      sql`${t.label} IS NULL OR (char_length(${t.label}) <= 200 AND btrim(${t.label}) <> '')`,
+    ),
+  ],
+);
+
+/**
+ * What was decided about one occurrence of a fixed item, by its due date:
+ * skipped in its month, or planned with another amount there (never both),
+ * and, in the tables below that point at it, the transaction it was matched
+ * to and the candidates turned down for it. A row exists only while it
+ * records something: a write that would leave it without a skip, another
+ * amount, a match and a turned-down candidate deletes it.
+ */
+export const fixedPlanOccurrences = pgTable(
+  "fixed_plan_occurrences",
+  {
+    itemId: uuid("item_id")
+      .$type<FixedPlanItemId>()
+      .notNull()
+      .references(() => fixedPlanItems.id, { onDelete: "cascade" }),
+    dueDate: date("due_date", { mode: "string" }).notNull(),
+    /** In the smallest unit of the currency of the item; above zero, null for the amount of the terms. */
+    amountOverrideMinor: bigint("amount_override_minor", { mode: "bigint" }),
+    skipped: boolean("skipped").notNull().default(false),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.itemId, t.dueDate] }),
+    check(
+      "fixed_plan_occurrences_amount_override_check",
+      sql`${t.amountOverrideMinor} IS NULL OR ${t.amountOverrideMinor} > 0`,
+    ),
+    check(
+      "fixed_plan_occurrences_skipped_or_amount_check",
+      sql`NOT (${t.skipped} AND ${t.amountOverrideMinor} IS NOT NULL)`,
+    ),
+  ],
+);
+
+/**
+ * The transaction an occurrence of a fixed item was matched to, after the
+ * user confirmed it, with the values of the occurrence frozen at that moment
+ * (its amount, category, label and reporting class), so a later change of
+ * the terms leaves a paid occurrence as it was. One transaction pays one
+ * occurrence at most. The row goes with its occurrence, and with its
+ * transaction, which a delete of a transaction added by hand records in its
+ * history entry; a category with frozen matches is not deleted, and a merge
+ * moves them with the label a part of their label gets.
+ */
+export const fixedPlanMatches = pgTable(
+  "fixed_plan_matches",
+  {
+    itemId: uuid("item_id").$type<FixedPlanItemId>().notNull(),
+    dueDate: date("due_date", { mode: "string" }).notNull(),
+    transactionId: uuid("transaction_id")
+      .$type<TransactionId>()
+      .notNull()
+      .unique("fixed_plan_matches_transaction_id_key")
+      .references(() => transactions.id, { onDelete: "cascade" }),
+    /** In the smallest unit of the currency of the item; above zero, without a sign. */
+    resolvedAmountMinor: bigint("resolved_amount_minor", { mode: "bigint" }).notNull(),
+    resolvedCategoryId: uuid("resolved_category_id")
+      .$type<CategoryId>()
+      .notNull()
+      .references(() => categories.id, { onDelete: "restrict" }),
+    resolvedLabel: text("resolved_label"),
+    resolvedReportingClass: reportingClass("resolved_reporting_class").notNull(),
+    matchedAt: timestamp("matched_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.itemId, t.dueDate] }),
+    foreignKey({
+      name: "fixed_plan_matches_occurrence_fk",
+      columns: [t.itemId, t.dueDate],
+      foreignColumns: [fixedPlanOccurrences.itemId, fixedPlanOccurrences.dueDate],
+    }).onDelete("cascade"),
+    index("fixed_plan_matches_resolved_category_id_idx").on(t.resolvedCategoryId),
+    check("fixed_plan_matches_amount_check", sql`${t.resolvedAmountMinor} > 0`),
+    check(
+      "fixed_plan_matches_label_check",
+      sql`${t.resolvedLabel} IS NULL OR (char_length(${t.resolvedLabel}) <= 200 AND btrim(${t.resolvedLabel}) <> '')`,
+    ),
+  ],
+);
+
+/**
+ * A transaction the user turned down as the match of one occurrence of a
+ * fixed item: it is no longer suggested for it, nor listed among its
+ * candidates. The row goes with its occurrence and with its transaction.
+ */
+export const fixedPlanDismissedCandidates = pgTable(
+  "fixed_plan_dismissed_candidates",
+  {
+    itemId: uuid("item_id").$type<FixedPlanItemId>().notNull(),
+    dueDate: date("due_date", { mode: "string" }).notNull(),
+    transactionId: uuid("transaction_id")
+      .$type<TransactionId>()
+      .notNull()
+      .references(() => transactions.id, { onDelete: "cascade" }),
+    dismissedAt: timestamp("dismissed_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.itemId, t.dueDate, t.transactionId] }),
+    foreignKey({
+      name: "fixed_plan_dismissed_candidates_occurrence_fk",
+      columns: [t.itemId, t.dueDate],
+      foreignColumns: [fixedPlanOccurrences.itemId, fixedPlanOccurrences.dueDate],
+    }).onDelete("cascade"),
+    index("fixed_plan_dismissed_candidates_transaction_id_idx").on(t.transactionId),
+  ],
+);
+
+/**
+ * Old recurring series ID → fixed item created from it, one to one. The row
+ * goes with the item, should the item be deleted.
+ */
+export const legacyFixedPlanItemMap = pgTable("legacy_fixed_plan_item_map", {
+  legacyId: uuid("legacy_id").$type<LegacyRecurringExpenseId>().primaryKey(),
+  itemId: uuid("item_id")
+    .$type<FixedPlanItemId>()
+    .notNull()
+    .unique("legacy_fixed_plan_item_map_item_id_key")
+    .references(() => fixedPlanItems.id, { onDelete: "cascade" }),
+  migratedAt: timestamp("migrated_at", { withTimezone: true }).notNull().defaultNow(),
+});
 
 /**
  * The history of decisions about the data: one entry per decision, written in

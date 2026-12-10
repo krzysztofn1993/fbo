@@ -1,8 +1,9 @@
 // The details of one transaction: a summary card with its person and comment
 // and the source trace of a migrated transaction, or of one downloaded from a
 // bank, folded under "Szczegóły techniczne", its parts (a table on wide screens, labelled rows on a phone),
-// its settings (a slot filled by the page with the form) and the transactions
-// it may duplicate.
+// the occurrence of a fixed item it paid (a slot filled by the page with the
+// card "Stała pozycja"), its settings (a slot filled by the page with the
+// form) and the transactions it may duplicate.
 // Takes the data as props and reads nothing, so the kitchen sink can show it
 // with made-up data. The parts card holds the approval of the classification
 // (S-05) in a slot below the parts, filled by the page with the form and by
@@ -525,6 +526,7 @@ export function TransactionDetailsView({
   transaction,
   sourceTraceOpen = false,
   classification,
+  fixedPlan,
   settings,
   deletion,
   returnFilters = {},
@@ -534,6 +536,8 @@ export function TransactionDetailsView({
   sourceTraceOpen?: boolean;
   /** The approval of the classification, below the parts in their card. */
   classification?: ReactNode;
+  /** The occurrence of a fixed item it paid, a card after the parts. */
+  fixedPlan?: ReactNode;
   /** The settings of the transaction (person, scope, comment), a card after the parts. */
   settings?: ReactNode;
   /** The deletion of a transaction added by hand, a card after its settings. */
@@ -549,6 +553,7 @@ export function TransactionDetailsView({
     <div className="flex flex-col gap-6">
       <Summary transaction={transaction} sourceTraceOpen={sourceTraceOpen} />
       <Parts transaction={transaction} classification={classification} />
+      {fixedPlan}
       {settings}
       {deletion}
       {transaction.possibleDuplicates.length > 0 && (

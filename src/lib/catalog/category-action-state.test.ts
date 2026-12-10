@@ -192,3 +192,47 @@ describe("kind-mixes-splits", () => {
     });
   });
 });
+
+describe("refusals with the items of the plan", () => {
+  it("names the parts and the rows of the plan that keep the labels on", () => {
+    expect(
+      categoryErrorState(
+        {
+          reason: "labels-in-use",
+          parts: 2,
+          references: [
+            { table: "budget_items", rows: 1 },
+            { table: "fixed_plan_item_terms", rows: 3 },
+          ],
+        },
+        { name: "Kategoria A", labeled: false },
+      ),
+    ).toEqual({
+      status: "error",
+      field: "labeled",
+      message:
+        "Etykiet nie można wyłączyć: etykiety inne niż „Bez etykiety” mają części (2), pozycje budżetu (1) i warunki stałych pozycji (3). Najpierw zmień ich nazwę na „Bez etykiety” na stronie etykiet tej kategorii.",
+      values: { name: "Kategoria A", labeled: false },
+    });
+  });
+
+  it("names the items of the plan of a root that takes no subcategory", () => {
+    expect(
+      categoryErrorState({ reason: "parent-has-plan-items", budgetItems: 2, fixedItems: 1 }),
+    ).toEqual({
+      status: "error",
+      message:
+        "Ta kategoria ma w planie 2 pozycje budżetu i 1 stałą pozycję, więc nie może mieć podkategorii: tych pozycji nie dałoby się już wybrać. Najpierw zmień ich kategorię na stronach „Budżet” i „Stałe pozycje” albo scal tę kategorię z inną.",
+    });
+    expect(
+      categoryMoveErrorState({ reason: "parent-has-plan-items", budgetItems: 5, fixedItems: 0 }),
+    ).toEqual({
+      status: "error",
+      message:
+        "Wybrana kategoria główna ma w planie 5 pozycji budżetu, więc nie może mieć podkategorii. Wybierz inne miejsce albo najpierw zmień kategorię tych pozycji na stronach „Budżet” i „Stałe pozycje”.",
+    });
+    expect(categoryMoveErrorState({ reason: "parent-has-parts" })).toEqual(
+      categoryMoveErrorState("parent-has-parts"),
+    );
+  });
+});

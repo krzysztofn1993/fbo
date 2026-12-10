@@ -151,6 +151,134 @@ is a trusted extension, so the database user needs no superuser rights, only
 the `CREATE` privilege on the database, which its owner has. The data lives in
 a named Docker volume: `docker compose down` keeps it, `docker compose down -v`
 deletes it.
+
+The schema also holds the budget of a month in a currency, with the items
+planned by hand, one per category and label. The page "Budżet" (`/budget`)
+shows the plan of a month and currency next to what was
+spent and earned, grouped by root category, with what is left, an overrun of
+expense, spending outside the plan, the items to fix (a category that can no
+longer be planned, a missing label) and a warning about the transactions of
+the month that are not approved yet. What was spent and earned against the
+plan is never stored: it is counted on every read from the approved
+transactions of both views, by the same rule as the month totals. A merge of categories and a rename of a label take the items along,
+and two items that end up on the same label of one month are summed into one.
+The plan is entered on the same page: "Zaplanuj" (or "Edytuj plan") opens an
+editor of a draft, which "Skopiuj z…" fills with the plan of the month before
+when the month has none. Each item has a category of income or expense that
+can be planned, a label in a labeled category, an amount, a reporting class
+and an optional note; nothing is stored until "Zapisz plan", which saves the
+whole draft at once and records it in the history of decisions (the items
+added, removed and changed, never the text of a note). If the plan changed in
+the meantime, for example in another tab, the save is refused and the page
+asks to be refreshed, so it never overwrites a newer plan.
+The editor suggests the amount of each item from what its category earned or
+spent in the full months before the month: an average or a median of the last
+3, 6 or 12 of them (a median of 12 at first), a month without transactions
+counting as 0 and half a grosz rounded away from zero, minus what the fixed
+items of the category plan in the month, never below zero, with both numbers
+shown. "Zastosuj" puts the suggestion of one item into the draft and
+"Zastosuj do wszystkich" does so for every item without a label; an item of a
+labeled category only shows the suggestion of the whole category. An item
+saved from a suggestion keeps its method and number of months until its amount
+is changed by hand. Changing the method or the period keeps the draft.
+Above the plan, the card "Pula" shows what there is to share out over the
+month: the balance of each account of the currency on the first day of the
+month (personal and business together, with where it comes from: moved over,
+entered, computed or missing), plus the planned income, minus the planned
+expense, both by hand and from fixed items, as the sums of the sections count
+them (the items to fix count in neither). While the editor is open, the pool
+follows the draft, before anything is saved. When an account has no balance on
+the first day, the sum and "Do rozdzielenia" show "—" with the accounts that
+lack one; when a stored balance differs from the computed one without a
+decision, the pool counts the stored balance and warns how many accounts wait.
+Both lead to "Salda otwarcia" on the month overview of that month and currency.
+
+The schema also holds the fixed items of the plan: an income or an expense
+that comes once, every week, month or year (or every few of them, up to 120)
+from a start date to an optional end date. A monthly item that starts on the
+31st falls on the last day of a shorter month and goes back to the 31st when
+the month has one; one that starts on 29 February falls on 28 February in
+other years. Its terms (the amount, the category with its label, the
+reporting class and an optional account) hold from a month on, so a change
+from April keeps the plan of March as it was. Its occurrences are not stored:
+they are worked out from the schedule on every read, and only a decision about
+one of them (skipped or another amount) is kept. The months before the current
+one stay as they were planned: a change takes effect from the current month or
+a later one, the schedule changes only before the first occurrence, an item
+ends no earlier than the last day of the previous month and is deleted only
+while it has no occurrence in the past. Each of these decisions is recorded in
+the history of decisions, about the item and the categories and accounts of its
+terms, and the history keeps the name of a deleted item. The terms keep a
+category or account from being deleted, lock the currency of an account and
+move with a merge of accounts or categories, like the parts of a transaction.
+The page "Stałe pozycje" (`/fixed-items`) adds an item and lists them in the
+tabs "Aktywne" and "Zakończone" (an item with no due date from today on). It
+shows the occurrences of a chosen month and currency with their state
+(expected, overdue more than 14 days after the due date, paid, skipped), each
+of which can be skipped, given another amount for that month or put back, and
+above them the overdue occurrences of every month, each with "Pomiń". The page
+of an item changes it from a month on (the current one at first), shows the
+history of its terms, ends it, deletes it while it is allowed and leads to its
+entries in the history of decisions. An item whose category can no longer be
+planned, or is of the other kind, is marked "Do poprawy". The budget of a
+month adds the occurrences of the fixed items to the plan of their category
+and label: the columns "Stałe" and "Ręcznie" split the plan when the month has
+any, each occurrence links to its item, and "Spodziewane jeszcze w tym
+miesiącu" leads to those still expected. The fixed part is changed only on the
+pages of the items, never in the editor of the plan, and copying the plan of
+the month before copies only the items entered by hand.
+An occurrence is paid when it is matched to the transaction that paid it, and
+only after the user confirms the match. Next to an occurrence still expected or
+overdue the page suggests a transaction in the currency and direction of the
+item, booked at most 14 days before or after the due date and not matched to
+another occurrence, of any amount, account and state of its classification:
+those on the account of the item first, then those with a part in its category
+and label, then the closest in amount and in date. "Potwierdź" matches it,
+"Inna…" lists every candidate to choose another, and "Odrzuć" turns it down
+for that occurrence. A paid occurrence shows the date of its payment with the
+difference of amount and days, links to the transaction and can have its match
+undone; it is neither skipped nor given another amount while it is paid. The
+match keeps what the occurrence planned (amount, category, label and class) as
+it was, so a later change of the terms leaves it alone, and it changes no total:
+the transaction counts in the execution of the budget by its own parts once
+approved. The page of an item shows its latest occurrences with the same
+choices; an item with a paid occurrence is not deleted and does not end before
+it. The page of a transaction that paid an occurrence shows the card "Stała
+pozycja" with the item, the due date and the difference, and undoes the match
+there; a transaction without a category starts its approval at the category,
+label and class of the occurrence, which the user still saves. Deleting a
+transaction added by hand that paid an occurrence makes that occurrence
+expected again, and the history entry of the deletion names it. Each match,
+undoing and candidate turned down is recorded in the history of decisions about
+the transaction, the item and the category.
+The catalog of categories treats the items of budgets and the terms of fixed
+items like the parts of transactions. Turning the labels of a category on gives
+those without a label "Bez etykiety"; turning them off is refused while one of
+them has another label, and the refusal says how many parts and items stop it;
+otherwise it takes that label away. The match of a paid occurrence keeps the
+label it froze either way. A root with an item of a budget or of a fixed item
+takes no first subcategory, and no category moves under it, with the number of
+items in the refusal. A new kind of a category is allowed: its edit form says
+how many items of the plan it concerns, and an item whose category then turns
+into a transfer shows under "Do poprawy" in its budget. The preview of a merge
+of categories and its entry in the history count the items of budgets moved and
+summed and the terms and matches of fixed items moved. The page of the labels
+of a category also lists the labels that only the plan uses, with their number
+of items of the plan next to the number of parts, and renames and joins them
+like the others.
+The month overview on the home page shows the plan of its month and currency
+in the section "Plan miesiąca", between the amount cards and "Salda otwarcia":
+the planned income and expense next to what was earned and spent, and each
+root category with a bar of its progress, coloured below 85% of its plan, from
+85% to 100% and beyond it, with its share as a number; a root category with
+subcategories of both kinds has a row on each side, and one without a plan is
+marked "poza planem" without a bar. The plan is always the whole plan of the
+household, while what was earned and spent follows the chosen view, which a
+note says in the personal and the business view. "Wymaga uwagi" adds "Brak
+budżetu na ten miesiąc" for a month without a plan, the three largest overruns
+of expense (by the amount beyond the plan, then the share, then the name),
+both leading to the budget, and the fixed items overdue (of any month) and
+still expected in the month, leading to "Stałe pozycje".
 The Compose project is always called `fbo-dev`, whatever the directory is
 named; `COMPOSE_PROJECT_NAME` or `docker compose -p <name>` still override it,
 for example to give parallel worktrees separate stacks; only one of them can
@@ -167,8 +295,9 @@ or `_e2e`, so it cannot empty the development database by mistake.
 
 ## Moving data from the old version
 
-`npm run legacy:migrate` moves the accounts, categories, transactions and the
-balances of the accounts of the old version into the new database, once. It copies the active accounts with their type,
+`npm run legacy:migrate` moves the accounts, categories, transactions, the
+balances of the accounts, the budgets and the recurring series of the old
+version into the new database, once. It copies the active accounts with their type,
 currency and reporting scope and skips the inactive ones. It copies every
 category with its kind (income, expense or transfer; an old category of the
 kind "mixed" stops the run), merges categories of one parent, and root categories
@@ -182,7 +311,8 @@ gather chosen old subcategories into it as labels. A root category of the
 layout file with its name (the one the layout file gives it, if any), in any
 case, stops the run until the file gives the root another name.
 Transactions are described [below](#transactions), balances
-[after them](#opening-balances).
+[after them](#opening-balances), then [budgets](#budgets) and
+[fixed items](#fixed-items).
 
 1. Restore the dump of the old database into a database of its own, for
    example `fbo_legacy` on the local server. The command only reads it.
@@ -245,8 +375,18 @@ Transactions are described [below](#transactions), balances
    person in the file gets the oldest person of the database, and the summary
    warns about it, as it does about a person of `"people"` with no account;
    with no person in the database such an account is an error. The summary
-   lists the people created and the person of each account. A made-up
-   example:
+   lists the people created and the person of each account.
+
+   The optional `"budget"` object holds `"plannedRefunds"`: entries `{
+   "legacyRoot": …, "legacyName": …, "label": … }`, each naming an old
+   subcategory of expense by the old name of its root category and its own
+   old name (matched regardless of case and spacing). The old budget planned
+   a refund expected in such a subcategory as a negative expense item; the
+   command moves each one as planned income in the built-in refunds with
+   `"label"` (with a capital first letter) and the amount without its sign,
+   so the file needs the `"builtin"` entry of the refunds too. An empty
+   label, the same old subcategory twice, an unknown field and an old
+   subcategory the old database lacks are errors. A made-up example:
 
    ```json
    {
@@ -272,7 +412,12 @@ Transactions are described [below](#transactions), balances
        { "name": "Shared account", "legacyNames": ["bank 1", "bank 2"], "person": "person A" },
        { "name": "bank 3", "legacyNames": ["bank 3"], "person": "person B" },
        { "name": "Cash", "legacyNames": ["cash 1"], "person": "Wspólne" }
-     ]
+     ],
+     "budget": {
+       "plannedRefunds": [
+         { "legacyRoot": "root A", "legacyName": "subcategory 1", "label": "subscription 1" }
+       ]
+     }
    }
    ```
 
@@ -293,8 +438,8 @@ still refer to, a third category level, an unknown value), it lists every
 problem and writes nothing. The transactions are checked once the accounts and
 categories pass, so fixing those can bring up a second round of problems. The
 write is one transaction into tables that must all be empty, accounts,
-categories, transactions, opening balances, the tables that hang off them and
-the history alike
+categories, transactions, opening balances, budgets, the tables that hang off
+them and the history alike
 (the people may already hold the starter person, and the categories the
 built-in refunds),
 so a second run refuses and changes nothing. For the same reason it refuses
@@ -304,8 +449,8 @@ the starter person "Wspólne" or adding a person, blocks it, so move the data
 before changing anything in the app. Its last write, in the same
 transaction, is one entry in the history of decisions (`/history`) with the
 numbers of accounts, categories (root categories and subcategories),
-transactions and opening balances it moved, and of the labels it gave one
-spelling. To try again, start from a fresh new database:
+transactions, opening balances, budgets, budget items and planned refunds it
+moved, and of the labels it gave one spelling. To try again, start from a fresh new database:
 recreate it, run `npm run db:migrate`, then `npm run legacy:migrate`; a
 database that already holds accounts and categories from an earlier version of
 the command has to be recreated too.
@@ -395,6 +540,73 @@ a table of its own.
   balance changes, for example after an older transaction is corrected. The
   first balance of an account has no computed one.
 
+### Budgets
+
+Every budget of the old version, one per month and currency, moves with its
+items, after the transactions. The old ID of each budget maps to the new one,
+and each item keeps its old ID, the name of its source file, its sheet and
+cell, and whether it is a planned refund, in tables of their own.
+
+- An item moves to the category its old category maps to, the same as a part
+  of a transaction (merged categories included). That category must be of
+  income or expense (a transfer is not planned) and take parts: a
+  subcategory, or a root category without subcategories.
+- In a category that takes labels an item needs a label, which gets a
+  capital first letter and the spelling its category already uses for it
+  (the one of the parts, given one spelling before the budgets go in); an
+  item of an old subcategory gathered into the refunds takes the label of
+  the layout file. A label anywhere else is dropped.
+- The amount of an item is never negative. A negative item of expense in an
+  old subcategory listed in `"budget.plannedRefunds"` of the layout file is a
+  planned refund: it moves as planned income in the refunds, with the label
+  of the file and the amount without its sign, and keeps its note, reporting
+  class, planning method and trace. Any other negative item stops the run.
+- Two items of one budget that land on the same category and label stop the
+  run: the command never adds them up. The same holds for a planned refund on
+  a label the refunds already plan in that budget.
+- The planning method (by hand, or an average or median of past months) and
+  the number of months move as they are; a note of nothing but spaces gives
+  none, and one longer than 1000 characters stops the run, as do a month that
+  is not the first day of a month and an unknown value. A problem names the
+  budget or item by its old ID and the field, never by its amount, label or
+  note.
+
+### Fixed items
+
+The old version had recurring expenses: a series with an amount, a category
+and a schedule, and the occurrences it stored for it. Each series moves as a
+fixed item of the plan, after the budgets, and its old ID maps to the item.
+
+- A series must be active and its amount below zero: it becomes a fixed
+  expense with the amount without its sign.
+- Its category maps as for a part and must be of expense and take parts; in a
+  category that takes labels it needs a label, which gets a capital first
+  letter and the spelling its category uses; a label anywhere else is
+  dropped. Its account, if it has one, must be migrated and of the currency
+  of the series.
+- Its frequency (weekly, monthly or yearly), interval (1 to 120), anchor date
+  (the start) and end date move as they are; its description, trimmed,
+  becomes the name, and its note stays (a blank one gives none). The item
+  gets one set of terms from the month of its start.
+- The stored occurrences are not moved: a fixed item works out its
+  occurrences from its schedule. Each one must belong to a migrated series,
+  fall on one of its due dates, still be planned, be matched to no
+  transaction and copy the series (amount, currency, account, category,
+  label, reporting class and description); it is then counted as skipped.
+  Any other stops the run, and a problem names the series or occurrence by
+  its old ID and the field, never by its amount, label or description.
+- The occurrences of an item due before the month of the migration (in
+  Poland) would otherwise all show as overdue. Each is matched to a migrated
+  transaction when exactly one pays it in full: on the account of the series
+  (any account of its currency when it has none), with a part in its category
+  and label, of its amount exactly, booked no more than 14 days before or
+  after the due date, and the only such occurrence that transaction pays.
+  The match freezes the terms, as one the user confirms does. Every other
+  past occurrence is stored as skipped. The history entry and the summary
+  count both. A matched month counts the item in its plan, so the plan of a
+  migrated month may exceed what the old version planned by the amounts of
+  the matched occurrences.
+
 Besides the accounts and categories, with the built-in categories, their
 positions among the migrated roots and any new name, the summary counts the
 old subcategories gathered into the refunds, the labels they became, their
@@ -407,7 +619,11 @@ apart with no competing candidate, 1 to 3 days apart with no competing
 candidate, and those where either row had another candidate), and by month of
 the bank row's booking date. For the opening balances it gives their number,
 the number of accounts and the first and last month, and the merged accounts
-whose balance of a month was skipped, with those months. It prints counts
+whose balance of a month was skipped, with those months. For the budgets it
+gives their number, the number of items, the items of gathered subcategories,
+the labels dropped and the planned refunds with the number of budgets that
+have them; for the fixed items, their number, the labels dropped and the
+old occurrences skipped. It prints counts
 only, no descriptions, notes or amounts, and its last line says that the migration was recorded as one entry in the
 history of decisions.
 
@@ -425,7 +641,7 @@ history of decisions.
 | `npm run verify`               | Run lint, build, unit, database and browser tests in order            |
 | `npm run db:migrate`           | Apply pending migrations to `DATABASE_URL`                            |
 | `npm run db:generate`          | Write a migration for changes in the schema                           |
-| `npm run legacy:migrate`       | Move accounts, categories, transactions, balances of the old version  |
+| `npm run legacy:migrate`       | Move the data of the old version, budgets and fixed items included    |
 | `npm run report:months`        | Print the month totals of `DATABASE_URL` as CSV                       |
 | `npm run catalog:unify-labels` | Give each label of a category one spelling, once after an update      |
 | `npm run bank:scheduler`       | Download from the banks at 8:00, 15:30 and 23:00 until stopped        |

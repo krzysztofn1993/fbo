@@ -16,10 +16,14 @@
 // The deletion locks the transaction row and compares its version
 // (`lockTransaction`), so a page shown before a change deletes nothing. Its
 // parts, its possible duplicate pairs and the other rows that belong to it go
-// with it (`ON DELETE CASCADE`). Its entry (`transaction_deleted`) keeps a
-// snapshot of what it was, its account, date, amount, currency and parts, but
-// never its description or comment (`deletedTransactionSnapshot`); the entries
-// about it stay, since the history outlives the transaction.
+// with it (`ON DELETE CASCADE`), its match to an occurrence of a fixed item of
+// the plan too, so that occurrence is expected again. Its entry
+// (`transaction_deleted`) keeps a snapshot of what it was, its account, date,
+// amount, currency and parts, and the match it broke (the item and the due
+// date), but never its description or comment (`deletedTransactionSnapshot`);
+// the entries about it stay, since the history outlives the transaction. A
+// correction of its date or amount keeps its match, whose difference of days
+// and amounts the pages show.
 //
 // Each write runs in one database transaction and gives a refusal as a value,
 // having written nothing.
@@ -31,6 +35,7 @@ import { eq } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 
 import { accounts, transactionParts, transactions } from "../db/schema.ts";
+import { releaseTransactionOccurrences } from "../fixed-plan/match-write.ts";
 import type { PartSnapshot } from "../history/entries.ts";
 import { appendHistoryEntry } from "../history/write.ts";
 import type { AccountId, CategoryId, TransactionId } from "../ids.ts";
@@ -187,6 +192,7 @@ export async function deleteManualTransaction(
       return { ok: false, reason: "not-manual" };
     }
 
+    await releaseTransactionOccurrences(tx, input.transactionId);
     await tx.delete(transactions).where(eq(transactions.id, input.transactionId));
     await appendHistoryEntry(tx, {
       kind: "transaction_deleted",

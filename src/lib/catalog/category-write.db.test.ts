@@ -412,7 +412,7 @@ describe("updateCategory", () => {
 
     expect(
       await updateCategory(db, { id: root, name: "Kategoria B", kind: "expense", labeled: false }),
-    ).toEqual({ ok: false, reason: "labels-in-use" });
+    ).toEqual({ ok: false, reason: "labels-in-use", parts: 1, references: [] });
 
     expect([await labelOf(unlabeled), await labelOf(labeled)]).toEqual([
       "Bez etykiety",

@@ -106,7 +106,20 @@ function subjectItemName(subject: HistorySubjectItem, categoryPaths: CategoryPat
       return categoryPaths.get(subject.id) ?? null;
     case "person":
       return subject.name;
+    case "fixed_plan_item":
+      return subject.name;
   }
+}
+
+/**
+ * What the history shows for a record an entry is about that is gone:
+ * "Usunięta stała pozycja: <name>" for a record whose deletion kept its name,
+ * otherwise only that it was deleted.
+ */
+function missingSubjectItemName(subject: HistorySubjectItem): string {
+  const missing = historyMissingSubjectNames[subject.kind];
+  const name = subject.kind === "fixed_plan_item" ? subject.removedName : undefined;
+  return name === undefined ? missing : `${missing}: ${name}`;
 }
 
 /**
@@ -127,9 +140,7 @@ function SubjectList({
         return (
           <li key={`${subject.kind}:${subject.id}`} className="fbo-label">
             {name === null ? (
-              <span className="text-muted-foreground">
-                {historyMissingSubjectNames[subject.kind]}
-              </span>
+              <span className="text-muted-foreground">{missingSubjectItemName(subject)}</span>
             ) : (
               <Link href={historyHref({ subject })} className={TOUCH_LINK}>
                 {historySubjectKindNames[subject.kind]}: {name}
@@ -463,6 +474,8 @@ const unknownSubjectDescriptions: Record<HistorySubjectKind, string> = {
   account: "Historia nie ma wpisów o nim z tego adresu. Sprawdź adres albo pokaż całą historię.",
   category: "Historia nie ma wpisów o niej z tego adresu. Sprawdź adres albo pokaż całą historię.",
   person: "Historia nie ma wpisów o niej z tego adresu. Sprawdź adres albo pokaż całą historię.",
+  fixed_plan_item:
+    "Historia nie ma wpisów o niej z tego adresu. Sprawdź adres albo pokaż całą historię.",
 };
 
 /**
@@ -497,6 +510,11 @@ const noSubjectHistoryTexts: Record<HistorySubjectKind, { title: string; descrip
     title: "Ta osoba nie ma jeszcze wpisów w historii",
     description:
       "Wpis pojawi się, gdy zmienisz nazwę tej osoby albo przypiszesz ją kontu lub transakcji.",
+  },
+  fixed_plan_item: {
+    title: "Ta stała pozycja nie ma jeszcze wpisów w historii",
+    description:
+      "Wpis pojawi się, gdy zmienisz tę stałą pozycję, zakończysz ją albo pominiesz lub zmienisz kwotę jednego z jej wystąpień.",
   },
 };
 

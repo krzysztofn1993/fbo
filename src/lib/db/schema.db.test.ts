@@ -9,11 +9,19 @@ import {
   bankConnections,
   bankHeldRecords,
   bankSyncRuns,
+  budgetItems,
+  budgets,
   categories,
+  fixedPlanItems,
+  fixedPlanItemTerms,
+  fixedPlanOccurrences,
   historyEntries,
   legacyAccountMap,
+  legacyBudgetItems,
+  legacyBudgetMap,
   legacyCategoryMap,
   legacyClassificationResults,
+  legacyFixedPlanItemMap,
   legacyTransactionMap,
   legacyTransactionSources,
   persons,
@@ -25,8 +33,11 @@ import { testDatabaseUrl, truncateTables } from "@/lib/db/test-database";
 import { insertAccount, insertPerson, type TestAccountFields } from "@/lib/db/test-rows";
 import {
   LegacyAccountIdSchema,
+  LegacyBudgetAllocationIdSchema,
+  LegacyBudgetIdSchema,
   LegacyCategoryIdSchema,
   LegacyClassificationResultIdSchema,
+  LegacyRecurringExpenseIdSchema,
   LegacyTransactionIdSchema,
 } from "@/lib/ids";
 
@@ -703,5 +714,288 @@ describe("connections to banks", () => {
       code: UNIQUE_VIOLATION,
       constraint: "bank_held_records_account_id_entry_hash_version_hash_key",
     });
+  });
+});
+
+describe("budgets", () => {
+  async function insertBudget(month = "2026-03-01", currency = "PLN") {
+    const [row] = await db.insert(budgets).values({ month, currency }).returning();
+    return row;
+  }
+
+  it("keep one budget per month and currency, on the first day of the month", async () => {
+    const budget = await insertBudget();
+    await insertBudget("2026-03-01", "EUR");
+    await insertBudget("2026-04-01");
+
+    expect(budget.id).toMatch(UUID_V7);
+    expect(budget.month).toBe("2026-03-01");
+    expect(await violation(insertBudget())).toEqual({
+      code: UNIQUE_VIOLATION,
+      constraint: "budgets_month_currency_key",
+    });
+    expect(await violation(insertBudget("2026-03-02"))).toEqual({
+      code: CHECK_VIOLATION,
+      constraint: "budgets_month_check",
+    });
+    expect(await violation(insertBudget("2026-05-01", "pln"))).toEqual({
+      code: CHECK_VIOLATION,
+      constraint: "budgets_currency_check",
+    });
+  });
+
+  it("keep one item per category and label key, labels compared without case and spaces at their ends", async () => {
+    const budget = await insertBudget();
+    const other = await insertBudget("2026-04-01");
+    const labeled = await insertRoot("Kategoria A", 1, "labeled");
+    const standard = await insertRoot("Kategoria B", 2);
+    const insertItem = (fields: Partial<typeof budgetItems.$inferInsert>) =>
+      db.insert(budgetItems).values({
+        budgetId: budget.id,
+        categoryId: labeled.id,
+        plannedAmountMinor: 100n,
+        ...fields,
+      });
+
+    await insertItem({ label: "Subskrypcja" });
+    await insertItem({ label: "Basen" });
+    await insertItem({ label: "Subskrypcja", budgetId: other.id });
+    await insertItem({ categoryId: standard.id });
+    // Every character `String.prototype.trim` removes, as `labelKey` trims.
+    const trimmed = Array.from({ length: 0x10000 }, (_, code) => String.fromCharCode(code)).filter(
+      (char) => char.trim() === "",
+    );
+    expect(trimmed).toHaveLength(25);
+    const sameKey = ["subskrypcja", "SUBSKRYPCJA", ...trimmed.map((char) => `${char}Subskrypcja${char}`)];
+    for (const label of sameKey) {
+      expect(await violation(insertItem({ label })), JSON.stringify(label)).toEqual({
+        code: UNIQUE_VIOLATION,
+        constraint: "budget_items_budget_id_category_id_label_key",
+      });
+    }
+    // Two items without a label in one category are the same item too.
+    expect(await violation(insertItem({ categoryId: standard.id }))).toEqual({
+      code: UNIQUE_VIOLATION,
+      constraint: "budget_items_budget_id_category_id_label_key",
+    });
+  });
+
+  it("refuse a negative amount, a blank or long label or note, and months of history that do not fit the method", async () => {
+    const budget = await insertBudget();
+    const category = await insertRoot("Kategoria A", 1, "labeled");
+    let n = 0;
+    const insertItem = (fields: Partial<typeof budgetItems.$inferInsert>) =>
+      db.insert(budgetItems).values({
+        budgetId: budget.id,
+        categoryId: category.id,
+        label: `Etykieta ${(n += 1)}`,
+        plannedAmountMinor: 0n,
+        ...fields,
+      });
+
+    const [item] = await insertItem({}).returning();
+    expect(item).toMatchObject({
+      reportingClass: "standard",
+      planningMethod: "manual",
+      lookbackMonths: null,
+      note: null,
+    });
+    await insertItem({ planningMethod: "historical_median", lookbackMonths: 12 });
+    await insertItem({ label: "a".repeat(200), note: "b".repeat(1000) });
+    const refusals: [Partial<typeof budgetItems.$inferInsert>, string][] = [
+      [{ plannedAmountMinor: -1n }, "budget_items_planned_amount_check"],
+      [{ label: " " }, "budget_items_label_check"],
+      [{ label: "a".repeat(201) }, "budget_items_label_check"],
+      [{ note: "  " }, "budget_items_note_check"],
+      [{ note: "b".repeat(1001) }, "budget_items_note_check"],
+      [{ lookbackMonths: 3 }, "budget_items_lookback_months_check"],
+      [{ planningMethod: "historical_average" }, "budget_items_lookback_months_check"],
+      [
+        { planningMethod: "historical_average", lookbackMonths: 25 },
+        "budget_items_lookback_months_check",
+      ],
+      [
+        { planningMethod: "historical_average", lookbackMonths: 0 },
+        "budget_items_lookback_months_check",
+      ],
+    ];
+    for (const [fields, constraint] of refusals) {
+      expect(await violation(insertItem(fields)), constraint).toEqual({
+        code: CHECK_VIOLATION,
+        constraint,
+      });
+    }
+  });
+
+  it("let two traces of the old version point at one item, and go with the item and its budget", async () => {
+    const budget = await insertBudget();
+    const category = await insertRoot("Kategoria A", 1);
+    const [item] = await db
+      .insert(budgetItems)
+      .values({ budgetId: budget.id, categoryId: category.id, plannedAmountMinor: 100n })
+      .returning();
+    await db.insert(legacyBudgetItems).values([
+      { legacyId: LegacyBudgetAllocationIdSchema.parse(LEGACY_ID_1), budgetItemId: item.id },
+      {
+        legacyId: LegacyBudgetAllocationIdSchema.parse(LEGACY_ID_2),
+        budgetItemId: item.id,
+        plannedRefund: true,
+      },
+    ]);
+
+    // The category of an item is not deleted from under it.
+    expect(await violation(db.delete(categories).where(eq(categories.id, category.id)))).toEqual({
+      code: RESTRICT_VIOLATION,
+      constraint: "budget_items_category_id_categories_id_fk",
+    });
+    await db.delete(budgets).where(eq(budgets.id, budget.id));
+    expect(await db.select().from(budgetItems)).toEqual([]);
+    expect(await db.select().from(legacyBudgetItems)).toEqual([]);
+  });
+
+  it("keep the budget an old budget became", async () => {
+    const budget = await insertBudget();
+    await db
+      .insert(legacyBudgetMap)
+      .values({ legacyId: LegacyBudgetIdSchema.parse(LEGACY_ID_1), budgetId: budget.id });
+
+    expect(
+      await violation(
+        db
+          .insert(legacyBudgetMap)
+          .values({ legacyId: LegacyBudgetIdSchema.parse(LEGACY_ID_1), budgetId: budget.id }),
+      ),
+    ).toEqual({ code: UNIQUE_VIOLATION, constraint: "legacy_budget_map_pkey" });
+    expect(await violation(db.delete(budgets).where(eq(budgets.id, budget.id)))).toEqual({
+      code: RESTRICT_VIOLATION,
+      constraint: "legacy_budget_map_budget_id_budgets_id_fk",
+    });
+  });
+});
+
+describe("fixed items of the plan", () => {
+  async function insertItem(fields: Partial<typeof fixedPlanItems.$inferInsert> = {}) {
+    const [row] = await db
+      .insert(fixedPlanItems)
+      .values({
+        name: "Czynsz testowy",
+        direction: "expense",
+        currency: "PLN",
+        frequency: "monthly",
+        startDate: "2026-01-31",
+        ...fields,
+      })
+      .returning();
+    return row;
+  }
+
+  it("refuse a blank or long name, a bad currency, interval, end or note", async () => {
+    const item = await insertItem();
+    expect(item.id).toMatch(UUID_V7);
+    expect(item).toMatchObject({ interval: 1, endDate: null, note: null });
+    await insertItem({ frequency: "weekly", interval: 120, endDate: "2026-01-31" });
+    await insertItem({ frequency: "once", name: "a".repeat(200), note: "b".repeat(1000) });
+    const refusals: [Partial<typeof fixedPlanItems.$inferInsert>, string][] = [
+      [{ name: " " }, "fixed_plan_items_name_check"],
+      [{ name: "a".repeat(201) }, "fixed_plan_items_name_check"],
+      [{ currency: "pln" }, "fixed_plan_items_currency_check"],
+      [{ interval: 0 }, "fixed_plan_items_interval_check"],
+      [{ interval: 121 }, "fixed_plan_items_interval_check"],
+      [{ frequency: "once", interval: 2 }, "fixed_plan_items_interval_check"],
+      [{ endDate: "2026-01-30" }, "fixed_plan_items_end_date_check"],
+      [{ frequency: "once", endDate: "2026-02-28" }, "fixed_plan_items_end_date_check"],
+      [{ note: "  " }, "fixed_plan_items_note_check"],
+      [{ note: "b".repeat(1001) }, "fixed_plan_items_note_check"],
+    ];
+    for (const [fields, constraint] of refusals) {
+      expect(await violation(insertItem(fields)), constraint).toEqual({
+        code: CHECK_VIOLATION,
+        constraint,
+      });
+    }
+  });
+
+  it("keep terms per item and month, above zero, and their category and account from a delete", async () => {
+    const item = await insertItem();
+    const category = await insertRoot("Kategoria A", 1, "labeled");
+    const account = await insertAccountRow();
+    const insertTerms = (fields: Partial<typeof fixedPlanItemTerms.$inferInsert>) =>
+      db.insert(fixedPlanItemTerms).values({
+        itemId: item.id,
+        effectiveFrom: "2026-01-01",
+        amountMinor: 100n,
+        categoryId: category.id,
+        label: "Etykieta 1",
+        ...fields,
+      });
+
+    await insertTerms({ accountId: account.id });
+    await insertTerms({ effectiveFrom: "2026-06-01", label: null });
+    expect(await violation(insertTerms({}))).toEqual({
+      code: UNIQUE_VIOLATION,
+      constraint: "fixed_plan_item_terms_item_id_effective_from_pk",
+    });
+    const refusals: [Partial<typeof fixedPlanItemTerms.$inferInsert>, string][] = [
+      [{ effectiveFrom: "2026-02-02" }, "fixed_plan_item_terms_effective_from_check"],
+      [{ effectiveFrom: "2026-02-01", amountMinor: 0n }, "fixed_plan_item_terms_amount_check"],
+      [{ effectiveFrom: "2026-02-01", label: " " }, "fixed_plan_item_terms_label_check"],
+    ];
+    for (const [fields, constraint] of refusals) {
+      expect(await violation(insertTerms(fields)), constraint).toEqual({
+        code: CHECK_VIOLATION,
+        constraint,
+      });
+    }
+    expect(await violation(db.delete(categories).where(eq(categories.id, category.id)))).toEqual({
+      code: RESTRICT_VIOLATION,
+      constraint: "fixed_plan_item_terms_category_id_categories_id_fk",
+    });
+    expect(await violation(db.delete(accounts).where(eq(accounts.id, account.id)))).toEqual({
+      code: RESTRICT_VIOLATION,
+      constraint: "fixed_plan_item_terms_account_id_accounts_id_fk",
+    });
+  });
+
+  it("keep one decision per occurrence, never a skip with another amount, and drop them all with the item", async () => {
+    const item = await insertItem();
+    const category = await insertRoot("Kategoria A", 1);
+    await db
+      .insert(fixedPlanItemTerms)
+      .values({ itemId: item.id, effectiveFrom: "2026-01-01", amountMinor: 100n, categoryId: category.id });
+    const insertOccurrence = (fields: Partial<typeof fixedPlanOccurrences.$inferInsert>) =>
+      db.insert(fixedPlanOccurrences).values({ itemId: item.id, dueDate: "2026-02-28", ...fields });
+
+    await insertOccurrence({ skipped: true });
+    await insertOccurrence({ dueDate: "2026-03-31", amountOverrideMinor: 150n });
+    expect(await violation(insertOccurrence({ skipped: true }))).toEqual({
+      code: UNIQUE_VIOLATION,
+      constraint: "fixed_plan_occurrences_item_id_due_date_pk",
+    });
+    expect(
+      await violation(insertOccurrence({ dueDate: "2026-04-30", amountOverrideMinor: 0n })),
+    ).toEqual({ code: CHECK_VIOLATION, constraint: "fixed_plan_occurrences_amount_override_check" });
+    expect(
+      await violation(
+        insertOccurrence({ dueDate: "2026-04-30", skipped: true, amountOverrideMinor: 150n }),
+      ),
+    ).toEqual({
+      code: CHECK_VIOLATION,
+      constraint: "fixed_plan_occurrences_skipped_or_amount_check",
+    });
+    await db
+      .insert(legacyFixedPlanItemMap)
+      .values({ legacyId: LegacyRecurringExpenseIdSchema.parse(LEGACY_ID_1), itemId: item.id });
+    expect(
+      await violation(
+        db
+          .insert(legacyFixedPlanItemMap)
+          .values({ legacyId: LegacyRecurringExpenseIdSchema.parse(LEGACY_ID_2), itemId: item.id }),
+      ),
+    ).toEqual({ code: UNIQUE_VIOLATION, constraint: "legacy_fixed_plan_item_map_item_id_key" });
+
+    await db.delete(fixedPlanItems).where(eq(fixedPlanItems.id, item.id));
+    expect(await db.select().from(fixedPlanItemTerms)).toEqual([]);
+    expect(await db.select().from(fixedPlanOccurrences)).toEqual([]);
+    expect(await db.select().from(legacyFixedPlanItemMap)).toEqual([]);
   });
 });

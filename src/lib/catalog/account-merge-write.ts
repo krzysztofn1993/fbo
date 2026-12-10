@@ -30,7 +30,9 @@
 // (`bank-mapped-both`) or that both know the same operation of a bank
 // (`bank-entry-conflict`); an account of a bank assigned to the source alone
 // moves to the target with the other references, and the entry counts it
-// (`bankMappingsMoved`).
+// (`bankMappingsMoved`). The terms of fixed items of the plan on the source
+// move to the target too, and the entry counts them when there are any
+// (`fixedPlanTerms`); one added in between is a changed number.
 //
 // Takes the database handle as a parameter and is loaded by the database
 // tests, so it imports only packages and relative `.ts` paths.
@@ -41,6 +43,7 @@ import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import {
   accounts,
   bankConnectionAccounts,
+  fixedPlanItemTerms,
   legacyAccountMap,
   transactions,
 } from "../db/schema.ts";
@@ -138,6 +141,7 @@ export async function mergeAccounts(
       legacyMapRows: rowsOf(legacyAccountMap.accountId),
     };
     const bankMappingsMoved = rowsOf(bankConnectionAccounts.accountId);
+    const fixedPlanTerms = rowsOf(fixedPlanItemTerms.accountId);
     await appendHistoryEntry(tx, {
       kind: "account_merged",
       source: "manual",
@@ -152,6 +156,8 @@ export async function mergeAccounts(
         // Only when the source had any: an account of a bank of a deleted
         // connection, or one of a live connection while the target had none.
         ...(bankMappingsMoved > 0 ? { bankMappingsMoved } : {}),
+        // Only when the source had any, as the items of budgets of a merge of categories.
+        ...(fixedPlanTerms > 0 ? { fixedPlanTerms } : {}),
       },
     });
     return { ok: true, ...moved };

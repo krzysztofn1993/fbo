@@ -17,8 +17,11 @@ import type {
   bankHeldReason,
   bankSyncOutcome,
   bankSyncTrigger,
+  budgetPlanningMethod,
   categoryKind,
   categoryType,
+  fixedPlanDirection,
+  fixedPlanFrequency,
   historyEntryKind,
   historySource,
   historySubjectKind,
@@ -28,6 +31,18 @@ import type {
   reportingScope,
   transactionOrigin,
 } from "@/lib/db/schema";
+import type { BudgetSide } from "@/lib/budget/budget-groups";
+import type { BudgetItemProblem } from "@/lib/budget/month-budget";
+import { BUDGET_NOTE_MAX_LENGTH, type PlanItemReason } from "@/lib/budget/plan-rules";
+import type { SuggestionMethod } from "@/lib/budget/suggestions";
+import type { OccurrenceStatus } from "@/lib/fixed-plan/occurrences";
+import type { FixedTermProblem } from "@/lib/fixed-plan/queries";
+import {
+  FIXED_ITEM_NAME_MAX_LENGTH,
+  FIXED_ITEM_NOTE_MAX_LENGTH,
+  type FixedItemReason,
+} from "@/lib/fixed-plan/rules";
+import type { AmountInputProblem } from "@/lib/money/parse";
 import type { HistoryArea } from "@/lib/history/areas";
 import type {
   AccountUpdatedDetails,
@@ -236,6 +251,15 @@ export const historyEntryKindNames: Record<EnumValue<typeof historyEntryKind>, s
   bank_record_resolved: "Rozstrzygnięto operację z banku",
   bank_connection_removed: "Usunięto połączenie z bankiem",
   bank_connection_renewed: "Odnowiono zgodę banku",
+  budget_saved: "Zapisano plan budżetu",
+  fixed_item_created: "Dodano stałą pozycję",
+  fixed_item_changed: "Zmieniono stałą pozycję",
+  fixed_item_ended: "Zakończono stałą pozycję",
+  fixed_item_deleted: "Usunięto stałą pozycję",
+  fixed_occurrence_set: "Zmieniono wystąpienie stałej pozycji",
+  fixed_occurrence_matched: "Dopasowano transakcję do stałej pozycji",
+  fixed_occurrence_unmatched: "Cofnięto dopasowanie do stałej pozycji",
+  fixed_candidate_dismissed: "Odrzucono podpowiedź do stałej pozycji",
 };
 
 /** Where a stored opening balance came from. */
@@ -470,6 +494,7 @@ export const historySubjectKindNames: Record<EnumValue<typeof historySubjectKind
   account: "Konto",
   category: "Kategoria",
   person: "Osoba",
+  fixed_plan_item: "Stała pozycja",
 };
 
 /** What the history shows for a record an entry is about that was deleted since. */
@@ -477,6 +502,7 @@ export const historyMissingSubjectNames: Record<EnumValue<typeof historySubjectK
   account: "Usunięte konto",
   category: "Usunięta kategoria",
   person: "Usunięta osoba",
+  fixed_plan_item: "Usunięta stała pozycja",
 };
 
 /** The link from an entry to every entry of its batch, followed by their number. */
@@ -534,6 +560,548 @@ export const categoryMatrixTexts: Record<MatrixSide, { title: string; empty: str
 
 /** The row of a category matrix with the parts booked on a root that has subcategories. */
 export const categoryMatrixDirectRowName = "Bezpośrednio w kategorii";
+
+/** The sections of the budget of a month, by the kind of their categories. */
+export const budgetSectionNames: Record<BudgetSide, string> = {
+  income: "Wpływy",
+  expense: "Wydatki",
+};
+
+/** How the amount of an item of a budget was worked out. */
+export const budgetPlanningMethodNames: Record<EnumValue<typeof budgetPlanningMethod>, string> = {
+  manual: "Ręcznie",
+  historical_average: "Średnia",
+  historical_median: "Mediana",
+};
+
+/**
+ * The method of an item planned from history, with its months: "mediana z 12
+ * mies."; null for an amount entered by hand.
+ */
+export function budgetPlanningMethodText(
+  method: EnumValue<typeof budgetPlanningMethod>,
+  lookbackMonths: number | null,
+): string | null {
+  if (method === "manual") {
+    return null;
+  }
+  const name = budgetPlanningMethodNames[method].toLocaleLowerCase("pl");
+  return lookbackMonths === null ? name : `${name} z ${lookbackMonths} mies.`;
+}
+
+/** Whether a fixed item of the plan is money in or money out. */
+export const fixedPlanDirectionNames: Record<EnumValue<typeof fixedPlanDirection>, string> = {
+  income: "wpływ",
+  expense: "wydatek",
+};
+
+/** How often a fixed item comes back: "jednorazowo", "co miesiąc", "co 3 miesiące". */
+export function fixedPlanFrequencyText(
+  frequency: EnumValue<typeof fixedPlanFrequency>,
+  interval: number,
+): string {
+  switch (frequency) {
+    case "once":
+      return "jednorazowo";
+    case "weekly":
+      return interval === 1
+        ? "co tydzień"
+        : `co ${pluralForm(interval, "tydzień", "tygodnie", "tygodni")}`;
+    case "monthly":
+      return interval === 1
+        ? "co miesiąc"
+        : `co ${pluralForm(interval, "miesiąc", "miesiące", "miesięcy")}`;
+    case "yearly":
+      return interval === 1 ? "co rok" : `co ${pluralForm(interval, "rok", "lata", "lat")}`;
+  }
+}
+
+/** How often a fixed item comes back, as a choice of its form. */
+export const fixedPlanFrequencyNames: Record<EnumValue<typeof fixedPlanFrequency>, string> = {
+  once: "Jednorazowo",
+  weekly: "Co tydzień",
+  monthly: "Co miesiąc",
+  yearly: "Co rok",
+};
+
+/** The state of an occurrence of a fixed item on a day. */
+export const occurrenceStatusNames: Record<OccurrenceStatus, string> = {
+  expected: "spodziewane",
+  overdue: "po terminie",
+  matched: "zapłacone",
+  skipped: "pominięte",
+};
+
+/** Why the terms of a fixed item are to be fixed, next to it. */
+export const fixedTermProblemTexts: Record<FixedTermProblem, string> = {
+  "category-not-plannable":
+    "Kategorii tej pozycji nie można już planować: jest przelewem albo ma podkategorie. Wybierz inną kategorię od bieżącego miesiąca.",
+  "category-kind-mismatch":
+    "Rodzaj kategorii nie pasuje do kierunku pozycji, więc jej wystąpienia liczą się w planie po drugiej stronie. Wybierz kategorię zgodną z kierunkiem od bieżącego miesiąca.",
+};
+
+/** The texts of the pages of fixed items that are not names of values. */
+export const fixedItemTexts = {
+  pageTitle: "Stałe pozycje",
+  pageDescription:
+    "Wpływy i wydatki, które wracają co tydzień, co miesiąc albo co rok, albo zdarzą się raz. Ich wystąpienia wchodzą do planu budżetu.",
+  itemTitle: "Stała pozycja",
+  backToList: "← Stałe pozycje",
+  add: "Dodaj stałą pozycję",
+  addTitle: "Nowa stała pozycja",
+  addDescription:
+    "Termin każdego wystąpienia wynika z daty „od”: co miesiąc ten sam dzień (w krótszym miesiącu ostatni), co rok ten sam dzień i miesiąc.",
+  adding: "Dodawanie…",
+  cancel: "Anuluj",
+  direction: "Kierunek",
+  name: "Nazwa",
+  amount: "Kwota",
+  amountNote: "Bez znaku; o tym, czy to wydatek, czy wpływ, decyduje kierunek.",
+  currency: "Waluta",
+  category: "Kategoria",
+  chooseCategory: "Wybierz kategorię",
+  label: "Etykieta",
+  account: "Konto (opcjonalnie)",
+  noAccount: "Bez konta",
+  reportingClass: "Klasa",
+  frequency: "Częstotliwość",
+  interval: "Co ile",
+  intervalNote: "Na przykład 3 przy „co miesiąc” to co 3 miesiące.",
+  startDate: "Od (pierwszy termin)",
+  endDate: "Do (opcjonalnie)",
+  endDateNote: "Ostatni dzień, w którym może wypaść termin.",
+  note: "Notatka (opcjonalnie)",
+  overdueTitle: "Po terminie",
+  overdueDescription:
+    "Wystąpienia ze wszystkich miesięcy, które nie są pominięte, a od ich terminu minęło ponad 14 dni.",
+  monthTitle: "Wystąpienia miesiąca",
+  noOccurrences: "W tym miesiącu nie ma wystąpień stałych pozycji w tej walucie.",
+  skip: "Pomiń",
+  skipMonth: "Pomiń w tym miesiącu",
+  otherAmount: "Inna kwota w tym miesiącu",
+  amountInMonth: "Kwota w tym miesiącu",
+  saveAmount: "Zapisz kwotę",
+  restore: "Przywróć",
+  insteadOf: "zamiast",
+  dueDate: "Termin",
+  listTitle: "Pozycje",
+  active: "Aktywne",
+  ended: "Zakończone",
+  noActive: "Nie ma aktywnych stałych pozycji.",
+  noActiveNote: "Dodaj pierwszą, na przykład czynsz co miesiąc albo ubezpieczenie co rok.",
+  noEnded: "Nie ma zakończonych stałych pozycji.",
+  noEndedNote: "Pozycja jest tu, gdy nie ma już żadnego terminu od dziś.",
+  nextDue: "Najbliższy termin",
+  lastDue: "Do",
+  toFix: "Do poprawy",
+  history: "Historia zmian",
+  schedule: "Harmonogram",
+  from: "Od",
+  to: "Do",
+  noEnd: "bez końca",
+  none: "—",
+  changeTitle: "Zmień od miesiąca",
+  changeDescription:
+    "Zmiana działa od wybranego miesiąca. Wcześniejsze miesiące zostają, jak były zaplanowane, a zmiany zaplanowane na później zostają zastąpione tą.",
+  fromMonth: "Od miesiąca",
+  fromMonthNote: "Najwcześniej bieżący miesiąc.",
+  scheduleLocked:
+    "Harmonogramu (częstotliwości i dat) nie można już zmienić, bo pozycja miała wystąpienie przed bieżącym miesiącem albo ma zapisane decyzje o wystąpieniach. Żeby go zmienić, zakończ pozycję i dodaj nową.",
+  save: "Zapisz zmianę",
+  saving: "Zapisywanie…",
+  termsTitle: "Historia warunków",
+  termsDescription: "Każde warunki obowiązują od pierwszego dnia miesiąca do następnej zmiany.",
+  endTitle: "Zakończ",
+  endDescription:
+    "Ostatni dzień, w którym może wypaść termin: najwcześniej ostatni dzień poprzedniego miesiąca. Decyzje o wystąpieniach po tej dacie zostaną usunięte.",
+  endField: "Data końca",
+  end: "Zakończ pozycję",
+  onceNoEnd: "Pozycja jednorazowa ma jeden termin i nie ma daty końca.",
+  deleteTitle: "Usuń pozycję",
+  deleteDescription:
+    "Usunąć można pozycję bez wystąpienia przed bieżącym miesiącem. Wpisy o niej zostaną w historii zmian.",
+  deleteNotAllowed:
+    "Tej pozycji nie można usunąć, bo miała wystąpienia przed bieżącym miesiącem albo ma zapłacone wystąpienie. Można ją zakończyć.",
+  delete: "Usuń pozycję",
+  confirmDelete: "Tak, usuń pozycję",
+  keep: "Nie usuwaj",
+  deleting: "Usuwanie…",
+} as const;
+
+/** The texts of matching an occurrence of a fixed item to the transaction that paid it. */
+export const fixedMatchTexts = {
+  suggestion: "Pasuje:",
+  confirm: "Potwierdź",
+  other: "Inna…",
+  dismiss: "Odrzuć",
+  choose: "Dopasuj",
+  more: "więcej",
+  less: "mniej",
+  sameAmount: "ta sama kwota",
+  paid: "zapłacone",
+  paidNote: "Zapłacone — kwota jest już w wykonaniu, jeśli transakcja jest zatwierdzona.",
+  undo: "Cofnij dopasowanie",
+  undoing: "Cofanie…",
+  noDescription: "Bez opisu",
+  noCategory: "Bez kategorii",
+  sameAccount: "konto pozycji",
+  sameCategory: "kategoria pozycji",
+  candidatesTitle: "Transakcje do dopasowania",
+  candidatesDescription:
+    "W walucie i kierunku pozycji, do 14 dni od terminu, jeszcze niedopasowane. Najpierw te z konta pozycji, potem z jej kategorią, potem najbliższe kwotą i datą.",
+  candidatesLabel: "Transakcje do dopasowania",
+  noCandidates: "Nie ma transakcji, które pasują do tego wystąpienia.",
+  itemOccurrencesTitle: "Ostatnie wystąpienia",
+  itemOccurrencesDescription:
+    "Do końca bieżącego miesiąca, najnowsze na górze. Dopasuj transakcję, która zapłaciła wystąpienie.",
+  noItemOccurrences: "Pozycja nie ma jeszcze wystąpień.",
+  cardTitle: "Stała pozycja",
+  cardDescription: "Ta transakcja zapłaciła wystąpienie stałej pozycji.",
+  dueDate: "Termin",
+  planned: "W planie",
+  difference: "Różnica",
+  classificationHint: "podpowiedź ze stałej pozycji",
+} as const;
+
+/** How far a booking date is from a due date: "w terminie", "3 dni po terminie", "1 dzień przed terminem". */
+export function dayDifferenceText(days: number): string {
+  if (days === 0) {
+    return "w terminie";
+  }
+  const count = pluralForm(Math.abs(days), "dzień", "dni", "dni");
+  return days > 0 ? `${count} po terminie` : `${count} przed terminem`;
+}
+
+/** The question before a fixed item is deleted. */
+export function deleteFixedItemQuestion(name: string): string {
+  return `Usunąć stałą pozycję „${name}”? Tego nie można cofnąć.`;
+}
+
+/** The answers to the writes of a fixed item, above its form. */
+export const fixedItemMessages = {
+  changed: "Zmiana zapisana.",
+  unchanged: "Bez zmian: pozycja jest już taka.",
+  ended: "Data końca zapisana.",
+  endUnchanged: "Bez zmian: pozycja ma już tę datę końca.",
+  invalid: "Popraw zaznaczone pola.",
+  stale: "Pozycja zmieniła się w międzyczasie. Odśwież stronę, żeby zobaczyć aktualną.",
+  notFound: "Nie ma już takiej stałej pozycji.",
+  scheduleLocked:
+    "Harmonogramu tej pozycji nie można już zmienić. Odśwież stronę, żeby zobaczyć aktualną.",
+  hasHistory:
+    "Tej pozycji nie można usunąć, bo miała wystąpienia przed bieżącym miesiącem albo ma zapłacone wystąpienie.",
+  formInvalid: "Nie udało się odczytać formularza. Odśwież stronę i spróbuj ponownie.",
+} as const;
+
+/**
+ * Why a field of a fixed item was refused, next to it; a label that is too
+ * long and an amount with too many decimal places have shared messages.
+ */
+export const fixedItemFieldMessages: Record<
+  Exclude<FixedItemReason | AmountInputProblem, "label-too-long" | "amount-too-precise">,
+  string
+> = {
+  "name-required": "Podaj nazwę.",
+  "name-too-long": `Nazwa może mieć najwyżej ${FIXED_ITEM_NAME_MAX_LENGTH} znaków.`,
+  "currency-invalid": "Wybierz walutę z listy.",
+  "interval-invalid": "Wpisz liczbę od 1 do 120 (przy pozycji jednorazowej 1).",
+  "date-invalid": "Wpisz poprawną datę.",
+  "end-before-start": "Data końca nie może być przed datą początku.",
+  "end-not-allowed": "Pozycja jednorazowa nie ma daty końca.",
+  "end-too-early": "Data końca może być najwcześniej ostatnim dniem poprzedniego miesiąca.",
+  "ended-in-past":
+    "Ta pozycja zakończyła się przed poprzednim miesiącem i nie wraca do planu. Dodaj nową pozycję od bieżącego miesiąca.",
+  "matched-after-end":
+    "Po tej dacie jest zapłacone wystąpienie. Cofnij jego dopasowanie albo wybierz późniejszą datę.",
+  "start-before-current-month":
+    "Nowy harmonogram może zacząć się najwcześniej w bieżącym miesiącu.",
+  "note-too-long": `Notatka może mieć najwyżej ${FIXED_ITEM_NOTE_MAX_LENGTH} znaków.`,
+  "from-month-past": "Zmiana może działać najwcześniej od bieżącego miesiąca.",
+  "amount-missing": "Wpisz kwotę, np. 250,00.",
+  "amount-invalid": "Wpisz kwotę większą od zera, bez znaku, np. 250,00.",
+  "category-not-plannable": "Wybierz z listy kategorię wpływu albo wydatku.",
+  "category-kind-mismatch": "Wybierz kategorię zgodną z kierunkiem: wpływu albo wydatku.",
+  "label-required": "Podaj etykietę.",
+  "account-not-found": "Wybierz konto z listy.",
+  "account-currency-mismatch": "Wybierz konto w walucie pozycji.",
+};
+
+/** The answers to a decision about one occurrence, next to it. */
+export const occurrenceMessages = {
+  saved: "Zapisano.",
+  unchanged: "Bez zmian.",
+  notFound: "Nie ma już takiej stałej pozycji. Odśwież stronę.",
+  notDueDate: "To nie jest termin tej pozycji. Odśwież stronę.",
+  formInvalid: "Nie udało się odczytać formularza. Odśwież stronę i spróbuj ponownie.",
+  matched:
+    "To wystąpienie jest już zapłacone. Najpierw cofnij jego dopasowanie. Odśwież stronę, jeśli tego nie widać.",
+  skipped: "To wystąpienie jest pominięte. Najpierw przywróć je w planie.",
+  transactionTaken: "Ta transakcja jest już dopasowana do innego wystąpienia. Odśwież stronę.",
+  notCandidate:
+    "Ta transakcja nie pasuje już do tego wystąpienia (zmieniła się, zniknęła albo została odrzucona). Odśwież stronę.",
+  notMatched: "To wystąpienie nie jest już dopasowane do tej transakcji. Odśwież stronę.",
+  matchConfirmed: "Dopasowano. Wystąpienie jest zapłacone.",
+  matchUndone: "Cofnięto dopasowanie.",
+  candidateDismissed: "Odrzucono. Ta transakcja nie będzie już podpowiadana do tego wystąpienia.",
+} as const;
+
+/** Why an item of the budget is in the group "Do poprawy", next to it. */
+export const budgetItemProblemTexts: Record<BudgetItemProblem, string> = {
+  "category-not-plannable":
+    "Tej kategorii nie można planować: jest przelewem albo ma podkategorie. Pozycję trzeba przenieść do innej kategorii albo usunąć.",
+  "label-required":
+    "Kategoria ma etykiety, a pozycja nie ma etykiety. Pozycja potrzebuje etykiety.",
+};
+
+/** The texts of the budget page that are not names of values. */
+export const budgetTexts = {
+  plan: "Plan",
+  executed: "Wykonanie",
+  left: "Zostało",
+  category: "Kategoria",
+  total: "Razem",
+  outsidePlan: "poza planem",
+  overrun: "Przekroczenie",
+  unknownCategory: "Nieznana kategoria",
+  executionNote:
+    "Wykonanie liczy zatwierdzone transakcje miesiąca w tej walucie, prywatne i firmowe razem.",
+  noLines: "Brak pozycji i wykonania.",
+  toFixTitle: "Do poprawy",
+  toFixDescription:
+    "Te pozycje nie wchodzą do planu ani do sum sekcji, dopóki nie zostaną poprawione.",
+  noPlanOutsideNote: "Wykonanie tego miesiąca jest poniżej jako „poza planem”.",
+  noPlanNoExecution: "W tym miesiącu nie ma też zatwierdzonych transakcji w tej walucie.",
+  plannedFixed: "Stałe",
+  plannedManual: "Ręcznie",
+  fixedOccurrences: "Stałe pozycje",
+  fixedNote:
+    "Plan to pozycje wpisane ręcznie i wystąpienia stałych pozycji; stałe zmienia się na stronie „Stałe pozycje”.",
+} as const;
+
+/** The link to the occurrences of the month still expected: "Spodziewane jeszcze w tym miesiącu: 2". */
+export function expectedFixedText(count: number): string {
+  return `Spodziewane jeszcze w tym miesiącu: ${count}`;
+}
+
+/** The texts of the section "Plan miesiąca" of the month overview and of its attention items. */
+export const monthPlanTexts = {
+  title: "Plan miesiąca",
+  description: "Plan budżetu i jego wykonanie w kategoriach głównych.",
+  sharedPlanNote:
+    "Plan budżetu jest wspólny dla całego gospodarstwa; wykonanie dotyczy wybranego ujęcia.",
+  openBudget: "Otwórz budżet",
+  noPlan: "Ten miesiąc nie ma planu budżetu w tej walucie.",
+  noRows: "Brak planu i wykonania.",
+  ofPlan: "z planu",
+  progressName: (name: string) => `${name}: wykonanie planu`,
+  overrunBy: "o",
+  noBudget: "Brak budżetu na ten miesiąc",
+  planBudget: "Zaplanuj budżet",
+  topOverruns: "Największe przekroczenia planu",
+  showBudget: "Pokaż budżet",
+  showOverdue: "Pokaż po terminie",
+  showExpected: "Pokaż spodziewane",
+} as const;
+
+/** The overdue occurrences of fixed items: "1 stała pozycja po terminie", "2 stałe pozycje…", "5 stałych pozycji…". */
+export function overdueFixedText(count: number): string {
+  const forms: Partial<Record<Intl.LDMLPluralRule, string>> = {
+    one: "stała pozycja",
+    few: "stałe pozycje",
+  };
+  return `${count} ${forms[polishPlural.select(count)] ?? "stałych pozycji"} po terminie`;
+}
+
+/**
+ * The overdue occurrences the page of fixed items leaves out, after the
+ * newest `shown`: "Tu jest 20 najnowszych; 3 starsze wystąpienia znajdziesz…".
+ */
+export function olderOverdueText(shown: number, older: number): string {
+  const forms: Partial<Record<Intl.LDMLPluralRule, string>> = {
+    one: "starsze wystąpienie",
+    few: "starsze wystąpienia",
+  };
+  return (
+    `Tu jest ${shown} najnowszych; ${older} ` +
+    `${forms[polishPlural.select(older)] ?? "starszych wystąpień"} ` +
+    "znajdziesz, wybierając ich miesiąc poniżej."
+  );
+}
+
+/** The occurrences of fixed items of the month still expected, on the month overview: "Spodziewane jeszcze: 2". */
+export function expectedFixedShortText(count: number): string {
+  return `Spodziewane jeszcze: ${count}`;
+}
+
+/** The answers to a save of the plan of a month, above the editor. */
+export const budgetPlanMessages = {
+  saved: "Plan zapisany.",
+  unchanged: "Bez zmian: plan jest już taki.",
+  stale: "Plan zmienił się w międzyczasie. Odśwież stronę, żeby zobaczyć aktualny.",
+  invalid: "Popraw zaznaczone pola i zapisz plan jeszcze raz.",
+  formInvalid: "Nie udało się odczytać planu. Odśwież stronę i spróbuj ponownie.",
+} as const;
+
+/**
+ * Why a field of an item of the plan was refused, next to it; an amount with
+ * too many decimal places is said with the decimal places of the currency.
+ */
+export const budgetPlanFieldMessages: Record<
+  Exclude<PlanItemReason, "label-too-long"> | "amount-missing",
+  string
+> = {
+  "category-not-plannable": "Wybierz z listy kategorię wpływu albo wydatku.",
+  "label-required": "Podaj etykietę.",
+  "duplicate-item": "Ta kategoria z tą etykietą jest już w planie. Zmień tamtą pozycję.",
+  "amount-missing": "Wpisz kwotę planu, np. 250,00.",
+  "amount-invalid": "Wpisz kwotę planu bez znaku, np. 250,00.",
+  "lookback-invalid": "Ta pozycja ma niepoprawną liczbę miesięcy historii. Wpisz kwotę ręcznie.",
+  "note-too-long": `Notatka może mieć najwyżej ${BUDGET_NOTE_MAX_LENGTH} znaków.`,
+};
+
+/** The texts of the editor of the plan of a month. */
+export const budgetEditorTexts = {
+  edit: "Edytuj plan",
+  start: "Zaplanuj",
+  save: "Zapisz plan",
+  saving: "Zapisywanie…",
+  cancel: "Anuluj",
+  add: "Dodaj pozycję",
+  remove: "Usuń pozycję",
+  category: "Kategoria",
+  chooseCategory: "Wybierz kategorię",
+  label: "Etykieta",
+  amount: "Kwota planu",
+  reportingClass: "Klasa",
+  method: "Sposób",
+  note: "Notatka",
+  editorTitle: "Edycja planu",
+  editorNote:
+    "Zmiany są tylko w szkicu, dopóki nie zapiszesz planu. Wykonanie miesiąca pokazuje strona po zapisie.",
+  noItems: "Brak pozycji w tej sekcji.",
+  sectionTotal: "Plan razem",
+  methodChangedNote: "Po zmianie kwoty pozycja będzie wpisana ręcznie.",
+  unsavedWarning: "Plan ma niezapisane zmiany. Opuścić stronę bez zapisu?",
+  amountUnread: "Kwoty, której nie da się odczytać, nie ma w sumie.",
+  fixedPlan: "Stałe pozycje (bez edycji tutaj)",
+  totalWithFixed: "Plan razem ze stałymi",
+} as const;
+
+/** The texts of the suggestions of the editor of the plan, from the history of execution. */
+export const budgetSuggestionTexts = {
+  title: "Podpowiedzi z historii",
+  note: "Średnia albo mediana wykonania z pełnych miesięcy przed miesiącem planu; miesiąc bez transakcji liczy się jako 0. Od wyniku odejmowane są stałe pozycje tej kategorii w tym miesiącu.",
+  method: "Metoda",
+  period: "Okres",
+  applyAll: "Zastosuj do wszystkich",
+  applyAllNote:
+    "„Zastosuj do wszystkich” wpisuje podpowiedź w pozycjach bez etykiety. W kategorii z etykietami podpowiedź jest tylko informacją dla całej kategorii.",
+  apply: "Zastosuj",
+  suggestion: "Podpowiedź",
+  categorySuggestion: "Podpowiedź dla całej kategorii",
+  history: "historia",
+  fixed: "stałe",
+  labeledNote: "Historia nie jest dzielona na etykiety: wpisz kwotę etykiety ręcznie.",
+} as const;
+
+/** The texts of the pool of the budget page, "Pula", above the plan. */
+export const budgetPoolTexts = {
+  title: "Pula",
+  description:
+    "Saldo kont tej waluty na 1. dzień miesiąca, prywatnych i firmowych razem, plus plan wpływów, minus plan wydatków.",
+  draftNote: "Liczona ze szkicu: zmienia się w trakcie pisania, zanim plan zostanie zapisany.",
+  accounts: "Salda kont na 1. dzień",
+  noAccounts: "Brak kont w tej walucie poza wyłączonymi z raportów: saldo na 1. dzień to 0.",
+  openingTotal: "Saldo na 1. dzień",
+  plannedIncome: "Plan wpływów",
+  plannedExpense: "Plan wydatków",
+  toAllocate: "Do rozdzielenia",
+  unknown: "—",
+  unknownNote: "Do rozdzielenia da się policzyć, gdy każde konto ma saldo na 1. dzień.",
+  negative: "Plan ponad pulę",
+  draftUnread: "Kwot szkicu, których nie da się odczytać, nie ma w planie.",
+  showBalances: "Pokaż salda otwarcia",
+} as const;
+
+/**
+ * The accounts without a balance on the first day, in the pool: "Brak salda
+ * na 1. dzień: konto bank 1", "…: konta bank 1, Dom".
+ */
+export function missingPoolBalanceText(names: readonly string[]): string {
+  return `Brak salda na 1. dzień: ${names.length === 1 ? "konto" : "konta"} ${names.join(", ")}`;
+}
+
+/**
+ * The accounts whose stored balance waits for a decision about its
+ * difference from the computed one: "1 konto ma nierozstrzygniętą różnicę
+ * salda", "2 konta mają…", "5 kont ma…".
+ */
+export function unresolvedBalanceDifferenceText(count: number): string {
+  switch (polishPlural.select(count)) {
+    case "one":
+      return `${count} konto ma nierozstrzygniętą różnicę salda`;
+    case "few":
+      return `${count} konta mają nierozstrzygniętą różnicę salda`;
+    default:
+      return `${count} kont ma nierozstrzygniętą różnicę salda`;
+  }
+}
+
+/** What the pool counts from while a difference waits, under the warning. */
+export const unresolvedBalanceDifferenceNote =
+  "Pula liczy z zapisanego salda. Różnicę rozstrzyga się w „Saldach otwarcia” na pulpicie.";
+
+/** How a suggestion sums up the months of history, in its list. */
+export const suggestionMethodNames: Record<SuggestionMethod, string> = {
+  median: "Mediana",
+  average: "Średnia",
+};
+
+/** The months of history a suggestion takes, in its list: "3 miesiące", "12 miesięcy". */
+export function suggestionPeriodText(months: number): string {
+  return pluralForm(months, "miesiąc", "miesiące", "miesięcy");
+}
+
+/** The button that applies the suggestion of one item: "Zastosuj podpowiedź: Pozycja 3". */
+export function applySuggestionLabel(itemName: string): string {
+  return `Zastosuj podpowiedź: ${itemName}`;
+}
+
+/** "Skopiuj z lutego 2026": the button that copies the plan of the month before into the draft. */
+export function copyPlanFromText(previousMonth: string): string {
+  return `Skopiuj z ${formatMonthGenitiveName(previousMonth)}`;
+}
+
+/** The name of an item of the draft, for its buttons and its group: "Pozycja 3". */
+export function planItemName(number: number): string {
+  return `Pozycja ${number}`;
+}
+
+/** The empty state of a month without items: "Brak planu na marzec 2026". */
+export function noBudgetPlanText(monthName: string): string {
+  return `Brak planu na ${monthName}`;
+}
+
+/**
+ * The transactions of the month that are not approved, before their sum:
+ * "1 transakcja nie jest zatwierdzona", "2 transakcje nie są zatwierdzone",
+ * "5 transakcji nie jest zatwierdzonych".
+ */
+export function unapprovedTransactionsText(count: number): string {
+  switch (polishPlural.select(count)) {
+    case "one":
+      return `${count} transakcja nie jest zatwierdzona`;
+    case "few":
+      return `${count} transakcje nie są zatwierdzone`;
+    default:
+      return `${count} transakcji nie jest zatwierdzonych`;
+  }
+}
+
+/** What the transactions that are not approved mean for the budget. */
+export function unapprovedTransactionsNote(count: number): string {
+  return `${count === 1 ? "Nie wchodzi" : "Nie wchodzą"} do wykonania budżetu, które liczy tylko transakcje zatwierdzone.`;
+}
 
 const polishPlural = new Intl.PluralRules("pl");
 
@@ -640,23 +1208,37 @@ export function accountPersonImpactText(count: number): string {
  * stored opening balances, or, with neither, the rows that tie it to the old
  * version.
  */
-export function accountInUseText(transactionCount: number, openingBalanceCount = 0): string {
+export function accountInUseText(
+  transactionCount: number,
+  openingBalanceCount = 0,
+  fixedPlanTermCount = 0,
+): string {
   const reason =
     transactionCount > 0
       ? `Konto ma ${transactionCountName(transactionCount)}`
       : openingBalanceCount > 0
         ? "Konto ma zapisane saldo otwarcia"
-        : "Konto pochodzi ze starej wersji";
+        : fixedPlanTermCount > 0
+          ? "Konto jest wybrane w stałej pozycji planu"
+          : "Konto pochodzi ze starej wersji";
   return `${reason}, więc nie można go usunąć.`;
 }
 
 /**
  * Why the currency of an account cannot change: its transactions, or, with
- * none, its stored opening balances, which are amounts in that currency.
+ * none, its stored opening balances, or the fixed items of the plan that
+ * name it, all amounts in that currency.
  */
-export function accountCurrencyLockedText(transactionCount: number): string {
-  return transactionCount > 0
-    ? "Konto ma transakcje, więc waluty nie można zmienić."
+export function accountCurrencyLockedText(
+  transactionCount: number,
+  openingBalanceCount = 1,
+  fixedPlanTermCount = 0,
+): string {
+  if (transactionCount > 0) {
+    return "Konto ma transakcje, więc waluty nie można zmienić.";
+  }
+  return openingBalanceCount === 0 && fixedPlanTermCount > 0
+    ? "Konto jest wybrane w stałej pozycji planu, więc waluty nie można zmienić."
     : "Konto ma zapisane saldo otwarcia, więc waluty nie można zmienić.";
 }
 
@@ -668,6 +1250,13 @@ export const accountMergeBalanceNames = {
   summed: "Salda otwarcia do zsumowania",
   dropped: "Salda otwarcia do usunięcia",
 };
+
+/**
+ * The terms of fixed items of the plan in the preview of a merge of accounts
+ * (a fixed item has one for each month its amount, category or account
+ * changed from): the name of their number. They move to the other account.
+ */
+export const accountMergeFixedPlanTermsName = "Warunki stałych pozycji do przeniesienia";
 
 /**
  * What a merge into the account `targetName` does to the stored opening
@@ -742,28 +1331,194 @@ export function categoryKindMixedSplitsText(
   return refused.length === 0 ? null : refused.join(" ");
 }
 
-/** What turning the labels of a category on does to its parts without a label. */
-export function labelsOnImpactText(unlabeledParts: number): string {
+/**
+ * What turning the labels of a category on does to its parts without a label,
+ * and to its items of the plan without one (items of budgets, terms of fixed
+ * items).
+ */
+export function labelsOnImpactText(unlabeledParts: number, unlabeledPlanRows = 0): string {
+  const plan =
+    unlabeledPlanRows === 0
+      ? ""
+      : ` Dostaną ją też pozycje planu bez etykiety (pozycje budżetu i stałe pozycje): ${unlabeledPlanRows}.`;
   if (unlabeledParts === 0) {
-    return "Kategoria nie ma części bez etykiety, więc włączenie etykiet nie zmieni żadnej transakcji.";
+    return `Kategoria nie ma części bez etykiety, więc włączenie etykiet nie zmieni żadnej transakcji.${plan}`;
   }
   const parts = unlabeledParts === 1 ? "1 części" : `${unlabeledParts} częściom`;
-  return `Włączenie etykiet nada etykietę „${UNLABELED_PART_LABEL}” ${parts} tej kategorii.`;
+  return `Włączenie etykiet nada etykietę „${UNLABELED_PART_LABEL}” ${parts} tej kategorii.${plan}`;
 }
 
 /**
  * What turning the labels of a category off does: takes the label of parts
- * without one away, unless parts have other labels, which stops it.
+ * and items of the plan without one away, unless parts or items of the plan
+ * have other labels, which stops it.
  */
-export function labelsOffImpactText(unlabeledParts: number, otherLabelParts: number): string {
+export function labelsOffImpactText(
+  unlabeledParts: number,
+  otherLabelParts: number,
+  unlabeledPlanRows = 0,
+  otherLabelPlanRows = 0,
+): string {
+  if (otherLabelPlanRows > 0) {
+    const holders = [
+      otherLabelParts > 0 ? `części (${otherLabelParts})` : null,
+      `pozycje planu (${otherLabelPlanRows})`,
+    ]
+      .filter((text) => text !== null)
+      .join(" i ");
+    return `Etykiety inne niż „${UNLABELED_PART_LABEL}” mają ${holders}, więc etykiet nie można wyłączyć. Najpierw zmień ich nazwę na „${UNLABELED_PART_LABEL}” na stronie etykiet tej kategorii.`;
+  }
   if (otherLabelParts > 0) {
     return `Części tej kategorii mają etykiety inne niż „${UNLABELED_PART_LABEL}” (${otherLabelParts}), więc etykiet nie można wyłączyć. Najpierw zmień ich nazwę na „${UNLABELED_PART_LABEL}”.`;
   }
+  const plan =
+    unlabeledPlanRows === 0
+      ? ""
+      : ` Usunie ją też z pozycji planu (pozycji budżetu i stałych pozycji): ${unlabeledPlanRows}.`;
   if (unlabeledParts === 0) {
-    return "Kategoria nie ma części z etykietami, więc wyłączenie etykiet nie zmieni żadnej transakcji.";
+    return `Kategoria nie ma części z etykietami, więc wyłączenie etykiet nie zmieni żadnej transakcji.${plan}`;
   }
   // "Z" takes the genitive: "z 1 części", "z 5 części".
-  return `Wyłączenie etykiet usunie etykietę „${UNLABELED_PART_LABEL}” z ${unlabeledParts} części tej kategorii.`;
+  return `Wyłączenie etykiet usunie etykietę „${UNLABELED_PART_LABEL}” z ${unlabeledParts} części tej kategorii.${plan}`;
+}
+
+/**
+ * The items of the plan in a category, in the accusative after "ma": "2
+ * pozycje budżetu i 1 stałą pozycję", "5 pozycji budżetu", "3 stałe pozycje".
+ */
+export function planItemsAccusative(counts: { budgetItems: number; fixedItems: number }): string {
+  return [
+    counts.budgetItems > 0
+      ? pluralForm(counts.budgetItems, "pozycję budżetu", "pozycje budżetu", "pozycji budżetu")
+      : null,
+    counts.fixedItems > 0
+      ? pluralForm(counts.fixedItems, "stałą pozycję", "stałe pozycje", "stałych pozycji")
+      : null,
+  ]
+    .filter((text) => text !== null)
+    .join(" i ");
+}
+
+/**
+ * The items of the plan in a category, in the genitive after "dotyczy": "2
+ * pozycji budżetu i 1 stałej pozycji".
+ */
+function planItemsGenitive(counts: { budgetItems: number; fixedItems: number }): string {
+  return [
+    counts.budgetItems > 0 ? `${counts.budgetItems} pozycji budżetu` : null,
+    counts.fixedItems > 0
+      ? `${counts.fixedItems} ${counts.fixedItems === 1 ? "stałej pozycji" : "stałych pozycji"}`
+      : null,
+  ]
+    .filter((text) => text !== null)
+    .join(" i ");
+}
+
+/**
+ * What a new kind of a category does to its items of the plan, or null when it
+ * has none: they stay, and one that can no longer be planned there shows in
+ * the group "Do poprawy" of its budget.
+ */
+export function categoryKindPlanItemsText(counts: {
+  budgetItems: number;
+  fixedItems: number;
+}): string | null {
+  if (counts.budgetItems === 0 && counts.fixedItems === 0) {
+    return null;
+  }
+  return `Zmiana rodzaju dotyczy ${planItemsGenitive(counts)}. Pozycja w kategorii przelewu trafi w budżecie do grupy „Do poprawy”; stała pozycja o kierunku innym niż rodzaj kategorii będzie oznaczona „Do poprawy” na stronie „Stałe pozycje”.`;
+}
+
+/** A root refused as the place of a new subcategory because it holds items of the plan. */
+export function parentHasPlanItemsText(counts: { budgetItems: number; fixedItems: number }): string {
+  return `Ta kategoria ma w planie ${planItemsAccusative(counts)}, więc nie może mieć podkategorii: tych pozycji nie dałoby się już wybrać. Najpierw zmień ich kategorię na stronach „Budżet” i „Stałe pozycje” albo scal tę kategorię z inną.`;
+}
+
+/** A root refused as the place of a move because it holds items of the plan. */
+export function moveParentHasPlanItemsText(counts: {
+  budgetItems: number;
+  fixedItems: number;
+}): string {
+  return `Wybrana kategoria główna ma w planie ${planItemsAccusative(counts)}, więc nie może mieć podkategorii. Wybierz inne miejsce albo najpierw zmień kategorię tych pozycji na stronach „Budżet” i „Stałe pozycje”.`;
+}
+
+/**
+ * The names of the columns of other areas that hold labels of a category
+ * (`LABEL_REFERENCES`), by their table, as the history and the refusals name
+ * them. A table without a name here shows as it is.
+ */
+export const labelReferenceTableNames: Readonly<Record<string, string>> = {
+  budget_items: "Pozycje budżetu",
+  fixed_plan_item_terms: "Warunki stałych pozycji",
+  fixed_plan_matches: "Dopasowania stałych pozycji",
+};
+
+/** The name of the column of labels of the table `table`. */
+export function labelReferenceTableName(table: string): string {
+  return labelReferenceTableNames[table] ?? table;
+}
+
+/**
+ * Labels turned off while rows still have labels other than the label of
+ * parts without one: "Etykiet nie można wyłączyć: etykiety inne niż „Bez
+ * etykiety” mają części (2) i pozycje budżetu (1). …"
+ */
+export function labelsInUseText(
+  parts: number,
+  references: readonly { table: string; rows: number }[],
+): string {
+  const holders = [
+    ...(parts > 0 ? [`części (${parts})`] : []),
+    ...references
+      .filter((reference) => reference.rows > 0)
+      .map(
+        (reference) =>
+          `${labelReferenceTableName(reference.table).toLocaleLowerCase("pl")} (${reference.rows})`,
+      ),
+  ];
+  const list =
+    holders.length <= 1
+      ? holders.join("")
+      : `${holders.slice(0, -1).join(", ")} i ${holders[holders.length - 1]}`;
+  return `Etykiet nie można wyłączyć: etykiety inne niż „${UNLABELED_PART_LABEL}” mają ${list}. Najpierw zmień ich nazwę na „${UNLABELED_PART_LABEL}” na stronie etykiet tej kategorii.`;
+}
+
+/** The rows of a label in the plan: "1 pozycja planu", "2 pozycje planu", "5 pozycji planu". */
+export function planRowCountName(count: number): string {
+  return pluralForm(count, "pozycja planu", "pozycje planu", "pozycji planu");
+}
+
+/**
+ * What a label has in a category, on the page of its labels: its parts, and
+ * its rows in the plan when there are any: "2 części · 1 pozycja planu".
+ */
+export function labelUsageText(group: { parts: number; planRows: number }): string {
+  return group.planRows === 0
+    ? partCountName(group.parts)
+    : `${partCountName(group.parts)} · ${planRowCountName(group.planRows)}`;
+}
+
+/**
+ * The items of the plan in the preview of a merge of categories: the names of
+ * their numbers. Items of budgets that meet an item of the target on one label
+ * of one budget are summed into it.
+ */
+export const categoryMergePlanNames = {
+  budgetItems: "Pozycje budżetu do przeniesienia",
+  budgetItemsJoined: "Pozycje budżetu do zsumowania",
+  fixedPlanTerms: "Warunki stałych pozycji do przeniesienia",
+  fixedPlanMatches: "Dopasowania stałych pozycji do przeniesienia",
+};
+
+/**
+ * What a merge of categories does to the items of budgets that meet an item of
+ * the target on one label of one budget, or null when none does.
+ */
+export function categoryMergeBudgetJoinText(joined: number): string | null {
+  if (joined === 0) {
+    return null;
+  }
+  return `${pluralForm(joined, "pozycja budżetu trafi", "pozycje budżetu trafią", "pozycji budżetu trafi")} na etykietę, którą kategoria docelowa ma już w tym samym miesiącu: ${joined === 1 ? "jej kwota zostanie dodana" : "ich kwoty zostaną dodane"} do tamtej pozycji, a notatka dopisana.`;
 }
 
 /** Why a category cannot be deleted, or null when it can. */
@@ -784,9 +1539,16 @@ export function categoryUndeletableText(category: {
   return null;
 }
 
-/** What a rename of a label to the name of another label of the category does. */
-export function labelJoinText(joined: { label: string; parts: number }, parts: number): string {
-  return `Połączy z etykietą „${joined.label}” (${partCountName(joined.parts)}) — razem ${parts} + ${joined.parts}.`;
+/**
+ * What a rename of a label to the name of another label of the category does:
+ * the parts of both, and the rows of the plan of the other one when it has any.
+ */
+export function labelJoinText(
+  joined: { label: string; parts: number; planRows?: number },
+  parts: number,
+): string {
+  const usage = labelUsageText({ parts: joined.parts, planRows: joined.planRows ?? 0 });
+  return `Połączy z etykietą „${joined.label}” (${usage}) — razem ${parts} + ${joined.parts}.`;
 }
 
 /**

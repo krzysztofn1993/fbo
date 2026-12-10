@@ -18,6 +18,21 @@
 // computed one. No entry per balance: their number goes to the entry of the
 // migration.
 //
+// The budgets of the old version go in after the parts of the transactions
+// and after the labels got one spelling, so each label of an item takes the
+// spelling its category uses (`canonicalLabel`), the one of the parts or of an
+// item written before it. Each budget maps its old ID, and each item keeps
+// its old ID, spreadsheet cell and whether it is a planned refund; a planned
+// refund lands on the built-in refunds, whose ID the plan knows only when the
+// layout file places them. No entry per budget: their numbers go to the entry
+// of the migration.
+//
+// The recurring series go in after the budgets, as fixed items with their
+// terms from the month of their start, the label of a term spelled as its
+// category spells it, and the map of their old IDs. The occurrences the old
+// version stored are not written: the occurrences of a fixed item are worked
+// out from it, so only their number goes to the entry of the migration.
+//
 // The history of decisions starts with the migration: its entry, with the
 // counts of the accounts, categories, transactions and opening balances
 // moved, is the last insert of the same transaction, so it never exists
@@ -59,12 +74,22 @@ import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 
 import {
   accounts,
+  budgetItems,
+  budgets,
   categories,
+  fixedPlanItems,
+  fixedPlanDismissedCandidates,
+  fixedPlanItemTerms,
+  fixedPlanMatches,
+  fixedPlanOccurrences,
   historyEntries,
   historyEntrySubjects,
   legacyAccountMap,
+  legacyBudgetItems,
+  legacyBudgetMap,
   legacyCategoryMap,
   legacyClassificationResults,
+  legacyFixedPlanItemMap,
   legacyOpeningBalanceSources,
   legacyTransactionMap,
   legacyTransactionSources,
@@ -75,32 +100,46 @@ import {
   transactions,
 } from "../db/schema.ts";
 import { storedOpeningBalanceChain } from "../balances/opening-balance-chain-sql.ts";
+import { canonicalLabel } from "../catalog/label-canonical.ts";
+import { labelKey } from "../catalog/labels.ts";
 import { unifyLabelSpellings } from "../catalog/label-write.ts";
 import { appendHistoryEntry } from "../history/write.ts";
 import type {
   AccountId,
+  BudgetItemId,
   CategoryId,
+  FixedPlanItemId,
   LegacyAccountId,
   LegacyCategoryId,
+  LegacyRecurringExpenseId,
   LegacyTransactionId,
   PersonId,
   TransactionId,
 } from "../ids.ts";
 import type { MigrationPlan, NewCategory, PlanCategoryKey } from "./accounts-categories.ts";
 import type { NewOpeningBalance } from "./balances.ts";
+import type { NewBudget, NewBudgetItemSource } from "./budgets.ts";
 import { type PeopleReport, resolveLayoutPeople } from "./category-layout.ts";
 import type { NewDuplicatePair } from "./duplicates.ts";
+import type { NewFixedItem, PastOccurrences } from "./fixed-plan.ts";
 import type { NewTransaction } from "./transactions.ts";
 
 /**
  * The accounts and categories of the old version with the transactions on
- * them, the pairs of possible duplicates among those transactions and the
- * opening balances of the accounts.
+ * them, the pairs of possible duplicates among those transactions, the
+ * opening balances of the accounts, the budgets with their items, and the
+ * recurring series as fixed items with the number of their old occurrences
+ * checked and left out.
  */
 export type MigrationWritePlan = MigrationPlan & {
   transactions: readonly NewTransaction[];
   duplicates: readonly NewDuplicatePair[];
   openingBalances: readonly NewOpeningBalance[];
+  budgets: readonly NewBudget[];
+  fixedItems: readonly NewFixedItem[];
+  skippedOccurrences: number;
+  /** The occurrences of the fixed items before the month of the migration, matched or skipped. */
+  pastOccurrences: Omit<PastOccurrences, "report">;
 };
 
 /**
@@ -199,6 +238,16 @@ export async function writeMigrationPlan(
       possibleDuplicates,
       openingBalances,
       legacyOpeningBalanceSources,
+      budgets,
+      budgetItems,
+      legacyBudgetMap,
+      legacyBudgetItems,
+      fixedPlanItems,
+      fixedPlanItemTerms,
+      fixedPlanOccurrences,
+      fixedPlanMatches,
+      fixedPlanDismissedCandidates,
+      legacyFixedPlanItemMap,
       historyEntries,
       historyEntrySubjects,
     ];
@@ -521,6 +570,138 @@ export async function writeMigrationPlan(
         .where(sql`chain.id = ${openingBalances.id}`);
     }
 
+    // The budgets, after the labels of the parts got one spelling, so the
+    // label of an item takes the spelling of its category. One at a time, so
+    // the IDs grow in the order of the plan.
+    const spellings = new Map<string, string>();
+    const spelled = async (categoryId: CategoryId, label: string): Promise<string> => {
+      const key = `${categoryId}\u0000${labelKey(label)}`;
+      const known = spellings.get(key);
+      if (known !== undefined) {
+        return known;
+      }
+      const spelling = await canonicalLabel(tx, { categoryId, label });
+      spellings.set(key, spelling);
+      return spelling;
+    };
+    const itemSources: (NewBudgetItemSource & { budgetItemId: BudgetItemId })[] = [];
+    let budgetItemCount = 0;
+    let plannedRefundCount = 0;
+    for (const budget of plan.budgets) {
+      const [budgetRow] = await tx
+        .insert(budgets)
+        .values({
+          month: budget.month,
+          currency: budget.currency,
+          createdAt: budget.createdAt,
+          updatedAt: budget.updatedAt,
+        })
+        .returning({ id: budgets.id });
+      await tx.insert(legacyBudgetMap).values({ legacyId: budget.legacyId, budgetId: budgetRow.id });
+      for (const item of budget.items) {
+        const categoryId = lookup(categoryIds, item.categoryKey, "category");
+        const [itemRow] = await tx
+          .insert(budgetItems)
+          .values({
+            budgetId: budgetRow.id,
+            categoryId,
+            label: item.label === null ? null : await spelled(categoryId, item.label),
+            plannedAmountMinor: item.plannedAmountMinor,
+            reportingClass: item.reportingClass,
+            planningMethod: item.planningMethod,
+            lookbackMonths: item.lookbackMonths,
+            note: item.note,
+            createdAt: item.createdAt,
+            updatedAt: item.updatedAt,
+          })
+          .returning({ id: budgetItems.id });
+        itemSources.push({ budgetItemId: itemRow.id, ...item.source });
+        budgetItemCount += 1;
+        if (item.source.plannedRefund) {
+          plannedRefundCount += 1;
+        }
+      }
+    }
+    for (const batch of batches(itemSources)) {
+      await tx.insert(legacyBudgetItems).values(batch);
+    }
+
+    // The recurring series as fixed items, after the budgets, one at a time
+    // so the IDs grow in the order of the plan.
+    const fixedItemIds = new Map<LegacyRecurringExpenseId, FixedPlanItemId>();
+    const frozenTerms = new Map<
+      LegacyRecurringExpenseId,
+      Omit<typeof fixedPlanMatches.$inferInsert, "itemId" | "dueDate" | "transactionId">
+    >();
+    for (const item of plan.fixedItems) {
+      const [itemRow] = await tx
+        .insert(fixedPlanItems)
+        .values({
+          name: item.name,
+          direction: item.direction,
+          currency: item.currency,
+          frequency: item.frequency,
+          interval: item.interval,
+          startDate: item.startDate,
+          endDate: item.endDate,
+          note: item.note,
+          createdAt: item.createdAt,
+          updatedAt: item.updatedAt,
+        })
+        .returning({ id: fixedPlanItems.id });
+      const categoryId = lookup(categoryIds, item.terms.categoryKey, "category");
+      const label = item.terms.label === null ? null : await spelled(categoryId, item.terms.label);
+      await tx.insert(fixedPlanItemTerms).values({
+        itemId: itemRow.id,
+        effectiveFrom: item.terms.effectiveFrom,
+        amountMinor: item.terms.amountMinor,
+        categoryId,
+        label,
+        reportingClass: item.terms.reportingClass,
+        accountId:
+          item.terms.accountKey === null
+            ? null
+            : lookup(accountIds, item.terms.accountKey, "account"),
+      });
+      await tx.insert(legacyFixedPlanItemMap).values({ legacyId: item.legacyId, itemId: itemRow.id });
+      fixedItemIds.set(item.legacyId, itemRow.id);
+      frozenTerms.set(item.legacyId, {
+        resolvedAmountMinor: item.terms.amountMinor,
+        resolvedCategoryId: categoryId,
+        resolvedLabel: label,
+        resolvedReportingClass: item.terms.reportingClass,
+      });
+    }
+
+    // Their occurrences before the month of the migration: a matched one
+    // freezes the terms of its item, as a match the user confirms does, and a
+    // skipped one is stored skipped, so neither is overdue.
+    const { matches, skipped } = plan.pastOccurrences;
+    const occurrenceRows = [
+      ...matches.map((match) => ({
+        itemId: lookup(fixedItemIds, match.itemLegacyId, "fixed item"),
+        dueDate: match.dueDate,
+        skipped: false,
+      })),
+      ...skipped.map((skip) => ({
+        itemId: lookup(fixedItemIds, skip.itemLegacyId, "fixed item"),
+        dueDate: skip.dueDate,
+        skipped: true,
+      })),
+    ];
+    for (const batch of batches(occurrenceRows)) {
+      await tx.insert(fixedPlanOccurrences).values(batch);
+    }
+    const matchRows = matches.map((match) => ({
+      itemId: lookup(fixedItemIds, match.itemLegacyId, "fixed item"),
+      dueDate: match.dueDate,
+      transactionId: lookup(transactionIds, match.transactionLegacyId, "transaction"),
+      ...lookup(frozenTerms, match.itemLegacyId, "fixed item"),
+    }));
+    for (const batch of batches(matchRows)) {
+      await tx.insert(fixedPlanMatches).values(batch);
+    }
+
     // The same counts as the report: categories are the roots and the subcategories.
     await appendHistoryEntry(tx, {
       kind: "legacy_data_migrated",
@@ -534,6 +715,13 @@ export async function writeMigrationPlan(
         people: people.create.length,
         builtinRenamed: builtinCategories.some((builtin) => builtin.renamedFrom !== null),
         openingBalances: plan.openingBalances.length,
+        budgets: plan.budgets.length,
+        budgetItems: budgetItemCount,
+        plannedRefunds: plannedRefundCount,
+        fixedItems: plan.fixedItems.length,
+        skippedOccurrences: plan.skippedOccurrences,
+        pastOccurrencesMatched: matches.length,
+        pastOccurrencesSkipped: skipped.length,
       },
     });
     return {

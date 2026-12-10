@@ -655,3 +655,39 @@ export const sampleMergedClassification: ClassificationTransaction = {
     },
   ],
 };
+
+/**
+ * A payment added by hand, not classified yet, that paid an occurrence of a
+ * fixed item: its page shows the card "Stała pozycja", and its approval form
+ * starts at the category, label and class the occurrence plans.
+ */
+export const sampleMatchedTransactionDetails: TransactionDetails = {
+  id: transactionId(40),
+  bookingDate: "2026-03-02",
+  operationDate: null,
+  description: "Przelew za czynsz",
+  amountMinor: -152000n,
+  origin: "manual",
+  accountId: sampleAccountId(1),
+  accountName: "bank 1",
+  accountReportingScope: "personal",
+  reportingScopeOverride: null,
+  ...asAccountPerson(1, "osoba A"),
+  comment: null,
+  currency: "PLN",
+  state: "unclassified",
+  sourceKind: null,
+  sourceTrace: null,
+  bankSource: null,
+  parts: [],
+  possibleDuplicates: [],
+  hasPossibleDuplicate: false,
+  version: "1783000000000000",
+};
+
+/** The occurrence `sampleMatchedTransactionDetails` paid, in the labeled "Kategoria B". */
+export const sampleMatchedTransactionSuggestion = {
+  categoryId: categoryId(5),
+  label: "Etykieta 1",
+  reportingClass: "standard",
+} as const;

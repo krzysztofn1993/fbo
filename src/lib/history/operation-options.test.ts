@@ -94,6 +94,21 @@ describe("historyOperationOptions", () => {
         ],
       },
       {
+        heading: "Planowanie",
+        labels: [
+          "Wszystkie w tym obszarze",
+          "Zapisano plan budżetu",
+          "Dodano stałą pozycję",
+          "Zmieniono stałą pozycję",
+          "Zakończono stałą pozycję",
+          "Usunięto stałą pozycję",
+          "Zmieniono wystąpienie stałej pozycji",
+          "Dopasowano transakcję do stałej pozycji",
+          "Cofnięto dopasowanie do stałej pozycji",
+          "Odrzucono podpowiedź do stałej pozycji",
+        ],
+      },
+      {
         heading: "Migracja",
         labels: ["Wszystkie w tym obszarze", "Przeniesiono dane ze starej wersji"],
       },
@@ -105,7 +120,7 @@ describe("historyOperationOptions", () => {
   });
 
   it("gives the values the filters read, and names a chosen area by the area", () => {
-    const [classification, , , , , migration] = groups;
+    const [classification, , , , , , migration] = groups;
     expect(classification.options[0]).toEqual({
       value: "area:classification",
       label: "Wszystkie w tym obszarze",
@@ -133,6 +148,7 @@ describe("searchGroups over the operations", () => {
   it("ignores case and Polish diacritics", () => {
     expect(shape(searchGroups(groups, "COFNIETO"))).toEqual([
       { heading: "Klasyfikacja", labels: ["Cofnięto zatwierdzenie"] },
+      { heading: "Planowanie", labels: ["Cofnięto dopasowanie do stałej pozycji"] },
     ]);
   });
 

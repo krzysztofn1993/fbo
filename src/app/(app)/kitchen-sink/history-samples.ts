@@ -23,7 +23,14 @@
 // decisions about transactions of banks that waited for one: each reason with
 // each of its decisions, a transaction added by hand replaced (with the
 // deletion of it in the same batch) and a change taken in for a transaction
-// that is gone since.
+// that is gone since. Last of all, the plan of a month saved: an item added
+// in a labeled category with a class, one removed,
+// one whose amount was typed in place of a median and its note changed, and
+// one with only its note changed. Then the fixed items of the plan: one
+// added with an account, changed from a month (with a later change replaced
+// and a new name), its schedule changed, ended, an occurrence skipped and one
+// given another amount, and one deleted since, named by the name its entry
+// kept.
 
 import type { CategoryPaths } from "@/components/history/entry-change";
 import type { PartSnapshot } from "@/lib/history/entries";
@@ -35,7 +42,9 @@ import {
   BankConnectionIdSchema,
   BankHeldRecordIdSchema,
   BankSyncRunIdSchema,
+  BudgetIdSchema,
   CategoryIdSchema,
+  FixedPlanItemIdSchema,
   HistoryBatchIdSchema,
   HistoryEntryIdSchema,
   PersonIdSchema,
@@ -789,7 +798,8 @@ const LABELS_BATCH: HistoryBatch = { id: batchId(3), size: 2 };
  * The labels of categories given one spelling: several old spellings of a
  * label and a small first letter alone, in a category with a name and in one
  * deleted since, as one batch; and a migration from the old version that gave
- * labels one spelling and counted them.
+ * labels one spelling and counted them, with the budgets, their items and the
+ * planned refunds it moved.
  */
 export const sampleLabelSpellingsHistoryItems: HistoryListItem[] = [
   {
@@ -838,6 +848,13 @@ export const sampleLabelSpellingsHistoryItems: HistoryListItem[] = [
       people: 2,
       builtinRenamed: true,
       openingBalances: 48,
+      budgets: 6,
+      budgetItems: 84,
+      plannedRefunds: 2,
+      fixedItems: 1,
+      skippedOccurrences: 3,
+      pastOccurrencesMatched: 2,
+      pastOccurrencesSkipped: 1,
     },
     transactionId: null,
     transaction: null,
@@ -847,8 +864,9 @@ export const sampleLabelSpellingsHistoryItems: HistoryListItem[] = [
 /**
  * Categories moved and merged: a subcategory moved under another root and one
  * made a root, a merge that changes the kind of the parts, and a merge into a
- * labeled category that gives labels; each merge lists the target once, with
- * the category merged away.
+ * labeled category that gives labels and moves items of budgets (one summed
+ * into an item of the target), terms and matches of fixed items; each merge
+ * lists the target once, with the category merged away.
  */
 export const sampleCategoryPlaceHistoryItems: HistoryListItem[] = [
   {
@@ -867,6 +885,10 @@ export const sampleCategoryPlaceHistoryItems: HistoryListItem[] = [
       labelsAssigned: 12,
       labelsUnified: 2,
       kindChanged: null,
+      budgetItems: 4,
+      budgetItemsJoined: 1,
+      fixedPlanTerms: 2,
+      fixedPlanMatches: 1,
     },
     transactionId: null,
     transaction: null,
@@ -917,8 +939,10 @@ export const sampleCategoryPlaceHistoryItems: HistoryListItem[] = [
 
 /**
  * The category tree edited: a root added, a subcategory renamed with a new
- * kind, moved up, labels turned on and off, a category deleted (only its name
- * kept), and a label renamed, alone and joined with another label.
+ * kind, moved up, labels turned on (with items of budgets and terms of fixed
+ * items) and off, a category deleted (only its name kept), and a label
+ * renamed, alone and joined with another label (with items of budgets, one
+ * summed; the columns without a change are not shown).
  */
 export const sampleCategoryHistoryItems: HistoryListItem[] = [
   {
@@ -934,7 +958,11 @@ export const sampleCategoryHistoryItems: HistoryListItem[] = [
       to: "Etykieta 2",
       parts: 3,
       joined: { label: "Etykieta 2", parts: 1 },
-      references: [],
+      references: [
+        { table: "budget_items", updated: 1, merged: 1 },
+        { table: "fixed_plan_item_terms", updated: 0, merged: 0 },
+        { table: "fixed_plan_matches", updated: 0, merged: 0 },
+      ],
     },
     transactionId: null,
     transaction: null,
@@ -986,7 +1014,14 @@ export const sampleCategoryHistoryItems: HistoryListItem[] = [
     recordedAt: new Date("2026-03-11T10:03:00Z"),
     kind: "category_labels_enabled",
     source: "manual",
-    details: { categoryId: LABELED, parts: 7 },
+    details: {
+      categoryId: LABELED,
+      parts: 7,
+      references: [
+        { table: "budget_items", updated: 2 },
+        { table: "fixed_plan_item_terms", updated: 1 },
+      ],
+    },
     transactionId: null,
     transaction: null,
   },
@@ -1175,6 +1210,7 @@ export const sampleBankHistoryItems: HistoryListItem[] = [
       openingBalancesSummed: 0,
       openingBalancesDropped: 0,
       bankMappingsMoved: 1,
+      fixedPlanTerms: 1,
     },
     transactionId: null,
     transaction: null,
@@ -1465,6 +1501,378 @@ export const sampleBankRenewedHistoryItems: HistoryListItem[] = [
       accountsNew: 1,
       accountsMissing: 1,
       accountIds: [SAMPLE_ACCOUNT, accountId(2)],
+    },
+    transactionId: null,
+    transaction: null,
+  },
+];
+
+/**
+ * The plan of March 2026 saved: an item added
+ * with its label and class, one removed, one typed by hand in place of the
+ * median of 12 months with its note changed, and one whose note alone
+ * changed; about the categories of the items.
+ */
+export const sampleBudgetSavedHistoryItems: HistoryListItem[] = [
+  {
+    id: entryId(97),
+    batch: null,
+    subjects: [
+      { kind: "category", id: LABELED },
+      { kind: "category", id: CATEGORY_B },
+      { kind: "category", id: SUBCATEGORY_1 },
+      { kind: "category", id: CATEGORY_A },
+    ],
+    recordedAt: new Date("2026-03-02T09:15:00Z"),
+    kind: "budget_saved",
+    source: "manual",
+    details: {
+      budgetId: BudgetIdSchema.parse("01900000-0000-7000-8000-000000000801"),
+      month: "2026-03",
+      currency: "PLN",
+      created: false,
+      added: [
+        {
+          categoryId: LABELED,
+          label: "Etykieta 1",
+          amountMinor: 100000n,
+          reportingClass: "business_expense",
+          planningMethod: "manual",
+          lookbackMonths: null,
+        },
+      ],
+      removed: [
+        {
+          categoryId: CATEGORY_B,
+          label: null,
+          amountMinor: 30000n,
+          reportingClass: "standard",
+          planningMethod: "manual",
+          lookbackMonths: null,
+        },
+      ],
+      changed: [
+        {
+          before: {
+            categoryId: SUBCATEGORY_1,
+            label: null,
+            amountMinor: 120000n,
+            reportingClass: "standard",
+            planningMethod: "historical_median",
+            lookbackMonths: 12,
+          },
+          after: {
+            categoryId: SUBCATEGORY_1,
+            label: null,
+            amountMinor: 135000n,
+            reportingClass: "standard",
+            planningMethod: "manual",
+            lookbackMonths: null,
+          },
+          noteChanged: true,
+        },
+        {
+          before: {
+            categoryId: CATEGORY_A,
+            label: null,
+            amountMinor: 5000n,
+            reportingClass: "standard",
+            planningMethod: "manual",
+            lookbackMonths: null,
+          },
+          after: {
+            categoryId: CATEGORY_A,
+            label: null,
+            amountMinor: 5000n,
+            reportingClass: "standard",
+            planningMethod: "manual",
+            lookbackMonths: null,
+          },
+          noteChanged: true,
+        },
+      ],
+    },
+    transactionId: null,
+    transaction: null,
+  },
+];
+
+/** IDs of the entries about fixed items, apart from those above. */
+const fixedEntryId = (n: number) =>
+  HistoryEntryIdSchema.parse(`01900000-0000-7000-8000-0000000a00${String(n).padStart(2, "0")}`);
+
+const FIXED_ITEM = FixedPlanItemIdSchema.parse("01900000-0000-7000-8000-000000000901");
+// Deleted since: its entries keep the name it had.
+const DELETED_FIXED_ITEM = FixedPlanItemIdSchema.parse("01900000-0000-7000-8000-000000000902");
+
+/** A fixed item the entries below are about, named "Czynsz testowy". */
+export const sampleHistoryFixedItem: HistorySubject = { kind: "fixed_plan_item", id: FIXED_ITEM };
+
+const FIXED_ITEM_SUBJECT = { kind: "fixed_plan_item", id: FIXED_ITEM, name: "Czynsz testowy" } as const;
+const FIXED_ACCOUNT_SUBJECT = { kind: "account", id: SAMPLE_ACCOUNT, name: "bank 1" } as const;
+
+/** The terms of the fixed item: 1 500,00 zł a month in a subcategory, from the account. */
+const FIXED_TERMS = {
+  effectiveFrom: "2026-01-01",
+  amountMinor: 150000n,
+  categoryId: SUBCATEGORY_1,
+  label: null,
+  reportingClass: "standard",
+  accountId: SAMPLE_ACCOUNT,
+} as const;
+
+/** The matched transaction of the rent of May, still there. */
+const RENT_PAYMENT = {
+  id: transactionId(60),
+  bookingDate: "2026-05-11",
+  amountMinor: -152000n,
+  accountName: "bank 1",
+  currency: "PLN",
+} as const;
+
+/**
+ * The decisions about fixed items, newest first: a transaction added by hand
+ * deleted, which broke the match of an occurrence, the match of an occurrence
+ * confirmed, one undone and a candidate turned down, an occurrence given
+ * another amount and one skipped, the item ended, changed from April (another
+ * amount and a labeled category, a later change replaced, a new name), its
+ * schedule changed before its first occurrence, added, and one item deleted
+ * since.
+ */
+export const sampleFixedItemHistoryItems: HistoryListItem[] = [
+  {
+    id: fixedEntryId(11),
+    batch: null,
+    subjects: [FIXED_ACCOUNT_SUBJECT, FIXED_ITEM_SUBJECT],
+    recordedAt: new Date("2026-06-02T10:00:00Z"),
+    kind: "transaction_deleted",
+    source: "manual",
+    details: {
+      accountId: SAMPLE_ACCOUNT,
+      bookingDate: "2026-06-01",
+      amountMinor: -150000n,
+      currency: "PLN",
+      parts: [],
+      fixedPlanMatch: { itemId: FIXED_ITEM, dueDate: "2026-06-01" },
+    },
+    transactionId: transactionId(61),
+    transaction: null,
+  },
+  {
+    id: fixedEntryId(10),
+    batch: null,
+    subjects: [FIXED_ITEM_SUBJECT, { kind: "category", id: LABELED }],
+    recordedAt: new Date("2026-05-12T09:15:00Z"),
+    kind: "fixed_occurrence_matched",
+    source: "manual",
+    details: {
+      itemId: FIXED_ITEM,
+      dueDate: "2026-05-10",
+      currency: "PLN",
+      resolved: {
+        amountMinor: 162050n,
+        categoryId: LABELED,
+        label: "Etykieta 1",
+        reportingClass: "business_expense",
+      },
+    },
+    transactionId: RENT_PAYMENT.id,
+    transaction: RENT_PAYMENT,
+  },
+  {
+    id: fixedEntryId(9),
+    batch: null,
+    subjects: [FIXED_ITEM_SUBJECT, { kind: "category", id: LABELED }],
+    recordedAt: new Date("2026-05-12T09:10:00Z"),
+    kind: "fixed_occurrence_unmatched",
+    source: "manual",
+    details: {
+      itemId: FIXED_ITEM,
+      dueDate: "2026-05-10",
+      currency: "PLN",
+      resolved: {
+        amountMinor: 162050n,
+        categoryId: LABELED,
+        label: "Etykieta 1",
+        reportingClass: "business_expense",
+      },
+    },
+    transactionId: transactionId(62),
+    transaction: null,
+  },
+  {
+    id: fixedEntryId(8),
+    batch: null,
+    subjects: [FIXED_ITEM_SUBJECT, { kind: "category", id: LABELED }],
+    recordedAt: new Date("2026-05-12T09:05:00Z"),
+    kind: "fixed_candidate_dismissed",
+    source: "manual",
+    details: { itemId: FIXED_ITEM, dueDate: "2026-05-10", categoryId: LABELED },
+    transactionId: transactionId(63),
+    transaction: {
+      id: transactionId(63),
+      bookingDate: "2026-05-08",
+      amountMinor: -4500n,
+      accountName: "bank 1",
+      currency: "PLN",
+    },
+  },
+  {
+    id: fixedEntryId(1),
+    batch: null,
+    subjects: [FIXED_ITEM_SUBJECT, { kind: "category", id: LABELED }, FIXED_ACCOUNT_SUBJECT],
+    recordedAt: new Date("2026-05-04T08:30:00Z"),
+    kind: "fixed_occurrence_set",
+    source: "manual",
+    details: {
+      itemId: FIXED_ITEM,
+      currency: "PLN",
+      dueDate: "2026-05-10",
+      before: { skipped: false, amountMinor: null },
+      after: { skipped: false, amountMinor: 162050n },
+      categoryId: LABELED,
+      accountId: SAMPLE_ACCOUNT,
+    },
+    transactionId: null,
+    transaction: null,
+  },
+  {
+    id: fixedEntryId(2),
+    batch: null,
+    subjects: [FIXED_ITEM_SUBJECT, { kind: "category", id: SUBCATEGORY_1 }, FIXED_ACCOUNT_SUBJECT],
+    recordedAt: new Date("2026-03-28T17:05:00Z"),
+    kind: "fixed_occurrence_set",
+    source: "manual",
+    details: {
+      itemId: FIXED_ITEM,
+      currency: "PLN",
+      dueDate: "2026-03-10",
+      before: { skipped: false, amountMinor: null },
+      after: { skipped: true, amountMinor: null },
+      categoryId: SUBCATEGORY_1,
+      accountId: SAMPLE_ACCOUNT,
+    },
+    transactionId: null,
+    transaction: null,
+  },
+  {
+    id: fixedEntryId(3),
+    batch: null,
+    subjects: [FIXED_ITEM_SUBJECT, { kind: "category", id: LABELED }, FIXED_ACCOUNT_SUBJECT],
+    recordedAt: new Date("2026-03-20T12:00:00Z"),
+    kind: "fixed_item_ended",
+    source: "manual",
+    details: {
+      itemId: FIXED_ITEM,
+      endDate: { before: null, after: "2026-12-31" },
+      removedEvents: 2,
+      categoryId: LABELED,
+      accountId: SAMPLE_ACCOUNT,
+    },
+    transactionId: null,
+    transaction: null,
+  },
+  {
+    id: fixedEntryId(4),
+    batch: null,
+    subjects: [
+      FIXED_ITEM_SUBJECT,
+      { kind: "category", id: SUBCATEGORY_1 },
+      FIXED_ACCOUNT_SUBJECT,
+      { kind: "category", id: LABELED },
+    ],
+    recordedAt: new Date("2026-03-15T10:20:00Z"),
+    kind: "fixed_item_changed",
+    source: "manual",
+    details: {
+      itemId: FIXED_ITEM,
+      currency: "PLN",
+      fromMonth: "2026-04",
+      before: FIXED_TERMS,
+      after: {
+        ...FIXED_TERMS,
+        effectiveFrom: "2026-04-01",
+        amountMinor: 162000n,
+        categoryId: LABELED,
+        label: "Etykieta 1",
+        reportingClass: "business_expense",
+      },
+      replacedLaterTerms: 1,
+      nameChanged: true,
+      noteChanged: false,
+    },
+    transactionId: null,
+    transaction: null,
+  },
+  {
+    id: fixedEntryId(5),
+    batch: null,
+    subjects: [FIXED_ITEM_SUBJECT, { kind: "category", id: SUBCATEGORY_1 }, FIXED_ACCOUNT_SUBJECT],
+    recordedAt: new Date("2025-12-20T09:00:00Z"),
+    kind: "fixed_item_changed",
+    source: "manual",
+    details: {
+      itemId: FIXED_ITEM,
+      currency: "PLN",
+      fromMonth: "2026-01",
+      before: FIXED_TERMS,
+      after: FIXED_TERMS,
+      replacedLaterTerms: 0,
+      nameChanged: false,
+      noteChanged: true,
+      schedule: {
+        before: { frequency: "monthly", interval: 1, startDate: "2026-01-31", endDate: null },
+        after: { frequency: "monthly", interval: 3, startDate: "2026-01-10", endDate: null },
+      },
+    },
+    transactionId: null,
+    transaction: null,
+  },
+  {
+    id: fixedEntryId(6),
+    batch: null,
+    subjects: [FIXED_ITEM_SUBJECT, { kind: "category", id: SUBCATEGORY_1 }, FIXED_ACCOUNT_SUBJECT],
+    recordedAt: new Date("2025-12-18T15:45:00Z"),
+    kind: "fixed_item_created",
+    source: "manual",
+    details: {
+      itemId: FIXED_ITEM,
+      direction: "expense",
+      currency: "PLN",
+      schedule: { frequency: "monthly", interval: 1, startDate: "2026-01-31", endDate: null },
+      terms: FIXED_TERMS,
+    },
+    transactionId: null,
+    transaction: null,
+  },
+  {
+    id: fixedEntryId(7),
+    batch: null,
+    subjects: [
+      {
+        kind: "fixed_plan_item",
+        id: DELETED_FIXED_ITEM,
+        name: null,
+        removedName: "Subskrypcja",
+      },
+      { kind: "category", id: CATEGORY_A },
+    ],
+    recordedAt: new Date("2025-12-10T11:10:00Z"),
+    kind: "fixed_item_deleted",
+    source: "manual",
+    details: {
+      itemId: DELETED_FIXED_ITEM,
+      removedName: "Subskrypcja",
+      terms: [
+        {
+          effectiveFrom: "2026-02-01",
+          amountMinor: 4999n,
+          categoryId: CATEGORY_A,
+          label: null,
+          reportingClass: "standard",
+          accountId: null,
+        },
+      ],
     },
     transactionId: null,
     transaction: null,

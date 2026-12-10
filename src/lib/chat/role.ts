@@ -320,6 +320,22 @@ async function ensureOnce(
   if (before?.attributes.rolsuper === true) {
     throw new ChatRoleError("The role of CHAT_DATABASE_URL is a superuser; name another role.");
   }
+  // In PostgreSQL 16 and later an owner with CREATEROLE manages only the roles
+  // it created or holds ADMIN OPTION on; refused here, before any change.
+  if (before !== null && !owner.super) {
+    const admin = await client.query<{ admin: boolean }>(
+      "SELECT pg_has_role(current_user, $1::name, 'MEMBER WITH ADMIN OPTION') AS admin",
+      [role],
+    );
+    if (!admin.rows[0].admin) {
+      throw new ChatRoleError(
+        `The role ${role} of CHAT_DATABASE_URL exists and the role of DATABASE_URL may not manage it:` +
+          ` drop it as a superuser (DROP ROLE ${quote(role)}) or, as a superuser, grant the role of` +
+          ` DATABASE_URL ADMIN OPTION on it (GRANT ${quote(role)} TO ${quote(owner.name)} WITH ADMIN OPTION),` +
+          " then run npm run db:chat-role again.",
+      );
+    }
+  }
 
   const changes: ChatRoleChange[] = [];
   const name = quote(role);

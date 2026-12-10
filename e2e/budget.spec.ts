@@ -411,7 +411,7 @@ test("a plan is entered, saved, changed and recorded in the history", async ({ p
   // January 2025 has no plan to copy.
   await expect(budget(page).getByRole("button", { name: /^Skopiuj z/ })).toHaveCount(0);
   await budget(page).getByRole("button", { name: "Zaplanuj" }).click();
-  await expect(editor(page).getByRole("heading", { name: "Edycja planu" })).toBeFocused();
+  await expect(budget(page).getByRole("heading", { name: "Edycja planu" })).toBeFocused();
 
   await addItem(page, "Wydatki");
   await chooseCategory(item(page, 1), "kategoria a", "Kategoria A");
@@ -518,7 +518,7 @@ test("a save from a plan changed in another tab is refused and overwrites nothin
   await chooseCategory(item(page, 1), "podkategoria 1", "Kategoria B / Podkategoria 1");
   await item(page, 1).getByLabel("Kwota planu").fill("50,00");
   await editor(page).getByRole("button", { name: "Zapisz plan" }).click();
-  await expect(editor(page).getByText(STALE)).toBeVisible();
+  await expect(budget(page).getByText(STALE)).toBeVisible();
   // The draft stays as typed.
   await expect(item(page, 1).getByLabel("Kwota planu")).toHaveValue("50,00");
 
@@ -532,7 +532,7 @@ test("a save from a plan changed in another tab is refused and overwrites nothin
   await expect(budget(other).getByRole("status").filter({ hasText: "Plan zapisany." })).toBeVisible();
   await item(page, 1).getByLabel("Kwota planu").fill("60,00");
   await editor(page).getByRole("button", { name: "Zapisz plan" }).click();
-  await expect(editor(page).getByText(STALE)).toBeVisible();
+  await expect(budget(page).getByText(STALE)).toBeVisible();
 
   await page.reload();
   await expect(section(page, "Wydatki").getByRole("rowheader")).toHaveText([

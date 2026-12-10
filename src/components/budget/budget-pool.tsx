@@ -16,9 +16,9 @@
 //
 // Takes the pool worked out (`budgetPool`) and the rows of the opening
 // balances, and reads nothing: the page passes the pool of the plan saved, the
-// editor of the plan the pool of its draft, which follows the typing, and
-// whose rows show no forms yet, as they sit inside the form of the editor.
-// With made-up states of the forms (`previews`, the kitchen sink) every form
+// editor of the plan the pool of its draft, which follows the typing, with
+// the same forms (it sits before the form of the editor, never inside it).
+// Only one of the two is on the page at a time. With made-up states of the forms (`previews`, the kitchen sink) every form
 // is a preview that never submits, and the card has no anchor. Renders on the
 // server and in the editor alike.
 
@@ -218,15 +218,12 @@ export function BudgetPool({
                 >
                   <BalanceRowStatus>
                     <BalanceRowSummary row={row} month={month} currency={currency} />
-                    {/* Inside the form of the editor a form cannot sit: its rows are read only. */}
-                    {draft === null && (
-                      <BalanceRowForms
-                        row={row}
-                        month={month}
-                        currency={currency}
-                        previews={previews}
-                      />
-                    )}
+                    <BalanceRowForms
+                      row={row}
+                      month={month}
+                      currency={currency}
+                      previews={previews}
+                    />
                   </BalanceRowStatus>
                 </li>
               ))}

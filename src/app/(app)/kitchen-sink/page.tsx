@@ -283,6 +283,7 @@ import {
   sampleBudgetWithFixed,
   sampleBudgetWithoutPlan,
   samplePoolBalances,
+  samplePoolEditorBalances,
   samplePoolFormBalances,
   samplePoolFormPreviews,
   samplePoolMissingBalances,
@@ -3188,7 +3189,7 @@ export default function KitchenSinkPage() {
         <BudgetSkeleton />
       </Section>
 
-      <Section title="Budżet — edytor planu z podpowiedziami (mediana z 12 miesięcy), pozycją z historii i pozycjami do poprawy">
+      <Section title="Budżet — edytor planu z podpowiedziami (mediana z 12 miesięcy), pozycją z historii i pozycjami do poprawy, pula szkicu z polem salda konta bez salda">
         <BudgetView
           month="2026-03"
           currency="PLN"
@@ -3196,7 +3197,7 @@ export default function KitchenSinkPage() {
           budget={sampleBudget}
           tree={sampleTree}
           pending={sampleBudgetNothingPending}
-          balances={samplePoolBalances}
+          balances={samplePoolEditorBalances}
           balancePreviews={{}}
           editor={{
             options: sampleBudgetOptions,

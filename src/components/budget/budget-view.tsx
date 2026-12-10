@@ -312,6 +312,8 @@ export function BudgetView({
           hasPlan={sections.hasManualPlan}
           pool={pool}
           preview={editor.preview}
+          // A sample never renders a live form, even one without previews of its own.
+          balancePreviews={balancePreviews ?? {}}
         >
           {plan}
         </BudgetPlanAreaPreview>

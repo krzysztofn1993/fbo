@@ -5,8 +5,8 @@ import { password, username } from "./fixtures/test-account";
 
 // The opening balances edited in the "Pula" card of the budget page, reached
 // from the items of "Wymaga uwagi" of the month overview where they lead
-// there, on the made-up balances of e2e/fixtures/balances.ts: 2024-06 has no
-// balance;
+// there, on the made-up balances of e2e/fixtures/balances.ts: 2024-03 and
+// 2024-06 have no balance (2024-03 also no plan, for the open plan editor);
 // 2026-06 and 2026-08 have a difference of "bank 1" that waits for a decision,
 // 2026-10 a balance of "bank 1" entered by hand. Every save appends a history
 // entry about "bank 1" or "Dom", so these tests live in a file of their own
@@ -67,6 +67,32 @@ function balanceField(page: Page, account: string): Locator {
   return pool(page).getByLabel(`Saldo na 1. dzień miesiąca (PLN): ${account}`, { exact: true });
 }
 
+/** The editor of the plan, once open. */
+function editor(page: Page): Locator {
+  return budget(page).getByRole("form", { name: "Edycja planu" });
+}
+
+/** An item of the editor, by its place in the draft. */
+function item(page: Page, number: number): Locator {
+  return editor(page).getByRole("group", { name: `Pozycja ${number}`, exact: true });
+}
+
+/** Chooses `option` in the category field of `row`, found by typing `fragment` into its search. */
+async function chooseCategory(row: Locator, fragment: string, option: string): Promise<void> {
+  const page = row.page();
+  await row.getByRole("combobox", { name: /^Kategoria/ }).click();
+  await page.getByRole("combobox", { name: "Szukaj kategorii" }).fill(fragment);
+  await page.getByRole("option", { name: option, exact: true }).click();
+  await expect(row.getByRole("combobox", { name: /^Kategoria/ })).toContainText(option);
+}
+
+/** Adds an item in the section `name` of the editor: the next number in the draft. */
+async function addItem(page: Page, name: "Wpływy" | "Wydatki"): Promise<void> {
+  await editor(page)
+    .getByRole("region", { name, exact: true })
+    .getByRole("button", { name: "Dodaj pozycję" })
+    .click();
+}
 
 /** Deletes the balance of an account entered by hand, after its question. */
 async function deleteBalance(page: Page, account: string, question: string): Promise<void> {
@@ -229,4 +255,69 @@ test("a balance entered by hand is deleted in the pool after its question and co
   await expect(bank.getByText("wyliczone z sierpnia 2026", { exact: true })).toBeVisible();
   await expect(bank.getByRole("button", { name: "Wpisz saldo: bank 1" })).toBeFocused();
   await expect(poolValue(page, "Do rozdzielenia")).not.toHaveText(before ?? "");
+});
+
+test("balances saved in the pool of the open plan editor keep the draft and count it", async ({
+  page,
+}) => {
+  // A balance form keeps the draft: no question of the app or the browser
+  // may come before its save. One that comes is dismissed and fails the test.
+  const dialogs: string[] = [];
+  page.on("dialog", (dialog) => {
+    dialogs.push(dialog.message());
+    void dialog.dismiss();
+  });
+  await signIn(page);
+  // No balance of either account comes before 2025, and the month has no plan.
+  await page.goto("/budget?month=2024-03&currency=PLN");
+
+  await test.step("a changed draft", async () => {
+    await budget(page).getByRole("button", { name: "Zaplanuj" }).click();
+    await expect(budget(page).getByRole("heading", { name: "Edycja planu" })).toBeFocused();
+    await addItem(page, "Wydatki");
+    await chooseCategory(item(page, 1), "podkategoria 1", "Kategoria B / Podkategoria 1");
+    await item(page, 1).getByLabel("Kwota planu").fill("300,00");
+    await expect(pool(page)).toContainText("Liczona ze szkicu");
+    await expect(poolValue(page, "Plan wydatków")).toHaveText(zl("-300,00"));
+    await expect(poolValue(page, "Do rozdzielenia")).toHaveText("—");
+  });
+
+  await test.step("both balances saved in the pool of the draft", async () => {
+    await balanceField(page, "bank 1").fill("1 000,00");
+    await poolAccount(page, "bank 1").getByRole("button", { name: "Zapisz", exact: true }).click();
+    await expect(poolAccount(page, "bank 1").getByRole("status")).toHaveText(
+      "Zapisano saldo otwarcia.",
+    );
+    await balanceField(page, "Dom").fill("200,00");
+    await poolAccount(page, "Dom").getByRole("button", { name: "Zapisz", exact: true }).click();
+    await expect(poolAccount(page, "Dom").getByRole("status")).toHaveText(
+      "Zapisano saldo otwarcia.",
+    );
+  });
+
+  await test.step("the pool counts the new balances with the draft, which is kept", async () => {
+    await expect(poolValue(page, "Saldo na 1. dzień")).toHaveText(zl("1 200,00"));
+    await expect(poolValue(page, "Plan wpływów")).toHaveText(zl("0,00"));
+    await expect(poolValue(page, "Plan wydatków")).toHaveText(zl("-300,00"));
+    // 1 200,00 + 0,00 − 300,00 zł, the expense of the draft.
+    await expect(poolValue(page, "Do rozdzielenia")).toHaveText(zl("900,00"));
+    await expect(item(page, 1).getByLabel("Kwota planu")).toHaveValue("300,00");
+    await expect(item(page, 1).getByRole("combobox", { name: /^Kategoria/ })).toContainText(
+      "Kategoria B / Podkategoria 1",
+    );
+    expect(dialogs).toEqual([]);
+  });
+
+  await test.step("deleted in the same pool, then the editor is cancelled", async () => {
+    const question = "Usunąć wpisane saldo? Konto będzie bez salda.";
+    await deleteBalance(page, "bank 1", question);
+    await deleteBalance(page, "Dom", question);
+    await expect(poolValue(page, "Do rozdzielenia")).toHaveText("—");
+    await expect(item(page, 1).getByLabel("Kwota planu")).toHaveValue("300,00");
+    await editor(page).getByRole("button", { name: "Anuluj" }).click();
+    await expect(editor(page)).toHaveCount(0);
+    await expect(poolValue(page, "Plan wydatków")).toHaveText(zl("0,00"));
+    await expect(poolValue(page, "Do rozdzielenia")).toHaveText("—");
+    expect(dialogs).toEqual([]);
+  });
 });

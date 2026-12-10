@@ -4,6 +4,7 @@ import pg from "pg";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 
 import { joinBudgetItemLabels } from "@/lib/budget/catalog-write";
+import { countReferences } from "@/lib/catalog/queries";
 import { repointReferences } from "@/lib/catalog/reference-write";
 import {
   ACCOUNT_REFERENCES,
@@ -16,6 +17,7 @@ import {
   accounts,
   bankConnectionAccounts,
   bankHeldRecords,
+  chatProposals,
   fixedPlanItemTerms,
   legacyAccountMap,
   legacyCategoryMap,
@@ -298,6 +300,43 @@ describe("the registry of labels", () => {
       category: "resolved_category_id",
       join: undefined,
     });
+  });
+});
+
+describe("the proposals of the chat in the registries", () => {
+  it("list the label of a proposal, without a join and without following the labels on or off", () => {
+    const listed = LABEL_REFERENCES.map((reference) => ({
+      column: `${getTableName(reference.table)}.${reference.column.name}`,
+      category: reference.categoryColumn.name,
+      join: reference.join,
+      toggle: reference.toggle,
+    }));
+    expect(listed).toContainEqual({
+      column: "chat_proposals.label",
+      category: "category_id",
+      join: undefined,
+      toggle: undefined,
+    });
+  });
+
+  it("move a proposal with its category like the parts, and count only a pending one as use", async () => {
+    const proposal = CATEGORY_REFERENCES.find(
+      ({ column }) => getTableName(column.table) === "chat_proposals",
+    );
+    expect(proposal).toMatchObject({ rule: "repoint-label", labels: "like-parts" });
+    expect(proposal?.rule === "repoint-label" ? proposal.labelColumn.name : null).toBe("label");
+
+    const category = await insertRootCategory(db, { name: "Kategoria A", kind: "expense" });
+    const finished = { categoryId: category, modelName: "model 1", itemCount: 1 };
+    await db.insert(chatProposals).values([
+      { ...finished, status: "rejected", decidedAt: new Date("2026-03-01T10:00:00Z") },
+      { ...finished, status: "applied", decidedAt: new Date("2026-03-02T10:00:00Z") },
+      { ...finished, status: "superseded", decidedAt: new Date("2026-03-03T10:00:00Z") },
+    ]);
+    expect(await countReferences(db, CATEGORY_REFERENCES, category)).toBe(0);
+
+    await db.insert(chatProposals).values({ ...finished, status: "pending" });
+    expect(await countReferences(db, CATEGORY_REFERENCES, category)).toBe(1);
   });
 });
 

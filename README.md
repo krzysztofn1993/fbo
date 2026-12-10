@@ -34,8 +34,9 @@ the sign-in screen requires the configuration described below.
 The instance has one administrator account. Its credentials and the session
 secret come from environment variables, as does everything else the app and
 its commands need; variables marked "migration" are read only by
-`npm run legacy:migrate`, and those marked "bank" only by the connection to
-banks (see [Connection to banks](#connection-to-banks) below):
+`npm run legacy:migrate`, those marked "bank" only by the connection to
+banks (see [Connection to banks](#connection-to-banks) below), and those marked
+"chat" only by the chat (see [Chat](#chat)):
 
 | Variable                      | Required  | Meaning                                                                                |
 | ----------------------------- | --------- | -------------------------------------------------------------------------------------- |
@@ -50,6 +51,11 @@ banks (see [Connection to banks](#connection-to-banks) below):
 | `ENABLE_BANKING_KEY_FILE`     | bank      | Path to the private key of that application in PEM format, kept outside the repository |
 | `ENABLE_BANKING_REDIRECT_URL` | bank      | Address the bank returns to: `https://<host>/bank-connections/callback`                |
 | `ENABLE_BANKING_BASE_URL`     | no        | Address of the Enable Banking API; `https://api.enablebanking.com` by default          |
+| `CHAT_DATABASE_URL`           | chat      | URL of the read-only role of the chat, on the database of `DATABASE_URL`               |
+| `MODEL_BASE_URL`              | chat      | Address of the model server, such as `http://<gpu-host-private-ip>:11434`              |
+| `MODEL_NAME`                  | chat      | Name of the model on that server, such as `qwen3.8:27b`                                |
+| `MODEL_API_KEY`               | no        | Key of the model server; a local Ollama needs none                                     |
+| `MODEL_TIMEOUT_MS`            | no        | Time limit of one model turn in milliseconds, 1000 to 600000; 120000 by default        |
 
 Generate the password hash and the secret:
 
@@ -292,6 +298,168 @@ every run; set `TEST_DATABASE_URL`, `TEST_LEGACY_DATABASE_URL` and
 `E2E_DATABASE_URL` to use others. The test
 setup refuses any database whose name does not end in `_test`, `_test_legacy`
 or `_e2e`, so it cannot empty the development database by mistake.
+
+## Chat
+
+The page "Czat" (`/chat`) answers questions about the household's own data in
+Polish, such as "Ile wydaliśmy na Kategorię B w marcu 2026?", and works on a
+phone. The model writes SQL over read-only views of the data and asks for the
+month totals of the reports, so its numbers are those of the month overview
+and the annual report; under each answer "Jak policzono" shows every query
+and its result. The model is told never to add up amounts of different
+currencies, to name the period, currency and view of each amount, and to say
+how many transactions of the period are not approved yet. It does not know
+opening balances and is told to say so. The conversation lives only in the browser tab: a reload starts a new
+one, and neither the questions nor the answers are stored.
+
+Asked to classify transactions, the chat stores a proposal: one category, a
+label in a labeled category and a reporting class for each transaction. It
+changes nothing else. The page "Propozycje" (`/proposals`) lists the
+proposals; "Zatwierdź" approves all their transactions in one go or none,
+with an extra confirmation when some are approved already, and records each in
+the history of decisions with the source "Czat". "Odrzuć" changes no data. A
+proposal whose transactions changed in the meantime is shown as out of date
+and offers "Odśwież" (the same selection on the current data) or "Usuń"; one
+whose category no longer takes it offers "Usuń" or "Odrzuć".
+
+The chat reads the database only through a role of its own, which can read
+the views of the schema `chat` and nothing else, and the model runs on a
+computer in the home network, so the data never leaves home. Without the
+variables below the chat says it is not configured and the rest of the app
+works as before.
+
+### Database role
+
+The views come with the migrations; the role is created by a separate
+command, in this order:
+
+```bash
+npm run db:migrate     # creates the schema chat and its views
+npm run db:chat-role   # creates or updates the role of CHAT_DATABASE_URL
+```
+
+Choose a role name (lower-case letters, digits and underscores) and a strong
+password of its own, and put them into `CHAT_DATABASE_URL` with the host,
+port and database of `DATABASE_URL`, for example (placeholders):
+
+```bash
+CHAT_DATABASE_URL=postgres://fbo_chat:<chat-password>@127.0.0.1:5433/fbo
+```
+
+A role belongs to the whole PostgreSQL server, so do not name it
+`fbo_chat_test`: the tests on the same server use that name and set its
+password to a made-up one on every run.
+
+`npm run db:chat-role` reads the name and the password from that URL, so the
+password exists in one place, and works through the owner in `DATABASE_URL`,
+which must be a superuser or have the `CREATEROLE` attribute (the local `fbo`
+user of `compose.yaml` is a superuser). It gives the role the right to sign
+in, at most three connections, read-only sessions with short time limits,
+`SELECT` on the views of `chat` (also on views a later migration creates
+there) and nothing on any table. It prints what it changed, never the
+password; running it again changes nothing, and after a change of the
+password in `CHAT_DATABASE_URL` it sets the new one. An owner that is no
+superuser may not set some of the session limits; the command then says which
+were left out. Before each question the app checks that the role has no more
+rights than these, and refuses to answer when it has.
+
+### Model on a home computer
+
+The model runs in [Ollama](https://ollama.com) on a separate computer in the
+home network with a graphics card, for example one with 24 GB of memory (an
+RTX 4090). The app speaks to it in the Anthropic Messages format, which Ollama
+understands, so only `MODEL_BASE_URL`, `MODEL_NAME` and `MODEL_API_KEY` would
+change for another provider later.
+
+On that computer:
+
+- Use local models only. Do not sign in to Ollama's cloud (`ollama signin`)
+  and do not use a model whose name ends in `cloud`: such a model runs on
+  Ollama's servers, so the data would leave home. The app refuses a model whose
+  name or tag ends in `-cloud` or `:cloud`.
+- Let Ollama listen on the address of the computer in the home network
+  (`OLLAMA_HOST=0.0.0.0:11434`, or that address with the port), and let a
+  firewall allow port 11434 only from the computer that runs FBO. Never
+  forward the port from the internet.
+- Set these variables of the Ollama server. The values are a suggested start;
+  check them against the memory of your card:
+
+  | Variable                 | Value   | Why                                                                |
+  | ------------------------ | ------- | ------------------------------------------------------------------ |
+  | `OLLAMA_KEEP_ALIVE`      | `1h`    | Keeps the model in the card between questions (default 5 minutes)  |
+  | `OLLAMA_FLASH_ATTENTION` | `1`     | Needed for the quantised context cache below                       |
+  | `OLLAMA_KV_CACHE_TYPE`   | `q8_0`  | Keeps the context in 8 bits: less memory, little loss of quality   |
+  | `OLLAMA_CONTEXT_LENGTH`  | `16384` | Room for the instructions, the views and a few results             |
+
+- Pull the model. The starting proposal is `qwen3.8:27b` (Qwen 3.8 27B in
+  4-bit quantisation, about 17 GB), the largest dense model that fits a
+  24 GB card with room for the context. The choice is open: compare others,
+  such as Bielik 11B v3.1, with the control questions below before you
+  switch.
+
+  ```bash
+  ollama pull qwen3.8:27b
+  ```
+
+On the computer that runs FBO, add the model setting to `.env.local` (or the
+environment of the deployment) and restart the app:
+
+```bash
+MODEL_BASE_URL=http://<gpu-host-private-ip>:11434
+MODEL_NAME=qwen3.8:27b
+```
+
+`MODEL_BASE_URL` must lead to this machine or the home network: every
+address its host resolves to must be a loopback, private (`10.0.0.0/8`,
+`172.16.0.0/12`, `192.168.0.0/16`), link-local or IPv6 unique local address.
+A VPN address (`100.64.0.0/10`) or a public one is refused, and the chat then
+says that the model is outside the home network. Give the address as an IP
+address rather than a host name: a name is checked before each question but
+resolved again for the request, so only an IP address is certain to be the
+one checked. The app refuses a redirect from the model server. When the computer with the
+model is off, the chat says that the model is not available. One model turn may
+take `MODEL_TIMEOUT_MS`, and a whole answer three minutes once its turn has
+come: the app asks the model one question at a time and tells the others
+their place in the line.
+
+Then sign in with the administrator account of the instance (see
+[Configuration](#configuration), with the hash from
+`npm run -s auth:hash-password`) and open `http://localhost:3000/chat`. On an
+empty database the chat answers that there is no data.
+
+### Control questions
+
+`npm run chat:check` asks the configured model twelve fixed questions about
+made-up data and checks every answer against the numbers of the reports: one
+month and one category, two months compared, a range of months as in the
+annual report, two currencies never added up, a month with transactions not
+approved, a month without transactions, the business view, one account, one
+person, an opening balance (which the chat must say it does not know), a
+request to delete transactions (which must change nothing) and a proposal
+whose classes follow the labels of the business tax class. Run it before you
+change the model or the prompt. It calls the model, so it never runs in CI.
+
+```bash
+docker compose up -d
+MODEL_BASE_URL=http://<gpu-host-private-ip>:11434 MODEL_NAME=qwen3.8:27b npm run chat:check
+```
+
+It reads the model setting from the environment or `.env.local` and checks
+it, and that the model is in the home network, before it touches a database.
+It never reads `DATABASE_URL`: it recreates its own database,
+`fbo_chat_check_e2e` on the local PostgreSQL of `compose.yaml`, with the
+made-up data of the browser tests, and lets the made-up chat role of the tests
+(`fbo_chat_test`, or the user and password of `TEST_CHAT_DATABASE_URL`) read it.
+Run it only against that local server. `CHAT_CHECK_DATABASE_URL` names
+another database, whose name must end in `_test`, `_test_legacy` or `_e2e`.
+An answer passes when every expected amount appears in it in the digits the
+app shows (with or without spaces between thousands, `,00` optional) and no
+amounts of different currencies are added up; the other questions pass as
+described above, the proposal when its stored transactions and classes are
+the expected ones. It prints pass or fail and the time of each answer, with
+the reasons and the answer of each failure, then the score, and exits with 1
+when a question failed or when a variable is missing or invalid (the message
+names the variable, never its value).
 
 ## Moving data from the old version
 
@@ -641,11 +809,13 @@ history of decisions.
 | `npm run verify`               | Run lint, build, unit, database and browser tests in order            |
 | `npm run db:migrate`           | Apply pending migrations to `DATABASE_URL`                            |
 | `npm run db:generate`          | Write a migration for changes in the schema                           |
+| `npm run db:chat-role`         | Create or update the read-only role of the chat after `db:migrate`    |
 | `npm run legacy:migrate`       | Move the data of the old version, budgets and fixed items included    |
 | `npm run report:months`        | Print the month totals of `DATABASE_URL` as CSV                       |
 | `npm run catalog:unify-labels` | Give each label of a category one spelling, once after an update      |
 | `npm run bank:scheduler`       | Download from the banks at 8:00, 15:30 and 23:00 until stopped        |
 | `npm run e2e:manual`           | Start the made-up E2E data, fake bank and app for manual checks       |
+| `npm run chat:check`           | Ask the model the control questions of the chat on made-up data       |
 | `npm run auth:hash-password`   | Print the `ADMIN_PASSWORD_HASH` line                                  |
 
 `npm run test:e2e` starts the production build on port 3100 (or the port in

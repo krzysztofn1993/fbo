@@ -21,8 +21,10 @@ import {
 } from "@/lib/ids";
 import { monthTotals } from "@/lib/reporting/month-totals";
 import { transactionVersion } from "@/lib/transactions/approval-sql";
+import { newHistoryBatchId } from "@/lib/history/write";
 import {
   approveCategory,
+  approveCategoryInTx,
   approveParts,
   saveSplit,
   type SplitPartInput,
@@ -1728,5 +1730,87 @@ describe("the spelling of a label in its category", () => {
       "Etykieta 1",
       "Etykieta 1",
     ]);
+  });
+});
+
+describe("approveCategoryInTx", () => {
+  it("records the source and batch of the decision, in the transaction of the caller", async () => {
+    const account = await insertAccount(db);
+    const category = await insertCategory();
+    const first = await insertTransaction(account, -1250n);
+    const second = await insertTransaction(account, -300n);
+    const versions = { first: await versionOf(first), second: await versionOf(second) };
+
+    const batchId = await db.transaction(async (tx) => {
+      const batch = await newHistoryBatchId(tx);
+      for (const [id, version] of [
+        [first, versions.first],
+        [second, versions.second],
+      ] as const) {
+        expect(
+          await approveCategoryInTx(
+            tx,
+            { transactionId: id, version, categoryId: category, label: null, reportingClass: "standard" },
+            { source: "chat", batchId: batch },
+          ),
+        ).toEqual({ ok: true, changed: true });
+      }
+      return batch;
+    });
+
+    expect(await historyOf()).toEqual([
+      {
+        ...manualEntry(first, "classification_assigned", [], [recorded(category, -1250n)]),
+        source: "chat",
+        batchId,
+      },
+      {
+        ...manualEntry(second, "classification_assigned", [], [recorded(category, -300n)]),
+        source: "chat",
+        batchId,
+      },
+    ]);
+  });
+
+  it("returns a refusal and leaves the caller to roll back what it wrote", async () => {
+    const account = await insertAccount(db);
+    const category = await insertCategory();
+    const first = await insertTransaction(account, -1250n);
+    const second = await insertTransaction(account, -300n);
+    const before = { first: await snapshot(first), second: await snapshot(second) };
+    const version = before.first.version;
+
+    await expect(
+      db.transaction(async (tx) => {
+        expect(
+          await approveCategoryInTx(
+            tx,
+            {
+              transactionId: first,
+              version,
+              categoryId: category,
+              label: null,
+              reportingClass: "standard",
+            },
+            { source: "chat", batchId: null },
+          ),
+        ).toEqual({ ok: true, changed: true });
+        const refused = await approveCategoryInTx(
+          tx,
+          {
+            transactionId: second,
+            version: "0",
+            categoryId: category,
+            label: null,
+            reportingClass: "standard",
+          },
+          { source: "chat", batchId: null },
+        );
+        expect(refused).toEqual({ ok: false, reason: "stale" });
+        throw new Error("rolled back");
+      }),
+    ).rejects.toThrow("rolled back");
+
+    expect({ first: await snapshot(first), second: await snapshot(second) }).toEqual(before);
   });
 });

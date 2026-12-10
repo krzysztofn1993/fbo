@@ -13,13 +13,16 @@ import pg from "pg";
 
 import { readDatabaseUrl } from "@/lib/db/config";
 
-export type DbResult = { ok: true; db: NodePgDatabase } | { ok: false };
+/** The database with its pool, which the chat uses to cancel a query of its own role. */
+export type AppDb = NodePgDatabase & { $client: pg.Pool };
+
+export type DbResult = { ok: true; db: AppDb } | { ok: false };
 
 // Kept on globalThis so that every copy of this module shares one pool: the
 // bundler may load the same module more than once in one server process.
 const GLOBAL_KEY = "__fboDb";
 
-type DbHolder = { [GLOBAL_KEY]?: NodePgDatabase };
+type DbHolder = { [GLOBAL_KEY]?: AppDb };
 
 export function getDb(): DbResult {
   const holder = globalThis as typeof globalThis & DbHolder;

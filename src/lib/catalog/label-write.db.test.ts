@@ -3,8 +3,15 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import pg from "pg";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 
-import { unifyAllLabelSpellings, unifyLabelSpellings } from "@/lib/catalog/label-write";
 import {
+  renameLabel,
+  unifyAllLabelSpellings,
+  unifyLabelSpellings,
+} from "@/lib/catalog/label-write";
+import { labelKey } from "@/lib/catalog/labels";
+import { previewLabelRename } from "@/lib/catalog/queries";
+import {
+  chatProposals,
   historyEntries,
   legacyCategoryMap,
   legacyClassificationResults,
@@ -274,5 +281,102 @@ describe("unifyLabelSpellings", () => {
     expect(await unifyAllLabelSpellings(db)).toEqual({ categories: 0, labels: 0, parts: 0 });
     expect(await versionOf(id)).toBe(version);
     expect(await historyOf()).toEqual([]);
+  });
+});
+
+describe("renameLabel with proposals of the chat", () => {
+  /** Renames the label `from` of `categoryId` to `to` with the numbers its preview gives. */
+  async function rename(categoryId: CategoryId, from: string, to: string) {
+    const preview = await previewLabelRename(db, { categoryId, fromKey: labelKey(from), to });
+    if (!preview.ok) {
+      throw new Error(`The preview refused: ${preview.reason}`);
+    }
+    return renameLabel(db, {
+      categoryId,
+      fromKey: labelKey(from),
+      to,
+      expectedParts: preview.from.parts,
+      expectedJoinedParts: preview.joined?.parts ?? 0,
+      expectedPlanRows: preview.from.planRows,
+      expectedJoinedPlanRows: preview.joined?.planRows ?? 0,
+    });
+  }
+
+  async function proposalLabels() {
+    return db
+      .select({ id: chatProposals.id, label: chatProposals.label })
+      .from(chatProposals)
+      .orderBy(asc(chatProposals.id));
+  }
+
+  it("gives a proposal the new name of its label, and the joined label to both", async () => {
+    const account = await insertAccount(db);
+    const category = await insertRootCategory(db, {
+      name: "Kategoria A",
+      kind: "expense",
+      type: "labeled",
+    });
+    const other = await insertRootCategory(db, {
+      name: "Kategoria B",
+      kind: "expense",
+      type: "labeled",
+    });
+    await insertPart(account, category, "Etykieta 1");
+    await insertPart(account, category, "Etykieta 2");
+    const proposal = { modelName: "model 1", itemCount: 1 };
+    const [first, second, elsewhere] = await db
+      .insert(chatProposals)
+      .values([
+        { ...proposal, categoryId: category, label: "Etykieta 1" },
+        {
+          ...proposal,
+          categoryId: category,
+          label: "Etykieta 2",
+          status: "applied",
+          decidedAt: new Date("2026-03-20T10:00:00Z"),
+        },
+        // The same label in another category is another label.
+        { ...proposal, categoryId: other, label: "Etykieta 1" },
+      ])
+      .returning({ id: chatProposals.id });
+
+    expect(await rename(category, "Etykieta 1", "Etykieta 3")).toMatchObject({ ok: true });
+    expect(await proposalLabels()).toEqual([
+      { id: first.id, label: "Etykieta 3" },
+      { id: second.id, label: "Etykieta 2" },
+      { id: elsewhere.id, label: "Etykieta 1" },
+    ]);
+
+    // A join: two proposals on one label stay two proposals.
+    expect(await rename(category, "Etykieta 2", "etykieta 3")).toMatchObject({ ok: true });
+    expect(await proposalLabels()).toEqual([
+      { id: first.id, label: "Etykieta 3" },
+      { id: second.id, label: "Etykieta 3" },
+      { id: elsewhere.id, label: "Etykieta 1" },
+    ]);
+    const [entry] = (await historyOf()).slice(-1);
+    expect(entry.details).toMatchObject({
+      references: expect.arrayContaining([{ table: "chat_proposals", updated: 1, merged: 0 }]),
+    });
+  });
+
+  it("renames a label only a proposal uses", async () => {
+    await insertAccount(db);
+    const category = await insertRootCategory(db, {
+      name: "Kategoria A",
+      kind: "expense",
+      type: "labeled",
+    });
+    const [only] = await db
+      .insert(chatProposals)
+      .values({ modelName: "model 1", itemCount: 1, categoryId: category, label: "Etykieta 1" })
+      .returning({ id: chatProposals.id });
+
+    expect(await rename(category, "Etykieta 1", "Etykieta 2")).toEqual({
+      ok: true,
+      parts: 0,
+      joinedParts: 0,
+    });
+    expect(await proposalLabels()).toEqual([{ id: only.id, label: "Etykieta 2" }]);
   });
 });

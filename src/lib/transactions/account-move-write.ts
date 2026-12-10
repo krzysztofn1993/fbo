@@ -27,18 +27,17 @@
 // Takes the database handle as a parameter and is loaded by the database
 // tests, so it imports only packages and relative `.ts` paths.
 
-import { asc, eq, inArray, type SQL, sql } from "drizzle-orm";
+import { asc, eq, inArray, type SQL } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 
 import { accounts, transactions } from "../db/schema.ts";
 import type { DbTransaction } from "../db/transaction.ts";
 import { uuidIn } from "../db/uuid-any.ts";
 import type { NewHistoryEntry } from "../history/entries.ts";
-import { appendHistoryEntries } from "../history/write.ts";
+import { appendHistoryEntries, newHistoryBatchId } from "../history/write.ts";
 import {
   type AccountId,
   type HistoryBatchId,
-  HistoryBatchIdSchema,
   type TransactionId,
 } from "../ids.ts";
 import type { MoveSelection } from "./move-selection.ts";
@@ -175,12 +174,6 @@ async function lockSelection(
     : null;
 }
 
-/** A new batch ID from the database, as every new ID. */
-async function newBatchId(tx: DbTransaction): Promise<HistoryBatchId> {
-  const result = await tx.execute<{ id: string }>(sql`SELECT uuidv7()::text AS id`);
-  return HistoryBatchIdSchema.parse(result.rows[0].id);
-}
-
 /**
  * Moves the transactions of the selection, chosen by ID or every one of the
  * filters, to the account `targetAccountId`, when there are exactly
@@ -203,6 +196,6 @@ export async function moveTransactionsToAccount(
     if (locked.length === 0) {
       return { ok: false, reason: "nothing-selected" };
     }
-    return moveLockedTransactions(tx, locked, input.targetAccountId, await newBatchId(tx));
+    return moveLockedTransactions(tx, locked, input.targetAccountId, await newHistoryBatchId(tx));
   });
 }

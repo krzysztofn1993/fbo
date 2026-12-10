@@ -70,6 +70,10 @@ export type BudgetItemId = z.infer<typeof BudgetItemIdSchema>;
 export const FixedPlanItemIdSchema = z.uuid({ version: "v7" }).brand<"FixedPlanItemId">();
 export type FixedPlanItemId = z.infer<typeof FixedPlanItemIdSchema>;
 
+/** A proposal of the chat: a category for a group of transactions, waiting for a decision. */
+export const ChatProposalIdSchema = z.uuid({ version: "v7" }).brand<"ChatProposalId">();
+export type ChatProposalId = z.infer<typeof ChatProposalIdSchema>;
+
 // The old columns are of type `uuid`, which accepts any 8-4-4-4-12 hex value
 // regardless of version or variant, so old IDs are checked for that form only.
 

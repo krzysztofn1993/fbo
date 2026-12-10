@@ -1,7 +1,8 @@
 // What the browser tests (`playwright.config.ts`) and the manual checks
 // (`e2e/manual-server.ts`) start the app and the fake bank intermediary with:
 // the port of the app, the port of the fake, the key of the application at
-// the intermediary and the environment of the app.
+// the intermediary and the environment of the app; and the port and the
+// model setting of the fake model (`e2e/fake-model-server.ts`).
 //
 // The key pair is made up for each run by the global setup, which runs after
 // Playwright has emptied `test-results/`, and written there (ignored by git).
@@ -37,6 +38,20 @@ export function fakeBankPort(appPort: number, env: Env = process.env): number {
     throw new Error("FAKE_BANK_PORT must be a port number from 1024 to 65535");
   }
   return port.data ?? appPort + 100;
+}
+
+/** The port of the fake model: `E2E_MODEL_PORT`, or 1 above the port of the app. */
+export function fakeModelPort(appPort: number, env: Env = process.env): number {
+  const port = PortSchema.optional().safeParse(env.E2E_MODEL_PORT || undefined);
+  if (!port.success) {
+    throw new Error("E2E_MODEL_PORT must be a port number from 1024 to 65535");
+  }
+  return port.data ?? appPort + 1;
+}
+
+/** The variables of the model setting that point the app at the fake model. */
+export function fakeModelEnv(modelPort: number): Record<string, string> {
+  return { MODEL_BASE_URL: `http://127.0.0.1:${modelPort}`, MODEL_NAME: "fake" };
 }
 
 /** The private key of the made-up application, one per port of the app. */

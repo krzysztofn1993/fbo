@@ -7,6 +7,7 @@ import type { OpeningBalanceStatus } from "@/lib/balances/opening-balances";
 import type { BankBalanceWarningItem, BankSyncResultCounts } from "@/lib/banking/action-state";
 import type { SkipReason } from "@/lib/banking/entries";
 import type { SyncErrorKind } from "@/lib/banking/sync-error";
+import type { ChatProgress, ChatTurnProblem } from "@/lib/chat/conversation";
 import { UNLABELED_PART_LABEL } from "@/lib/catalog/labels";
 import { formatDateTime, formatMonthGenitiveName } from "@/lib/dates/format";
 import type {
@@ -20,6 +21,7 @@ import type {
   budgetPlanningMethod,
   categoryKind,
   categoryType,
+  chatProposalStatus,
   fixedPlanDirection,
   fixedPlanFrequency,
   historyEntryKind,
@@ -317,6 +319,23 @@ export const historySourceNames: Record<EnumValue<typeof historySource>, string>
   manual: "Ręcznie",
   migration: "Migracja",
   bank: "Bank",
+  chat: "Czat",
+};
+
+/**
+ * The state of a proposal of the chat as the proposals page shows it: its
+ * status, or `stale` for a pending one that no longer matches its transactions
+ * or its category (derived on every read). A deleted proposal is never shown.
+ */
+export const chatProposalStatusNames: Record<
+  Exclude<EnumValue<typeof chatProposalStatus>, "deleted"> | "stale",
+  string
+> = {
+  pending: "Czeka",
+  applied: "Zatwierdzona",
+  rejected: "Odrzucona",
+  superseded: "Zastąpiona",
+  stale: "Nieaktualna",
 };
 
 /** The form of the accounts of a connection whose bank gave no account. */
@@ -1451,6 +1470,7 @@ export const labelReferenceTableNames: Readonly<Record<string, string>> = {
   budget_items: "Pozycje budżetu",
   fixed_plan_item_terms: "Warunki stałych pozycji",
   fixed_plan_matches: "Dopasowania stałych pozycji",
+  chat_proposals: "Propozycje czatu",
 };
 
 /** The name of the column of labels of the table `table`. */
@@ -1802,3 +1822,211 @@ export function bankSyncRunNumbersText(run: {
     pluralForm(run.skipped, "pominięta", "pominięte", "pominiętych"),
   ].join(" · ");
 }
+
+/** The texts of the chat page that are not names of values. */
+export const chatTexts = {
+  title: "Czat",
+  description: "Pytania o dane gospodarstwa. Rozmowa zostaje tylko w tej karcie przeglądarki.",
+  questionLabel: "Pytanie",
+  questionNote: "Enter wysyła, Shift+Enter dodaje nową linię.",
+  send: "Wyślij",
+  sending: "Wysyłanie…",
+  abort: "Przerwij",
+  newConversation: "Nowa rozmowa",
+  conversationName: "Rozmowa",
+  emptyTitle: "Zapytaj o swoje dane",
+  emptyDescription:
+    "Czat liczy z tych samych danych co raporty i pokazuje zapytania, z których policzył odpowiedź. Na przykład:",
+  howCounted: "Jak policzono",
+  queryName: (index: number) => `Zapytanie ${index}`,
+  queryFailed: "Zapytanie się nie udało, model je poprawił albo pominął:",
+  noRows: "Zapytanie nie zwróciło wierszy.",
+  truncated: (count: number) => `Wynik ma więcej wierszy; pokazano: ${count}.`,
+  totalsName: "Sumy miesięcy",
+  totalsColumns: {
+    month: "Miesiąc",
+    currency: "Waluta",
+    view: "Ujęcie",
+    income: "Przychody",
+    expense: "Wydatki",
+    net: "Wynik",
+    approved: "Zatwierdzone",
+  },
+  approvedOf: (approved: number, total: number) => `${approved} z ${total}`,
+  sessionExpired: "Sesja wygasła — zaloguj się ponownie",
+  signIn: "Zaloguj się",
+  notConfiguredTitle: "Czat nie jest skonfigurowany",
+  notConfiguredDescription:
+    "Ustaw te zmienne środowiska serwera i uruchom go ponownie, żeby włączyć czat:",
+} as const;
+
+/** Example questions of an empty conversation; one of them asks about people. */
+export const chatExampleQuestions: readonly string[] = [
+  "Ile wydaliśmy w marcu 2026?",
+  "Na co poszło najwięcej pieniędzy w tym roku?",
+  "Ile wydała każda osoba w ostatnim miesiącu?",
+];
+
+/** What a question waits for while its answer comes: "Czekam w kolejce (2)", "Liczę". */
+export function chatProgressText(progress: ChatProgress): string {
+  switch (progress.kind) {
+    case "sending":
+      return "Wysyłam pytanie";
+    case "accepted":
+      return "Pytanie przyjęte";
+    case "queued":
+      return `Czekam w kolejce (${progress.position})`;
+    case "model":
+      return "Model pisze zapytanie";
+    case "query":
+    case "totals":
+      return "Liczę";
+    case "answer":
+      return "Model pisze odpowiedź";
+  }
+}
+
+/** Why a question got no answer, or not all of it. */
+export const chatProblemTexts: Record<ChatTurnProblem, string> = {
+  "not-configured":
+    "Czat nie jest skonfigurowany: brakuje ustawień modelu albo bazy danych czatu.",
+  "chat-role-missing":
+    "Czat nie może odczytać danych: rola bazy danych czatu nie istnieje, nie przyjmuje hasła albo nie ma dostępu do widoków czatu. Trzeba ją ustawić poleceniem „npm run db:chat-role”.",
+  "chat-role-unsafe":
+    "Czat jest wyłączony: rola bazy danych czatu ma więcej uprawnień, niż powinna.",
+  "model-not-local":
+    "Czat jest wyłączony: model nie działa w sieci domowej, a dane nie mogą jej opuścić.",
+  "model-cloud-tag":
+    "Czat jest wyłączony: wybrany model działa w chmurze Ollama, a dane nie mogą opuścić sieci domowej.",
+  "model-unavailable":
+    "Model niedostępny: nie odpowiada albo nie można się z nim połączyć. Spróbuj ponownie później.",
+  "model-auth": "Model odrzucił klucz dostępu. Trzeba sprawdzić ustawienie klucza.",
+  "out-of-credits": "Skończyły się tokeny lub środki u dostawcy modelu.",
+  "time-limit": "Odpowiedź trwała zbyt długo i została przerwana. Spróbuj zadać prostsze pytanie.",
+  failed: "Nie udało się odpowiedzieć na pytanie. Spróbuj ponownie.",
+  "session-expired": "Sesja wygasła — zaloguj się ponownie",
+  aborted: "Przerwano odpowiedź.",
+};
+
+
+/** "2 transakcje": how many transactions a proposal holds. */
+export function proposalItemCountText(count: number): string {
+  return pluralForm(count, "transakcja", "transakcje", "transakcji");
+}
+
+/** "zawiera 2 zatwierdzone": how many items of a proposal were approved when it was made. */
+export function proposalApprovedText(count: number): string {
+  return `zawiera ${pluralForm(count, "zatwierdzoną", "zatwierdzone", "zatwierdzonych")}`;
+}
+
+/** The texts of the proposals pages, their decisions, the menu and the marker of a transaction. */
+export const proposalTexts = {
+  title: "Propozycje",
+  description:
+    "Propozycje kategorii z czatu. Każdą zatwierdzasz albo odrzucasz w całości; do tego czasu nic się nie zmienia.",
+  itemTitle: "Propozycja",
+  backToList: "← Propozycje",
+  filterName: "Które propozycje",
+  filterOpen: "Otwarte",
+  filterFinished: "Zakończone",
+  listName: "Propozycje",
+  emptyTitle: "Brak propozycji — poproś czat o propozycję kategorii",
+  emptyDescription:
+    "Czat zapisuje tu propozycje kategorii dla grup transakcji, na przykład: „zaproponuj kategorię dla niesklasyfikowanych transakcji z marca”.",
+  openChat: "Otwórz czat",
+  emptyFinishedTitle: "Brak zakończonych propozycji",
+  emptyFinishedDescription:
+    "Tu pojawią się propozycje zatwierdzone, odrzucone i zastąpione nowszymi.",
+  olderFinishedHidden: "Pokazano tylko najnowsze zakończone propozycje; starszych tu nie widać.",
+  columns: {
+    created: "Utworzona",
+    category: "Kategoria",
+    items: "Transakcje",
+    total: "Suma",
+    status: "Stan",
+  },
+  loading: "Ładowanie propozycji",
+  loadingOne: "Ładowanie propozycji",
+  summaryName: "Podsumowanie propozycji",
+  fields: {
+    category: "Proponowana kategoria",
+    label: "Etykieta",
+    created: "Utworzona",
+    decided: "Decyzja",
+    items: "Transakcje",
+    total: "Suma",
+    model: "Model",
+  },
+  noLabel: "—",
+  staleItemsTitle: "Propozycja jest nieaktualna",
+  staleItemsDescription:
+    "Transakcje oznaczone jako zmienione zmieniły się od utworzenia propozycji. Odśwież ją, żeby zobaczyć ją na aktualnych danych, albo usuń.",
+  staleCategoryTitle: "Kategoria się zmieniła: nie przyjmuje już tej propozycji",
+  staleCategoryDescription:
+    "Kategoria ma teraz podkategorie albo zmieniono jej etykiety. Takiej propozycji nie można zatwierdzić ani odświeżyć — usuń ją albo odrzuć.",
+  appliedHistory: "Zobacz wpisy w historii zmian",
+  supersededBy: "Zastąpiona nowszą propozycją",
+  openNewer: "Otwórz nowszą propozycję",
+  decisionTitle: "Decyzja",
+  decisionDescription: (count: number) =>
+    `Zatwierdzenie zapisze proponowaną kategorię i klasę naraz dla wszystkich (${proposalItemCountText(count)}) albo dla żadnej. Odrzucenie niczego nie zmienia.`,
+  staleDecisionDescription:
+    "Odświeżenie tworzy nową propozycję z tymi samymi transakcjami na ich aktualnych danych; ta zostaje zastąpiona. Usunięcie niczego nie zmienia w transakcjach.",
+  staleCategoryDecisionDescription:
+    "Usunięcie i odrzucenie niczego nie zmieniają w transakcjach.",
+  confirmApproved: (count: number) =>
+    `Tak, zmień także ${pluralForm(count, "zatwierdzoną transakcję", "zatwierdzone transakcje", "zatwierdzonych transakcji")}`,
+  confirmApprovedNote:
+    "Te transakcje mają już zatwierdzoną kategorię. Po zatwierdzeniu propozycji dostaną proponowaną kategorię i klasę.",
+  apply: "Zatwierdź",
+  applying: "Zatwierdzanie…",
+  reject: "Odrzuć",
+  rejecting: "Odrzucanie…",
+  refresh: "Odśwież",
+  refreshing: "Odświeżanie…",
+  remove: "Usuń",
+  removing: "Usuwanie…",
+  itemsTitle: "Transakcje propozycji",
+  itemsName: "Transakcje propozycji",
+  itemsDescription:
+    "Przy każdej transakcji kategoria i klasa, które ma teraz, a po strzałce te, które zapisze zatwierdzenie.",
+  itemsEmpty: "Transakcje tej propozycji zostały usunięte.",
+  itemColumns: {
+    date: "Data",
+    description: "Opis",
+    account: "Konto",
+    amount: "Kwota",
+    state: "Stan",
+    category: "Kategoria",
+    reportingClass: "Klasa",
+  },
+  noDescription: "Bez opisu",
+  noCategory: "—",
+  split: (count: number) => `Podzielona (${count})`,
+  changed: "zmieniona",
+  arrow: "→",
+  /** What a screen reader hears in place of the arrow. */
+  arrowName: "zmieni się na",
+  openCount: (count: number) => `, otwarte: ${count}`,
+  chatApproved: "Zatwierdzono z propozycji czatu",
+  chatApprovedLink: "Zobacz propozycję",
+} as const;
+
+/** The card of a proposal the chat stored, under its answer. */
+export const proposalCardTexts = {
+  title: "Propozycja zapisana",
+  items: proposalItemCountText,
+  approved: (count: number) => `Już zatwierdzone: ${count}`,
+  skippedSplit: (count: number) => `Pominięte, bo podzielone na części: ${count}`,
+  skippedUnchanged: (count: number) => `Pominięte, bo już są w tej kategorii: ${count}`,
+  note: "Nic się nie zmieni, dopóki nie zatwierdzisz propozycji.",
+  link: "Zobacz i zatwierdź",
+} as const;
+
+/** The 404 of the page of a proposal: a malformed or unknown ID, or a deleted proposal. */
+export const proposalNotFoundTexts = {
+  title: "Nie ma takiej propozycji",
+  description:
+    "Propozycja nie istnieje albo została usunięta. Link może być też niepełny.",
+  back: "Wróć do listy propozycji",
+} as const;

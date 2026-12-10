@@ -32,6 +32,10 @@ export const MERGE_NOT_FOUND_MESSAGE = "Nie ma już jednego z tych kont. Wróć 
 export const MERGE_COUNT_CHANGED_MESSAGE =
   "Transakcje albo salda otwarcia kont zmieniły się od otwarcia tej strony. Sprawdź nowy podgląd i potwierdź jeszcze raz.";
 export const MERGE_TARGET_MISSING_MESSAGE = "Wybierz konto docelowe z listy.";
+export const MERGE_BANK_MAPPED_BOTH_MESSAGE =
+  "Oba konta pobierają operacje z banku. Najpierw ustaw jednemu z nich „Nie pobieraj” na stronie połączenia.";
+export const MERGE_BANK_ENTRY_CONFLICT_MESSAGE =
+  "Oba konta mają te same operacje z banku — scalenie zdublowałoby je. Zostaw konta osobno.";
 
 /** The error state for this problem. */
 export function mergeErrorState(problem: MergeActionProblem): MergeActionState {
@@ -40,6 +44,8 @@ export function mergeErrorState(problem: MergeActionProblem): MergeActionState {
     "currency-mismatch": MERGE_CURRENCY_MESSAGE,
     "not-found": MERGE_NOT_FOUND_MESSAGE,
     "count-changed": MERGE_COUNT_CHANGED_MESSAGE,
+    "bank-mapped-both": MERGE_BANK_MAPPED_BOTH_MESSAGE,
+    "bank-entry-conflict": MERGE_BANK_ENTRY_CONFLICT_MESSAGE,
     "target-missing": MERGE_TARGET_MISSING_MESSAGE,
     "database-not-configured": DATABASE_NOT_CONFIGURED_MESSAGE,
     "write-failed": WRITE_FAILED_MESSAGE,

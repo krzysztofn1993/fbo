@@ -28,6 +28,12 @@ export type FixtureSource = {
   bankName?: string;
   bankProvider?: string;
   bankCountry?: string;
+  /**
+   * The ID of the entry at the bank, made up; its hash (`entryHash`) is the
+   * `bank_record_id_hash` the old version kept, so a download that gives the
+   * same entry (the `migrated` scenario of the fake) recognises it.
+   */
+  bankEntryReference?: string;
   /** An ISO timestamp with its offset. */
   syncStartedAt?: string;
 };
@@ -112,6 +118,7 @@ const cases: FixtureTransaction[] = [
       bankName: "bank 1",
       bankProvider: "provider 1",
       bankCountry: "PL",
+      bankEntryReference: "fake-migrated-entry-2",
       syncStartedAt: "2026-03-08T09:00:00Z",
     },
     parts: [
@@ -156,6 +163,7 @@ const cases: FixtureTransaction[] = [
       bankName: "bank 1",
       bankProvider: "provider 1",
       bankCountry: "PL",
+      bankEntryReference: "fake-migrated-entry-1",
       // Late evening in UTC, already the next day in Poland.
       syncStartedAt: "2026-03-03T23:30:00Z",
     },

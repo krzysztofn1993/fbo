@@ -128,6 +128,41 @@ function categoryMergedSubjects(details: HistoryDetails<"category_merged">): His
   ];
 }
 
+/**
+ * An assignment of the accounts of a bank is about the accounts of the app
+ * chosen before and after it; "not downloaded" names no account.
+ */
+function bankAccountsAssignedSubjects(
+  details: HistoryDetails<"bank_accounts_assigned">,
+): HistorySubject[] {
+  return details.changes.flatMap((change) =>
+    [change.before.accountId, change.after.accountId].flatMap((id) =>
+      id === undefined ? [] : [{ kind: "account" as const, id }],
+    ),
+  );
+}
+
+/** A connection to a bank removed is about the accounts of the app its accounts were assigned to. */
+function bankConnectionRemovedSubjects(
+  details: HistoryDetails<"bank_connection_removed">,
+): HistorySubject[] {
+  return details.accountIds.map((id) => ({ kind: "account" as const, id }));
+}
+
+/** A consent of a connection renewed is about the accounts of the app its accounts are assigned to. */
+function bankConnectionRenewedSubjects(
+  details: HistoryDetails<"bank_connection_renewed">,
+): HistorySubject[] {
+  return details.accountIds.map((id) => ({ kind: "account" as const, id }));
+}
+
+/** A download from a bank is about the accounts of the app it changed. */
+function bankSyncCompletedSubjects(
+  details: HistoryDetails<"bank_sync_completed">,
+): HistorySubject[] {
+  return details.accountIds.map((id) => ({ kind: "account" as const, id }));
+}
+
 export const historyKinds: { [K in HistoryEntryKind]: HistoryKindDefinition<K> } = {
   classification_assigned: { area: "classification", subjects: noSubjects },
   classification_changed: { area: "classification", subjects: noSubjects },
@@ -166,6 +201,15 @@ export const historyKinds: { [K in HistoryEntryKind]: HistoryKindDefinition<K> }
   opening_balance_computed_accepted: { area: "balances", subjects: accountSubject },
   opening_balance_difference_kept: { area: "balances", subjects: accountSubject },
   opening_balance_deleted: { area: "balances", subjects: accountSubject },
+  // A connection is no subject of its own: the entry of a new connection is
+  // about no account yet, an assignment about the accounts of the app.
+  bank_connected: { area: "bank", subjects: noSubjects },
+  bank_accounts_assigned: { area: "bank", subjects: bankAccountsAssignedSubjects },
+  bank_sync_completed: { area: "bank", subjects: bankSyncCompletedSubjects },
+  // A decision about a transaction of a bank is about the account it is on.
+  bank_record_resolved: { area: "bank", subjects: accountSubject },
+  bank_connection_removed: { area: "bank", subjects: bankConnectionRemovedSubjects },
+  bank_connection_renewed: { area: "bank", subjects: bankConnectionRenewedSubjects },
 };
 
 /**

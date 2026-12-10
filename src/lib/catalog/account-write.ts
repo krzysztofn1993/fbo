@@ -19,12 +19,14 @@
 // Takes the database handle as a parameter and is loaded by the database
 // tests, so it imports only packages and relative `.ts` paths.
 
-import { count, eq, sql } from "drizzle-orm";
+import { and, count, eq, ne, sql } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 
 import {
   type accountType,
   accounts,
+  bankConnectionAccounts,
+  bankConnections,
   openingBalances,
   persons,
   type reportingScope,
@@ -63,6 +65,7 @@ export type UpdateAccountResult =
         | AccountNameProblem
         | "currency-invalid"
         | "currency-locked"
+        | "currency-bank-mapped"
         | "person-not-found"
         | "not-found";
     };
@@ -124,7 +127,9 @@ type RecordedField = keyof AccountUpdatedDetails["before"];
  * are written and recorded; the very same fields write nothing and give
  * `changed: false`. A change of the name is a change, also of its case only.
  * The currency cannot change once the account has a transaction or a stored
- * opening balance, whose amounts are in that currency.
+ * opening balance, whose amounts are in that currency, nor while an account of
+ * a bank in a connection that is not deleted downloads into it
+ * (`currency-bank-mapped`).
  */
 export async function updateAccount(
   db: NodePgDatabase,
@@ -177,6 +182,22 @@ export async function updateAccount(
         .where(eq(openingBalances.accountId, input.id));
       if ((row?.rows ?? 0) > 0 || (balances?.rows ?? 0) > 0) {
         return { ok: false, reason: "currency-locked" };
+      }
+      // An account of a bank downloads in its own currency only.
+      const [mapped] = await tx
+        .select({ id: bankConnectionAccounts.id })
+        .from(bankConnectionAccounts)
+        .innerJoin(bankConnections, eq(bankConnections.id, bankConnectionAccounts.connectionId))
+        .where(
+          and(
+            eq(bankConnectionAccounts.accountId, input.id),
+            eq(bankConnectionAccounts.mapping, "assigned"),
+            ne(bankConnections.status, "deleted"),
+          ),
+        )
+        .limit(1);
+      if (mapped !== undefined) {
+        return { ok: false, reason: "currency-bank-mapped" };
       }
     }
     if (after.personId !== account.personId && !(await personExists(tx, after.personId))) {

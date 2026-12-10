@@ -12,6 +12,13 @@ import {
   accountFieldNames,
   accountTypeNames,
   asAccountName,
+  bankAccountMappingNames,
+  bankConnectionRemovedText,
+  bankConnectionRenewedText,
+  bankHeldDecisionPhrases,
+  bankHeldUnreadableDonePhrase,
+  bankHeldReasonNames,
+  bankSyncChangeText,
   categoryKindNames,
   categoryTypeNames,
   commentChangeNames,
@@ -23,6 +30,7 @@ import {
 } from "@/i18n/pl";
 import { formatMonthName } from "@/lib/dates/format";
 import type {
+  BankAccountMappingSnapshot,
   HistoryDetails,
   HistoryEntryKind,
   OpeningBalanceChangeDetails,
@@ -550,6 +558,116 @@ function OpeningBalanceChange({
   );
 }
 
+/**
+ * What was chosen for an account of a bank on one side of a change: the
+ * account of the app by the name it has now, with the first day it takes
+ * ("od DD.MM.RRRR") when one was set, or the name of the choice.
+ */
+function BankMappingText({
+  snapshot,
+  context,
+}: {
+  snapshot: BankAccountMappingSnapshot;
+  context: ChangeContext;
+}) {
+  if (snapshot.mapping !== "assigned" || snapshot.accountId === undefined) {
+    return <>{bankAccountMappingNames[snapshot.mapping]}</>;
+  }
+  return (
+    <>
+      {subjectName(context, "account", snapshot.accountId)}
+      {snapshot.fetchFrom !== undefined && (
+        <>
+          , od <DateText value={snapshot.fetchFrom} />
+        </>
+      )}
+    </>
+  );
+}
+
+/** The accounts of a bank whose choice changed, one per line: before → after. */
+function BankAccountsAssigned({
+  details,
+  context,
+}: {
+  details: HistoryDetails<"bank_accounts_assigned">;
+  context: ChangeContext;
+}) {
+  return (
+    <ul className="flex flex-col gap-1">
+      {details.changes.map((change) => (
+        <li key={change.connectionAccountId} className="fbo-label">
+          <BankMappingText snapshot={change.before} context={context} />
+          {" → "}
+          <BankMappingText snapshot={change.after} context={context} />
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/**
+ * A decision about a transaction of a bank that waited for one: why it waited
+ * and what was decided ("Zmieniona przez bank — przyjęto zmianę"), with what
+ * the change of the bank changed (the booking date and the amount before →
+ * after, the amounts only while the transaction is there to give their
+ * currency, and a changed description or name of the other party without
+ * their text), and for a transaction added by hand replaced, the parts the
+ * transaction of the bank took from it. Never a description or a name.
+ */
+function BankRecordResolved({
+  details,
+  context,
+}: {
+  details: HistoryDetails<"bank_record_resolved">;
+  context: ChangeContext;
+}) {
+  const { change, parts } = details;
+  const { currency } = context;
+  const taken = parts?.after ?? [];
+  return (
+    <ul className="flex flex-col gap-1">
+      <li className="fbo-label">
+        {bankHeldReasonNames[details.reason]} —{" "}
+        {details.reason === "unreadable"
+          ? bankHeldUnreadableDonePhrase
+          : bankHeldDecisionPhrases[details.decision]}
+      </li>
+      {change?.before.bookingDate !== undefined && change.after.bookingDate !== undefined && (
+        <li>
+          Data księgowania: <DateText value={change.before.bookingDate} /> →{" "}
+          <DateText value={change.after.bookingDate} />
+        </li>
+      )}
+      {change?.before.amountMinor !== undefined && change.after.amountMinor !== undefined && (
+        <li>
+          {currency === null ? (
+            "Zmieniono kwotę"
+          ) : (
+            <>
+              Kwota: <Amount amountMinor={change.before.amountMinor} currency={currency} /> →{" "}
+              <Amount amountMinor={change.after.amountMinor} currency={currency} />
+            </>
+          )}
+        </li>
+      )}
+      {change?.descriptionChanged === true && <li>Zmieniono opis</li>}
+      {change?.counterpartyChanged === true && <li>Zmieniono kontrahenta</li>}
+      {taken.length === 1 && (
+        <li className="fbo-label">
+          Kategoria z ręcznej:{" "}
+          <PartText part={taken[0]} context={context} showAmount={false} markSuggestion={false} />
+        </li>
+      )}
+      {taken.length > 1 && (
+        <li>
+          <PartList title="Części z ręcznej" parts={taken} context={context} markSuggestion={false} />
+        </li>
+      )}
+    </ul>
+  );
+}
+
 /** How the details of every kind are shown; a kind missing here is a type error. */
 const entryChangeRenderers: {
   [K in HistoryEntryKind]: (details: HistoryDetails<K>, context: ChangeContext) => ReactNode;
@@ -632,6 +750,9 @@ const entryChangeRenderers: {
           : []),
         ...((details.openingBalancesDropped ?? 0) > 0
           ? [`Usunięte salda otwarcia: ${details.openingBalancesDropped}`]
+          : []),
+        ...((details.bankMappingsMoved ?? 0) > 0
+          ? [`Przypisania kont banku: ${details.bankMappingsMoved}`]
           : []),
       ]}
     />
@@ -735,6 +856,31 @@ const entryChangeRenderers: {
   opening_balance_deleted: (details, context) => (
     <OpeningBalanceChange details={details} context={context} showKept={false} />
   ),
+  // The bank is no field: only the deletion of a connection keeps its name.
+  bank_connected: (details) => (
+    <Lines
+      lines={[
+        `Konta banku: ${details.accounts}`,
+        ...(details.businessAccounts > 0
+          ? [`Firmowe, niepobierane: ${details.businessAccounts}`]
+          : []),
+      ]}
+    />
+  ),
+  bank_accounts_assigned: (details, context) => (
+    <BankAccountsAssigned details={details} context={context} />
+  ),
+  // Numbers only: the accounts are the subjects of the entry, and neither a
+  // description nor an amount of a transaction of the bank is kept.
+  bank_sync_completed: (details) => bankSyncChangeText(details),
+  bank_record_resolved: (details, context) => (
+    <BankRecordResolved details={details} context={context} />
+  ),
+  // The accounts are the subjects of the entry; the name of the bank is kept
+  // only once the connection is deleted.
+  bank_connection_removed: (details) => bankConnectionRemovedText(details),
+  // Numbers only: the accounts are the subjects of the entry.
+  bank_connection_renewed: (details) => bankConnectionRenewedText(details),
 };
 
 /** The change recorded by an entry, by the renderer of its kind. */

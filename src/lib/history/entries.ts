@@ -16,6 +16,9 @@ import { z } from "zod";
 
 import {
   accountType,
+  bankAccountMapping,
+  bankHeldReason,
+  bankSyncTrigger,
   categoryKind,
   categoryType,
   historyEntryKind,
@@ -27,10 +30,15 @@ import {
 import { MonthSchema } from "../reporting/month.ts";
 import {
   AccountIdSchema,
+  BankConnectionAccountIdSchema,
+  BankConnectionIdSchema,
+  BankHeldRecordIdSchema,
+  BankSyncRunIdSchema,
   CategoryIdSchema,
   type HistoryBatchId,
   PersonIdSchema,
   type TransactionId,
+  TransactionIdSchema,
 } from "../ids.ts";
 
 export type HistoryEntryKind = (typeof historyEntryKind.enumValues)[number];
@@ -182,7 +190,10 @@ export const TransactionAccountChangedDetailsSchema = z.strictObject({
  * One entry for the whole merge, none for each transaction moved. Since the
  * opening balances, also the months whose stored balances of the two
  * accounts were summed and those whose balance of the source alone was
- * deleted; an entry written before has no such fields.
+ * deleted; an entry written before has no such fields. Since the connections
+ * to banks, also the accounts of banks that were assigned to the source and
+ * download into the target from then on (`bankMappingsMoved`; an entry
+ * written before has none).
  */
 export const AccountMergedDetailsSchema = z.strictObject({
   sourceId: AccountIdSchema,
@@ -192,6 +203,7 @@ export const AccountMergedDetailsSchema = z.strictObject({
   legacyMapRows: z.int().nonnegative(),
   openingBalancesSummed: z.int().nonnegative().optional(),
   openingBalancesDropped: z.int().nonnegative().optional(),
+  bankMappingsMoved: z.int().nonnegative().optional(),
 });
 
 /** A date as `YYYY-MM-DD`. */
@@ -413,6 +425,158 @@ export const OpeningBalanceChangeDetailsSchema = z.strictObject({
 });
 export type OpeningBalanceChangeDetails = z.output<typeof OpeningBalanceChangeDetailsSchema>;
 
+/**
+ * A bank connected: the new connection and how many accounts of the bank it
+ * brought, the business ones (never downloaded) among them. The name of the
+ * bank is no field: only the deletion of a connection keeps it.
+ */
+export const BankConnectedDetailsSchema = z.strictObject({
+  connectionId: BankConnectionIdSchema,
+  accounts: z.int().nonnegative(),
+  businessAccounts: z.int().nonnegative(),
+});
+
+/**
+ * What was chosen for an account of a bank on one side of a change: not yet
+ * (`unassigned`), no download (`ignored`), or an account to download into
+ * with the first day to take (`fetchFrom`, left out for all the bank gives).
+ */
+const BankAccountMappingSnapshotSchema = z.strictObject({
+  mapping: z.enum(bankAccountMapping.enumValues),
+  accountId: AccountIdSchema.optional(),
+  fetchFrom: IsoDateSchema.optional(),
+});
+export type BankAccountMappingSnapshot = z.output<typeof BankAccountMappingSnapshotSchema>;
+
+/**
+ * The accounts of a bank assigned to accounts of the app, or not downloaded:
+ * for each account of the bank whose choice changed, the choice before and
+ * after. One entry for the whole save of the page of the connection.
+ */
+export const BankAccountsAssignedDetailsSchema = z.strictObject({
+  connectionId: BankConnectionIdSchema,
+  changes: z
+    .array(
+      z.strictObject({
+        connectionAccountId: BankConnectionAccountIdSchema,
+        before: BankAccountMappingSnapshotSchema,
+        after: BankAccountMappingSnapshotSchema,
+      }),
+    )
+    .min(1),
+});
+export type BankAccountsAssignedDetails = z.output<typeof BankAccountsAssignedDetailsSchema>;
+
+/**
+ * A download from a bank that changed the data: the connection, the run, what
+ * started it, how many transactions it inserted, how many known ones it gave
+ * the name of the other party they lacked, how many transactions it put aside
+ * for a decision for the first time, and the accounts of the app these
+ * changes are on. A download that changed nothing appends no entry. Never a
+ * description, a name of the other party, an amount or the name of the bank.
+ */
+export const BankSyncCompletedDetailsSchema = z.strictObject({
+  connectionId: BankConnectionIdSchema,
+  runId: BankSyncRunIdSchema,
+  trigger: z.enum(bankSyncTrigger.enumValues),
+  inserted: z.int().nonnegative(),
+  counterpartiesFilled: z.int().nonnegative(),
+  held: z.int().nonnegative(),
+  accountIds: z.array(AccountIdSchema).min(1),
+});
+export type BankSyncCompletedDetails = z.output<typeof BankSyncCompletedDetailsSchema>;
+
+/**
+ * What can be decided about a transaction of a bank that waits for a
+ * decision: take it in as a new transaction (`add`), turn it down as a
+ * duplicate (`skip`), take it in in place of the transaction added by hand it
+ * looks like (`replace`), take the change of the bank into the known
+ * transaction (`apply`), or keep the transaction as it is (`keep`).
+ */
+export const BANK_HELD_DECISIONS = ["add", "skip", "replace", "apply", "keep"] as const;
+export type BankHeldDecision = (typeof BANK_HELD_DECISIONS)[number];
+
+/** The fields of a transaction a change of the bank changed, on one side of it. */
+const BankRecordFieldChangesSchema = z.strictObject({
+  bookingDate: IsoDateSchema.optional(),
+  amountMinor: AmountMinorSchema.optional(),
+});
+
+/**
+ * A transaction of a bank that waited for a decision, decided: the row that
+ * waited, why it waited, what was decided and the account of the app it is
+ * on. A change of the bank taken in (`apply`) adds the booking date and the
+ * amount before and after, with the same fields on both sides and only those
+ * that changed, and whether the description and the name of the other party
+ * changed (never their text). A transaction added by hand replaced
+ * (`replace`) adds the replaced transaction, which has its own entry
+ * (`transaction_deleted`) in the same batch, and the parts the transaction of
+ * the bank took from it (`before` empty, `after` the parts). Never a
+ * description, a name of the other party or the name of the bank.
+ */
+export const BankRecordResolvedDetailsSchema = z.strictObject({
+  heldRecordId: BankHeldRecordIdSchema,
+  reason: z.enum(bankHeldReason.enumValues),
+  decision: z.enum(BANK_HELD_DECISIONS),
+  accountId: AccountIdSchema,
+  change: z
+    .strictObject({
+      before: BankRecordFieldChangesSchema,
+      after: BankRecordFieldChangesSchema,
+      descriptionChanged: z.boolean(),
+      counterpartyChanged: z.boolean(),
+    })
+    .optional(),
+  replacedTransactionId: TransactionIdSchema.optional(),
+  parts: ClassificationChangeDetailsSchema.optional(),
+});
+export type BankRecordResolvedDetails = z.output<typeof BankRecordResolvedDetailsSchema>;
+
+/**
+ * A connection to a bank removed by the user, and the accounts of the app its
+ * accounts of the bank were assigned to (the subjects of the entry; none when
+ * no account was assigned). When the intermediary confirmed the end of the
+ * consent, or the session was already gone (`consentRevoked: true`), the
+ * connection is deleted, so the entry keeps a snapshot of the name of its bank
+ * (`bankName`). When it did not (`consentRevoked: false`), the connection
+ * stays, unused, until a retry deletes it with an entry of its own; then no
+ * name is kept.
+ */
+export const BankConnectionRemovedDetailsSchema = z.discriminatedUnion("consentRevoked", [
+  z.strictObject({
+    connectionId: BankConnectionIdSchema,
+    consentRevoked: z.literal(true),
+    bankName: z.string().min(1),
+    accountIds: z.array(AccountIdSchema),
+  }),
+  z.strictObject({
+    connectionId: BankConnectionIdSchema,
+    consentRevoked: z.literal(false),
+    accountIds: z.array(AccountIdSchema),
+  }),
+]);
+export type BankConnectionRemovedDetails = z.output<typeof BankConnectionRemovedDetailsSchema>;
+
+/**
+ * The consent of a connection to a bank renewed by a new sign-in at the bank:
+ * the same connection gets the new session, and its accounts of the bank are
+ * matched by their `identification_hash`. How many of them the new session
+ * still had (`accountsKept`, each keeping its choice), how many it brought
+ * for the first time (`accountsNew`, waiting for a choice) and how many it no
+ * longer had (`accountsMissing`, not downloaded until a session has them
+ * again), and the accounts of the app the accounts of the bank are assigned
+ * to (the subjects of the entry). Never the session, an ID of an account at
+ * the intermediary or the name of the bank.
+ */
+export const BankConnectionRenewedDetailsSchema = z.strictObject({
+  connectionId: BankConnectionIdSchema,
+  accountsKept: z.int().nonnegative(),
+  accountsNew: z.int().nonnegative(),
+  accountsMissing: z.int().nonnegative(),
+  accountIds: z.array(AccountIdSchema),
+});
+export type BankConnectionRenewedDetails = z.output<typeof BankConnectionRenewedDetailsSchema>;
+
 /** The details schema of every kind; a kind without one does not compile. */
 export const historyDetailsSchemas = {
   classification_assigned: ClassificationChangeDetailsSchema,
@@ -455,6 +619,12 @@ export const historyDetailsSchemas = {
   opening_balance_difference_kept: OpeningBalanceChangeDetailsSchema,
   // A balance entered by hand deleted: the month is computed again.
   opening_balance_deleted: OpeningBalanceChangeDetailsSchema,
+  bank_connected: BankConnectedDetailsSchema,
+  bank_accounts_assigned: BankAccountsAssignedDetailsSchema,
+  bank_sync_completed: BankSyncCompletedDetailsSchema,
+  bank_record_resolved: BankRecordResolvedDetailsSchema,
+  bank_connection_removed: BankConnectionRemovedDetailsSchema,
+  bank_connection_renewed: BankConnectionRenewedDetailsSchema,
 } satisfies Record<HistoryEntryKind, z.ZodType>;
 
 /** The details of an entry of kind `K`, as code works with them. */

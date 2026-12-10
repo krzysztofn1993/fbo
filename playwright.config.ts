@@ -1,20 +1,19 @@
 import { randomBytes } from "node:crypto";
 
 import { defineConfig, devices } from "@playwright/test";
-import { z } from "zod";
 
+import { bankProviderEnv, e2ePort, fakeBankPort } from "./e2e/e2e-env";
 import { passwordHash, username } from "./e2e/fixtures/test-account";
 import { e2eDatabaseUrl } from "./e2e/global-setup";
 
 // Another server may already listen on the default port on a shared machine,
 // and outside CI an existing server is reused, so the port can be overridden.
-const PortSchema = z.coerce.number().int().min(1024).max(65535).default(3100);
-const port = PortSchema.safeParse(process.env.E2E_PORT || undefined);
-if (!port.success) {
-  throw new Error("E2E_PORT must be a port number from 1024 to 65535");
-}
-const PORT = port.data;
+const PORT = e2ePort();
 const BASE_URL = `http://localhost:${PORT}`;
+// The fake bank intermediary, on 127.0.0.1: another site than the app on
+// localhost, as a real bank is, so the return from it is a cross-site
+// navigation that leaves out the `SameSite=Strict` session cookie.
+const FAKE_BANK_PORT = fakeBankPort(PORT);
 
 // A fresh secret on every run, so no session from an earlier run is valid.
 const sessionSecret = randomBytes(32).toString("base64url");
@@ -40,18 +39,30 @@ export default defineConfig({
       use: { ...devices["Desktop Chrome"] },
     },
   ],
-  webServer: {
-    // Serves the production build, so `npm run build` has to run first.
-    command: `npm run start -- --port ${PORT}`,
-    url: BASE_URL,
-    reuseExistingServer: !process.env.CI,
-    // Values passed to the process take precedence over a local `.env.local`.
-    env: {
-      ADMIN_USERNAME: username,
-      ADMIN_PASSWORD_HASH: passwordHash,
-      SESSION_SECRET: sessionSecret,
-      SESSION_COOKIE_SECURE: "true",
-      DATABASE_URL: e2eDatabaseUrl(),
+  webServer: [
+    {
+      // The fake intermediary of `e2e/fake-bank-provider.ts`, with the made-up
+      // banks of its default scenario.
+      command: "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON e2e/fake-bank-provider.ts",
+      url: `http://127.0.0.1:${FAKE_BANK_PORT}/fake-bank/calls`,
+      reuseExistingServer: !process.env.CI,
+      env: { FAKE_BANK_PORT: String(FAKE_BANK_PORT), FAKE_BANK_SCENARIO: "default" },
     },
-  },
+    {
+      // Serves the production build, so `npm run build` has to run first.
+      command: `npm run start -- --port ${PORT}`,
+      url: BASE_URL,
+      reuseExistingServer: !process.env.CI,
+      // Values passed to the process take precedence over a local `.env.local`.
+      // The key file of the intermediary is written by the global setup.
+      env: {
+        ADMIN_USERNAME: username,
+        ADMIN_PASSWORD_HASH: passwordHash,
+        SESSION_SECRET: sessionSecret,
+        SESSION_COOKIE_SECURE: "true",
+        DATABASE_URL: e2eDatabaseUrl(),
+        ...bankProviderEnv(PORT, FAKE_BANK_PORT),
+      },
+    },
+  ],
 });

@@ -44,6 +44,8 @@ import {
 import { mergeAccountsAction } from "@/lib/catalog/account-actions";
 import {
   initialMergeActionState,
+  MERGE_BANK_ENTRY_CONFLICT_MESSAGE,
+  MERGE_BANK_MAPPED_BOTH_MESSAGE,
   MERGE_CURRENCY_MESSAGE,
   MERGE_SAME_ACCOUNT_MESSAGE,
   type MergeActionState,
@@ -88,6 +90,8 @@ const refusalMessages: Record<AccountMergeRefusal, string> = {
   "same-account": MERGE_SAME_ACCOUNT_MESSAGE,
   "currency-mismatch": MERGE_CURRENCY_MESSAGE,
   "not-found": "Nie ma takiego konta. Wybierz konto z listy.",
+  "bank-mapped-both": MERGE_BANK_MAPPED_BOTH_MESSAGE,
+  "bank-entry-conflict": MERGE_BANK_ENTRY_CONFLICT_MESSAGE,
 };
 
 /** The choice of the account to merge into, sent in the address of the page. */

@@ -19,12 +19,15 @@ import type { AnyPgColumn, PgTable } from "drizzle-orm/pg-core";
 import { mergeOpeningBalances } from "../balances/account-merge-write.ts";
 import {
   accounts,
+  bankConnectionAccounts,
+  bankHeldRecords,
   categories,
   legacyAccountMap,
   legacyCategoryMap,
   legacyClassificationResults,
   legacyOpeningBalanceSources,
   openingBalances,
+  transactionBankSources,
   transactionParts,
   transactions,
 } from "../db/schema.ts";
@@ -102,6 +105,14 @@ export const ACCOUNT_REFERENCES: readonly RecordReference[] = [
   // The trace of the balances moved over from the old version, by account and
   // month, so it stays with the balances of the account they landed on.
   { column: legacyOpeningBalanceSources.accountId, rule: "repoint" },
+  // The accounts of banks downloaded into the account, so their next
+  // downloads land on the account merged into.
+  { column: bankConnectionAccounts.accountId, rule: "repoint" },
+  // The account within which a transaction of a bank is known by its entry,
+  // moved with the transactions so a later download still recognises them.
+  { column: transactionBankSources.dedupeAccountId, rule: "repoint" },
+  // The transactions of banks that wait for a decision on the account.
+  { column: bankHeldRecords.accountId, rule: "repoint" },
 ];
 
 /** Every column that points at a category. */

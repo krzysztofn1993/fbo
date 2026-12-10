@@ -1,0 +1,296 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  AuthorizationErrorSchema,
+  authorizationErrorMessages,
+  BANK_DENIED_MESSAGE,
+  connectErrorState,
+  CONNECTION_NOT_RENEWABLE_MESSAGE,
+  DISCONNECT_FAILED_AGAIN_MESSAGE,
+  DISCONNECT_RUNNING_MESSAGE,
+  disconnectErrorState,
+  heldDecidedState,
+  heldDecisionErrorState,
+  type MappingActionProblem,
+  mappingErrorState,
+  mappingSavedState,
+  START_DATE_REQUIRED_MESSAGE,
+  syncResultState,
+} from "@/lib/banking/action-state";
+import {
+  bankBalanceTypeName,
+  bankBalanceWarningText,
+  bankSyncConflictText,
+  bankSyncFailedText,
+  bankSyncRateLimitedText,
+  bankSyncResultText,
+  bankSyncRunNumbersText,
+} from "@/i18n/pl";
+import { BankConnectionAccountIdSchema } from "@/lib/ids";
+
+const ACCOUNT = BankConnectionAccountIdSchema.parse("01900000-0000-7000-8000-0000000000c1");
+
+describe("the return from a bank", () => {
+  it("reads a known error of the address and drops any other", () => {
+    expect(AuthorizationErrorSchema.parse("bank-denied")).toBe("bank-denied");
+    expect(AuthorizationErrorSchema.parse("state-expired")).toBe("state-expired");
+    expect(AuthorizationErrorSchema.parse("<script>")).toBeNull();
+    expect(AuthorizationErrorSchema.parse(["bank-denied", "state-used"])).toBeNull();
+    expect(AuthorizationErrorSchema.parse(undefined)).toBeNull();
+  });
+
+  it("says that the bank did not confirm", () => {
+    expect(authorizationErrorMessages["bank-denied"]).toBe(BANK_DENIED_MESSAGE);
+    expect(BANK_DENIED_MESSAGE).toBe("Bank nie potwierdził połączenia.");
+  });
+});
+
+describe("connectErrorState", () => {
+  it("gives each problem a message", () => {
+    expect(connectErrorState("bank-already-connected")).toEqual({
+      status: "error",
+      message: "Ten bank jest już połączony.",
+    });
+  });
+
+  it("says that a connection deleted or waiting for its removal cannot be renewed", () => {
+    expect(connectErrorState("connection-not-renewable")).toEqual({
+      status: "error",
+      message: CONNECTION_NOT_RENEWABLE_MESSAGE,
+    });
+    expect(AuthorizationErrorSchema.parse("connection-not-renewable")).toBe(
+      "connection-not-renewable",
+    );
+    expect(authorizationErrorMessages["connection-not-renewable"]).toBe(
+      CONNECTION_NOT_RENEWABLE_MESSAGE,
+    );
+  });
+});
+
+describe("mappingErrorState", () => {
+  const problems: MappingActionProblem[] = [
+    "currency-mismatch",
+    "account-already-mapped",
+    "business-account",
+    "already-fetched-elsewhere",
+    "start-date-required",
+    "account-not-found",
+    "fetch-from-invalid",
+    "database-not-configured",
+    "write-failed",
+  ];
+
+  it("gives every problem its own message", () => {
+    const messages = problems.map((problem) => {
+      const state = mappingErrorState(problem);
+      return state.status === "error" ? state.message : "";
+    });
+    expect(new Set(messages).size).toBe(problems.length);
+  });
+
+  it("points at the field of the account of the bank, with what was sent", () => {
+    const values = { [ACCOUNT]: { choice: "unassigned", fetchFrom: "" } };
+    expect(mappingErrorState("start-date-required", ACCOUNT, values)).toEqual({
+      status: "error",
+      message: START_DATE_REQUIRED_MESSAGE,
+      connectionAccountId: ACCOUNT,
+      field: "fetchFrom",
+      values,
+    });
+    expect(mappingErrorState("currency-mismatch", ACCOUNT)).toMatchObject({ field: "choice" });
+    // Without an account of the bank, no field.
+    expect(mappingErrorState("currency-mismatch")).not.toHaveProperty("field");
+    expect(mappingErrorState("account-not-found", ACCOUNT)).not.toHaveProperty("field");
+  });
+
+  it("tells a save that changed something from one that did not", () => {
+    expect(mappingSavedState(true)).toEqual({ status: "saved", message: "Zapisano przypisanie kont." });
+    expect(mappingSavedState(false)).toEqual({ status: "saved", message: "Nic się nie zmieniło." });
+  });
+});
+
+describe("the result of a download", () => {
+  const skipped = {
+    pending: 1,
+    no_reference: 1,
+    no_date: 0,
+    currency: 0,
+    zero_amount: 0,
+    before_start: 0,
+  };
+  const counts = { inserted: 3, alreadyPresent: 2, alreadyDecided: 0, held: 1, skipped };
+  const context = {
+    nextAttemptAt: new Date("2026-03-15T14:30:00Z"),
+    now: new Date("2026-03-15T12:00:00Z"),
+    conflictAccountName: null,
+    psuHeadersMissing: false,
+  };
+
+  it("names the balances a download did not keep by the account of the bank, without IDs or codes", () => {
+    const state = syncResultState(
+      {
+        outcome: "succeeded",
+        counts,
+        balanceWarnings: [
+          {
+            connectionAccountId: ACCOUNT,
+            accountName: "konto 2",
+            reason: "other_currency",
+            accountCurrency: "PLN",
+            currencies: ["EUR", "USD"],
+          },
+          { connectionAccountId: ACCOUNT, accountName: null, reason: "read_failed", code: "internal_error" },
+        ],
+      },
+      context,
+    );
+    expect(state).toEqual({
+      status: "succeeded",
+      counts,
+      psuHeadersMissing: false,
+      balanceWarnings: [
+        { accountName: "konto 2", reason: "other_currency", accountCurrency: "PLN", currencies: ["EUR", "USD"] },
+        { accountName: null, reason: "read_failed" },
+      ],
+    });
+    const warnings = state.status === "succeeded" ? (state.balanceWarnings ?? []) : [];
+    expect(warnings.map(bankBalanceWarningText)).toEqual([
+      "Konto banku „konto 2”: pominięto saldo w EUR, USD, bo konto jest w PLN.",
+      "Konto banku „Konto bez nazwy”: nie udało się odczytać salda. Operacje pobrano.",
+    ]);
+    // No warning: no field.
+    expect(
+      syncResultState({ outcome: "succeeded", counts, balanceWarnings: [] }, context),
+    ).not.toHaveProperty("balanceWarnings");
+  });
+
+  it("names the types of balance, every other one as „inne”", () => {
+    expect(["CLBD", "CLAV", "ITAV", "toString"].map(bankBalanceTypeName)).toEqual([
+      "księgowe",
+      "dostępne",
+      "inne",
+      "inne",
+    ]);
+  });
+
+  it("gives the numbers of a download that went through, in Polish with their plural forms", () => {
+    const state = syncResultState({ outcome: "succeeded", counts }, context);
+    expect(state).toEqual({ status: "succeeded", counts, psuHeadersMissing: false });
+    expect(bankSyncResultText(counts)).toBe(
+      "Pobrano: 3 nowe, 2 już były, 1 do decyzji, 2 pominięte",
+    );
+    expect(
+      bankSyncResultText({
+        inserted: 1,
+        alreadyPresent: 5,
+        alreadyDecided: 1,
+        held: 0,
+        skipped: { ...skipped, pending: 0, no_reference: 0 },
+      }),
+    ).toBe("Pobrano: 1 nowa, 5 już było, 1 rozstrzygnięta wcześniej, 0 do decyzji, 0 pominiętych");
+    expect(bankSyncRunNumbersText({ inserted: 0, alreadyPresent: 1, held: 2, skipped: 22 })).toBe(
+      "0 nowych · 1 już była · 2 do decyzji · 22 pominięte",
+    );
+    expect(bankSyncResultText({ ...counts, unreadable: 1 })).toBe(
+      "Pobrano: 3 nowe, 2 już były, 1 do decyzji, 1 z nieczytelną kwotą, 2 pominięte",
+    );
+    expect(
+      bankSyncRunNumbersText({ inserted: 0, alreadyPresent: 0, held: 1, unreadable: 1, skipped: 0 }),
+    ).toBe("0 nowych · 0 już było · 1 do decyzji · 1 z nieczytelną kwotą · 0 pominiętych");
+  });
+
+  it("names the time of the next automatic download after a refusal for now", () => {
+    const state = syncResultState({ outcome: "rate_limited", counts }, context);
+    expect(state).toEqual({
+      status: "rate_limited",
+      nextAttemptAt: "2026-03-15T14:30:00.000Z",
+      nextAttemptTomorrow: false,
+    });
+    expect(bankSyncRateLimitedText(new Date("2026-03-15T14:30:00Z"), false)).toBe(
+      "Bank chwilowo nie pozwala na kolejne pobranie. Automat spróbuje o 15:30.",
+    );
+    // Refused at 23:30 in Poland: the next try is at 8:00 the next day.
+    expect(
+      syncResultState(
+        { outcome: "rate_limited", counts },
+        {
+          ...context,
+          now: new Date("2026-03-15T22:30:00Z"),
+          nextAttemptAt: new Date("2026-03-16T07:00:00Z"),
+        },
+      ),
+    ).toEqual({
+      status: "rate_limited",
+      nextAttemptAt: "2026-03-16T07:00:00.000Z",
+      nextAttemptTomorrow: true,
+    });
+    expect(bankSyncRateLimitedText(new Date("2026-03-16T07:00:00Z"), true)).toBe(
+      "Bank chwilowo nie pozwala na kolejne pobranie. Automat spróbuje jutro o 08:00.",
+    );
+  });
+
+  it("tells a running download, an expired consent and a stopped connection apart", () => {
+    expect(syncResultState({ outcome: "skipped-running", counts }, context)).toEqual({
+      status: "running",
+    });
+    expect(syncResultState({ outcome: "reconnect_required", counts }, context)).toEqual({
+      status: "reconnect_required",
+    });
+    expect(
+      syncResultState(
+        { outcome: "failed", counts, errorCode: "entry_identity_conflict" },
+        { ...context, conflictAccountName: "konto 1" },
+      ),
+    ).toEqual({ status: "conflict", accountName: "konto 1" });
+    expect(bankSyncConflictText("konto 1")).toBe(
+      "Ta sama operacja z banku jest zapisana dwa razy na koncie konto 1 — pobieranie tego połączenia jest wstrzymane.",
+    );
+    expect(syncResultState({ outcome: "failed", counts, errorCode: "time_budget" }, context)).toEqual(
+      { status: "failed", errorCode: "time_budget" },
+    );
+    expect(bankSyncFailedText("time_budget")).toBe(
+      "Pobieranie nie powiodło się: trwało zbyt długo. Spróbuj ponownie.",
+    );
+    expect(syncResultState({ outcome: "failed", counts, errorCode: "not_active" }, context)).toEqual(
+      { status: "not_active" },
+    );
+  });
+});
+
+describe("a decision about a transaction of a bank", () => {
+  it("says what was decided, a return to review and the month the transaction went to", () => {
+    expect(heldDecidedState("keep", {})).toEqual({
+      status: "decided",
+      message: "Zostawiono zapisaną transakcję.",
+    });
+    expect(heldDecidedState("apply", { backToReview: true })).toEqual({
+      status: "decided",
+      message: "Kwota się zmieniła — transakcja wróciła do przeglądu.",
+    });
+    expect(
+      heldDecidedState("replace", { monthChange: { from: "2026-03", to: "2026-04" } }).message,
+    ).toBe(
+      "Ręczna transakcja została zastąpiona operacją z banku. Transakcja przeszła z 03.2026 do 04.2026.",
+    );
+  });
+
+  it("asks to choose again when the transaction added by hand changed or is gone", () => {
+    expect(heldDecisionErrorState("stale").message).toMatch(/wybierz jeszcze raz/);
+    expect(heldDecisionErrorState("manual-gone").message).toMatch(/Wybierz jeszcze raz/);
+    expect(heldDecisionErrorState("already-decided").status).toBe("error");
+  });
+});
+
+describe("the removal of a connection", () => {
+  it("says why a removal did not delete the connection", () => {
+    expect(disconnectErrorState("running")).toEqual({
+      status: "error",
+      message: DISCONNECT_RUNNING_MESSAGE,
+    });
+    expect(disconnectErrorState("revocation-failed-again")).toEqual({
+      status: "error",
+      message: DISCONNECT_FAILED_AGAIN_MESSAGE,
+    });
+    expect(disconnectErrorState("not-found").status).toBe("error");
+  });
+});

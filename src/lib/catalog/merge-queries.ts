@@ -34,7 +34,7 @@
 // parameter and is loaded by the database tests, so it imports only packages
 // and relative `.ts` paths.
 
-import { and, count, eq, isNotNull, sql } from "drizzle-orm";
+import { and, count, eq, isNotNull, ne, sql } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 
 import {
@@ -42,9 +42,14 @@ import {
   accountMergeBalanceCounts,
 } from "../balances/account-merge-counts.ts";
 import {
+  bankConnectionAccounts,
+  bankConnections,
+  bankHeldRecords,
   categories,
   legacyCategoryMap,
   legacyClassificationResults,
+  legacyTransactionSources,
+  transactionBankSources,
   transactionParts,
   transactions,
 } from "../db/schema.ts";
@@ -82,8 +87,97 @@ export type AccountMergeCounts = AccountMergeBalanceCounts & {
   personChanges: number;
 };
 
-/** Why two accounts cannot be merged. */
-export type AccountMergeRefusal = "same-account" | "currency-mismatch" | "not-found";
+/**
+ * Why two accounts cannot be merged: also when both download from an account
+ * of a bank in a connection that is not deleted (`bank-mapped-both`), or when
+ * both hold the same operation of a bank (`bank-entry-conflict`).
+ */
+export type AccountMergeRefusal =
+  | "same-account"
+  | "currency-mismatch"
+  | "not-found"
+  | "bank-mapped-both"
+  | "bank-entry-conflict";
+
+/** Whether the account `id` downloads from an account of a bank in a connection that is not deleted. */
+async function hasLiveBankMapping(
+  db: NodePgDatabase | DbTransaction,
+  id: AccountId,
+): Promise<boolean> {
+  const [row] = await db
+    .select({ id: bankConnectionAccounts.id })
+    .from(bankConnectionAccounts)
+    .innerJoin(bankConnections, eq(bankConnections.id, bankConnectionAccounts.connectionId))
+    .where(
+      and(
+        eq(bankConnectionAccounts.accountId, id),
+        eq(bankConnectionAccounts.mapping, "assigned"),
+        ne(bankConnections.status, "deleted"),
+      ),
+    )
+    .limit(1);
+  return row !== undefined;
+}
+
+/**
+ * The hashes of the entries of banks the account `id` knows an operation by:
+ * of the transactions downloaded into it, of the operations of banks moved
+ * over from the old version onto it, and of the operations of banks that wait
+ * for a decision on it.
+ */
+async function bankEntryHashes(
+  db: NodePgDatabase | DbTransaction,
+  id: AccountId,
+): Promise<Set<string>> {
+  // One after another: an open transaction runs one query at a time.
+  const downloaded = await db
+    .select({ hash: transactionBankSources.entryHash })
+    .from(transactionBankSources)
+    .where(eq(transactionBankSources.dedupeAccountId, id));
+  const migrated = await db
+    .select({ hash: legacyTransactionSources.bankRecordIdHash })
+    .from(legacyTransactionSources)
+    .innerJoin(transactions, eq(transactions.id, legacyTransactionSources.transactionId))
+    .where(
+      and(
+        eq(transactions.accountId, id),
+        eq(legacyTransactionSources.sourceKind, "bank_api"),
+        isNotNull(legacyTransactionSources.bankRecordIdHash),
+      ),
+    );
+  const held = await db
+    .select({ hash: bankHeldRecords.entryHash })
+    .from(bankHeldRecords)
+    .where(eq(bankHeldRecords.accountId, id));
+  return new Set(
+    [...downloaded, ...migrated, ...held].flatMap((row) => (row.hash === null ? [] : [row.hash])),
+  );
+}
+
+/**
+ * Why the accounts of a bank keep `sourceId` and `targetId` apart, or null:
+ * both download from a bank (the target could take only one assignment), or
+ * both know the same operation of a bank (after a merge every download would
+ * find it twice). Takes an open transaction too, so the merge checks under its
+ * own locks.
+ */
+export async function accountMergeBankRefusal(
+  db: NodePgDatabase | DbTransaction,
+  sourceId: AccountId,
+  targetId: AccountId,
+): Promise<"bank-mapped-both" | "bank-entry-conflict" | null> {
+  if ((await hasLiveBankMapping(db, sourceId)) && (await hasLiveBankMapping(db, targetId))) {
+    return "bank-mapped-both";
+  }
+  const source = await bankEntryHashes(db, sourceId);
+  if (source.size > 0) {
+    const target = await bankEntryHashes(db, targetId);
+    if ([...source].some((hash) => target.has(hash))) {
+      return "bank-entry-conflict";
+    }
+  }
+  return null;
+}
 
 /** An account of the preview, with what the page shows of it. */
 export type AccountMergeSide = Pick<
@@ -149,8 +243,9 @@ export function sameMergeCounts(a: AccountMergeCounts, b: AccountMergeCounts): b
 
 /**
  * What merging the account `sourceId` into the account `targetId` would do, or
- * why they cannot be merged: the same account, a missing one, or accounts of
- * two currencies.
+ * why they cannot be merged: the same account, a missing one, accounts of two
+ * currencies, or accounts the connections to banks keep apart
+ * (`accountMergeBankRefusal`).
  */
 export async function previewAccountMerge(
   db: NodePgDatabase,
@@ -166,6 +261,10 @@ export async function previewAccountMerge(
   }
   if (source.currency !== target.currency) {
     return { ok: false, reason: "currency-mismatch" };
+  }
+  const bankRefusal = await accountMergeBankRefusal(db, sourceId, targetId);
+  if (bankRefusal !== null) {
+    return { ok: false, reason: bankRefusal };
   }
   const side = (account: AccountListItem): AccountMergeSide => ({
     id: account.id,

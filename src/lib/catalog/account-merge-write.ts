@@ -25,7 +25,12 @@
 // under the locks. The merge page sends the numbers it showed: a merge whose
 // numbers differ now (a transaction moved to the source or approved, or an
 // opening balance of either account stored or deleted, in between) is refused with `count-changed`, as are a missing account and
-// accounts of two currencies; a refusal writes nothing.
+// accounts of two currencies; a refusal writes nothing. The connections to
+// banks refuse a merge of two accounts that both download from a bank
+// (`bank-mapped-both`) or that both know the same operation of a bank
+// (`bank-entry-conflict`); an account of a bank assigned to the source alone
+// moves to the target with the other references, and the entry counts it
+// (`bankMappingsMoved`).
 //
 // Takes the database handle as a parameter and is loaded by the database
 // tests, so it imports only packages and relative `.ts` paths.
@@ -33,13 +38,19 @@
 import { asc, eq, inArray, sql } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 
-import { accounts, legacyAccountMap, transactions } from "../db/schema.ts";
+import {
+  accounts,
+  bankConnectionAccounts,
+  legacyAccountMap,
+  transactions,
+} from "../db/schema.ts";
 import { appendHistoryEntry } from "../history/write.ts";
 import type { AccountId } from "../ids.ts";
 import { NEXT_VERSION } from "../transactions/transaction-version-write.ts";
 import {
   type AccountMergeCounts,
   type AccountMergeRefusal,
+  accountMergeBankRefusal,
   accountMergeCounts,
   sameMergeCounts,
 } from "./merge-queries.ts";
@@ -98,6 +109,10 @@ export async function mergeAccounts(
     if (source.currency !== target.currency) {
       return { ok: false, reason: "currency-mismatch" };
     }
+    const bankRefusal = await accountMergeBankRefusal(tx, sourceId, targetId);
+    if (bankRefusal !== null) {
+      return { ok: false, reason: bankRefusal };
+    }
     // A transaction moved to the source before its lock is not among those
     // locked; the count under the lock sees it.
     const counts = await accountMergeCounts(tx, source, target);
@@ -122,6 +137,7 @@ export async function mergeAccounts(
       transactions: rowsOf(transactions.accountId),
       legacyMapRows: rowsOf(legacyAccountMap.accountId),
     };
+    const bankMappingsMoved = rowsOf(bankConnectionAccounts.accountId);
     await appendHistoryEntry(tx, {
       kind: "account_merged",
       source: "manual",
@@ -133,6 +149,9 @@ export async function mergeAccounts(
         ...moved,
         openingBalancesSummed: counts.openingBalancesSummed,
         openingBalancesDropped: counts.openingBalancesDropped,
+        // Only when the source had any: an account of a bank of a deleted
+        // connection, or one of a live connection while the target had none.
+        ...(bankMappingsMoved > 0 ? { bankMappingsMoved } : {}),
       },
     });
     return { ok: true, ...moved };

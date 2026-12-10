@@ -31,21 +31,24 @@ import {
   BalanceDecisionPreview,
   BalanceRowStatus,
   OpeningBalanceEditor,
+  type OpeningBalanceEditorProps,
   OpeningBalanceEditorPreview,
   type OpeningBalancePreviews,
 } from "@/components/budget/opening-balance-form";
-import { balanceEditorProps, BalanceRowSummary } from "@/components/month-overview/balance-row";
+import { BalanceRowSummary } from "@/components/month-overview/balance-row";
 import { BUDGET_POOL_ID } from "@/components/month-overview/month-plan";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   budgetPoolTexts,
+  computedFromMonthText,
   missingPoolBalanceText,
   unresolvedBalanceDifferenceNote,
   unresolvedBalanceDifferenceText,
 } from "@/i18n/pl";
 import { isUnresolved, type OpeningBalanceRow } from "@/lib/balances/opening-balances";
 import type { BudgetPool as Pool } from "@/lib/budget/pool";
+import { formatSignedAmountInput } from "@/lib/money/parse";
 import type { Month } from "@/lib/reporting/month";
 import { cn } from "@/lib/utils";
 
@@ -60,6 +63,26 @@ function BalancesWarning({ text, note }: { text: string; note: string }) {
       <p className="text-sm text-muted-foreground">{note}</p>
     </div>
   );
+}
+
+/** What the editor of the balance of a row starts from. */
+function balanceEditorProps(
+  row: OpeningBalanceRow,
+  month: Month,
+  currency: string,
+): OpeningBalanceEditorProps {
+  const stored = row.status === "migrated" || row.status === "manual";
+  return {
+    accountId: row.accountId,
+    accountName: row.accountName,
+    month,
+    currency,
+    storedAmount:
+      stored && row.amountMinor !== null ? formatSignedAmountInput(row.amountMinor, currency) : null,
+    deletable: row.status === "manual",
+    computedFrom: row.computed === null ? null : computedFromMonthText(row.computed.fromMonth),
+    alwaysOpen: row.status === "missing",
+  };
 }
 
 /**

@@ -22,8 +22,7 @@
 // open again, the question before a deletion takes it to its "Anuluj" and
 // gives it back to "Usuń saldo", and a decision that takes its buttons away
 // gives it to the message of the row saying what was decided
-// (`BalanceRowStatus`). Until the month overview loses its forms, a decision
-// in its "Wymaga uwagi" reports there (`BalanceDecisionStatus`).
+// (`BalanceRowStatus`).
 
 import { CircleAlert, CircleCheck, Pencil, Plus, Save, Trash2 } from "lucide-react";
 import {
@@ -504,11 +503,8 @@ export type BalanceDecisionProps = {
   expectedComputedMinor: string;
 };
 
-/** What a decision about a difference decided, for the status around it. */
-type DecisionReported = { accountName: string; message: string };
-
-/** Says in the status around a decision what it decided. */
-const DecisionReport = createContext<((report: DecisionReported) => void) | null>(null);
+/** Says in the status of the row of a decision what it decided. */
+const DecisionReport = createContext<((message: string) => void) | null>(null);
 
 /**
  * A status region that takes the message of a decision about a difference
@@ -543,7 +539,7 @@ function useDecisionStatus() {
 export function BalanceRowStatus({ children }: { children: ReactNode }) {
   const { statusRef, state, setMessage } = useDecisionStatus();
   return (
-    <DecisionReport value={({ message }) => setMessage(message)}>
+    <DecisionReport value={setMessage}>
       {children}
       <SavedMessage ref={statusRef} tabIndex={-1} state={state} />
     </DecisionReport>
@@ -551,30 +547,10 @@ export function BalanceRowStatus({ children }: { children: ReactNode }) {
 }
 
 /**
- * The message of the last decision about a difference, above the items of
- * "Wymaga uwagi" of the month overview, with the account it is about. A
- * decision that changed something takes its item away with the item's own
- * message, so the message is said here instead.
- */
-export function BalanceDecisionStatus({ children }: { children: ReactNode }) {
-  const { statusRef, state, setMessage } = useDecisionStatus();
-  return (
-    <DecisionReport
-      value={({ accountName, message }) => setMessage(`${accountName}: ${message}`)}
-    >
-      <div className="flex flex-col gap-4">
-        <SavedMessage ref={statusRef} tabIndex={-1} state={state} />
-        {children}
-      </div>
-    </DecisionReport>
-  );
-}
-
-/**
  * "Przyjmij wyliczone" and "Zostaw wpisane" for the difference between the
  * stored and the computed balance of an account. A decision that changed
- * something takes the buttons away; its message goes to the status around
- * them (`BalanceRowStatus` or `BalanceDecisionStatus`).
+ * something takes the buttons away; its message goes to the status of its
+ * row (`BalanceRowStatus`).
  */
 export function BalanceDecision(props: BalanceDecisionProps) {
   const report = use(DecisionReport);
@@ -583,7 +559,7 @@ export function BalanceDecision(props: BalanceDecisionProps) {
     async (previous: BalanceActionState, formData: FormData) => {
       const next = await action(previous, formData);
       if (next.status === "saved" && report !== null) {
-        report({ accountName: props.accountName, message: next.message });
+        report(next.message);
       }
       return next;
     };

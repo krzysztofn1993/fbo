@@ -308,6 +308,29 @@ export const openingBalanceRowTexts = {
   showDuplicates: "Pokaż duplikaty z okresu wyliczenia",
 } as const;
 
+/** The section "Salda otwarcia" of the month overview, read only. */
+export const openingBalancesSectionTexts = {
+  title: "Salda otwarcia",
+  description:
+    "Saldo każdego konta tej waluty i ujęcia na 1. dzień miesiąca: zapisane albo wyliczone z wcześniejszego salda i transakcji konta.",
+  noAccounts: "Brak kont w tej walucie i ujęciu — nie ma sald do pokazania.",
+  total: "Suma sald na 1. dzień",
+  accounts: "Konta",
+  editInBudget: "Edytuj salda w budżecie",
+} as const;
+
+/**
+ * The items of the opening balances in "Wymaga uwagi" of the month overview,
+ * which lead to the pool of the budget.
+ */
+export const balanceAttentionTexts = {
+  missing: "Brak salda otwarcia",
+  enterInBudget: "Wpisz w budżecie",
+  stored: "zapisane",
+  computed: "wyliczone",
+  decideInBudget: (accountName: string) => `Rozstrzygnij w budżecie: ${accountName}`,
+} as const;
+
 /** The forms of an opening balance: entering, correcting, deleting, and the decision about a difference. */
 export const openingBalanceFormTexts = {
   /** The name of a button or form with the account it is for: "Popraw: bank 1". */

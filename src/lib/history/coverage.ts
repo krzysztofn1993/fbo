@@ -52,11 +52,19 @@ const SYNC_WRITE = "src/lib/banking/sync-write.ts";
 const BANK_TRANSACTION_WRITE = "src/lib/banking/bank-transaction-write.ts";
 const HELD_RECORD_WRITE = "src/lib/banking/held-record-write.ts";
 const DISCONNECT_WRITE = "src/lib/banking/disconnect-write.ts";
+const PROPOSAL_WRITE = "src/lib/chat/proposal-write.ts";
 
 export const historyCoverage: readonly HistoryCoverage[] = [
   {
     module: CLASSIFICATION_WRITE,
     fn: "approveCategory",
+    kinds: ["classification_assigned", "classification_changed", "classification_approved"],
+  },
+  // The same approval inside a transaction of the caller, with the source and
+  // batch of its decision (an applied proposal of the chat).
+  {
+    module: CLASSIFICATION_WRITE,
+    fn: "approveCategoryInTx",
     kinds: ["classification_assigned", "classification_changed", "classification_approved"],
   },
   {
@@ -211,6 +219,13 @@ export const historyCoverage: readonly HistoryCoverage[] = [
   { module: MATCH_WRITE, fn: "confirmMatch", kinds: ["fixed_occurrence_matched"] },
   { module: MATCH_WRITE, fn: "undoMatch", kinds: ["fixed_occurrence_unmatched"] },
   { module: MATCH_WRITE, fn: "dismissCandidate", kinds: ["fixed_candidate_dismissed"] },
+  // One entry for each transaction an applied proposal of the chat changes,
+  // with the source `chat` and, when two or more change, one batch.
+  {
+    module: PROPOSAL_WRITE,
+    fn: "applyProposal",
+    kinds: ["classification_assigned", "classification_changed", "classification_approved"],
+  },
   {
     module: "src/lib/legacy/write.ts",
     fn: "writeMigrationPlan",
@@ -220,6 +235,10 @@ export const historyCoverage: readonly HistoryCoverage[] = [
 
 /** Why a helper of a write records nothing itself. */
 const PART_OF_A_WRITE = "Part of a write that appends its own entry.";
+
+/** Why the writes of a proposal of the chat other than its apply record nothing. */
+const PROPOSAL_NOT_A_DECISION =
+  "A proposal is not a decision about data; only an applied proposal is recorded (B14).";
 
 export const historyExempt: readonly HistoryExemption[] = [
   // The lock and the version of a transaction, which every write of a
@@ -302,4 +321,10 @@ export const historyExempt: readonly HistoryExemption[] = [
     reason:
       "Inserts transactions of a bank with their sources inside a write that appends its own entry.",
   },
+  // Storing, rejecting, refreshing or deleting a proposal of the chat changes
+  // no financial data; its row keeps its status and times.
+  { module: PROPOSAL_WRITE, fn: "createProposal", reason: PROPOSAL_NOT_A_DECISION },
+  { module: PROPOSAL_WRITE, fn: "rejectProposal", reason: PROPOSAL_NOT_A_DECISION },
+  { module: PROPOSAL_WRITE, fn: "deleteProposal", reason: PROPOSAL_NOT_A_DECISION },
+  { module: PROPOSAL_WRITE, fn: "refreshProposal", reason: PROPOSAL_NOT_A_DECISION },
 ];

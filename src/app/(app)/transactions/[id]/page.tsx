@@ -12,6 +12,7 @@ import {
   TransactionDetailsView,
 } from "@/components/transactions/transaction-details";
 import { verifySession } from "@/lib/auth/dal";
+import { latestChatApproval } from "@/lib/chat/proposal-queries";
 import { categoryApprovalOptions } from "@/lib/catalog/category-options";
 import {
   listAccounts,
@@ -98,17 +99,27 @@ async function TransactionDetails({
   if (!id.success) {
     notFound();
   }
-  const [transaction, fixedPlanMatch, tree, labels, taxLabels, accounts, people, returnTo] =
-    await Promise.all([
-      getTransaction(result.db, id.data),
-      getTransactionFixedPlanMatch(result.db, id.data),
-      listCategoryTree(result.db),
-      listLabeledCategoryLabels(result.db),
-      listTaxLabels(result.db),
-      listAccounts(result.db),
-      listPeople(result.db),
-      readReturnTo(searchParams),
-    ]);
+  const [
+    transaction,
+    fixedPlanMatch,
+    chatApproval,
+    tree,
+    labels,
+    taxLabels,
+    accounts,
+    people,
+    returnTo,
+  ] = await Promise.all([
+    getTransaction(result.db, id.data),
+    getTransactionFixedPlanMatch(result.db, id.data),
+    latestChatApproval(result.db, id.data),
+    listCategoryTree(result.db),
+    listLabeledCategoryLabels(result.db),
+    listTaxLabels(result.db),
+    listAccounts(result.db),
+    listPeople(result.db),
+    readReturnTo(searchParams),
+  ]);
   if (transaction === null) {
     notFound();
   }
@@ -117,6 +128,7 @@ async function TransactionDetails({
     <TransactionDetailsView
       transaction={transaction}
       returnFilters={returnTo.filters}
+      chatApproval={chatApproval}
       classification={
         <ClassificationForm
           transaction={transaction}

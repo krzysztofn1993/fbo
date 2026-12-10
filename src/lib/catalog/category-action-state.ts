@@ -91,7 +91,7 @@ export const CATEGORY_BUILTIN_MESSAGE = "Kategorii wbudowanej nie można usuną�
 export const CATEGORY_HAS_CHILDREN_MESSAGE =
   "Kategoria ma podkategorie, więc nie można jej usunąć. Najpierw usuń je.";
 export const CATEGORY_IN_USE_MESSAGE =
-  "Kategoria ma transakcje albo pochodzi ze starej wersji, więc nie można jej usunąć.";
+  "Kategoria ma transakcje, czekającą propozycję czatu albo pochodzi ze starej wersji, więc nie można jej usunąć.";
 
 /**
  * A refusal with its numbers, as a write gives it: the message says how many

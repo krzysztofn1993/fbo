@@ -59,9 +59,9 @@ import { canonicalSplitLabels } from "../catalog/label-canonical.ts";
 import { accounts, categories, transactionParts, transactions } from "../db/schema.ts";
 import type { DbTransaction } from "../db/transaction.ts";
 import { classificationEntryKind } from "../history/classification-change.ts";
-import type { PartSnapshot } from "../history/entries.ts";
+import type { HistorySource, PartSnapshot } from "../history/entries.ts";
 import { appendHistoryEntry } from "../history/write.ts";
-import type { CategoryId, TransactionId, TransactionPartId } from "../ids.ts";
+import type { CategoryId, HistoryBatchId, TransactionId, TransactionPartId } from "../ids.ts";
 import { categoryHasChildren } from "./approval-sql.ts";
 import {
   type ApprovalPart,
@@ -231,69 +231,93 @@ export async function approveCategory(
   db: NodePgDatabase,
   input: ApproveCategoryInput,
 ): Promise<ApprovalResult> {
-  return db.transaction(async (tx) => {
-    const locked = await lockTransaction(tx, input.transactionId, input.version);
-    if ("reason" in locked) {
-      return failure(locked.reason);
-    }
+  return db.transaction((tx) =>
+    approveCategoryInTx(tx, input, { source: "manual", batchId: null }),
+  );
+}
 
-    const parts = await readParts(tx, input.transactionId);
-    if (parts.length > 1) {
-      return failure("split-not-editable");
-    }
+/** Who made an approval, and the batch of the decision it is a part of. */
+export type ApprovalDecision = {
+  source: HistorySource;
+  /** The batch of a decision about several transactions; null for one alone. */
+  batchId: HistoryBatchId | null;
+};
 
-    const label = await partCategoryLabel(tx, input.categoryId, input.label);
-    if (!label.ok) {
-      return failure(label.reason);
-    }
+/**
+ * The approval of `approveCategory` inside the open database transaction
+ * `tx`, for a decision that approves many transactions in one transaction (an
+ * applied proposal of the chat): the same lock, version check, label spelling,
+ * "no change" rule and history entry, recorded with the source and batch of
+ * `decision`. A refusal is returned and writes nothing of its own; the caller
+ * decides whether it rolls back what it wrote before.
+ */
+export async function approveCategoryInTx(
+  tx: DbTransaction,
+  input: ApproveCategoryInput,
+  decision: ApprovalDecision,
+): Promise<ApprovalResult> {
+  const locked = await lockTransaction(tx, input.transactionId, input.version);
+  if ("reason" in locked) {
+    return failure(locked.reason);
+  }
 
-    const [part] = parts;
-    const before = parts.map((row) => row.snapshot);
-    const after: PartSnapshot[] = [
-      {
-        categoryId: input.categoryId,
-        amountMinor: locked.amountMinor,
-        label: label.label,
-        reportingClass: input.reportingClass,
-        approved: true,
-      },
-    ];
-    const kind = classificationEntryKind(before, after);
-    if (kind === null) {
-      return { ok: true, changed: false };
-    }
+  const parts = await readParts(tx, input.transactionId);
+  if (parts.length > 1) {
+    return failure("split-not-editable");
+  }
 
-    if (part === undefined) {
-      await tx.insert(transactionParts).values({
-        transactionId: input.transactionId,
-        categoryId: input.categoryId,
-        amountMinor: locked.amountMinor,
-        label: label.label,
-        reportingClass: input.reportingClass,
-        approved: true,
-      });
-    } else {
-      await tx
-        .update(transactionParts)
-        .set({
-          categoryId: input.categoryId,
-          amountMinor: locked.amountMinor,
-          label: label.label,
-          reportingClass: input.reportingClass,
-          approved: true,
-          updatedAt: sql`now()`,
-        })
-        .where(eq(transactionParts.id, part.id));
-    }
-    await touchTransaction(tx, input.transactionId);
-    await appendHistoryEntry(tx, {
-      kind,
-      source: "manual",
+  const label = await partCategoryLabel(tx, input.categoryId, input.label);
+  if (!label.ok) {
+    return failure(label.reason);
+  }
+
+  const [part] = parts;
+  const before = parts.map((row) => row.snapshot);
+  const after: PartSnapshot[] = [
+    {
+      categoryId: input.categoryId,
+      amountMinor: locked.amountMinor,
+      label: label.label,
+      reportingClass: input.reportingClass,
+      approved: true,
+    },
+  ];
+  const kind = classificationEntryKind(before, after);
+  if (kind === null) {
+    return { ok: true, changed: false };
+  }
+
+  if (part === undefined) {
+    await tx.insert(transactionParts).values({
       transactionId: input.transactionId,
-      details: { before, after },
+      categoryId: input.categoryId,
+      amountMinor: locked.amountMinor,
+      label: label.label,
+      reportingClass: input.reportingClass,
+      approved: true,
     });
-    return { ok: true, changed: true };
+  } else {
+    await tx
+      .update(transactionParts)
+      .set({
+        categoryId: input.categoryId,
+        amountMinor: locked.amountMinor,
+        label: label.label,
+        reportingClass: input.reportingClass,
+        approved: true,
+        updatedAt: sql`now()`,
+      })
+      .where(eq(transactionParts.id, part.id));
+  }
+  await touchTransaction(tx, input.transactionId);
+  await appendHistoryEntry(tx, {
+    kind,
+    source: decision.source,
+    transactionId: input.transactionId,
+    batchId: decision.batchId,
+    details: { before, after },
   });
+  return { ok: true, changed: true };
 }
 
 /**

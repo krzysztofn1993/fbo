@@ -1,8 +1,9 @@
 // Database schema of the new version: people, accounts, categories, transactions and
 // their parts, the budgets of the months and the fixed items of the plan, the
 // history of decisions about them, the connections to banks with their
-// downloads, and the tables that map rows of the old version to the records
-// created from them or keep old data that has no target model yet.
+// downloads, the proposals of the chat, and the tables that map rows of the
+// old version to the records created from them or keep old data that has no
+// target model yet.
 //
 // Loaded by the Next server, by plain `node` scripts and by drizzle-kit, so it
 // imports only from packages, plus types through relative `.ts` paths. Enum
@@ -44,6 +45,7 @@ import type {
   BudgetId,
   BudgetItemId,
   CategoryId,
+  ChatProposalId,
   FixedPlanItemId,
   HistoryBatchId,
   HistoryEntryId,
@@ -158,9 +160,15 @@ export const historyEntryKind = pgEnum("history_entry_kind", [
 /**
  * Who or what made the decision a history entry records. `bank` is a download
  * from a bank, started by the button or by the scheduler: the source says
- * where the data came from, not who clicked.
+ * where the data came from, not who clicked. `chat` is an applied proposal of
+ * the chat: the administrator approved it, the chat proposed it.
  */
-export const historySource = pgEnum("history_entry_source", ["manual", "migration", "bank"]);
+export const historySource = pgEnum("history_entry_source", [
+  "manual",
+  "migration",
+  "bank",
+  "chat",
+]);
 
 /**
  * The kind of record a history entry is about besides its transaction. An
@@ -1433,3 +1441,99 @@ export const bankAccountBalances = pgTable("bank_account_balances", {
   referenceDate: date("reference_date", { mode: "string" }),
   fetchedAt: timestamp("fetched_at", { withTimezone: true }).notNull(),
 });
+
+// The proposals of the chat. The model never writes financial data: it stores
+// a proposal of one category, with a label in a labeled category, for a group
+// of transactions, each with the reporting class it suggests, and only the
+// administrator's approval of the whole proposal turns it into approved
+// classifications, recorded in the history with the source `chat`. Neither
+// the question nor the model's reasoning is stored.
+
+/**
+ * Where a proposal of the chat is: `pending` until it is decided, then
+ * `applied`, `rejected`, `superseded` (by its refresh) or `deleted` (a stale
+ * one taken away, never shown). Whether a pending one is stale is derived on
+ * every read, never stored.
+ */
+export const chatProposalStatus = pgEnum("chat_proposal_status", [
+  "pending",
+  "applied",
+  "rejected",
+  "superseded",
+  "deleted",
+]);
+
+/**
+ * A proposal of the chat: the category and label for its items, the model
+ * that made it and the number of items it had when it was made, which a
+ * missing item row (gone with its deleted transaction) no longer matches.
+ * `applied_batch_id` is the batch of the history entries an apply wrote, null
+ * for an apply of one item, which takes no batch.
+ */
+export const chatProposals = pgTable(
+  "chat_proposals",
+  {
+    id: uuid("id").$type<ChatProposalId>().primaryKey().default(sql`uuidv7()`),
+    status: chatProposalStatus("status").notNull().default("pending"),
+    categoryId: uuid("category_id")
+      .$type<CategoryId>()
+      .notNull()
+      .references(() => categories.id, { onDelete: "restrict" }),
+    /** Set for a `labeled` category only, in the spelling of the category. */
+    label: text("label"),
+    modelName: text("model_name").notNull(),
+    itemCount: integer("item_count").notNull(),
+    createdAt: createdAt(),
+    decidedAt: timestamp("decided_at", { withTimezone: true }),
+    appliedBatchId: uuid("applied_batch_id").$type<HistoryBatchId>(),
+    supersededById: uuid("superseded_by_id")
+      .$type<ChatProposalId>()
+      .references((): AnyPgColumn => chatProposals.id, { onDelete: "set null" }),
+  },
+  (t) => [
+    // The status is of a type created in the same migration (see `bank_connections_bank_key`).
+    check(
+      "chat_proposals_decided_at_check",
+      sql`(${t.decidedAt} IS NULL) = (${t.status} = 'pending')`,
+    ),
+    check(
+      "chat_proposals_applied_batch_id_check",
+      sql`${t.appliedBatchId} IS NULL OR ${t.status} = 'applied'`,
+    ),
+    check("chat_proposals_item_count_check", sql`${t.itemCount} > 0`),
+    check(
+      "chat_proposals_label_check",
+      sql`${t.label} IS NULL OR (char_length(${t.label}) <= 200 AND btrim(${t.label}) <> '')`,
+    ),
+    index("chat_proposals_status_created_at_idx").on(t.status, t.createdAt.desc()),
+    index("chat_proposals_category_id_idx").on(t.categoryId),
+    index("chat_proposals_superseded_by_id_idx").on(t.supersededById),
+  ],
+);
+
+/**
+ * A transaction of a proposal, with the version it was proposed at (as
+ * `transactionVersion` gives it), the reporting class the model suggested for
+ * it, and whether it was approved when proposed. The row goes with its
+ * proposal and with its transaction.
+ */
+export const chatProposalItems = pgTable(
+  "chat_proposal_items",
+  {
+    proposalId: uuid("proposal_id")
+      .$type<ChatProposalId>()
+      .notNull()
+      .references(() => chatProposals.id, { onDelete: "cascade" }),
+    transactionId: uuid("transaction_id")
+      .$type<TransactionId>()
+      .notNull()
+      .references(() => transactions.id, { onDelete: "cascade" }),
+    transactionVersion: text("transaction_version").notNull(),
+    reportingClass: reportingClass("reporting_class").notNull(),
+    wasApproved: boolean("was_approved").notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.proposalId, t.transactionId] }),
+    index("chat_proposal_items_transaction_id_idx").on(t.transactionId),
+  ],
+);

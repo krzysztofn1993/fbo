@@ -2,14 +2,16 @@ import { Suspense } from "react";
 
 import { Brand } from "@/components/app-shell/brand";
 import { MobileMenu } from "@/components/app-shell/mobile-menu";
-import { CurrentNavLinks, NavLinks } from "@/components/app-shell/nav-links";
+import { CurrentNavLinks, type NavBadges, NavLinks } from "@/components/app-shell/nav-links";
+import { OpenProposalsCount } from "@/components/app-shell/open-proposals-count";
 import { SessionUser, SessionUserSkeleton } from "@/components/app-shell/session-user";
 import { Separator } from "@/components/ui/separator";
 
 // The shell of every page after sign-in: the sections in a sidebar on wide
 // screens and behind a menu button on a phone. The shell itself is static;
-// the user (session) and the marking of the current section (URL) stream in
-// inside their own <Suspense> boundaries.
+// the user (session), the number of open proposals (session and database)
+// and the marking of the current section (URL) stream in inside their own
+// <Suspense> boundaries.
 
 function User() {
   return (
@@ -18,6 +20,15 @@ function User() {
     </Suspense>
   );
 }
+
+/** The badges of the sections: the open proposals, streamed in; nothing until then. */
+const NAV_BADGES: NavBadges = {
+  "/proposals": (
+    <Suspense fallback={null}>
+      <OpenProposalsCount />
+    </Suspense>
+  ),
+};
 
 export default function AppLayout({ children }: LayoutProps<"/">) {
   return (
@@ -31,8 +42,8 @@ export default function AppLayout({ children }: LayoutProps<"/">) {
             <Brand />
           </div>
           <nav aria-label="Sekcje">
-            <Suspense fallback={<NavLinks />}>
-              <CurrentNavLinks />
+            <Suspense fallback={<NavLinks badges={NAV_BADGES} />}>
+              <CurrentNavLinks badges={NAV_BADGES} />
             </Suspense>
           </nav>
           <div className="mt-auto flex flex-col gap-4 px-3">
@@ -44,7 +55,7 @@ export default function AppLayout({ children }: LayoutProps<"/">) {
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="flex items-center justify-between gap-4 border-b border-sidebar-border bg-sidebar px-4 py-3 md:hidden">
           <Brand />
-          <MobileMenu user={<User />} />
+          <MobileMenu user={<User />} badges={NAV_BADGES} />
         </header>
         <main className="flex-1 px-4 py-6 md:px-8 md:py-8">
           <div className="mx-auto flex w-full max-w-6xl flex-col gap-6">{children}</div>

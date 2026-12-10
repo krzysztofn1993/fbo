@@ -16,6 +16,8 @@ import {
 } from "@/lib/catalog/category-write";
 import {
   categories,
+  chatProposalItems,
+  chatProposals,
   historyEntries,
   historyEntrySubjects,
   legacyCategoryMap,
@@ -573,6 +575,86 @@ describe("deleteCategory", () => {
 
     expect(await db.select().from(categories).orderBy(asc(categories.id))).toEqual(before);
     expect(await historyOf()).toEqual([]);
+  });
+});
+
+describe("deleteCategory with proposals of the chat", () => {
+  /** A proposal of the chat in `categoryId` with one item, in `status`. */
+  async function insertProposal(
+    categoryId: CategoryId,
+    status: "pending" | "applied" | "rejected" | "superseded",
+    transactionId: TransactionId,
+  ) {
+    const [row] = await db
+      .insert(chatProposals)
+      .values({
+        categoryId,
+        modelName: "model 1",
+        itemCount: 1,
+        status,
+        decidedAt: status === "pending" ? null : new Date("2026-03-20T10:00:00Z"),
+      })
+      .returning({ id: chatProposals.id });
+    await db.insert(chatProposalItems).values({
+      proposalId: row.id,
+      transactionId,
+      transactionVersion: await versionOf(transactionId),
+      reportingClass: "standard",
+      wasApproved: false,
+    });
+    return row.id;
+  }
+
+  it("refuses a category with a pending proposal, and writes nothing", async () => {
+    const account = await insertAccount(db);
+    const other = await insertRootCategory(db, { name: "Kategoria A", kind: "expense" });
+    const proposed = await insertRootCategory(db, { name: "Kategoria B", kind: "expense" });
+    const transaction = await insertPart(account, other);
+    const pending = await insertProposal(proposed, "pending", transaction);
+    await insertProposal(proposed, "rejected", transaction);
+
+    expect(await deleteCategory(db, { id: proposed })).toEqual({ ok: false, reason: "in-use" });
+
+    expect(await siblings(null)).toEqual([
+      ["Zwroty", 0],
+      ["Kategoria A", 1],
+      ["Kategoria B", 2],
+    ]);
+    const proposals = await db.select({ id: chatProposals.id }).from(chatProposals);
+    expect(proposals).toHaveLength(2);
+    expect(proposals.map((row) => row.id)).toContain(pending);
+    expect(await historyOf()).toEqual([]);
+  });
+
+  it("deletes the finished proposals with their category, and says nothing of them in its entry", async () => {
+    const account = await insertAccount(db);
+    const other = await insertRootCategory(db, { name: "Kategoria A", kind: "expense" });
+    const proposed = await insertRootCategory(db, { name: "Kategoria B", kind: "expense" });
+    const transaction = await insertPart(account, other);
+    await insertProposal(proposed, "rejected", transaction);
+    await insertProposal(proposed, "applied", transaction);
+    await insertProposal(proposed, "superseded", transaction);
+    // A proposal of another category stays.
+    const kept = await insertProposal(other, "rejected", transaction);
+
+    expect(await deleteCategory(db, { id: proposed })).toEqual({ ok: true });
+
+    expect(await siblings(null)).toEqual([
+      ["Zwroty", 0],
+      ["Kategoria A", 1],
+    ]);
+    expect(await db.select({ id: chatProposals.id }).from(chatProposals)).toEqual([{ id: kept }]);
+    expect(
+      await db.select({ proposalId: chatProposalItems.proposalId }).from(chatProposalItems),
+    ).toEqual([{ proposalId: kept }]);
+    expect(await historyOf()).toEqual([
+      {
+        kind: "category_deleted",
+        source: "manual",
+        transactionId: null,
+        details: { categoryId: proposed, removedName: "Kategoria B" },
+      },
+    ]);
   });
 });
 

@@ -162,9 +162,13 @@ describe("parseHistoryFilters", () => {
     for (const source of ["manual", "migration"] as const) {
       expect(parseHistoryFilters({ source })).toEqual({ source });
     }
-    for (const value of ["Manual", "chat", " "]) {
+    for (const value of ["Manual", "Chat", " "]) {
       expect(parseHistoryFilters({ source: value })).toEqual({});
     }
+  });
+
+  it("accepts the source of an applied proposal of the chat", () => {
+    expect(parseHistoryFilters({ source: "chat" })).toEqual({ source: "chat" });
   });
 
   it("reads a subject as <kind>:<id>, its ID branded by its kind", () => {

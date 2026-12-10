@@ -9,9 +9,18 @@
 // (S-05) in a slot below the parts, filled by the page with the form and by
 // the kitchen sink with its preview; split editing (S-06) belongs to that card
 // too, not to a new page. The summary has no header for them. The header of
-// the parts card links to the history of the transaction.
+// the parts card links to the history of the transaction and, when its latest
+// classification decision came from an applied proposal of the chat, says so
+// with the day of that decision and a link to the proposal.
 
-import { ChevronDown, ChevronRight, ChevronUp, History, ListTree } from "lucide-react";
+import {
+  ChevronDown,
+  ChevronRight,
+  ChevronUp,
+  History,
+  ListChecks,
+  ListTree,
+} from "lucide-react";
 import Link from "next/link";
 import { type ReactNode, useId } from "react";
 
@@ -56,11 +65,13 @@ import {
   LEGACY_TRACE_EMPTY,
   legacySourceKindNames,
   possibleDuplicateName,
+  proposalTexts,
   reportingClassNames,
   reportingScopeNames,
   sourceTraceFieldNames,
   transactionOriginNames,
 } from "@/i18n/pl";
+import type { ChatApproval } from "@/lib/chat/proposal-queries";
 import { dayInWarsaw } from "@/lib/dates/day";
 import { historyHref } from "@/lib/history/filters";
 import { transactionDetailsHref, type TransactionFilters } from "@/lib/transactions/filters";
@@ -401,12 +412,31 @@ function PartRows({ parts, currency }: { parts: readonly TransactionPartDetails[
   );
 }
 
+/** The latest classification decision came from an applied proposal of the chat. */
+function ChatApprovalMarker({ approval }: { approval: ChatApproval }) {
+  return (
+    <CardDescription className="flex flex-wrap items-center gap-x-2">
+      <ListChecks aria-hidden="true" className="size-4 shrink-0" />
+      <span>{proposalTexts.chatApproved}</span>
+      <DateText value={dayInWarsaw(approval.decidedAt)} />
+      <Link
+        href={`/proposals/${approval.proposalId}`}
+        className="inline-flex min-h-11 items-center font-medium text-foreground underline-offset-4 hover:text-primary hover:underline md:min-h-10"
+      >
+        {proposalTexts.chatApprovedLink}
+      </Link>
+    </CardDescription>
+  );
+}
+
 function Parts({
   transaction,
   classification,
+  chatApproval,
 }: {
   transaction: TransactionDetails;
   classification: ReactNode;
+  chatApproval: ChatApproval | null;
 }) {
   const { parts, currency } = transaction;
   const headingId = useId();
@@ -432,6 +462,7 @@ function Parts({
             Historia tej transakcji
           </Link>
         </CardAction>
+        {chatApproval !== null && <ChatApprovalMarker approval={chatApproval} />}
       </CardHeader>
       {parts.length === 0 ? (
         <CardContent>
@@ -529,6 +560,7 @@ export function TransactionDetailsView({
   fixedPlan,
   settings,
   deletion,
+  chatApproval = null,
   returnFilters = {},
 }: {
   transaction: TransactionDetails;
@@ -542,6 +574,8 @@ export function TransactionDetailsView({
   settings?: ReactNode;
   /** The deletion of a transaction added by hand, a card after its settings. */
   deletion?: ReactNode;
+  /** The applied proposal of the chat its latest classification decision came from, if any. */
+  chatApproval?: ChatApproval | null;
   /**
    * The filters of the list the transaction was opened from. The links to its
    * possible duplicates carry them, without the page (a duplicate may be on
@@ -552,7 +586,11 @@ export function TransactionDetailsView({
   return (
     <div className="flex flex-col gap-6">
       <Summary transaction={transaction} sourceTraceOpen={sourceTraceOpen} />
-      <Parts transaction={transaction} classification={classification} />
+      <Parts
+        transaction={transaction}
+        classification={classification}
+        chatApproval={chatApproval}
+      />
       {fixedPlan}
       {settings}
       {deletion}

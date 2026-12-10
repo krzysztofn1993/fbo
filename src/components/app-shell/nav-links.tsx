@@ -4,7 +4,9 @@
 // of the current section is marked from the URL, so the marking needs the
 // router: render <CurrentNavLinks> inside <Suspense> with <NavLinks> (no
 // marking) as the fallback, because on a page with an unknown dynamic
-// segment the hook suspends during prerendering.
+// segment the hook suspends during prerendering. A section may carry a badge
+// after its name (`badges`, by its address), such as the number of open
+// proposals, which the layout streams in from the server.
 
 import {
   ArrowLeftRight,
@@ -12,7 +14,9 @@ import {
   History,
   Landmark,
   LayoutGrid,
+  ListChecks,
   type LucideIcon,
+  MessagesSquare,
   PiggyBank,
   Repeat,
   Tag,
@@ -21,6 +25,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { useSelectedLayoutSegment } from "next/navigation";
+import type { ReactNode } from "react";
 
 import { cn } from "@/lib/utils";
 
@@ -34,6 +39,8 @@ type NavItem = {
     | "/annual-report"
     | "/transactions"
     | "/history"
+    | "/chat"
+    | "/proposals"
     | "/accounts"
     | "/bank-connections"
     | "/people"
@@ -49,20 +56,27 @@ const NAV_ITEMS: readonly NavItem[] = [
   { segment: "annual-report", href: "/annual-report", label: "Raport roczny", icon: CalendarRange },
   { segment: "transactions", href: "/transactions", label: "Transakcje", icon: ArrowLeftRight },
   { segment: "history", href: "/history", label: "Historia zmian", icon: History },
+  { segment: "chat", href: "/chat", label: "Czat", icon: MessagesSquare },
+  { segment: "proposals", href: "/proposals", label: "Propozycje", icon: ListChecks },
   { segment: "accounts", href: "/accounts", label: "Konta", icon: WalletCards },
   { segment: "bank-connections", href: "/bank-connections", label: "Banki", icon: Landmark },
   { segment: "people", href: "/people", label: "Osoby", icon: Users },
   { segment: "categories", href: "/categories", label: "Kategorie", icon: Tag },
 ];
 
+/** A badge after the name of a section, by the address of the section. */
+export type NavBadges = Partial<Record<NavItem["href"], ReactNode>>;
+
 type NavLinksProps = {
   /** The current segment, or undefined when it is not known yet. */
   current?: string | null;
   /** Called after a link is followed, e.g. to close the phone menu. */
   onNavigate?: () => void;
+  /** A badge after the name of a section, by its address; nothing when left out. */
+  badges?: NavBadges;
 };
 
-export function NavLinks({ current, onNavigate }: NavLinksProps) {
+export function NavLinks({ current, onNavigate, badges }: NavLinksProps) {
   return (
     <ul className="flex flex-col gap-1">
       {NAV_ITEMS.map(({ segment, href, label, icon: Icon }) => {
@@ -81,6 +95,7 @@ export function NavLinks({ current, onNavigate }: NavLinksProps) {
             >
               <Icon aria-hidden="true" className="size-4 shrink-0" />
               {label}
+              {badges?.[href]}
             </Link>
           </li>
         );
@@ -89,7 +104,7 @@ export function NavLinks({ current, onNavigate }: NavLinksProps) {
   );
 }
 
-export function CurrentNavLinks({ onNavigate }: Pick<NavLinksProps, "onNavigate">) {
+export function CurrentNavLinks({ onNavigate, badges }: Omit<NavLinksProps, "current">) {
   const segment = useSelectedLayoutSegment();
-  return <NavLinks current={segment} onNavigate={onNavigate} />;
+  return <NavLinks current={segment} onNavigate={onNavigate} badges={badges} />;
 }

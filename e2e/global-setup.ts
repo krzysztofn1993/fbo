@@ -1,10 +1,11 @@
 // Playwright global setup: recreates the `_e2e` database, applies the
 // migrations (which give it the starter person and the built-in refunds
-// category) and writes the made-up people, accounts, categories,
+// category), lets the made-up chat role read its `chat` views and writes the made-up people, accounts, categories,
 // transactions, opening balances, budgets, fixed items, connection to a bank and history
 // entries the pages show. It also writes the made-up key of the application at the
 // fake bank intermediary (`e2e/e2e-env.ts`), after Playwright has emptied
-// `test-results/`.
+// `test-results/`. The control questions of the chat (`npm run chat:check`)
+// seed their own database with the same data (`seedFixtureDatabase`).
 //
 // Playwright loads this file as CommonJS, so it imports only packages and
 // relative `.ts` paths and never uses `import.meta`.
@@ -31,7 +32,11 @@ import {
   transactionParts,
   transactions,
 } from "../src/lib/db/schema.ts";
-import { prepareTestDatabase } from "../src/lib/db/test-database.ts";
+import {
+  chatRoleUrlOn,
+  prepareChatRole,
+  prepareTestDatabase,
+} from "../src/lib/db/test-database.ts";
 import {
   insertAccount,
   insertPerson,
@@ -72,11 +77,30 @@ export function e2eDatabaseUrl(env: Env = process.env): string {
   return nonBlankOr(env, "E2E_DATABASE_URL", DEFAULT_E2E_DATABASE_URL);
 }
 
+/**
+ * The chat role on the database of the browser tests: the made-up local role
+ * (or the user and password of `TEST_CHAT_DATABASE_URL`) on the host, port and
+ * database of `e2eDatabaseUrl()`.
+ */
+export function e2eChatDatabaseUrl(env: Env = process.env): string {
+  return chatRoleUrlOn(e2eDatabaseUrl(env), env);
+}
+
 export default async function globalSetup(): Promise<void> {
   writeBankKey(bankKeyFile(e2ePort()));
-  const url = e2eDatabaseUrl();
+  await seedFixtureDatabase(e2eDatabaseUrl(), e2eChatDatabaseUrl());
+}
+
+/**
+ * Recreates the test database of `url` with the migrations, lets the chat
+ * role of `chatUrl` read its `chat` views and writes the made-up data of
+ * `e2e/fixtures/`. The browser tests and the control questions of the chat
+ * (`scripts/chat-check.ts`) start from it.
+ */
+export async function seedFixtureDatabase(url: string, chatUrl: string): Promise<void> {
   // Refuses any database whose name does not end in `_e2e` or another test suffix.
   await prepareTestDatabase(url);
+  await prepareChatRole(url, chatUrl);
 
   const pool = new pg.Pool({ connectionString: url, max: 1 });
   try {

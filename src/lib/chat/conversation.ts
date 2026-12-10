@@ -1,0 +1,161 @@
+// The conversation of the chat page as the browser tab keeps it (it is never
+// stored): each question with what its answer has brought so far. The page
+// starts a turn when a question is sent, applies each event of the stream to
+// it, and sends the questions and answers of the finished turns along with
+// the next question, within the limits of `limits.ts`.
+//
+// Read in the browser and by plain `node` tests, so it imports only packages
+// and relative `.ts` paths.
+
+import type {
+  ChatErrorCode,
+  ChatEvent,
+  ChatHistoryMessage,
+  ChatRequest,
+  ChatStepKind,
+  ChatTotalsRow,
+} from "./events.ts";
+import { CHAT_HISTORY_MESSAGE_MAX_LENGTH, CHAT_MAX_HISTORY_MESSAGES } from "./limits.ts";
+
+/** A query of the model with its result or its error, as the page shows it. */
+export type ChatQueryEvidence = Omit<Extract<ChatEvent, { type: "query" }>, "type"> & {
+  kind: "query";
+};
+
+/** The rows of a `month_totals` call. */
+export type ChatTotalsEvidence = { kind: "totals"; rows: ChatTotalsRow[] };
+
+/** What an answer was counted from, in the order it came. */
+export type ChatEvidence = ChatQueryEvidence | ChatTotalsEvidence;
+
+/** A proposal the chat stored while it answered, shown as a card that leads to it. */
+export type ChatProposalSummary = Omit<Extract<ChatEvent, { type: "proposal" }>, "type">;
+
+/**
+ * Where a question is while it waits for its answer: sent and not confirmed
+ * yet, confirmed, waiting in the queue at `position`, or at a step.
+ */
+export type ChatProgress =
+  | { kind: "sending" }
+  | { kind: "accepted" }
+  | { kind: "queued"; position: number }
+  | { kind: ChatStepKind };
+
+/**
+ * Why a turn ended without its whole answer: an error of the chat, the
+ * session that expired, or the user who stopped it.
+ */
+export type ChatTurnProblem = ChatErrorCode | "session-expired" | "aborted";
+
+export type ChatTurn = {
+  /** Unique within the tab, for React keys. */
+  id: number;
+  question: string;
+  status: "pending" | "done" | "failed";
+  progress: ChatProgress;
+  /** The answer text received so far. */
+  answer: string;
+  evidence: ChatEvidence[];
+  /** The proposals stored while answering, in the order they came. */
+  proposals: ChatProposalSummary[];
+  /** Set when `status` is `failed`. */
+  problem?: ChatTurnProblem;
+};
+
+/** A question just sent. */
+export function startTurn(id: number, question: string): ChatTurn {
+  return {
+    id,
+    question,
+    status: "pending",
+    progress: { kind: "sending" },
+    answer: "",
+    evidence: [],
+    proposals: [],
+  };
+}
+
+/** The turn after one event of its stream; a finished turn takes no more events. */
+export function applyChatEvent(turn: ChatTurn, event: ChatEvent): ChatTurn {
+  if (turn.status !== "pending") {
+    return turn;
+  }
+  switch (event.type) {
+    case "accepted":
+      return { ...turn, progress: { kind: "accepted" } };
+    case "queued":
+      return { ...turn, progress: { kind: "queued", position: event.position } };
+    case "step":
+      return { ...turn, progress: { kind: event.kind } };
+    case "query": {
+      const query: ChatQueryEvidence = {
+        kind: "query",
+        sql: event.sql,
+        columns: event.columns,
+        rows: event.rows,
+        rowCount: event.rowCount,
+        truncated: event.truncated,
+        ...(event.error === undefined ? {} : { error: event.error }),
+      };
+      return { ...turn, evidence: [...turn.evidence, query] };
+    }
+    case "totals":
+      return { ...turn, evidence: [...turn.evidence, { kind: "totals", rows: event.rows }] };
+    case "proposal": {
+      // Its query is in the evidence already; the card leads to the proposal.
+      const proposal: ChatProposalSummary = {
+        id: event.id,
+        categoryPath: event.categoryPath,
+        label: event.label,
+        itemCount: event.itemCount,
+        approvedCount: event.approvedCount,
+        skippedSplit: event.skippedSplit,
+        skippedUnchanged: event.skippedUnchanged,
+      };
+      return { ...turn, proposals: [...turn.proposals, proposal] };
+    }
+    case "text":
+      return { ...turn, answer: turn.answer + event.delta };
+    case "done":
+      return { ...turn, status: "done" };
+    case "error":
+      return endTurn(turn, event.code);
+  }
+}
+
+/** The turn ended by `problem`; a turn already finished stays as it is. */
+export function endTurn(turn: ChatTurn, problem: ChatTurnProblem): ChatTurn {
+  return turn.status === "pending" ? { ...turn, status: "failed", problem } : turn;
+}
+
+/** A turn whose stream ended without `done` or an error: the answer is incomplete. */
+export function finishTurn(turn: ChatTurn): ChatTurn {
+  return endTurn(turn, "failed");
+}
+
+/**
+ * The earlier questions and answers sent along with the next question: the
+ * turns that ended with a whole answer, the newest last, at most
+ * `CHAT_MAX_HISTORY_MESSAGES` messages, each cut to the longest allowed.
+ */
+export function chatHistory(turns: readonly ChatTurn[]): ChatHistoryMessage[] {
+  const messages: ChatHistoryMessage[] = [];
+  for (const turn of turns) {
+    const answer = turn.answer.trim();
+    if (turn.status !== "done" || answer === "") {
+      continue;
+    }
+    messages.push(
+      { role: "user", text: turn.question.slice(0, CHAT_HISTORY_MESSAGE_MAX_LENGTH) },
+      { role: "assistant", text: answer.slice(0, CHAT_HISTORY_MESSAGE_MAX_LENGTH) },
+    );
+  }
+  // Pairs are dropped whole, so the history still starts with a question.
+  const keep = CHAT_MAX_HISTORY_MESSAGES - (CHAT_MAX_HISTORY_MESSAGES % 2);
+  return messages.slice(Math.max(0, messages.length - keep));
+}
+
+/** The body of a request for `question` after the turns of the conversation. */
+export function chatRequest(turns: readonly ChatTurn[], question: string): ChatRequest {
+  return { question, history: chatHistory(turns) };
+}

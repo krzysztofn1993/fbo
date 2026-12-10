@@ -9,8 +9,6 @@
 //
 // Imports only relative `.ts` paths, so tests and scripts load it directly.
 
-import { currencyFractionDigits } from "../money/format.ts";
-
 /** Example questions with the SQL that answers them, on the views of `chat`. */
 const EXAMPLES: readonly { question: string; explanation: string; sql: string }[] = [
   {
@@ -92,18 +90,12 @@ WHERE t.month = '2026-03' AND t.classification_state <> 'approved' AND t.part_co
   AND t.description ILIKE '%sklep 1%'`,
 };
 
-/** "PLN (2 decimal places)" for each currency. */
+/** "- PLN" for each currency of the accounts. */
 function describeCurrencies(currencies: readonly string[]): string {
   if (currencies.length === 0) {
     return "There are no accounts yet, so there is no data to answer from.";
   }
-  return currencies
-    .map((currency) => {
-      const digits = currencyFractionDigits(currency);
-      const example = 10 ** digits;
-      return `- ${currency}: ${digits} decimal places, so amount_minor ${example} is 1 ${currency}.`;
-    })
-    .join("\n");
+  return currencies.map((currency) => `- ${currency}`).join("\n");
 }
 
 function describeExamples(): string {
@@ -134,6 +126,9 @@ export function buildSystemPrompt(
 - Compare and group labels by label_key, never by the label as written.
 - You do not know opening balances or account balances. When asked about a balance, say plainly that you do not know balances; never compute one from transactions.
 - If the data cannot answer the question, say so.
+- Never predict or guess anything about the future, such as the expense of a coming month or the end of the year; answer only about what the data holds.
+- Write only Polish with Latin letters (with Polish diacritics); never write characters of another script.
+- Never write English identifiers of the data in the answer: no view, class, column or table names such as all, business_tax or expense_minor. Use the Polish names: the views Łącznie (all), Prywatne (personal) and Firmowe (business); the reporting classes Zwykła (standard), Podatek firmowy (business_tax), Koszt firmowy (business_expense) and Oszczędności i inwestycje (savings_investment). The English values are for SQL only.
 
 # Tools
 - month_totals gives the totals of the reports (income, expense and its parts, net, and the classification counts) per month and currency for one month or a range of months. Use it for any monthly or ranged sum of income, expense or net.
@@ -157,7 +152,10 @@ ${PROPOSAL_EXAMPLE.sql}
 \`\`\`
 
 # Amounts
-Every amount column (ending in _minor) is an integer in the smallest unit of its currency. Divide by 10 to the power of the decimal places of the currency before you show it, and write it with the currency, for example 1234,56 PLN. The currencies of the accounts:
+- In SQL, every amount column ends in _minor and holds whole minor units of its currency. Every query that selects such a column must also select currency, and an amount it computes must stay a whole number (round an average in SQL).
+- Tool results give every amount already written in the main unit with its currency, for example 1 234,56 zł. Copy each amount into the answer digit for digit, with its currency. Never convert, round, add up or otherwise compute an amount in your head.
+- When the answer needs a sum, compute it in SQL (sum(...)), or for several months take it from rangeTotals of month_totals, which gives the total of the range per view and currency.
+The currencies of the accounts:
 ${describeCurrencies(currencies)}
 
 # Examples

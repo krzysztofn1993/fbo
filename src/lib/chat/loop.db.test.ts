@@ -10,6 +10,12 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import pg from "pg";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 
+import {
+  type ChatTotalsRangeSum,
+  modelAmountText,
+  TOTALS_AMOUNT_FIELDS,
+  totalsRangeSums,
+} from "@/lib/chat/amounts";
 import type { ChatEvent, ChatTotalsRow } from "@/lib/chat/events";
 import { answerQuestion } from "@/lib/chat/loop";
 import { describeChatSchema } from "@/lib/chat/schema-description";
@@ -86,6 +92,15 @@ async function ask(client: ModelClient): Promise<ChatEvent[]> {
   return events;
 }
 
+/** A totals row or range sum with its amounts as the model reads them. */
+function forModel<T extends ChatTotalsRow | ChatTotalsRangeSum>(row: T): T {
+  const converted: T = { ...row };
+  for (const field of TOTALS_AMOUNT_FIELDS) {
+    converted[field] = modelAmountText(BigInt(row[field]), row.currency);
+  }
+  return converted;
+}
+
 function totalsOf(events: ChatEvent[]): ChatTotalsRow[][] {
   return events.flatMap((event) => (event.type === "totals" ? [event.rows] : []));
 }
@@ -144,9 +159,14 @@ describe("answerQuestion on the database", () => {
     expect(expectedPersonal[0]).toMatchObject({ expense: "0", pendingAmountMinor: "-999" });
     expect(events.at(-1)).toEqual({ type: "done" });
 
-    // The model reads the same rows.
+    // The model reads the same rows, with amounts in the main unit and no
+    // range totals for one month.
     const results = client.requests[1].messages.at(-1)?.content as { content: string }[];
-    expect(JSON.parse(results[0].content)).toEqual({ rows: expectedAll });
+    expect(JSON.parse(results[0].content)).toEqual({ rows: expectedAll.map(forModel) });
+    expect(JSON.parse(results[0].content).rows[1]).toMatchObject({
+      currency: "PLN",
+      expense: "500,00 zł",
+    });
   });
 
   it("gives the totals of monthTotals for a range", async () => {
@@ -165,6 +185,22 @@ describe("answerQuestion on the database", () => {
     expect(totalsOf(events)).toEqual([expected, []]);
     const results = client.requests[1].messages.at(-1)?.content as { content: string }[];
     expect(results[1].content).toBe("No transactions in this period, view and currency.");
+
+    // The model reads the range total of the two months, in the main unit;
+    // the event keeps minor units.
+    const rangeTotals = totalsRangeSums(expected);
+    expect(rangeTotals).toMatchObject([
+      { view: "business", currency: "PLN", fromMonth: "2026-02", toMonth: "2026-03" },
+    ]);
+    expect(JSON.parse(results[0].content)).toEqual({
+      rows: expected.map(forModel),
+      rangeTotals: rangeTotals.map(forModel),
+    });
+    expect(JSON.parse(results[0].content).rangeTotals[0]).toMatchObject({
+      income: "300,00 zł",
+      expense: "500,00 zł",
+    });
+    expect(totalsOf(events)[0][0]).toMatchObject({ expense: "50000" });
   });
 
   it("runs the model's query through the chat role", async () => {
@@ -179,6 +215,14 @@ describe("answerQuestion on the database", () => {
         },
       },
       { name: "run_sql", input: { query: "SELECT count(*) FROM public.transactions" } },
+      {
+        name: "run_sql",
+        input: {
+          query:
+            "SELECT sum(expense_minor) AS expense_minor FROM category_month_totals" +
+            " WHERE view = 'all' AND month = '2026-02'",
+        },
+      },
     ]);
 
     const events = await ask(client);
@@ -195,6 +239,37 @@ describe("answerQuestion on the database", () => {
     });
     expect(queries[1].error).toContain("permission denied");
     expect(events.at(-1)).toEqual({ type: "done" });
+
+    // The model reads the amounts in the main unit with their currency.
+    const results = client.requests[1].messages.at(-1)?.content as {
+      content: string;
+      is_error?: boolean;
+    }[];
+    expect(results[0].is_error).toBeUndefined();
+    expect(JSON.parse(results[0].content)).toEqual({
+      columns: ["currency", "expense_minor"],
+      rows: [
+        ["EUR", "70,00 €"],
+        ["PLN", "500,00 zł"],
+      ],
+      rowCount: 2,
+      truncated: false,
+    });
+
+    // An amount without a currency is refused with a fix the model can make,
+    // and shown as a query with that error.
+    expect(results[2].is_error).toBe(true);
+    expect(results[2].content).toContain("expense_minor");
+    expect(results[2].content).toContain("select the column currency");
+    expect(queries[2]).toEqual({
+      type: "query",
+      sql: expect.stringContaining("SELECT sum(expense_minor)"),
+      columns: [],
+      rows: [],
+      rowCount: 0,
+      truncated: false,
+      error: expect.stringContaining("select the column currency"),
+    });
   });
 
   it("describes the views from their comments in the system prompt", async () => {
@@ -209,7 +284,8 @@ describe("answerQuestion on the database", () => {
     const system = client.requests[0].system;
     expect(system).toContain(description);
     expect(system).toContain("Today is 2026-04-15 in Poland.");
-    expect(system).toContain("- EUR: 2 decimal places, so amount_minor 100 is 1 EUR.");
+    expect(system).toMatch(/^- EUR$/m);
+    expect(system).toContain("Copy each amount into the answer digit for digit");
   });
 });
 

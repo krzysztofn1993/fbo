@@ -5,14 +5,19 @@
 // in a labeled category, the reporting class, the priority, and what the rule
 // is narrowed to (a direction, an account). "Sprawdź dopasowania" shows under
 // the form what the rule would match, without writing anything; "Zapisz
-// regułę" adds it and goes to the list.
+// regułę" adds it and goes to the list. Opened from an approved transaction
+// ("Zapamiętaj jako regułę"), the form starts filled from it with its preview,
+// sends the transaction along in a hidden field, and after the save shows in
+// its place how many suggestions the rule gave, with links to them and back
+// to the transaction.
 //
 // The form is sent without being reset, so a refused one keeps what was typed
 // and marks the refused fields. The view takes its state as props, so the
 // kitchen sink shows the states with made-up data and a form that never
 // submits.
 
-import { CircleAlert, SearchCheck, Save } from "lucide-react";
+import { CircleAlert, CircleCheck, Info, SearchCheck, Save, TriangleAlert } from "lucide-react";
+import Link from "next/link";
 import {
   type FormEvent,
   startTransition,
@@ -33,9 +38,9 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Skeleton } from "@/components/ui/skeleton";
-import { ruleFormTexts, rulePatternModeNames } from "@/i18n/pl";
+import { ruleFormTexts, ruleFromTransactionTexts, rulePatternModeNames } from "@/i18n/pl";
 import type { CategoryApprovalOption } from "@/lib/catalog/category-options";
-import type { AccountId } from "@/lib/ids";
+import type { AccountId, TransactionId } from "@/lib/ids";
 import { createRuleAction, previewRuleAction } from "@/lib/rules/actions";
 import { PATTERN_MAX_LENGTH, PATTERN_MODES, type PatternMode } from "@/lib/rules/pattern";
 import type { RulePreview } from "@/lib/rules/preview";
@@ -48,16 +53,69 @@ import {
   type RuleFormValues,
 } from "@/lib/rules/rule-action-state";
 import { LABEL_MAX_LENGTH } from "@/lib/transactions/classification-approval";
+import { transactionsHref } from "@/lib/transactions/filters";
 
 /** An account a rule can be narrowed to. */
 export type RuleAccountOption = { id: AccountId; name: string };
+
+/** The approved transaction the form starts from, with the values filled from it. */
+export type RuleFormSource = {
+  transactionId: TransactionId;
+  values: RuleFormValues;
+  /** The preview counted when the page opened; null when the pattern is refused (too long). */
+  preview: RulePreview | null;
+};
 
 /** What the form of a new rule needs. */
 export type RuleFormProps = {
   /** The categories a part can be approved in, with the labels of a labeled one. */
   options: readonly CategoryApprovalOption[];
   accounts: readonly RuleAccountOption[];
+  /** The transaction the form starts from ("Zapamiętaj jako regułę"), if any. */
+  source?: RuleFormSource | null;
+  /** The address named a transaction no rule can be made from, so the form starts empty. */
+  sourceUnavailable?: boolean;
 };
+
+const linkClassName =
+  "inline-flex min-h-11 items-center font-medium text-foreground underline-offset-4 hover:text-primary hover:underline md:min-h-10";
+
+/** The result of a rule made from a transaction, in place of its form. */
+function RuleSavedView({ saved }: { saved: Extract<RuleActionState, { status: "saved" }> }) {
+  const texts = ruleFromTransactionTexts;
+  return (
+    <Card>
+      <CardContent className="flex flex-col gap-4">
+        <div role="status">
+          {saved.created === null ? (
+            <p className="flex items-start gap-2 rounded-lg bg-warning px-4 py-3 text-sm font-medium text-warning-foreground">
+              <TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+              {texts.savedFailed}
+            </p>
+          ) : (
+            <p className="flex items-start gap-2 rounded-lg bg-success px-4 py-3 text-sm font-medium text-success-foreground">
+              <CircleCheck aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+              {texts.saved(saved.created, saved.conflicts)}
+            </p>
+          )}
+        </div>
+        <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
+          <Button asChild className="w-full sm:w-auto">
+            <Link href={transactionsHref({ suggestion: "pending", q: saved.text })}>
+              {texts.showSuggestions}
+            </Link>
+          </Button>
+          <Button asChild variant="outline" className="w-full sm:w-auto">
+            <Link href={`/transactions/${saved.transactionId}`}>{texts.backToTransaction}</Link>
+          </Button>
+          <Link href="/rules" className={linkClassName}>
+            {texts.rules}
+          </Link>
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
 
 /** Which button sent the form. */
 type Intent = "preview" | "save";
@@ -71,9 +129,27 @@ const DIRECTIONS = ["any", "expense", "income"] as const;
  * The form with the state it shows; `send` null for a form that never
  * submits (the kitchen sink).
  */
-export function RuleFormView({
+export function RuleFormView(props: RuleFormProps & {
+  /** The refusal shown above the form, with the values it was sent with, or the result of a save. */
+  state: RuleActionState;
+  /** The last preview, shown under the form. */
+  preview: RulePreview | null;
+  pending: Intent | null;
+  send: Send;
+}) {
+  // The result of a save takes the place of the form, whose hooks stay in a component of their own.
+  return props.state.status === "saved" ? (
+    <RuleSavedView saved={props.state} />
+  ) : (
+    <RuleFormFields {...props} />
+  );
+}
+
+function RuleFormFields({
   options,
   accounts,
+  source = null,
+  sourceUnavailable = false,
   state,
   preview,
   pending,
@@ -87,7 +163,9 @@ export function RuleFormView({
   send: Send;
 }) {
   const id = useId();
-  const values: RuleFormValues = state.status === "idle" ? EMPTY_RULE_FORM_VALUES : (state.values ?? EMPTY_RULE_FORM_VALUES);
+  const initial = source?.values ?? EMPTY_RULE_FORM_VALUES;
+  const values: RuleFormValues =
+    state.status === "error" || state.status === "preview" ? (state.values ?? initial) : initial;
   const [mode, setMode] = useState<PatternMode>(values.mode);
   const [chosen, setChosen] = useState<CategoryApprovalOption | undefined>(() =>
     options.find((option) => option.id === values.categoryId),
@@ -124,6 +202,29 @@ export function RuleFormView({
             noValidate
             className="flex flex-col gap-6"
           >
+            {source !== null && (
+              <>
+                <input type="hidden" name="from" value={source.transactionId} />
+                <div className="flex items-start gap-2 rounded-lg bg-muted px-4 text-sm">
+                  {/* Centred on the first line, which is as high as the link. */}
+                  <Info aria-hidden="true" className="mt-3.5 size-4 shrink-0 md:mt-3" />
+                  <p className="flex flex-wrap items-center gap-x-2">
+                    <span className="inline-flex min-h-11 items-center md:min-h-10">
+                      {ruleFromTransactionTexts.filled}
+                    </span>
+                    <Link href={`/transactions/${source.transactionId}`} className={linkClassName}>
+                      {ruleFromTransactionTexts.backToTransaction}
+                    </Link>
+                  </p>
+                </div>
+              </>
+            )}
+            {sourceUnavailable && (
+              <p className="flex items-start gap-2 rounded-lg bg-muted px-4 py-3 text-sm">
+                <Info aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+                {ruleFromTransactionTexts.unavailable}
+              </p>
+            )}
             <div role="status" className="empty:hidden">
               {shown.status === "error" && (
                 <Alert variant="destructive">
@@ -330,7 +431,11 @@ export function RuleFormView({
   );
 }
 
-/** The form of a new rule with its preview, sent through the actions of the rules. */
+/**
+ * The form of a new rule with its preview, sent through the actions of the
+ * rules; started from a transaction, with the preview counted for it until
+ * the next one.
+ */
 export function RuleForm(props: RuleFormProps) {
   const [previewState, previewAction, previewPending] = useActionState(
     previewRuleAction,
@@ -345,8 +450,10 @@ export function RuleForm(props: RuleFormProps) {
   return (
     <RuleFormView
       {...props}
-      state={state.status === "error" ? state : initialRuleActionState}
-      preview={previewState.status === "preview" ? previewState.preview : null}
+      state={state.status === "error" || state.status === "saved" ? state : initialRuleActionState}
+      preview={
+        previewState.status === "preview" ? previewState.preview : (props.source?.preview ?? null)
+      }
       pending={previewPending ? "preview" : savePending ? "save" : null}
       send={(intent, formData) => {
         setLast(intent);

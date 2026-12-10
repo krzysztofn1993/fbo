@@ -6,7 +6,7 @@ import { ruleFormTexts } from "@/i18n/pl";
 
 import { NewRule } from "./new-rule";
 
-export default function NewRulePage() {
+export default function NewRulePage({ searchParams }: PageProps<"/rules/new">) {
   return (
     <>
       <PageHeader
@@ -14,9 +14,10 @@ export default function NewRulePage() {
         description={ruleFormTexts.description}
         back={{ href: "/rules", label: ruleFormTexts.back }}
       />
-      {/* The form reads the session and the categories and accounts at request time. */}
+      {/* The form reads the session, the query string and the categories and
+          accounts at request time. */}
       <Suspense fallback={<RuleFormSkeleton />}>
-        <NewRule />
+        <NewRule searchParams={searchParams} />
       </Suspense>
     </>
   );

@@ -29,6 +29,7 @@ import {
   type ClassificationRuleId,
   ClassificationRuleIdSchema,
   type TransactionId,
+  TransactionIdSchema,
 } from "@/lib/ids";
 import { containsPattern, equalsPattern } from "@/lib/rules/pattern";
 import { previewRule } from "@/lib/rules/preview";
@@ -43,6 +44,7 @@ const db = drizzle({ client: pool });
 const MISSING_CATEGORY = CategoryIdSchema.parse("01900000-0000-7000-8000-0000000000c9");
 const MISSING_ACCOUNT = AccountIdSchema.parse("01900000-0000-7000-8000-0000000000a9");
 const MISSING_RULE = ClassificationRuleIdSchema.parse("01900000-0000-7000-8000-0000000000f9");
+const MISSING_TRANSACTION = TransactionIdSchema.parse("01900000-0000-7000-8000-0000000000e9");
 
 let accountId: AccountId;
 
@@ -204,6 +206,42 @@ describe("createRule", () => {
     expect(rules).toEqual([
       { categoryId: labeled, label: "Paliwo" },
       { categoryId: standard, label: null },
+    ]);
+  });
+
+  it("records a rule made from a transaction with its origin and the transaction", async () => {
+    const category = await expenseCategory("Kategoria A");
+    const source = await insertTransaction("Sklep 1", [{ categoryId: category, approved: true }]);
+    const [{ version: before }] = await db
+      .select({ version: transactionVersion })
+      .from(transactions)
+      .where(eq(transactions.id, source));
+
+    const id = await addRule(
+      ruleInput(category, { pattern: equalsPattern("Sklep 1"), sourceTransactionId: source }),
+    );
+
+    const [rule] = await db.select().from(classificationRules);
+    expect(rule).toMatchObject({ id, origin: "transaction", sourceTransactionId: source });
+    const [entry] = await historyOf();
+    // An entry about the rule, not a decision about the transaction.
+    expect(entry).toMatchObject({
+      kind: "rule_created",
+      transactionId: null,
+      details: { ruleId: id, origin: "transaction" },
+    });
+    const [{ version: after }] = await db
+      .select({ version: transactionVersion })
+      .from(transactions)
+      .where(eq(transactions.id, source));
+    expect(after).toBe(before);
+  });
+
+  it("keeps the origin of a rule whose transaction is gone, without the link", async () => {
+    const category = await expenseCategory("Kategoria A");
+    const id = await addRule(ruleInput(category, { sourceTransactionId: MISSING_TRANSACTION }));
+    expect(await db.select().from(classificationRules)).toMatchObject([
+      { id, origin: "transaction", sourceTransactionId: null },
     ]);
   });
 

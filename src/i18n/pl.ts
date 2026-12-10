@@ -2206,6 +2206,30 @@ export const ruleFormTexts = {
   saved: "Reguła została zapisana.",
 } as const;
 
+/**
+ * A rule made from an approved transaction ("Zapamiętaj jako regułę"): the
+ * link on its details, the form filled from it, what the rule would cover
+ * besides it, and the result after the save.
+ */
+export const ruleFromTransactionTexts = {
+  link: "Zapamiętaj jako regułę",
+  filled: "Formularz wypełniony z zatwierdzonej transakcji.",
+  unavailable:
+    "Nie można wypełnić formularza z tej transakcji: nie ma jej albo nie jest zatwierdzona z jedną częścią i opisem. Wypełnij formularz ręcznie.",
+  others: (count: number, unclassified: number) =>
+    `Obejmie jeszcze ${transactionCountName(count)}, w tym ${unclassified} bez części.`,
+  otherTarget: (count: number) => `Zatwierdzone z innym celem: ${count}.`,
+  otherTargetNote:
+    "Te transakcje mają już inną kategorię, etykietę albo klasę. Reguła ich nie zmieni, bo podpowiada tylko transakcjom bez części, ale sprawdź, czy jej cel jest właściwy.",
+  saved: (created: number, conflicts: number) =>
+    `Zapisano regułę, nowe podpowiedzi: ${created}${conflicts > 0 ? `, sprzeczne reguły: ${conflicts}` : ""}.`,
+  savedFailed:
+    "Zapisano regułę, ale podpowiedzi nie udało się policzyć. Użyj „Zastosuj reguły” na stronie reguł.",
+  showSuggestions: "Pokaż transakcje z podpowiedzią",
+  backToTransaction: "Wróć do transakcji",
+  rules: "Przejdź do reguł",
+} as const;
+
 /** Why the form of a rule was refused, next to the field it concerns. */
 export const ruleFormErrors = {
   form: "Popraw zaznaczone pola.",

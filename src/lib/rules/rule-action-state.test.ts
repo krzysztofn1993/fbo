@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 
+import { CategoryIdSchema, TransactionIdSchema } from "@/lib/ids";
 import {
   deleteRuleErrorState,
   EMPTY_RULE_FORM_VALUES,
   ruleErrorState,
+  ruleFormValuesFrom,
 } from "@/lib/rules/rule-action-state";
 
 describe("ruleErrorState", () => {
@@ -49,5 +51,43 @@ describe("deleteRuleErrorState", () => {
       status: "error",
       message: "Nie ma takiej reguły. Odśwież stronę.",
     });
+  });
+});
+
+describe("ruleFormValuesFrom", () => {
+  const transactionId = TransactionIdSchema.parse("01900000-0000-7000-8000-0000000000e1");
+  const categoryId = CategoryIdSchema.parse("01900000-0000-7000-8000-0000000000c1");
+
+  it("fills „opis jest równy” with the target and direction of the transaction, any account", () => {
+    expect(
+      ruleFormValuesFrom({
+        transactionId,
+        text: "Sklep (test). 1",
+        target: { categoryId, label: "Etykieta 1", reportingClass: "business_expense" },
+        direction: "expense",
+        preview: null,
+      }),
+    ).toEqual({
+      mode: "equals",
+      text: "Sklep (test). 1",
+      categoryId,
+      label: "Etykieta 1",
+      reportingClass: "business_expense",
+      priority: "100",
+      direction: "expense",
+      accountId: "",
+    });
+  });
+
+  it("leaves the label empty without one and the direction open for a zero amount", () => {
+    expect(
+      ruleFormValuesFrom({
+        transactionId,
+        text: "Sklep 1",
+        target: { categoryId, label: null, reportingClass: "standard" },
+        direction: null,
+        preview: null,
+      }),
+    ).toMatchObject({ label: "", direction: "any" });
   });
 });

@@ -12,7 +12,7 @@
 // whether it can take a part (`isSelectableCategory`), and the version of the
 // transaction that the writes of `classification-write.ts` compare; and the
 // labels that carry the business tax class, which the form suggests the class
-// for. The person of a transaction is the one set on it by hand, else the
+// for; and whether a rule can be made from a transaction (`canRememberAsRule`). The person of a transaction is the one set on it by hand, else the
 // person of its account (`effectivePerson`), as its reporting scope is
 // (`effectiveScope`). Imports only packages and relative `.ts` paths.
 
@@ -57,6 +57,7 @@ import {
 import type { CategoryId, PersonId, TransactionId } from "../ids.ts";
 import { countedPartLabel } from "../reporting/part-rules-sql.ts";
 import { inView } from "../reporting/view-sql.ts";
+import { normalizeText } from "../rules/normalize.ts";
 import { isSelectableCategory, taxLabelKey } from "./classification-approval.ts";
 import type { ClassificationState } from "./classification-state.ts";
 import {
@@ -707,6 +708,24 @@ export async function getTransaction(
     possibleDuplicates: others,
     categorySuggestion,
   };
+}
+
+/**
+ * Whether a rule can be made from the transaction ("Zapamiętaj jako regułę"):
+ * it is approved, with exactly one part, and its description is not blank
+ * once normalised, so the rule "opis jest równy" has a text to compare.
+ */
+export function canRememberAsRule(transaction: {
+  state: ClassificationState;
+  description: string | null;
+  parts: readonly unknown[];
+}): boolean {
+  return (
+    transaction.state === "approved" &&
+    transaction.parts.length === 1 &&
+    transaction.description !== null &&
+    normalizeText(transaction.description) !== ""
+  );
 }
 
 /**

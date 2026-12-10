@@ -7,9 +7,11 @@
 // through the functions of `preview.ts`, `rule-write.ts` and
 // `applyCategorySuggestions`, and answers with a Polish message. A write that
 // changed something refreshes every page (the list, the history); a new rule
-// goes to the list. A rule added or deleted runs the suggestions after its
-// write, in a write of its own: when that run fails, the rule stays written
-// and the list says the suggestions were not counted (`?suggestions=failed`).
+// goes to the list, and one made from a transaction (the hidden field `from`)
+// shows its result in the form, with the number of new suggestions. A rule
+// added or deleted runs the suggestions after its write, in a write of its
+// own: when that run fails, the rule stays written and the list (or the
+// result) says the suggestions were not counted (`?suggestions=failed`).
 // Nothing from the form is logged: a pattern and a label are data of the user.
 
 import "server-only";
@@ -30,7 +32,13 @@ import {
 } from "@/lib/category-suggestions/suggestion-action-state";
 import { getDb } from "@/lib/db/client";
 import { reportingClass } from "@/lib/db/schema";
-import { AccountIdSchema, CategoryIdSchema, ClassificationRuleIdSchema } from "@/lib/ids";
+import {
+  AccountIdSchema,
+  CategoryIdSchema,
+  ClassificationRuleIdSchema,
+  type TransactionId,
+  TransactionIdSchema,
+} from "@/lib/ids";
 import {
   checkPattern,
   PATTERN_MAX_LENGTH,
@@ -66,11 +74,14 @@ const RuleFormSchema = z.object({
   priority: text(16),
   direction: z.enum(["any", "income", "expense"]).catch("any"),
   accountId: text(64),
+  // The transaction a rule is made from; anything else is a rule of the rules page.
+  from: TransactionIdSchema.nullable().catch(null),
 });
 
 /** The rule the form describes, with the problems of what the write cannot see. */
 function readForm(formData: FormData) {
-  const values: RuleFormValues = RuleFormSchema.parse({
+  const parsed: RuleFormValues & { from: TransactionId | null } = RuleFormSchema.parse({
+    from: formData.get("from"),
     mode: formData.get("mode"),
     text: formData.get("text"),
     categoryId: formData.get("categoryId"),
@@ -80,6 +91,7 @@ function readForm(formData: FormData) {
     direction: formData.get("direction"),
     accountId: formData.get("accountId"),
   });
+  const { from, ...values } = parsed;
   const problems: RuleActionProblem[] = [];
   const categoryId = CategoryIdSchema.safeParse(values.categoryId);
   const priority = /^\d{1,6}$/.test(values.priority.trim())
@@ -99,6 +111,7 @@ function readForm(formData: FormData) {
     priority,
     direction: values.direction === "any" ? null : values.direction,
     accountId: accountId ?? null,
+    sourceTransactionId: from,
   };
 }
 
@@ -151,6 +164,7 @@ export async function previewRuleAction(
               },
         direction: form.direction,
         accountId: form.accountId,
+        sourceTransactionId: form.sourceTransactionId,
       }),
     "Previewing a rule failed:",
   );
@@ -167,7 +181,9 @@ export async function previewRuleAction(
  * Adds the rule of the form and goes to the list of rules. Fields: `mode`
  * (`contains`, `equals` or `regex`), `text`, `categoryId`, `label` (for a
  * labeled category), `reportingClass`, `priority` (0–10000), `direction`
- * (`any`, `income` or `expense`) and `accountId` (empty for any account).
+ * (`any`, `income` or `expense`), `accountId` (empty for any account) and
+ * `from`, the transaction the rule is made from: with it the form stays and
+ * shows how many suggestions the rule gave.
  */
 export async function createRuleAction(
   _prev: RuleActionState,
@@ -205,6 +221,7 @@ export async function createRuleAction(
         priority: form.priority,
         direction: form.direction,
         accountId: form.accountId,
+        sourceTransactionId: form.sourceTransactionId,
       }),
     "Adding a rule failed:",
   );
@@ -216,6 +233,15 @@ export async function createRuleAction(
   }
   const applied = await runSuggestions(db.db, "rule_created");
   refreshPages();
+  if (form.sourceTransactionId !== null) {
+    return {
+      status: "saved",
+      transactionId: form.sourceTransactionId,
+      text: form.values.text,
+      created: applied?.created ?? null,
+      conflicts: applied?.conflicts ?? 0,
+    };
+  }
   redirect(applied === null ? SUGGESTIONS_FAILED_HREF : "/rules");
 }
 

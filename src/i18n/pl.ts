@@ -22,6 +22,8 @@ import type {
   categoryKind,
   categoryType,
   chatProposalStatus,
+  classificationRuleKind,
+  classificationRuleOrigin,
   fixedPlanDirection,
   fixedPlanFrequency,
   historyEntryKind,
@@ -54,6 +56,8 @@ import type {
   CommentChange,
 } from "@/lib/history/entries";
 import type { AnnualAmounts } from "@/lib/reporting/annual";
+import type { PatternMode, RuleMatch } from "@/lib/rules/pattern";
+import type { RuleProblem } from "@/lib/rules/rule-problem";
 import type { MatrixSide } from "@/lib/reporting/category-totals";
 import type { MonthTotals, ReportingView } from "@/lib/reporting/month-totals";
 import type { ClassificationState } from "@/lib/transactions/classification-state";
@@ -262,6 +266,8 @@ export const historyEntryKindNames: Record<EnumValue<typeof historyEntryKind>, s
   fixed_occurrence_matched: "Dopasowano transakcję do stałej pozycji",
   fixed_occurrence_unmatched: "Cofnięto dopasowanie do stałej pozycji",
   fixed_candidate_dismissed: "Odrzucono podpowiedź do stałej pozycji",
+  rule_created: "Dodano regułę",
+  rule_deleted: "Usunięto regułę",
 };
 
 /** Where a stored opening balance came from. */
@@ -514,6 +520,7 @@ export const historySubjectKindNames: Record<EnumValue<typeof historySubjectKind
   category: "Kategoria",
   person: "Osoba",
   fixed_plan_item: "Stała pozycja",
+  classification_rule: "Reguła",
 };
 
 /** What the history shows for a record an entry is about that was deleted since. */
@@ -522,6 +529,7 @@ export const historyMissingSubjectNames: Record<EnumValue<typeof historySubjectK
   category: "Usunięta kategoria",
   person: "Usunięta osoba",
   fixed_plan_item: "Usunięta stała pozycja",
+  classification_rule: "Usunięta reguła",
 };
 
 /** The link from an entry to every entry of its batch, followed by their number. */
@@ -1278,6 +1286,13 @@ export const accountMergeBalanceNames = {
 export const accountMergeFixedPlanTermsName = "Warunki stałych pozycji do przeniesienia";
 
 /**
+ * The classification rules narrowed to the account merged away, in the
+ * preview of a merge of accounts: the name of their number. They are narrowed
+ * to the other account from then on.
+ */
+export const accountMergeClassificationRulesName = "Reguły do przeniesienia";
+
+/**
  * What a merge into the account `targetName` does to the stored opening
  * balances of the account merged away: summed in the months both accounts
  * have one (`summed`), deleted in the others (`dropped`); one sentence for
@@ -1471,6 +1486,7 @@ export const labelReferenceTableNames: Readonly<Record<string, string>> = {
   fixed_plan_item_terms: "Warunki stałych pozycji",
   fixed_plan_matches: "Dopasowania stałych pozycji",
   chat_proposals: "Propozycje czatu",
+  classification_rules: "Reguły",
 };
 
 /** The name of the column of labels of the table `table`. */
@@ -1528,6 +1544,7 @@ export const categoryMergePlanNames = {
   budgetItemsJoined: "Pozycje budżetu do zsumowania",
   fixedPlanTerms: "Warunki stałych pozycji do przeniesienia",
   fixedPlanMatches: "Dopasowania stałych pozycji do przeniesienia",
+  classificationRules: "Reguły do przeniesienia",
 };
 
 /**
@@ -1545,6 +1562,8 @@ export function categoryMergeBudgetJoinText(joined: number): string | null {
 export function categoryUndeletableText(category: {
   builtin: boolean;
   children: number;
+  /** The rules not deleted that suggest the category; absent counts as none. */
+  rules?: number;
   references: number;
 }): string | null {
   if (category.builtin) {
@@ -1552,6 +1571,9 @@ export function categoryUndeletableText(category: {
   }
   if (category.children > 0) {
     return "Kategoria ma podkategorie, więc nie można jej usunąć. Najpierw usuń je.";
+  }
+  if ((category.rules ?? 0) > 0) {
+    return categoryHasRulesText(category.rules ?? 0);
   }
   if (category.references > 0) {
     return "Kategoria ma transakcje albo pochodzi ze starej wersji, więc nie można jej usunąć.";
@@ -2029,4 +2051,195 @@ export const proposalNotFoundTexts = {
   description:
     "Propozycja nie istnieje albo została usunięta. Link może być też niepełny.",
   back: "Wróć do listy propozycji",
+} as const;
+
+/** "1 reguła", "2 reguły", "5 reguł". */
+export function ruleCountName(count: number): string {
+  return pluralForm(count, "reguła", "reguły", "reguł");
+}
+
+/**
+ * Why a category that rules suggest cannot be deleted: "Kategorię wskazują 2
+ * reguły, więc nie można jej usunąć. Najpierw usuń te reguły."
+ */
+export function categoryHasRulesText(rules: number): string {
+  const verb = polishPlural.select(rules) === "few" ? "wskazują" : "wskazuje";
+  return `Kategorię ${verb} ${ruleCountName(rules)}, więc nie można jej usunąć. Najpierw usuń te reguły.`;
+}
+
+/** The link from the refusal to delete a category to the list of its rules. */
+export const categoryRulesLinkName = "Pokaż reguły";
+
+/** What a classification rule matches. */
+export const ruleKindNames: Record<EnumValue<typeof classificationRuleKind>, string> = {
+  description_pattern: "Wzorzec opisu",
+  counterparty_exact: "Dokładny kontrahent",
+};
+
+/** Where a classification rule came from. */
+export const ruleOriginNames: Record<EnumValue<typeof classificationRuleOrigin>, string> = {
+  manual: "dodana ręcznie",
+  transaction: "z transakcji",
+  history_proposal: "z propozycji z historii",
+  legacy: "ze starej wersji",
+};
+
+/** How the form of a rule writes its pattern. */
+export const rulePatternModeNames: Record<PatternMode, string> = {
+  contains: "opis zawiera",
+  equals: "opis jest równy",
+  regex: "wyrażenie regularne (zaawansowane)",
+};
+
+/**
+ * What a rule matches, in words: "opis zawiera „Sklep 1”", "opis jest równy
+ * „Sklep 1”", "wyrażenie ^sklep \d+", "kontrahent „SKLEP 1”".
+ */
+export function ruleMatchText(match: RuleMatch): string {
+  switch (match.mode) {
+    case "contains":
+      return `opis zawiera „${match.text}”`;
+    case "equals":
+      return `opis jest równy „${match.text}”`;
+    case "regex":
+      return `wyrażenie ${match.text}`;
+    case "counterparty":
+      return `kontrahent „${match.text}”`;
+  }
+}
+
+/** A rule as the history names it: what it matches → its category (label). */
+export function ruleSubjectText(
+  match: RuleMatch,
+  categoryName: string,
+  label: string | null,
+): string {
+  return `${ruleMatchText(match)} → ${categoryName}${label === null ? "" : ` (${label})`}`;
+}
+
+/** Why a rule is marked "Do poprawy": its target no longer fits its category. */
+export const ruleProblemNames: Record<RuleProblem, string> = {
+  "category-not-selectable": "Kategoria ma teraz podkategorie. Wybierz jedną z nich.",
+  "label-missing": "Kategoria ma teraz etykiety, a reguła nie ma etykiety.",
+  "label-not-allowed": "Kategoria nie ma już etykiet, a reguła ma etykietę.",
+};
+
+/** The mark of a rule whose target no longer fits its category. */
+export const ruleProblemBadgeName = "Do poprawy";
+
+/** The direction a rule is narrowed to, or any. */
+export function ruleDirectionText(direction: EnumValue<typeof fixedPlanDirection> | null): string {
+  return direction === null ? "dowolny" : fixedPlanDirectionNames[direction];
+}
+
+/** The rules page: its list, filters, empty states and the delete card. */
+export const rulesPageTexts = {
+  title: "Reguły",
+  description:
+    "Reguły podpowiadają kategorię, etykietę i klasę transakcjom, których opis pasuje do wzorca.",
+  add: "Dodaj regułę",
+  listName: "Reguły",
+  columns: {
+    match: "Co dopasowuje",
+    target: "Cel",
+    narrowing: "Zawężenia",
+    priority: "Priorytet",
+    usage: "Użycia",
+    lastUsed: "Ostatnie użycie",
+    actions: "Działania",
+  },
+  noNarrowing: "brak",
+  direction: (name: string) => `kierunek: ${name}`,
+  account: (name: string) => `konto: ${name}`,
+  neverUsed: "nigdy",
+  origin: (name: string) => `Pochodzenie: ${name}`,
+  emptyTitle: "Nie ma jeszcze reguł",
+  emptyDescription:
+    "Reguła podpowie kategorię transakcjom, których opis pasuje do wzorca. Przed zapisem zobaczysz, które transakcje dopasuje.",
+  emptyFilteredTitle: "Żadna reguła nie pasuje do filtra",
+  emptyFilteredDescription: "Pokaż wszystkie reguły, żeby zobaczyć pozostałe.",
+  problemFilter: "Tylko reguły do poprawy",
+  categoryFilter: (name: string) => `Reguły kategorii: ${name}`,
+  missingCategoryFilter: "Reguły kategorii, której już nie ma",
+  showAll: "Pokaż wszystkie reguły",
+  delete: "Usuń",
+  deleteName: (match: string) => `Usuń regułę: ${match}`,
+  deleteConfirm:
+    "Reguła przestanie podpowiadać. Zatwierdzone transakcje zostaną bez zmian, a wpis zostanie w historii.",
+  deleteConfirmButton: "Usuń regułę",
+  cancel: "Anuluj",
+  deleted: "Reguła została usunięta.",
+  alreadyDeleted: "Reguła była już usunięta.",
+  notFound: "Nie ma takiej reguły. Odśwież stronę.",
+} as const;
+
+/** The form of a new rule and the preview of what it would match. */
+export const ruleFormTexts = {
+  title: "Nowa reguła",
+  description:
+    "Wpisz, co ma być w opisie transakcji, i wybierz cel. Sprawdź dopasowania przed zapisem.",
+  back: "Wróć do reguł",
+  mode: "Sposób",
+  text: "Tekst",
+  textNote: {
+    contains: "Wielkość liter i odstępy nie mają znaczenia.",
+    equals: "Cały opis musi być taki sam. Wielkość liter i odstępy nie mają znaczenia.",
+    regex: "Wyrażenie regularne JavaScript, bez rozróżniania wielkości liter.",
+  },
+  category: "Kategoria",
+  chooseCategory: "Wybierz kategorię",
+  label: "Etykieta",
+  reportingClass: "Klasa raportowania",
+  priority: "Priorytet",
+  priorityNote: "Od 0 do 10 000. Przy dwóch pasujących regułach wygrywa ta z niższą liczbą.",
+  direction: "Kierunek",
+  directionOptions: { any: "Dowolny", expense: "Wydatek", income: "Wpływ" },
+  account: "Konto",
+  anyAccount: "Dowolne",
+  narrowing: "Zawężenia",
+  preview: "Sprawdź dopasowania",
+  save: "Zapisz regułę",
+  saved: "Reguła została zapisana.",
+} as const;
+
+/** Why the form of a rule was refused, next to the field it concerns. */
+export const ruleFormErrors = {
+  form: "Popraw zaznaczone pola.",
+  textEmpty: "Wpisz tekst.",
+  textTooLong: "Wzorzec może mieć najwyżej 256 znaków.",
+  invalid: "Wyrażenie ma błędną składnię. Sprawdź nawiasy i znaki specjalne.",
+  unsafe:
+    "Wyrażenie mogłoby działać bardzo długo: ma odwołanie wsteczne, spojrzenie wstecz, powtórzoną grupę z powtórzeniem w środku albo więcej niż jedno „.*” lub „.+”. Uprość je.",
+  categoryRequired: "Wybierz kategorię.",
+  categoryNotFound: "Tej kategorii już nie ma. Wybierz inną.",
+  categoryNotSelectable: "Ta kategoria ma podkategorie. Wybierz jedną z nich.",
+  labelRequired: "Ta kategoria wymaga etykiety.",
+  labelTooLong: "Etykieta może mieć najwyżej 200 znaków.",
+  priority: "Wpisz liczbę całkowitą od 0 do 10 000.",
+  accountNotFound: "Tego konta już nie ma. Wybierz inne.",
+} as const;
+
+/** The preview of what a rule would match, under its form. */
+export const rulePreviewTexts = {
+  title: "Dopasowania",
+  matched: (count: number) => `Pasuje: ${transactionCountName(count)}`,
+  unclassified: "Bez kategorii",
+  needsReview: "Do sprawdzenia",
+  approved: "Zatwierdzone",
+  approvedSameTarget: "Zatwierdzone z tym samym celem",
+  approvedOtherTarget: "Zatwierdzone z innym celem",
+  sample: (count: number) => `Najnowsze dopasowane (${count})`,
+  none: "Wzorzec nie pasuje do żadnej transakcji.",
+  noneNote: "Regułę można zapisać i tak: podpowie kategorię transakcjom, które przyjdą później.",
+  note: "To tylko podgląd: nic nie zostało zapisane.",
+  noDescription: "Bez opisu",
+  noCategory: "—",
+  split: (count: number) => `Podzielona (${count})`,
+  columns: {
+    date: "Data",
+    description: "Opis",
+    amount: "Kwota",
+    state: "Stan",
+    category: "Obecna kategoria",
+  },
 } as const;

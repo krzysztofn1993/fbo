@@ -22,6 +22,8 @@ import {
   budgetPlanningMethod,
   categoryKind,
   categoryType,
+  classificationRuleKind,
+  classificationRuleOrigin,
   fixedPlanDirection,
   fixedPlanFrequency,
   historyEntryKind,
@@ -39,6 +41,7 @@ import {
   BankSyncRunIdSchema,
   BudgetIdSchema,
   CategoryIdSchema,
+  ClassificationRuleIdSchema,
   FixedPlanItemIdSchema,
   type HistoryBatchId,
   PersonIdSchema,
@@ -214,7 +217,9 @@ export const TransactionAccountChangedDetailsSchema = z.strictObject({
  * download into the target from then on (`bankMappingsMoved`; an entry
  * written before has none). Since the fixed items of the plan, also the terms
  * of fixed items moved to the target (`fixedPlanTerms`), written only when
- * the source had any.
+ * the source had any. Since the classification rules, also the rules not
+ * deleted that were narrowed to the source and are narrowed to the target from
+ * then on (`classificationRules`), written only when there were any.
  */
 export const AccountMergedDetailsSchema = z.strictObject({
   sourceId: AccountIdSchema,
@@ -226,6 +231,7 @@ export const AccountMergedDetailsSchema = z.strictObject({
   openingBalancesDropped: z.int().nonnegative().optional(),
   bankMappingsMoved: z.int().nonnegative().optional(),
   fixedPlanTerms: z.int().nonnegative().optional(),
+  classificationRules: z.int().nonnegative().optional(),
 });
 
 /** A date as `YYYY-MM-DD`. */
@@ -426,8 +432,9 @@ export const CategoryMovedDetailsSchema = z.strictObject({
  * terms of fixed items of the plan moved over (`fixedPlanTerms`, written when
  * the source had any), and how many matches of occurrences of fixed items to
  * transactions froze the source and moved over (`fixedPlanMatches`, written
- * when there were any). One entry for the whole merge, none for each
- * transaction.
+ * when there were any), and how many classification rules not deleted moved
+ * over (`classificationRules`, written when there were any). One entry for the
+ * whole merge, none for each transaction.
  */
 export const CategoryMergedDetailsSchema = z.strictObject({
   sourceId: CategoryIdSchema,
@@ -450,6 +457,8 @@ export const CategoryMergedDetailsSchema = z.strictObject({
   fixedPlanTerms: z.int().nonnegative().optional(),
   /** Absent before the matches of occurrences, and for a source without any. */
   fixedPlanMatches: z.int().nonnegative().optional(),
+  /** Absent before the classification rules, and for a source without rules not deleted. */
+  classificationRules: z.int().nonnegative().optional(),
 });
 export type CategoryMergedDetails = z.output<typeof CategoryMergedDetailsSchema>;
 
@@ -829,6 +838,25 @@ export const FixedCandidateDismissedDetailsSchema = z.strictObject({
 });
 export type FixedCandidateDismissedDetails = z.output<typeof FixedCandidateDismissedDetailsSchema>;
 
+/**
+ * A classification rule added or deleted (hidden): its kind, the category,
+ * label and reporting class it suggests, its priority, the direction and the
+ * account it is narrowed to (null for any) and where it came from. Never its
+ * pattern or the name of the other party, which may come from a description.
+ */
+export const RuleDetailsSchema = z.strictObject({
+  ruleId: ClassificationRuleIdSchema,
+  kind: z.enum(classificationRuleKind.enumValues),
+  categoryId: CategoryIdSchema,
+  label: z.string().nullable(),
+  reportingClass: z.enum(reportingClass.enumValues),
+  priority: z.int().min(0).max(10000),
+  direction: z.enum(fixedPlanDirection.enumValues).nullable(),
+  accountId: AccountIdSchema.nullable(),
+  origin: z.enum(classificationRuleOrigin.enumValues),
+});
+export type RuleDetails = z.output<typeof RuleDetailsSchema>;
+
 /** The details schema of every kind; a kind without one does not compile. */
 export const historyDetailsSchemas = {
   classification_assigned: ClassificationChangeDetailsSchema,
@@ -886,6 +914,8 @@ export const historyDetailsSchemas = {
   fixed_occurrence_matched: FixedOccurrenceMatchDetailsSchema,
   fixed_occurrence_unmatched: FixedOccurrenceMatchDetailsSchema,
   fixed_candidate_dismissed: FixedCandidateDismissedDetailsSchema,
+  rule_created: RuleDetailsSchema,
+  rule_deleted: RuleDetailsSchema,
 } satisfies Record<HistoryEntryKind, z.ZodType>;
 
 /** The details of an entry of kind `K`, as code works with them. */

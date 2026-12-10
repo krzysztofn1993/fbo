@@ -321,6 +321,7 @@ describe("a rename of a label", () => {
           references: expect.arrayContaining([
             { table: "fixed_plan_matches", updated: 1, merged: 0 },
             { table: "chat_proposals", updated: 0, merged: 0 },
+            { table: "classification_rules", updated: 0, merged: 0 },
           ]),
         }),
       },

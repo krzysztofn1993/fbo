@@ -53,6 +53,7 @@ const BANK_TRANSACTION_WRITE = "src/lib/banking/bank-transaction-write.ts";
 const HELD_RECORD_WRITE = "src/lib/banking/held-record-write.ts";
 const DISCONNECT_WRITE = "src/lib/banking/disconnect-write.ts";
 const PROPOSAL_WRITE = "src/lib/chat/proposal-write.ts";
+const RULE_WRITE = "src/lib/rules/rule-write.ts";
 
 export const historyCoverage: readonly HistoryCoverage[] = [
   {
@@ -226,6 +227,10 @@ export const historyCoverage: readonly HistoryCoverage[] = [
     fn: "applyProposal",
     kinds: ["classification_assigned", "classification_changed", "classification_approved"],
   },
+  // One entry for a rule added, one for a rule deleted (hidden); deleting a
+  // rule deleted already writes nothing.
+  { module: RULE_WRITE, fn: "createRule", kinds: ["rule_created"] },
+  { module: RULE_WRITE, fn: "deleteRule", kinds: ["rule_deleted"] },
   {
     module: "src/lib/legacy/write.ts",
     fn: "writeMigrationPlan",

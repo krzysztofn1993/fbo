@@ -10,7 +10,7 @@
 // its state as props, so the kitchen sink shows the states with made-up data
 // and a form that never submits.
 
-import { CircleAlert, Plus, Save, Trash2 } from "lucide-react";
+import { CircleAlert, ListFilter, Plus, Save, Trash2 } from "lucide-react";
 import Link from "next/link";
 import {
   type FormEvent,
@@ -35,6 +35,7 @@ import {
   categoryKindMixedSplitsText,
   categoryKindNames,
   categoryKindPlanItemsText,
+  categoryRulesLinkName,
   categoryUndeletableText,
   labelsOffImpactText,
   labelsOnImpactText,
@@ -540,8 +541,12 @@ function DeleteCategoryCard({
   const reason = categoryUndeletableText({
     builtin: category.builtinRole !== null,
     children: impact.children,
+    rules: impact.rules,
     references: impact.references,
   });
+  // The rules keep it only when nothing before them does: then lead to them.
+  const rulesLink =
+    category.builtinRole === null && impact.children === 0 && impact.rules > 0;
   const shown = busy ? initialCategoryActionState : binding.state;
   return (
     <FormCard
@@ -560,6 +565,14 @@ function DeleteCategoryCard({
             <p id={reasonId} className="text-sm text-muted-foreground">
               {reason}
             </p>
+            {rulesLink && (
+              <Button variant="outline" asChild className="w-full sm:w-fit">
+                <Link href={`/rules?category=${category.id}`}>
+                  <ListFilter aria-hidden="true" data-icon="inline-start" />
+                  {categoryRulesLinkName}
+                </Link>
+              </Button>
+            )}
             <Button
               type="button"
               variant="destructive"

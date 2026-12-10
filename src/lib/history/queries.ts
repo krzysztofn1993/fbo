@@ -33,6 +33,7 @@ import { APP_TIME_ZONE } from "../dates/time-zone.ts";
 import {
   accounts,
   categories,
+  classificationRules,
   fixedPlanItems,
   historyEntries,
   historyEntryKind,
@@ -44,12 +45,14 @@ import {
 import type {
   AccountId,
   CategoryId,
+  ClassificationRuleId,
   FixedPlanItemId,
   HistoryBatchId,
   HistoryEntryId,
   PersonId,
   TransactionId,
 } from "../ids.ts";
+import { describeRule, type RuleMatch } from "../rules/pattern.ts";
 import type { HistoryArea } from "./areas.ts";
 import {
   type HistoryDetails,
@@ -93,7 +96,16 @@ type ResolvedSubjectNames = {
   account: string | null;
   person: string | null;
   fixed_plan_item: string | null;
+  classification_rule: RuleSubjectName | null;
 };
+
+/**
+ * What names a classification rule in the history: what it matches in words
+ * and the category and label it suggests now, which the view names by the
+ * path of the category. A deleted rule is hidden, not gone, so it keeps its
+ * name; it is gone only with its category.
+ */
+export type RuleSubjectName = { match: RuleMatch; categoryId: CategoryId; label: string | null };
 
 /**
  * The kinds of subject whose records keep their name in the entry of their
@@ -387,6 +399,7 @@ type SubjectNames = {
   accounts: ReadonlyMap<AccountId, string>;
   persons: ReadonlyMap<PersonId, string>;
   fixedPlanItems: ReadonlyMap<FixedPlanItemId, string>;
+  rules: ReadonlyMap<ClassificationRuleId, RuleSubjectName>;
   /** The names the entries of their deletion kept, of the fixed items that are gone. */
   removedFixedPlanItems: ReadonlyMap<FixedPlanItemId, string>;
 };
@@ -405,7 +418,35 @@ function namedSubject(subject: HistorySubject, names: SubjectNames): HistorySubj
       const removedName = name === null ? names.removedFixedPlanItems.get(subject.id) : undefined;
       return removedName === undefined ? { ...subject, name } : { ...subject, name, removedName };
     }
+    case "classification_rule":
+      return { ...subject, name: names.rules.get(subject.id) ?? null };
   }
+}
+
+/** The rules `ids` that are still there, by ID, with what names them. */
+async function ruleSubjectNames(
+  db: NodePgDatabase,
+  ids: readonly ClassificationRuleId[],
+): Promise<Map<ClassificationRuleId, RuleSubjectName>> {
+  if (ids.length === 0) {
+    return new Map();
+  }
+  const rows = await db
+    .select({
+      id: classificationRules.id,
+      pattern: classificationRules.pattern,
+      counterpartyName: classificationRules.counterpartyName,
+      categoryId: classificationRules.categoryId,
+      label: classificationRules.label,
+    })
+    .from(classificationRules)
+    .where(inArray(classificationRules.id, [...ids]));
+  return new Map(
+    rows.map((row) => [
+      row.id,
+      { match: describeRule(row), categoryId: row.categoryId, label: row.label },
+    ]),
+  );
 }
 
 /**
@@ -464,6 +505,7 @@ function redirectedSubject(
     }
     case "person":
     case "fixed_plan_item":
+    case "classification_rule":
       return { subject, mergedId: null };
   }
 }
@@ -517,7 +559,12 @@ async function resolveSubjectNames(
   const fixedItemIds = [
     ...new Set(all.flatMap((subject) => (subject.kind === "fixed_plan_item" ? [subject.id] : []))),
   ];
-  const [accountRows, personRows, fixedItemRows] = await Promise.all([
+  const ruleIds = [
+    ...new Set(
+      all.flatMap((subject) => (subject.kind === "classification_rule" ? [subject.id] : [])),
+    ),
+  ];
+  const [accountRows, personRows, fixedItemRows, rules] = await Promise.all([
     accountIds.length === 0
       ? []
       : db
@@ -536,12 +583,14 @@ async function resolveSubjectNames(
           .select({ id: fixedPlanItems.id, name: fixedPlanItems.name })
           .from(fixedPlanItems)
           .where(inArray(fixedPlanItems.id, fixedItemIds)),
+    ruleSubjectNames(db, ruleIds),
   ]);
   const fixedItemNames = new Map(fixedItemRows.map((row) => [row.id, row.name]));
   const names: SubjectNames = {
     accounts: new Map(accountRows.map((row) => [row.id, row.name])),
     persons: new Map(personRows.map((row) => [row.id, row.name])),
     fixedPlanItems: fixedItemNames,
+    rules,
     removedFixedPlanItems: await removedFixedItemNames(
       db,
       fixedItemIds.filter((id) => !fixedItemNames.has(id)),
@@ -571,6 +620,7 @@ function withMergedIds(item: HistorySubjectItem, mergedIds: readonly string[]): 
       return { ...item, mergedIds: mergedIds as CategoryId[] };
     case "person":
     case "fixed_plan_item":
+    case "classification_rule":
       return item;
   }
 }
@@ -814,6 +864,10 @@ async function findSubjectRecord(
       return row === undefined
         ? null
         : { kind: "fixed_plan_item", status: "found", name: row.name };
+    }
+    case "classification_rule": {
+      const name = (await ruleSubjectNames(db, [subject.id])).get(subject.id);
+      return name === undefined ? null : { kind: "classification_rule", status: "found", name };
     }
   }
 }

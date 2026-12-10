@@ -22,6 +22,7 @@ import {
   budgetItems,
   budgets,
   categories,
+  classificationRules,
   fixedPlanItems,
   fixedPlanItemTerms,
   fixedPlanMatches,
@@ -68,6 +69,7 @@ import {
   fixtureHistoryEntries,
   type FixturePartSnapshot,
 } from "./fixtures/history.ts";
+import { fixtureRules } from "./fixtures/rules.ts";
 import { fixtureDuplicatePairs, fixtureTransactions } from "./fixtures/transactions.ts";
 
 export const DEFAULT_E2E_DATABASE_URL = "postgres://fbo:fbo@127.0.0.1:5433/fbo_e2e";
@@ -138,6 +140,18 @@ export async function seedFixtureDatabase(url: string, chatUrl: string): Promise
       for (const child of root.children ?? []) {
         categoryIds.set(`${root.name} / ${child.name}`, await insertSubcategory(db, rootId, child));
       }
+    }
+
+    // Plain rows written by hand, with no history entries, as rules added on
+    // the rules page would be.
+    for (const { category, account, ...rule } of fixtureRules) {
+      await db.insert(classificationRules).values({
+        ...rule,
+        kind: "description_pattern",
+        origin: "manual",
+        categoryId: lookUp(categoryIds, category),
+        accountId: account === undefined ? null : lookUp(accountIds, account),
+      });
     }
 
     // One by one on the single connection, so the UUIDv7 IDs follow the

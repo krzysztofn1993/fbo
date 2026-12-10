@@ -585,3 +585,97 @@ describe("the migration of the chat proposals", () => {
     ).rejects.toThrow(/chat_proposals_applied_batch_id_check/);
   });
 });
+
+/** The last migration before the classification rules. */
+const BEFORE_RULES = "0043_chat_proposals";
+
+describe("the migration of the classification rules", () => {
+  it("applies on a database with data, leaves it as it was and refuses a rule that breaks its rules", async () => {
+    const disconnect = async () => {
+      await pool?.end();
+      pool = undefined;
+    };
+    await prepareTestDatabase(url, { untilMigration: BEFORE_RULES });
+    const db = connect();
+    await db.query(
+      "INSERT INTO accounts (name, type, currency, reporting_scope, person_id)" +
+        " SELECT 'bank 1', 'bank', 'PLN', 'personal', id FROM persons",
+    );
+    await db.query(
+      "INSERT INTO categories (name, kind, type, position)" +
+        " SELECT 'Kategoria A', 'expense', 'standard', coalesce(max(position) + 1, 0)" +
+        " FROM categories WHERE parent_id IS NULL",
+    );
+    await db.query(
+      "INSERT INTO transactions (account_id, booking_date, amount_minor, description, origin)" +
+        " SELECT id, '2026-03-01', -1250, 'sklep 1', 'manual' FROM accounts",
+    );
+    await db.query(
+      "INSERT INTO history_entries (kind, source, transaction_id, details)" +
+        " SELECT 'classification_assigned', 'manual', id, '{\"before\": [], \"after\": []}' FROM transactions",
+    );
+    const snapshot = async () => ({
+      transactions: (await connect().query("SELECT to_jsonb(t) AS row FROM transactions t")).rows,
+      categories: (await connect().query("SELECT to_jsonb(c) AS row FROM categories c")).rows,
+      history: (await connect().query("SELECT to_jsonb(h) AS row FROM history_entries h")).rows,
+    });
+    const before = await snapshot();
+    await disconnect();
+
+    await applyMigrations(url);
+
+    expect(await snapshot()).toEqual(before);
+    const rules = await connect().query<{ rows: number }>(
+      "SELECT count(*)::int AS rows FROM classification_rules",
+    );
+    expect(rules.rows[0].rows).toBe(0);
+    const subjects = await connect().query<{ value: string }>(
+      "SELECT unnest(enum_range(NULL::history_subject_kind))::text AS value",
+    );
+    expect(subjects.rows.map((row) => row.value)).toContain("classification_rule");
+
+    const insert = (columns: Record<string, string | number>) => {
+      const names = Object.keys(columns);
+      return connect().query(
+        `INSERT INTO classification_rules (category_id, origin, ${names.join(", ")})` +
+          ` SELECT id, 'manual', ${names.map((_, index) => `$${index + 1}`).join(", ")}` +
+          " FROM categories WHERE name = 'Kategoria A'",
+        Object.values(columns),
+      );
+    };
+    await insert({ kind: "description_pattern", pattern: "^sklep 1$" });
+    await insert({ kind: "counterparty_exact", counterparty_name: "SKLEP 1", priority: 0 });
+    const stored = await connect().query<{ priority: number; usage: number; class: string }>(
+      "SELECT priority, usage_count AS usage, reporting_class::text AS class" +
+        " FROM classification_rules WHERE kind = 'description_pattern'",
+    );
+    expect(stored.rows).toEqual([{ priority: 100, usage: 0, class: "standard" }]);
+    await expect(insert({ kind: "description_pattern" })).rejects.toThrow(
+      /classification_rules_kind_check/,
+    );
+    await expect(
+      insert({ kind: "description_pattern", pattern: "sklep", counterparty_name: "SKLEP" }),
+    ).rejects.toThrow(/classification_rules_kind_check/);
+    await expect(insert({ kind: "counterparty_exact", pattern: "sklep" })).rejects.toThrow(
+      /classification_rules_kind_check/,
+    );
+    await expect(insert({ kind: "description_pattern", pattern: "a".repeat(257) })).rejects.toThrow(
+      /classification_rules_pattern_check/,
+    );
+    await expect(
+      insert({ kind: "description_pattern", pattern: "sklep", priority: 10001 }),
+    ).rejects.toThrow(/classification_rules_priority_check/);
+    await expect(
+      insert({ kind: "description_pattern", pattern: "sklep", priority: -1 }),
+    ).rejects.toThrow(/classification_rules_priority_check/);
+    await expect(
+      insert({ kind: "description_pattern", pattern: "sklep", usage_count: -1 }),
+    ).rejects.toThrow(/classification_rules_usage_count_check/);
+    await expect(
+      insert({ kind: "description_pattern", pattern: "sklep", label: " " }),
+    ).rejects.toThrow(/classification_rules_label_check/);
+    await expect(
+      insert({ kind: "counterparty_exact", counterparty_name: "S".repeat(201) }),
+    ).rejects.toThrow(/classification_rules_counterparty_name_check/);
+  });
+});

@@ -161,9 +161,10 @@ for (const [name, viewport] of [
     }
 
     test("the kitchen sink shows every state", async ({ page }, testInfo) => {
-      // Up to some 25 tall slices, each allowed 20 s: more than the default
-      // 30 s of a test on a slow runner.
-      test.slow();
+      // Some 30 tall slices on a wide screen and 50 on a phone, each allowed
+      // 20 s, and longer while the baselines are written: more than three
+      // times the default 30 s of a test on a slow runner.
+      test.setTimeout(300_000);
       await signIn(page);
       await page.goto("/kitchen-sink");
       await settled(page, "Stany komponentów");
@@ -224,6 +225,45 @@ for (const [name, viewport] of [
       await expect(proposals).toHaveScreenshot(`kitchen-sink-proposals-${name}.png`, {
         timeout: 20_000,
       });
+    });
+
+    // The rules of the fixtures (`e2e/fixtures/rules.ts`): every spec deletes
+    // the rules it adds, so these three are the list.
+    test("the rules", async ({ page }) => {
+      await signIn(page);
+      await page.goto("/rules");
+      await settled(page, "Reguły", "Reguły");
+      await expect(page.getByText("opis zawiera „sklep reguły testowej”").filter({ visible: true })).toBeVisible();
+      await expect(page).toHaveScreenshot(`rules-${name}.png`, { fullPage: true });
+    });
+
+    test("the rules to fix", async ({ page }) => {
+      await signIn(page);
+      await page.goto("/rules?problem=1");
+      await settled(page, "Reguły", "Reguły");
+      await expect(page.getByText("Tylko reguły do poprawy")).toBeVisible();
+      await expect(page).toHaveScreenshot(`rules-problem-${name}.png`, { fullPage: true });
+    });
+
+    test("the form of a new rule", async ({ page }) => {
+      await signIn(page);
+      await page.goto("/rules/new");
+      await settled(page, "Nowa reguła", "Reguły");
+      await expect(page.getByRole("button", { name: "Zapisz regułę" })).toBeVisible();
+      await expect(page).toHaveScreenshot(`rule-new-${name}.png`, { fullPage: true });
+    });
+
+    // The states of the rules on made-up rules, apart from the slices of the
+    // whole page, so a change of them shows in its own baseline.
+    test("the states of the rules in the kitchen sink", async ({ page }) => {
+      await signIn(page);
+      await page.goto("/kitchen-sink");
+      await settled(page, "Stany komponentów");
+      const rules = page.getByRole("region", { name: "Reguły", exact: true });
+      await expect(
+        rules.getByRole("heading", { level: 3, name: "Historia zmian — karty filtra reguły" }),
+      ).toBeVisible();
+      await expect(rules).toHaveScreenshot(`kitchen-sink-rules-${name}.png`, { timeout: 20_000 });
     });
 
     // Every spec finishes the proposals it makes, so none is open here.

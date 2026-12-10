@@ -73,6 +73,8 @@ import {
   ProposalDetailsView,
 } from "@/components/proposals/proposal-details";
 import { ProposalListSkeleton, ProposalListView } from "@/components/proposals/proposal-list";
+import { RuleFormSkeleton, RuleFormView } from "@/components/rules/rule-form";
+import { RuleList, RulesSkeleton } from "@/components/rules/rule-list";
 import { DatabaseNotConfigured } from "@/components/database-not-configured";
 import {
   HistoryFilterCards,
@@ -236,6 +238,8 @@ import {
   sampleHistoryFixedItem,
   sampleHistoryItems,
   sampleHistoryPerson,
+  sampleHistoryRule,
+  sampleHistoryRuleName,
   sampleHistoryTransaction,
   samplePersonHistoryItems,
   sampleSubjectHistoryItems,
@@ -245,6 +249,7 @@ import {
   sampleCategoryPlaceHistoryItems,
   sampleManualTransactionHistoryItems,
   sampleOpeningBalanceHistoryItems,
+  sampleRuleHistoryItems,
   sampleTransactionSettingsHistoryItems,
 } from "./history-samples";
 import { sampleMatrices, sampleRefund } from "./annual-matrix-samples";
@@ -268,6 +273,16 @@ import {
   sampleStaleCategoryProposal,
   sampleStaleItemsProposal,
 } from "./proposal-samples";
+import {
+  sampleEmptyRulePreview,
+  sampleProblemRules,
+  sampleRuleAccounts,
+  sampleRuleLabelError,
+  sampleRulePreview,
+  sampleRules,
+  sampleRuleSyntaxError,
+  sampleRuleUnsafeError,
+} from "./rule-samples";
 import {
   sampleMonthPlan,
   sampleNoMonthPlan,
@@ -788,6 +803,7 @@ const sampleMergeIntoExcluded: AccountMergePreview = {
     openingBalancesSummed: 0,
     openingBalancesDropped: 0,
     fixedPlanTerms: 0,
+    classificationRules: 0,
   },
 };
 const sampleMergeIntoSameScope: AccountMergePreview = {
@@ -803,6 +819,7 @@ const sampleMergeIntoSameScope: AccountMergePreview = {
     openingBalancesSummed: 2,
     openingBalancesDropped: 1,
     fixedPlanTerms: 0,
+    classificationRules: 0,
   },
 };
 
@@ -919,6 +936,7 @@ const sampleCategoryImpact: CategoryEditImpact = {
   otherLabelPlanRows: 0,
   planItems: { budgetItems: 0, fixedItems: 0 },
   children: 0,
+  rules: 0,
   references: 15,
 };
 const sampleEmptyCategoryImpact: CategoryEditImpact = {
@@ -933,6 +951,7 @@ const sampleEmptyCategoryImpact: CategoryEditImpact = {
   otherLabelPlanRows: 0,
   planItems: { budgetItems: 0, fixedItems: 0 },
   children: 0,
+  rules: 0,
   references: 0,
 };
 /** A category planned in budgets and fixed items: a new kind concerns them. */
@@ -1017,6 +1036,7 @@ const sampleCategoryMergeIntoLabeled: CategoryMergePreview = {
     budgetItemsJoined: 1,
     fixedPlanTerms: 2,
     fixedPlanMatches: 1,
+    classificationRules: 0,
     sourceKind: "expense",
     targetKind: "expense",
   },
@@ -1043,6 +1063,7 @@ const sampleCategoryMergeKindChange: CategoryMergePreview = {
     budgetItemsJoined: 0,
     fixedPlanTerms: 0,
     fixedPlanMatches: 0,
+    classificationRules: 0,
     sourceKind: "expense",
     targetKind: "income",
   },
@@ -1138,6 +1159,7 @@ const sampleHistoryAccountFilters: HistoryFilters = { subject: sampleHistoryAcco
 const sampleHistoryCategoryFilters: HistoryFilters = { subject: sampleHistoryCategory };
 const sampleHistoryPersonFilters: HistoryFilters = { subject: sampleHistoryPerson };
 const sampleHistoryFixedItemFilters: HistoryFilters = { subject: sampleHistoryFixedItem };
+const sampleHistoryRuleFilters: HistoryFilters = { subject: sampleHistoryRule };
 // An area and a source chosen in the form.
 const sampleHistoryAreaFilters: HistoryFilters = { area: "migration", source: "migration" };
 // Only filters of the cards, which no entry matches together.
@@ -3627,6 +3649,129 @@ export default function KitchenSinkPage() {
                 badges={{ "/proposals": <OpenProposalsBadge count={3} /> }}
               />
             </nav>
+          </div>
+        </State>
+      </Section>
+
+      <Section title="Reguły">
+        <State title="Lista — brak reguł">
+          <RuleList rules={[]} filter={{ problemOnly: false }} problems={0} />
+        </State>
+        <State title="Lista — z etykietą i zawężeniem, każdy sposób wzorca, odnośnik do reguł do poprawy">
+          <RuleList rules={sampleRules} filter={{ problemOnly: false }} problems={3} />
+        </State>
+        <State title="Lista — tylko do poprawy, każdy powód">
+          <RuleList rules={sampleProblemRules} filter={{ problemOnly: true }} problems={3} />
+        </State>
+        <State title="Lista — reguły kategorii, potwierdzenie usunięcia">
+          <RuleList
+            rules={sampleRules.slice(1, 2)}
+            filter={{ category: "Kategoria B / Podkategoria 1", problemOnly: false }}
+            problems={0}
+            confirmingId={sampleRules[1].id}
+          />
+        </State>
+        <State title="Lista — filtr bez reguł">
+          <RuleList rules={[]} filter={{ category: null, problemOnly: false }} problems={0} />
+        </State>
+        <State title="Lista — ładowanie">
+          <RulesSkeleton />
+        </State>
+        <State title="Formularz — pusty">
+          <RuleFormView
+            options={sampleApprovalOptions}
+            accounts={sampleRuleAccounts}
+            state={{ status: "idle" }}
+            preview={null}
+            pending={null}
+            send={null}
+          />
+        </State>
+        <State title="Formularz — podgląd dopasowań">
+          <RuleFormView
+            options={sampleApprovalOptions}
+            accounts={sampleRuleAccounts}
+            state={{ status: "idle" }}
+            preview={sampleRulePreview}
+            pending={null}
+            send={null}
+          />
+        </State>
+        <State title="Formularz — podgląd bez dopasowań">
+          <RuleFormView
+            options={sampleApprovalOptions}
+            accounts={sampleRuleAccounts}
+            state={{ status: "idle" }}
+            preview={sampleEmptyRulePreview}
+            pending={null}
+            send={null}
+          />
+        </State>
+        <State title="Formularz — błędna składnia wyrażenia">
+          <RuleFormView
+            options={sampleApprovalOptions}
+            accounts={sampleRuleAccounts}
+            state={sampleRuleSyntaxError}
+            preview={null}
+            pending={null}
+            send={null}
+          />
+        </State>
+        <State title="Formularz — niebezpieczne wyrażenie">
+          <RuleFormView
+            options={sampleApprovalOptions}
+            accounts={sampleRuleAccounts}
+            state={sampleRuleUnsafeError}
+            preview={null}
+            pending={null}
+            send={null}
+          />
+        </State>
+        <State title="Formularz — brak etykiety w kategorii z etykietami">
+          <RuleFormView
+            options={sampleApprovalOptions}
+            accounts={sampleRuleAccounts}
+            state={sampleRuleLabelError(SAMPLE_LABELED_CATEGORY)}
+            preview={null}
+            pending={null}
+            send={null}
+          />
+        </State>
+        <State title="Formularz — ładowanie">
+          <RuleFormSkeleton />
+        </State>
+        <State title="Usunięcie kategorii, na którą wskazują reguły">
+          <EditCategoryFormsPreview
+            category={sampleSubcategory}
+            impact={{ ...sampleEmptyCategoryImpact, rules: 2, references: 2 }}
+          />
+        </State>
+        <State title="Historia zmian — dodana i usunięta reguła">
+          <HistoryList
+            items={sampleRuleHistoryItems}
+            total={sampleRuleHistoryItems.length}
+            page={1}
+            pageCount={1}
+            filters={{}}
+            categoryPaths={sampleHistoryCategoryPaths}
+          />
+        </State>
+        <State title="Historia zmian — karty filtra reguły">
+          <div className="flex flex-col gap-4">
+            <FilterCardSample
+              filters={sampleHistoryRuleFilters}
+              subject={{
+                kind: "classification_rule",
+                status: "found",
+                name: sampleHistoryRuleName,
+              }}
+            />
+            <FilterCardSample
+              filters={sampleHistoryRuleFilters}
+              subject={{ kind: "classification_rule", status: "unknown" }}
+            />
+            <NoSubjectHistory kind="classification_rule" />
+            <UnknownSubjectHistory kind="classification_rule" />
           </div>
         </State>
       </Section>

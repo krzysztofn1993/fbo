@@ -1,0 +1,221 @@
+"use server";
+
+// The classification rules as Server Actions, for the rules page and the form
+// of a new rule: preview what a rule would match, add it, delete (hide) it.
+// Each starts with the session, parses its form and bound arguments with Zod,
+// reads or writes through the functions of `preview.ts` and `rule-write.ts`,
+// and answers with a Polish message. A write that changed something refreshes
+// every page (the list, the history); a new rule goes to the list. Nothing
+// from the form is logged: a pattern and a label are data of the user.
+
+import "server-only";
+
+import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
+import { z } from "zod";
+
+import { verifySession } from "@/lib/auth/dal";
+import { getDb } from "@/lib/db/client";
+import { reportingClass } from "@/lib/db/schema";
+import { AccountIdSchema, CategoryIdSchema, ClassificationRuleIdSchema } from "@/lib/ids";
+import {
+  checkPattern,
+  PATTERN_MAX_LENGTH,
+  PATTERN_MODES,
+  patternFor,
+} from "@/lib/rules/pattern";
+import { previewRule } from "@/lib/rules/preview";
+import { isRulePriority } from "@/lib/rules/priority";
+import {
+  type DeleteRuleActionState,
+  deleteRuleErrorState,
+  type RuleActionProblem,
+  type RuleActionState,
+  ruleErrorState,
+  type RuleFormValues,
+} from "@/lib/rules/rule-action-state";
+import { createRule, deleteRule } from "@/lib/rules/rule-write";
+import { LABEL_MAX_LENGTH } from "@/lib/transactions/classification-approval";
+import { tryWrite } from "@/lib/write-attempt";
+
+/** A text field; a missing one is empty. Longer than the rules allow, so they refuse it at its field. */
+function text(max: number) {
+  return z.preprocess((value) => value ?? "", z.string().max(max * 4));
+}
+
+/** The fields of the form; a list sent with a value it does not offer takes its first one. */
+const RuleFormSchema = z.object({
+  mode: z.enum(PATTERN_MODES).catch("contains"),
+  text: text(PATTERN_MAX_LENGTH),
+  categoryId: text(64),
+  label: text(LABEL_MAX_LENGTH),
+  reportingClass: z.enum(reportingClass.enumValues).catch("standard"),
+  priority: text(16),
+  direction: z.enum(["any", "income", "expense"]).catch("any"),
+  accountId: text(64),
+});
+
+/** The rule the form describes, with the problems of what the write cannot see. */
+function readForm(formData: FormData) {
+  const values: RuleFormValues = RuleFormSchema.parse({
+    mode: formData.get("mode"),
+    text: formData.get("text"),
+    categoryId: formData.get("categoryId"),
+    label: formData.get("label"),
+    reportingClass: formData.get("reportingClass"),
+    priority: formData.get("priority"),
+    direction: formData.get("direction"),
+    accountId: formData.get("accountId"),
+  });
+  const problems: RuleActionProblem[] = [];
+  const categoryId = CategoryIdSchema.safeParse(values.categoryId);
+  const priority = /^\d{1,6}$/.test(values.priority.trim())
+    ? Number(values.priority.trim())
+    : Number.NaN;
+  const accountId =
+    values.accountId === "" ? null : AccountIdSchema.safeParse(values.accountId).data;
+  if (accountId === undefined) {
+    problems.push("account-not-found");
+  }
+  return {
+    values,
+    problems,
+    pattern: patternFor(values.mode, values.text),
+    categoryId: categoryId.success ? categoryId.data : null,
+    label: values.label.trim() === "" ? null : values.label,
+    priority,
+    direction: values.direction === "any" ? null : values.direction,
+    accountId: accountId ?? null,
+  };
+}
+
+/** Every page that shows rules or their entries. */
+function refreshPages() {
+  revalidatePath("/", "layout");
+}
+
+/**
+ * Shows what the rule of the form would match, without writing anything.
+ * Fields as for `createRuleAction`; the category may still be empty, and then
+ * the approved transactions are not compared with a target.
+ */
+export async function previewRuleAction(
+  _prev: RuleActionState,
+  formData: FormData,
+): Promise<RuleActionState> {
+  await verifySession();
+
+  const form = readForm(formData);
+  if (form.problems.length > 0) {
+    return ruleErrorState(form.problems, form.values);
+  }
+  const db = getDb();
+  if (!db.ok) {
+    return ruleErrorState(["database-not-configured"], form.values);
+  }
+  const result = await tryWrite(
+    () =>
+      previewRule(db.db, {
+        pattern: form.pattern,
+        target:
+          form.categoryId === null
+            ? null
+            : {
+                categoryId: form.categoryId,
+                label: form.label,
+                reportingClass: form.values.reportingClass,
+              },
+        direction: form.direction,
+        accountId: form.accountId,
+      }),
+    "Previewing a rule failed:",
+  );
+  if (result === null) {
+    return ruleErrorState(["write-failed"], form.values);
+  }
+  if (!result.ok) {
+    return ruleErrorState([result.reason], form.values);
+  }
+  return { status: "preview", preview: result, values: form.values };
+}
+
+/**
+ * Adds the rule of the form and goes to the list of rules. Fields: `mode`
+ * (`contains`, `equals` or `regex`), `text`, `categoryId`, `label` (for a
+ * labeled category), `reportingClass`, `priority` (0–10000), `direction`
+ * (`any`, `income` or `expense`) and `accountId` (empty for any account).
+ */
+export async function createRuleAction(
+  _prev: RuleActionState,
+  formData: FormData,
+): Promise<RuleActionState> {
+  await verifySession();
+
+  const form = readForm(formData);
+  const problems = [...form.problems];
+  const pattern = checkPattern(form.pattern);
+  if (!pattern.ok) {
+    problems.push(pattern.reason);
+  }
+  if (form.categoryId === null) {
+    problems.push("category-required");
+  }
+  if (!isRulePriority(form.priority)) {
+    problems.push("priority-out-of-range");
+  }
+  if (form.categoryId === null || problems.length > 0) {
+    return ruleErrorState(problems, form.values);
+  }
+  const db = getDb();
+  if (!db.ok) {
+    return ruleErrorState(["database-not-configured"], form.values);
+  }
+  const { categoryId } = form;
+  const result = await tryWrite(
+    () =>
+      createRule(db.db, {
+        pattern: form.pattern,
+        categoryId,
+        label: form.label,
+        reportingClass: form.values.reportingClass,
+        priority: form.priority,
+        direction: form.direction,
+        accountId: form.accountId,
+      }),
+    "Adding a rule failed:",
+  );
+  if (result === null) {
+    return ruleErrorState(["write-failed"], form.values);
+  }
+  if (!result.ok) {
+    return ruleErrorState([result.reason], form.values);
+  }
+  refreshPages();
+  redirect("/rules");
+}
+
+/**
+ * Deletes (hides) the rule `ruleId`. Bound to the rule; the form has no
+ * fields, so the state and the form data are not read.
+ */
+export async function deleteRuleAction(ruleId: string): Promise<DeleteRuleActionState> {
+  await verifySession();
+
+  const id = ClassificationRuleIdSchema.safeParse(ruleId);
+  if (!id.success) {
+    return deleteRuleErrorState("not-found");
+  }
+  const db = getDb();
+  if (!db.ok) {
+    return deleteRuleErrorState("database-not-configured");
+  }
+  const result = await tryWrite(() => deleteRule(db.db, { id: id.data }), "Deleting a rule failed:");
+  if (result === null) {
+    return deleteRuleErrorState("write-failed");
+  }
+  if (!result.ok) {
+    return deleteRuleErrorState(result.reason);
+  }
+  refreshPages();
+  return { status: "idle" };
+}

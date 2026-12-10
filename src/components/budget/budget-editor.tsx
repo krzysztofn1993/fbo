@@ -908,6 +908,9 @@ function BudgetEditor({
       )}
       <BudgetPool
         pool={draftPool}
+        rows={data.balances.accounts}
+        // Read only inside the form of the editor, and no second anchor `pula`.
+        previews={{}}
         month={data.month}
         currency={currency}
         draft={{ unread: incomePlan.unread || expensePlan.unread }}

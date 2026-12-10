@@ -93,6 +93,7 @@ import {
 } from "@/components/history/history-list";
 import { AnnualReportSkeleton, AnnualReportView } from "@/components/annual-report/annual-report";
 import { BudgetSkeleton, BudgetView } from "@/components/budget/budget-view";
+import type { OpeningBalancePreviews } from "@/components/budget/opening-balance-form";
 import { FixedItemSkeleton } from "@/components/fixed-plan/fixed-item-details";
 import { FixedItemView } from "@/components/fixed-plan/fixed-item-view";
 import { MatchedItemCardPreview } from "@/components/fixed-plan/matched-item-card";
@@ -101,7 +102,6 @@ import { FixedItemsSkeleton, FixedItemsView } from "@/components/fixed-plan/fixe
 import { CategoryMatrixView } from "@/components/annual-report/category-matrix";
 import { MonthOverviewSkeleton, MonthOverviewView } from "@/components/month-overview/month-overview";
 import { MonthPlan } from "@/components/month-overview/month-plan";
-import type { OpeningBalancePreviews } from "@/components/month-overview/opening-balances";
 import { NoAccounts } from "@/components/no-accounts";
 import { PageError } from "@/components/page-error";
 import { PossibleDuplicateBadge, StateBadge } from "@/components/transactions/badges";
@@ -285,6 +285,8 @@ import {
   sampleBudgetWithFixed,
   sampleBudgetWithoutPlan,
   samplePoolBalances,
+  samplePoolFormBalances,
+  samplePoolFormPreviews,
   samplePoolMissingBalances,
   samplePoolNegativeBalances,
   samplePoolNoAccounts,
@@ -3160,6 +3162,20 @@ export default function KitchenSinkPage() {
           tree={sampleTree}
           pending={sampleBudgetPending}
           balances={samplePoolBalances}
+          balancePreviews={{}}
+        />
+      </Section>
+
+      <Section title="Budżet — salda kont w puli: bez salda, odmowa kwoty, zapisane, duplikaty, pytanie przed usunięciem i różnica do decyzji">
+        <BudgetView
+          month="2026-03"
+          currency="PLN"
+          currencies={sampleCurrencies}
+          budget={sampleBudget}
+          tree={sampleTree}
+          pending={sampleBudgetNothingPending}
+          balances={samplePoolFormBalances}
+          balancePreviews={samplePoolFormPreviews}
         />
       </Section>
 
@@ -3172,6 +3188,7 @@ export default function KitchenSinkPage() {
           tree={sampleTree}
           pending={sampleBudgetNothingPending}
           balances={samplePoolMissingBalances}
+          balancePreviews={{}}
         />
       </Section>
 
@@ -3184,6 +3201,7 @@ export default function KitchenSinkPage() {
           tree={sampleTree}
           pending={sampleBudgetUnclassified}
           balances={samplePoolNoAccounts}
+          balancePreviews={{}}
         />
       </Section>
 
@@ -3200,6 +3218,7 @@ export default function KitchenSinkPage() {
           tree={sampleTree}
           pending={sampleBudgetNothingPending}
           balances={samplePoolBalances}
+          balancePreviews={{}}
           editor={{
             options: sampleBudgetOptions,
             previous: null,
@@ -3218,6 +3237,7 @@ export default function KitchenSinkPage() {
           tree={sampleTree}
           pending={sampleBudgetNothingPending}
           balances={samplePoolUnresolvedBalances}
+          balancePreviews={{}}
           editor={{
             options: sampleBudgetOptions,
             previous: null,
@@ -3236,6 +3256,7 @@ export default function KitchenSinkPage() {
           tree={sampleTree}
           pending={sampleBudgetNothingPending}
           balances={samplePoolBalances}
+          balancePreviews={{}}
           editor={{
             options: sampleBudgetOptions,
             previous: null,
@@ -3255,6 +3276,7 @@ export default function KitchenSinkPage() {
             tree={sampleTree}
             pending={sampleBudgetNothingPending}
             balances={samplePoolBalances}
+            balancePreviews={{}}
             editor={{
               options: sampleBudgetOptions,
               previous: null,
@@ -3270,6 +3292,7 @@ export default function KitchenSinkPage() {
             tree={sampleTree}
             pending={sampleBudgetNothingPending}
             balances={samplePoolMissingBalances}
+            balancePreviews={{}}
             editor={{
               options: sampleBudgetOptions,
               previous: { month: "2026-03", budget: sampleBudget },
@@ -3289,6 +3312,7 @@ export default function KitchenSinkPage() {
           tree={sampleTree}
           pending={sampleBudgetNothingPending}
           balances={samplePoolNegativeBalances}
+          balancePreviews={{}}
           editor={{
             options: sampleBudgetOptions,
             previous: null,

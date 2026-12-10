@@ -17,6 +17,8 @@ import {
   bankConnectionAccounts,
   bankConnections,
   bankHeldRecords,
+  fixedPlanDismissedCandidates,
+  fixedPlanMatches,
   historyEntries,
   historyEntrySubjects,
   legacyTransactionSources,
@@ -37,6 +39,8 @@ import {
 import { transactionVersion } from "@/lib/transactions/approval-sql";
 import { classificationState } from "@/lib/transactions/classification-state";
 import { deleteManualTransaction } from "@/lib/transactions/manual-write";
+import { createFixedItem } from "@/lib/fixed-plan/fixed-item-write";
+import { confirmMatch } from "@/lib/fixed-plan/match-write";
 
 const pool = new pg.Pool({ connectionString: testDatabaseUrl(), max: 3 });
 const db = drizzle({ client: pool });
@@ -567,6 +571,71 @@ describe("resolveHeldRecord: a transaction like one added by hand", () => {
 
     const next = await download(bank.provider, connection);
     expect(next.counts).toMatchObject({ alreadyPresent: 1, held: 0, inserted: 0 });
+  });
+
+  it("moves the match of a fixed item the one added by hand paid to its copy, with an entry about the copy", async () => {
+    const { account, held, manual, categoryId } = await manualSetUp();
+    const created = await createFixedItem(
+      db,
+      {
+        name: "Pozycja 1",
+        direction: "expense",
+        currency: "PLN",
+        schedule: { frequency: "monthly", interval: 1, startDate: "2026-04-20", endDate: null },
+        note: null,
+        terms: {
+          amountMinor: 4250n,
+          categoryId,
+          label: null,
+          reportingClass: "standard",
+          accountId: account,
+        },
+      },
+      new Date("2026-04-01T10:00:00Z"),
+    );
+    if (!created.ok) {
+      throw new Error("The item was not created.");
+    }
+    const itemId = created.itemId;
+    expect(
+      await confirmMatch(db, { itemId, dueDate: "2026-04-20", transactionId: manual }),
+    ).toEqual({ ok: true });
+    // A candidacy turned down moves too.
+    await db.insert(fixedPlanDismissedCandidates).values({
+      itemId,
+      dueDate: "2026-04-20",
+      transactionId: manual,
+    });
+    const before = (await decisionEntries()).length;
+
+    const result = await decide(held.id, "replace", { expectedVersion: await version(manual) });
+    expect(result).toMatchObject({ ok: true });
+    const copy = (result.ok ? result.transactionId : undefined) as TransactionId;
+
+    expect(
+      await db
+        .select({ itemId: fixedPlanMatches.itemId, transactionId: fixedPlanMatches.transactionId })
+        .from(fixedPlanMatches),
+    ).toEqual([{ itemId, transactionId: copy }]);
+    expect(
+      await db
+        .select({ transactionId: fixedPlanDismissedCandidates.transactionId })
+        .from(fixedPlanDismissedCandidates),
+    ).toEqual([{ transactionId: copy }]);
+    const recorded = (await decisionEntries()).slice(before);
+    expect(recorded.map((entry) => [entry.kind, entry.transactionId])).toEqual([
+      ["bank_record_resolved", copy],
+      ["transaction_deleted", manual],
+      ["fixed_occurrence_matched", copy],
+    ]);
+    expect(new Set(recorded.map((entry) => entry.batchId)).size).toBe(1);
+    expect(recorded[1].details).not.toHaveProperty("fixedPlanMatch");
+    expect(recorded[2].details).toEqual({
+      itemId,
+      dueDate: "2026-04-20",
+      currency: "PLN",
+      resolved: { amountMinor: "4250", categoryId, label: null, reportingClass: "standard" },
+    });
   });
 
   it("says when the transaction of the bank is booked in another month", async () => {

@@ -519,6 +519,102 @@ describe("parseCategoryLayout with the built-in refunds", () => {
   });
 });
 
+describe("parseCategoryLayout with planned refunds of the budgets", () => {
+  const roots = [{ name: "Kategoria A", children: ["Podkategoria 1"] }];
+
+  it("reads the old subcategories and gives each label a capital first letter", () => {
+    const result = parseCategoryLayout(
+      JSON.stringify({
+        roots,
+        budget: {
+          plannedRefunds: [
+            { legacyRoot: "Kategoria A", legacyName: "Podkategoria 1", label: "  subskrypcja 1 " },
+            { legacyRoot: "Kategoria A", legacyName: "Podkategoria 2", label: "Subskrypcja 2" },
+          ],
+        },
+      }),
+    );
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.layout.budget).toEqual({
+        plannedRefunds: [
+          { legacyRoot: "Kategoria A", legacyName: "Podkategoria 1", label: "Subskrypcja 1" },
+          { legacyRoot: "Kategoria A", legacyName: "Podkategoria 2", label: "Subskrypcja 2" },
+        ],
+      });
+    }
+  });
+
+  it("leaves the budget out when the file has none", () => {
+    const result = parseCategoryLayout(JSON.stringify({ roots }));
+    expect(result.ok && result.layout.budget).toBe(undefined);
+  });
+
+  it("rejects an empty label and missing names", () => {
+    expect(
+      problemsOf({
+        roots,
+        budget: {
+          plannedRefunds: [
+            { legacyRoot: "Kategoria A", legacyName: "Podkategoria 1", label: "   " },
+            { legacyRoot: "", label: "Subskrypcja 1" },
+          ],
+        },
+      }),
+    ).toEqual([
+      "budget.plannedRefunds[0].label must be a non-empty string.",
+      "budget.plannedRefunds[1].legacyRoot must be a non-empty string.",
+      "budget.plannedRefunds[1].legacyName must be a non-empty string.",
+    ]);
+  });
+
+  it("rejects the same old subcategory twice, regardless of case and spacing", () => {
+    expect(
+      problemsOf({
+        roots,
+        budget: {
+          plannedRefunds: [
+            { legacyRoot: "Kategoria A", legacyName: "Podkategoria 1", label: "Subskrypcja 1" },
+            { legacyRoot: " kategoria  a", legacyName: "PODKATEGORIA 1", label: "Subskrypcja 2" },
+          ],
+        },
+      }),
+    ).toEqual([
+      'budget.plannedRefunds[1] " kategoria  a / PODKATEGORIA 1" repeats the old subcategory ' +
+        "of budget.plannedRefunds[0].",
+    ]);
+  });
+
+  it("rejects a malformed budget, unknown fields and a long label", () => {
+    expect(problemsOf({ roots, budget: [] })).toEqual(['"budget" must be an object.']);
+    expect(problemsOf({ roots, budget: { plannedRefunds: {} } })).toEqual([
+      '"budget.plannedRefunds" must be an array.',
+    ]);
+    expect(
+      problemsOf({
+        roots,
+        budget: {
+          plannedRefunds: [
+            "Podkategoria 1",
+            {
+              legacyRoot: "Kategoria A",
+              legacyName: "Podkategoria 1",
+              label: "x".repeat(201),
+              note: "notatka",
+            },
+          ],
+          items: [],
+        },
+      }),
+    ).toEqual([
+      '"budget" has an unknown field "items".',
+      "budget.plannedRefunds[0] must be an object.",
+      'budget.plannedRefunds[1] has an unknown field "note".',
+      "budget.plannedRefunds[1] gives a label longer than 200 characters.",
+    ]);
+  });
+});
+
 describe("resolveLayoutPeople", () => {
   const STARTER = { id: "id-1", name: "Wspólne" };
 

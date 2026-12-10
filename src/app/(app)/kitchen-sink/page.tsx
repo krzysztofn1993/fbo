@@ -82,8 +82,15 @@ import {
   UnknownTransactionHistory,
 } from "@/components/history/history-list";
 import { AnnualReportSkeleton, AnnualReportView } from "@/components/annual-report/annual-report";
+import { BudgetSkeleton, BudgetView } from "@/components/budget/budget-view";
+import { FixedItemSkeleton } from "@/components/fixed-plan/fixed-item-details";
+import { FixedItemView } from "@/components/fixed-plan/fixed-item-view";
+import { MatchedItemCardPreview } from "@/components/fixed-plan/matched-item-card";
+import { CandidateListPreview } from "@/components/fixed-plan/occurrence-match";
+import { FixedItemsSkeleton, FixedItemsView } from "@/components/fixed-plan/fixed-items-view";
 import { CategoryMatrixView } from "@/components/annual-report/category-matrix";
 import { MonthOverviewSkeleton, MonthOverviewView } from "@/components/month-overview/month-overview";
+import { MonthPlan } from "@/components/month-overview/month-plan";
 import type { OpeningBalancePreviews } from "@/components/month-overview/opening-balances";
 import { NoAccounts } from "@/components/no-accounts";
 import { PageError } from "@/components/page-error";
@@ -117,7 +124,7 @@ import {
 } from "@/components/transactions/transaction-list";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import { categoryMatrixTexts } from "@/i18n/pl";
+import { categoryMatrixTexts, parentHasPlanItemsText } from "@/i18n/pl";
 import { balanceErrorState, balanceSavedState } from "@/lib/balances/balance-action-state";
 import type { OpeningBalancesSummary } from "@/lib/balances/opening-balances";
 import {
@@ -195,6 +202,7 @@ import type { MoveGroup } from "@/lib/transactions/move-impact";
 import type { TransactionListItem } from "@/lib/transactions/queries";
 import { settingsErrorState, settingsSavedState } from "@/lib/transactions/settings-action-state";
 import { splitProblemsState, splitSavedState } from "@/lib/transactions/split-action-state";
+import { plannableCategoryOptions } from "@/lib/budget/plan-rules";
 
 import {
   sampleAccountEntryHistoryItems,
@@ -204,10 +212,13 @@ import {
   sampleBankRenewedHistoryItems,
   sampleBankResolvedHistoryItems,
   sampleBatchHistoryItems,
+  sampleBudgetSavedHistoryItems,
+  sampleFixedItemHistoryItems,
   sampleHistoryAccount,
   sampleHistoryBatch,
   sampleHistoryCategory,
   sampleHistoryCategoryPaths,
+  sampleHistoryFixedItem,
   sampleHistoryItems,
   sampleHistoryPerson,
   sampleHistoryTransaction,
@@ -223,6 +234,49 @@ import {
 } from "./history-samples";
 import { sampleMatrices, sampleRefund } from "./annual-matrix-samples";
 import {
+  sampleMonthPlan,
+  sampleNoMonthPlan,
+  sampleQuietMonthPlan,
+  sampleSharedMonthPlan,
+} from "./month-plan-samples";
+import {
+  sampleBudget,
+  sampleBudgetEmpty,
+  sampleBudgetHistory,
+  sampleBudgetLabels,
+  sampleBudgetNothingPending,
+  sampleBudgetPending,
+  sampleBudgetUnclassified,
+  sampleBudgetWithFixed,
+  sampleBudgetWithoutPlan,
+  samplePoolBalances,
+  samplePoolMissingBalances,
+  samplePoolNegativeBalances,
+  samplePoolNoAccounts,
+  samplePoolUnresolvedBalances,
+  sampleRefusedDraft,
+  sampleRefusedDraftState,
+  sampleStaleState,
+} from "./budget-samples";
+import {
+  SAMPLE_FIXED_TODAY,
+  sampleFixedItem,
+  sampleFixedItemLists,
+  sampleFixedItemRefused,
+  sampleFixedItemSaved,
+  sampleFixedItemStale,
+  sampleFixedItemToFix,
+  sampleItemOccurrences,
+  sampleMatchRefused,
+  sampleMonthOccurrences,
+  sampleNewFixedItem,
+  sampleNoFixedItems,
+  sampleOccurrenceRefused,
+  sampleOverdueOccurrences,
+  sampleRentOccurrence,
+  sampleTransactionFixedPlanMatch,
+} from "./fixed-item-samples";
+import {
   sampleAddedByHandTransactionDetails,
   sampleApprovalOptions,
   sampleApprovedSplitClassification,
@@ -233,6 +287,8 @@ import {
   sampleLabeledClassification,
   sampleLongLabelClassification,
   sampleManualTransactionDetails,
+  sampleMatchedTransactionDetails,
+  sampleMatchedTransactionSuggestion,
   sampleMergedClassification,
   sampleNeedsReviewClassification,
   sampleSplitClassification,
@@ -686,6 +742,7 @@ const sampleMergeIntoExcluded: AccountMergePreview = {
     personChanges: 40,
     openingBalancesSummed: 0,
     openingBalancesDropped: 0,
+    fixedPlanTerms: 0,
   },
 };
 const sampleMergeIntoSameScope: AccountMergePreview = {
@@ -700,6 +757,7 @@ const sampleMergeIntoSameScope: AccountMergePreview = {
     personChanges: 11,
     openingBalancesSummed: 2,
     openingBalancesDropped: 1,
+    fixedPlanTerms: 0,
   },
 };
 
@@ -708,6 +766,7 @@ const sampleMergeIntoSameScope: AccountMergePreview = {
 const sampleUsedAccountImpact: AccountEditImpact = {
   transactions: 12,
   openingBalances: 0,
+  fixedPlanTerms: 0,
   followingScope: 10,
   followingPerson: 12,
   references: 13,
@@ -715,6 +774,7 @@ const sampleUsedAccountImpact: AccountEditImpact = {
 const sampleEmptyAccountImpact: AccountEditImpact = {
   transactions: 0,
   openingBalances: 0,
+  fixedPlanTerms: 0,
   followingScope: 0,
   followingPerson: 0,
   references: 0,
@@ -768,6 +828,19 @@ const sampleTree: CategoryTreeRoot[] = [
   },
 ];
 
+/** The accounts a fixed item can plan its money on. */
+const sampleFixedAccounts = sampleAccounts.map(({ id, name, currency }) => ({ id, name, currency }));
+
+/** The categories of `sampleTree` an item of a budget can plan, with their labels. */
+const sampleBudgetOptions = plannableCategoryOptions(sampleTree, sampleBudgetLabels);
+
+/** What the form of a new fixed item needs. */
+const sampleFixedForm = {
+  options: sampleBudgetOptions,
+  accounts: sampleFixedAccounts,
+  today: SAMPLE_FIXED_TODAY,
+};
+
 // A made-up root with subcategories and its edit page, a subcategory and the
 // labels of a labeled category.
 const sampleRootCategory: CategoryDetails = {
@@ -796,6 +869,10 @@ const sampleCategoryImpact: CategoryEditImpact = {
   unlabeledParts: 14,
   unlabeledLabelParts: 0,
   otherLabelParts: 0,
+  unlabeledPlanRows: 0,
+  unlabeledLabelPlanRows: 0,
+  otherLabelPlanRows: 0,
+  planItems: { budgetItems: 0, fixedItems: 0 },
   children: 0,
   references: 15,
 };
@@ -806,20 +883,34 @@ const sampleEmptyCategoryImpact: CategoryEditImpact = {
   unlabeledParts: 0,
   unlabeledLabelParts: 0,
   otherLabelParts: 0,
+  unlabeledPlanRows: 0,
+  unlabeledLabelPlanRows: 0,
+  otherLabelPlanRows: 0,
+  planItems: { budgetItems: 0, fixedItems: 0 },
   children: 0,
   references: 0,
+};
+/** A category planned in budgets and fixed items: a new kind concerns them. */
+const samplePlannedCategoryImpact: CategoryEditImpact = {
+  ...sampleCategoryImpact,
+  unlabeledPlanRows: 4,
+  planItems: { budgetItems: 3, fixedItems: 1 },
+  references: 19,
 };
 const sampleLabelCategory = { id: categoryId(4), name: "Kategoria B" };
 /** The labels a labeled category uses, the most used first, as its label field suggests them. */
 const sampleLabelSuggestions = ["Etykieta 1", "Paliwo", "Etykieta 2", "Subskrypcja 1", "Etykieta 3"];
 
 const sampleLabelGroups: CategoryLabelGroup[] = [
-  { key: "etykieta 1", label: "Etykieta 1", parts: 3 },
-  { key: "etykieta 2", label: "Etykieta 2", parts: 1 },
+  { key: "etykieta 1", label: "Etykieta 1", parts: 3, planRows: 2 },
+  { key: "etykieta 2", label: "Etykieta 2", parts: 1, planRows: 0 },
+  // Planned in a budget, never spent: a label of the plan only.
+  { key: "etykieta 5", label: "Etykieta 5", parts: 0, planRows: 1 },
   {
     key: "etykieta z bardzo długą nazwą, która musi się zawinąć w wąskiej kolumnie",
     label: "Etykieta z bardzo długą nazwą, która musi się zawinąć w wąskiej kolumnie",
     parts: 12,
+    planRows: 0,
   },
 ];
 
@@ -877,6 +968,10 @@ const sampleCategoryMergeIntoLabeled: CategoryMergePreview = {
     labelsAssigned: 12,
     labelsUnified: 0,
     legacyResults: 3,
+    budgetItems: 4,
+    budgetItemsJoined: 1,
+    fixedPlanTerms: 2,
+    fixedPlanMatches: 1,
     sourceKind: "expense",
     targetKind: "expense",
   },
@@ -899,6 +994,10 @@ const sampleCategoryMergeKindChange: CategoryMergePreview = {
     labelsAssigned: 0,
     labelsUnified: 0,
     legacyResults: 0,
+    budgetItems: 0,
+    budgetItemsJoined: 0,
+    fixedPlanTerms: 0,
+    fixedPlanMatches: 0,
     sourceKind: "expense",
     targetKind: "income",
   },
@@ -993,6 +1092,7 @@ const sampleHistoryBatchFilters: HistoryFilters = { batchId: sampleHistoryBatch.
 const sampleHistoryAccountFilters: HistoryFilters = { subject: sampleHistoryAccount };
 const sampleHistoryCategoryFilters: HistoryFilters = { subject: sampleHistoryCategory };
 const sampleHistoryPersonFilters: HistoryFilters = { subject: sampleHistoryPerson };
+const sampleHistoryFixedItemFilters: HistoryFilters = { subject: sampleHistoryFixedItem };
 // An area and a source chosen in the form.
 const sampleHistoryAreaFilters: HistoryFilters = { area: "migration", source: "migration" };
 // Only filters of the cards, which no entry matches together.
@@ -1095,8 +1195,13 @@ export default function KitchenSinkPage() {
           refundCandidates={3}
           openingBalances={sampleOpeningBalances}
           bank={NO_BANK_ATTENTION}
+          plan={sampleMonthPlan}
           balancePreviews={sampleBalancePreviews}
         />
+      </Section>
+
+      <Section title="Pulpit miesiąca — plan wspólny w ujęciu prywatnym">
+        <MonthPlan plan={sampleSharedMonthPlan} month="2026-03" currency="PLN" />
       </Section>
 
       <Section title="Pulpit miesiąca — miesiąc bez transakcji">
@@ -1110,6 +1215,7 @@ export default function KitchenSinkPage() {
           refundCandidates={0}
           openingBalances={emptyOpeningBalances}
           bank={NO_BANK_ATTENTION}
+          plan={sampleNoMonthPlan}
           balancePreviews={{}}
         />
       </Section>
@@ -2308,6 +2414,15 @@ export default function KitchenSinkPage() {
         />
       </Section>
 
+      <Section title="Nowa podkategoria — kategoria z pozycjami planu">
+        <NewCategoryFormPreview
+          parent={{
+            ...sampleCategoryParent,
+            problem: parentHasPlanItemsText({ budgetItems: 3, fixedItems: 1 }),
+          }}
+        />
+      </Section>
+
       <Section title="Edycja kategorii głównej — skutki zmiany rodzaju i włączenia etykiet">
         <EditCategoryFormsPreview category={sampleRootCategory} impact={sampleCategoryImpact} />
       </Section>
@@ -2317,6 +2432,38 @@ export default function KitchenSinkPage() {
           category={{ ...sampleRootCategory, type: "labeled" }}
           impact={{ ...sampleCategoryImpact, unlabeledParts: 0, otherLabelParts: 2 }}
           deleteState={categoryErrorState("in-use")}
+        />
+      </Section>
+
+      <Section title="Edycja kategorii — zmiana rodzaju dotyczy pozycji planu">
+        <EditCategoryFormsPreview
+          category={sampleRootCategory}
+          impact={samplePlannedCategoryImpact}
+          chosenKind="transfer"
+        />
+      </Section>
+
+      <Section title="Edycja kategorii z etykietami — odmowa wyłączenia przez pozycje planu">
+        <EditCategoryFormsPreview
+          category={{ ...sampleRootCategory, type: "labeled" }}
+          impact={{
+            ...samplePlannedCategoryImpact,
+            unlabeledParts: 0,
+            unlabeledPlanRows: 0,
+            unlabeledLabelParts: 3,
+            otherLabelPlanRows: 3,
+          }}
+          editState={categoryErrorState(
+            {
+              reason: "labels-in-use",
+              parts: 0,
+              references: [
+                { table: "budget_items", rows: 2 },
+                { table: "fixed_plan_item_terms", rows: 1 },
+              ],
+            },
+            { name: "Kategoria A", labeled: false },
+          )}
         />
       </Section>
 
@@ -2378,7 +2525,11 @@ export default function KitchenSinkPage() {
             from: sampleLabelGroups[0],
             to: "Etykieta 4",
             joined: null,
-            references: [],
+            references: [
+              { table: "budget_items", rows: 2 },
+              { table: "fixed_plan_item_terms", rows: 0 },
+              { table: "fixed_plan_matches", rows: 0 },
+            ],
           }}
         />
       </Section>
@@ -2462,6 +2613,15 @@ export default function KitchenSinkPage() {
           parents={sampleMoveParents}
           chosen={categoryId(5)}
           preview={{ ok: false, reason: "parent-has-parts" }}
+        />
+      </Section>
+
+      <Section title="Przenoszenie kategorii — odmowa podglądu, pozycje planu">
+        <CategoryMoveFormPreview
+          source={sampleMoveCategory}
+          parents={sampleMoveParents}
+          chosen={categoryId(5)}
+          preview={{ ok: false, reason: "parent-has-plan-items", budgetItems: 2, fixedItems: 0 }}
         />
       </Section>
 
@@ -2767,6 +2927,7 @@ export default function KitchenSinkPage() {
           refundCandidates={0}
           openingBalances={emptyOpeningBalances}
           bank={{ heldRecords: 3, expiringConsents: 0, reconnectRequired: 0 }}
+          plan={sampleQuietMonthPlan}
           balancePreviews={{}}
         />
       </Section>
@@ -2907,6 +3068,7 @@ export default function KitchenSinkPage() {
           refundCandidates={0}
           openingBalances={emptyOpeningBalances}
           bank={{ heldRecords: 2, expiringConsents: 1, reconnectRequired: 1 }}
+          plan={sampleQuietMonthPlan}
           balancePreviews={{}}
         />
       </Section>
@@ -2941,6 +3103,336 @@ export default function KitchenSinkPage() {
             accounts={sampleBalanceBankAccounts}
             targets={sampleMappingTargets}
           />
+        </div>
+      </Section>
+
+      <Section title="Budżet — pula pełna, plan z wykonaniem, przekroczenie, poza planem i do poprawy">
+        <BudgetView
+          month="2026-03"
+          currency="PLN"
+          currencies={sampleCurrencies}
+          budget={sampleBudget}
+          tree={sampleTree}
+          pending={sampleBudgetPending}
+          balances={samplePoolBalances}
+        />
+      </Section>
+
+      <Section title="Budżet — miesiąc bez planu z wykonaniem, pula bez salda kont">
+        <BudgetView
+          month="2026-04"
+          currency="PLN"
+          currencies={sampleCurrencies}
+          budget={sampleBudgetWithoutPlan}
+          tree={sampleTree}
+          pending={sampleBudgetNothingPending}
+          balances={samplePoolMissingBalances}
+        />
+      </Section>
+
+      <Section title="Budżet — miesiąc bez planu i bez wykonania, pula bez kont">
+        <BudgetView
+          month="2026-05"
+          currency="EUR"
+          currencies={sampleCurrencies}
+          budget={sampleBudgetEmpty}
+          tree={sampleTree}
+          pending={sampleBudgetUnclassified}
+          balances={samplePoolNoAccounts}
+        />
+      </Section>
+
+      <Section title="Budżet — ładowanie">
+        <BudgetSkeleton />
+      </Section>
+
+      <Section title="Budżet — edytor planu z podpowiedziami (mediana z 12 miesięcy), pozycją z historii i pozycjami do poprawy">
+        <BudgetView
+          month="2026-03"
+          currency="PLN"
+          currencies={sampleCurrencies}
+          budget={sampleBudget}
+          tree={sampleTree}
+          pending={sampleBudgetNothingPending}
+          balances={samplePoolBalances}
+          editor={{
+            options: sampleBudgetOptions,
+            previous: null,
+            history: sampleBudgetHistory,
+            preview: { editing: true },
+          }}
+        />
+      </Section>
+
+      <Section title="Budżet — edytor z odmową przy polach, pula szkicu z nierozstrzygniętą różnicą salda">
+        <BudgetView
+          month="2026-03"
+          currency="PLN"
+          currencies={sampleCurrencies}
+          budget={sampleBudget}
+          tree={sampleTree}
+          pending={sampleBudgetNothingPending}
+          balances={samplePoolUnresolvedBalances}
+          editor={{
+            options: sampleBudgetOptions,
+            previous: null,
+            history: sampleBudgetHistory,
+            preview: { editing: true, seeds: sampleRefusedDraft, state: sampleRefusedDraftState },
+          }}
+        />
+      </Section>
+
+      <Section title="Budżet — plan zmieniony w międzyczasie w innej karcie">
+        <BudgetView
+          month="2026-03"
+          currency="PLN"
+          currencies={sampleCurrencies}
+          budget={sampleBudget}
+          tree={sampleTree}
+          pending={sampleBudgetNothingPending}
+          balances={samplePoolBalances}
+          editor={{
+            options: sampleBudgetOptions,
+            previous: null,
+            history: sampleBudgetHistory,
+            preview: { editing: true, seeds: sampleRefusedDraft.slice(0, 1), state: sampleStaleState },
+          }}
+        />
+      </Section>
+
+      <Section title="Budżet — plan do edycji i miesiąc bez planu z „Skopiuj z…”">
+        <div className="flex flex-col gap-10">
+          <BudgetView
+            month="2026-03"
+            currency="PLN"
+            currencies={sampleCurrencies}
+            budget={sampleBudget}
+            tree={sampleTree}
+            pending={sampleBudgetNothingPending}
+            balances={samplePoolBalances}
+            editor={{
+              options: sampleBudgetOptions,
+              previous: null,
+              history: sampleBudgetHistory,
+              preview: {},
+            }}
+          />
+          <BudgetView
+            month="2026-04"
+            currency="PLN"
+            currencies={sampleCurrencies}
+            budget={sampleBudgetWithoutPlan}
+            tree={sampleTree}
+            pending={sampleBudgetNothingPending}
+            balances={samplePoolMissingBalances}
+            editor={{
+              options: sampleBudgetOptions,
+              previous: { month: "2026-03", budget: sampleBudget },
+              history: sampleBudgetHistory,
+              preview: {},
+            }}
+          />
+        </div>
+      </Section>
+
+      <Section title="Budżet — plan ze stałymi pozycjami, podpowiedzi ze średniej z 3 miesięcy, pula poniżej zera">
+        <BudgetView
+          month="2026-03"
+          currency="PLN"
+          currencies={sampleCurrencies}
+          budget={sampleBudgetWithFixed}
+          tree={sampleTree}
+          pending={sampleBudgetNothingPending}
+          balances={samplePoolNegativeBalances}
+          editor={{
+            options: sampleBudgetOptions,
+            previous: null,
+            history: sampleBudgetHistory,
+            preview: { editing: true, suggestion: { method: "average", months: 3 } },
+          }}
+        />
+      </Section>
+
+      <Section title="Stałe pozycje — po terminie, wystąpienia miesiąca i lista aktywnych">
+        <FixedItemsView
+          month="2026-03"
+          currency="PLN"
+          currencies={sampleCurrencies}
+          overdue={sampleOverdueOccurrences}
+          // Older ones left out, as after an item that started long ago.
+          olderOverdue={3}
+          occurrences={sampleMonthOccurrences}
+          lists={sampleFixedItemLists}
+          form={sampleFixedForm}
+          preview={{
+            occurrences: [
+              undefined,
+              undefined,
+              undefined,
+              undefined,
+              { amount: "59,0,0", state: sampleOccurrenceRefused },
+            ],
+          }}
+        />
+      </Section>
+
+      <Section title="Stałe pozycje — formularz nowej pozycji z odmową i lista zakończonych">
+        <FixedItemsView
+          month="2026-03"
+          currency="PLN"
+          currencies={sampleCurrencies}
+          overdue={[]}
+          olderOverdue={0}
+          occurrences={sampleMonthOccurrences.slice(0, 1)}
+          lists={sampleFixedItemLists}
+          form={sampleFixedForm}
+          preview={{
+            form: {
+              open: true,
+              state: sampleFixedItemRefused,
+              values: { name: "Czynsz testowy", amount: "15,00,0", startDate: "2026-02-01" },
+            },
+            tab: "ended",
+          }}
+        />
+      </Section>
+
+      <Section title="Stałe pozycje — bez pozycji i bez wystąpień">
+        <FixedItemsView
+          month="2026-05"
+          currency="EUR"
+          currencies={sampleCurrencies}
+          overdue={[]}
+          olderOverdue={0}
+          occurrences={[]}
+          lists={sampleNoFixedItems}
+          form={sampleFixedForm}
+          preview={{}}
+        />
+      </Section>
+
+      <Section title="Stałe pozycje — ładowanie">
+        <FixedItemsSkeleton />
+      </Section>
+
+      <Section title="Stała pozycja — historia warunków, zmiana zapisana, bez usuwania">
+        <FixedItemView
+          item={sampleFixedItem}
+          occurrences={sampleItemOccurrences}
+          today={SAMPLE_FIXED_TODAY}
+          options={sampleBudgetOptions}
+          accounts={sampleFixedAccounts}
+          preview={{ change: sampleFixedItemSaved }}
+        />
+      </Section>
+
+      <Section title="Stała pozycja — od przyszłego miesiąca, z harmonogramem i pytaniem o usunięcie">
+        <FixedItemView
+          item={sampleNewFixedItem}
+          occurrences={[]}
+          today={SAMPLE_FIXED_TODAY}
+          options={sampleBudgetOptions}
+          accounts={sampleFixedAccounts}
+          preview={{ confirmingDelete: true }}
+        />
+      </Section>
+
+      <Section title="Stała pozycja — do poprawy, zmiana w międzyczasie w innej karcie">
+        <FixedItemView
+          item={sampleFixedItemToFix}
+          occurrences={[]}
+          today={SAMPLE_FIXED_TODAY}
+          options={sampleBudgetOptions}
+          accounts={sampleFixedAccounts}
+          preview={{ change: sampleFixedItemStale }}
+        />
+      </Section>
+
+      <Section title="Stała pozycja — ładowanie">
+        <FixedItemSkeleton />
+      </Section>
+
+      <Section title="Historia zmian — zapisany plan miesiąca">
+        <FilteredHistory filters={{}}>
+          <HistoryList
+            items={sampleBudgetSavedHistoryItems}
+            total={sampleBudgetSavedHistoryItems.length}
+            page={1}
+            pageCount={1}
+            filters={{}}
+            categoryPaths={sampleHistoryCategoryPaths}
+          />
+        </FilteredHistory>
+      </Section>
+
+      <Section title="Historia zmian — stałe pozycje">
+        <FilteredHistory filters={{}}>
+          <HistoryList
+            items={sampleFixedItemHistoryItems}
+            total={sampleFixedItemHistoryItems.length}
+            page={1}
+            pageCount={1}
+            filters={{}}
+            categoryPaths={sampleHistoryCategoryPaths}
+          />
+        </FilteredHistory>
+      </Section>
+
+      <Section title="Stałe pozycje — transakcje do dopasowania (lista z „Inna…”)">
+        <div className="max-w-md">
+          <CandidateListPreview occurrence={sampleRentOccurrence} />
+        </div>
+      </Section>
+
+      <Section title="Stałe pozycje — podpowiedź z odmową dopasowania">
+        <FixedItemsView
+          month="2026-03"
+          currency="PLN"
+          currencies={sampleCurrencies}
+          overdue={[]}
+          olderOverdue={0}
+          occurrences={sampleMonthOccurrences.slice(0, 1)}
+          lists={sampleNoFixedItems}
+          form={sampleFixedForm}
+          preview={{ occurrences: [{ matchState: sampleMatchRefused }] }}
+        />
+      </Section>
+
+      <Section title="Szczegóły transakcji — zapłaciła stałą pozycję, podpowiedź kategorii">
+        <TransactionDetailsView
+          transaction={sampleMatchedTransactionDetails}
+          classification={
+            <ClassificationFormPreview
+              transaction={sampleMatchedTransactionDetails}
+              suggestion={sampleMatchedTransactionSuggestion}
+              options={sampleApprovalOptions}
+            />
+          }
+          fixedPlan={
+            <MatchedItemCardPreview
+              match={sampleTransactionFixedPlanMatch}
+              transactionId={sampleMatchedTransactionDetails.id}
+            />
+          }
+        />
+      </Section>
+
+      <Section title="Historia zmian — karty filtra stałej pozycji">
+        <div className="flex flex-col gap-4">
+          <FilterCardSample
+            filters={sampleHistoryFixedItemFilters}
+            subject={{ kind: "fixed_plan_item", status: "found", name: "Czynsz testowy" }}
+          />
+          <FilterCardSample
+            filters={sampleHistoryFixedItemFilters}
+            subject={{ kind: "fixed_plan_item", status: "deleted", removedName: "Subskrypcja" }}
+          />
+          <FilterCardSample
+            filters={sampleHistoryFixedItemFilters}
+            subject={{ kind: "fixed_plan_item", status: "unknown" }}
+          />
+          <NoSubjectHistory kind="fixed_plan_item" />
+          <UnknownSubjectHistory kind="fixed_plan_item" />
         </div>
       </Section>
     </>

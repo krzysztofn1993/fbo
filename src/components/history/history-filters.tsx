@@ -86,6 +86,7 @@ export const unknownSubjectTexts: Record<HistorySubjectKind, string> = {
   account: "Nie ma takiego konta",
   category: "Nie ma takiej kategorii",
   person: "Nie ma takiej osoby",
+  fixed_plan_item: "Nie ma takiej stałej pozycji",
 };
 
 /**
@@ -172,7 +173,21 @@ function subjectName(
       return subject.kind === "category" ? (categoryPaths.get(subject.id) ?? null) : null;
     case "person":
       return lookup.name;
+    case "fixed_plan_item":
+      return lookup.name;
   }
+}
+
+/**
+ * What the card says of a record the history is narrowed to that is gone:
+ * "Usunięta stała pozycja: <name>" for a record whose deletion kept its name,
+ * otherwise only that it was deleted.
+ */
+function missingSubjectText(lookup: HistorySubjectLookup): string {
+  const name =
+    lookup.status === "deleted" && lookup.kind === "fixed_plan_item" ? lookup.removedName : undefined;
+  const missing = historyMissingSubjectNames[lookup.kind];
+  return name === undefined ? missing : `${missing}: ${name}`;
 }
 
 /**
@@ -200,7 +215,7 @@ function SubjectFilter({
         <span className="text-muted-foreground">
           {lookup.status === "unknown"
             ? unknownSubjectTexts[subject.kind]
-            : historyMissingSubjectNames[subject.kind]}
+            : missingSubjectText(lookup)}
         </span>
       )}
     </FilterCard>

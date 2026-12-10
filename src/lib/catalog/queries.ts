@@ -1,9 +1,10 @@
 // Reads people, accounts and the category tree in the shape the pages show
 // them, how many rows point at a record, what an edit of a category touches
-// (with the approved splits a new kind would mix, `splitsMixingKinds`),
-// the labels used in labeled categories, which the label fields suggest and
-// the page of the labels of a category lists, and what a rename of a label
-// would change.
+// (with the approved splits a new kind would mix, `splitsMixingKinds`, and
+// the items of the plan in it), the labels used in labeled categories, which
+// the label fields suggest, the labels the page of the labels of a category
+// lists (of its parts and of the columns of other areas, `LABEL_REFERENCES`),
+// and what a rename of a label would change.
 //
 // Takes the database handle as a parameter and knows nothing about Next, so
 // the database tests and the browser test setup can load it. Enum values stay
@@ -12,12 +13,14 @@
 
 import { and, asc, count, eq, getTableName, inArray, isNotNull, type SQL, sql } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
-import { alias } from "drizzle-orm/pg-core";
+import { alias, type AnyPgColumn, type PgTable } from "drizzle-orm/pg-core";
 
+import { countPlanItems, type PlanItemCounts } from "../budget/catalog-queries.ts";
 import {
   accounts,
   categories,
   categoryKind,
+  fixedPlanItemTerms,
   openingBalances,
   persons,
   transactionParts,
@@ -27,7 +30,7 @@ import type { DbTransaction } from "../db/transaction.ts";
 import type { AccountId, CategoryId, PersonId } from "../ids.ts";
 import { type LabelProblem, normalizeLabel } from "../transactions/classification-approval.ts";
 import { labelKeySql } from "./label-sql.ts";
-import { chooseLabelSpelling } from "./label-spelling.ts";
+import { chooseLabelSpelling, type LabelSpelling } from "./label-spelling.ts";
 import { labelKey, UNLABELED_PART_LABEL } from "./labels.ts";
 import {
   ACCOUNT_REFERENCES,
@@ -99,6 +102,8 @@ export type AccountEditImpact = {
   transactions: number;
   /** The stored opening balances of the account, amounts in its currency; with any, it is locked too. */
   openingBalances: number;
+  /** The terms of fixed items of the plan with the account, in its currency; with any, it is locked too. */
+  fixedPlanTerms: number;
   /** Those that take the reporting scope of the account: no scope set by hand. */
   followingScope: number;
   /** Those that take the person of the account: no person set by hand. */
@@ -106,8 +111,8 @@ export type AccountEditImpact = {
   /**
    * Every row that points at the account (`ACCOUNT_REFERENCES`): the
    * transactions, the old accounts it was made from, the stored opening
-   * balances and their trace from the old version. With any, the account is
-   * not deleted.
+   * balances and their trace from the old version, the terms of fixed items.
+   * With any, the account is not deleted.
    */
   references: number;
 };
@@ -130,9 +135,14 @@ export async function accountEditImpact(
     .select({ rows: count() })
     .from(openingBalances)
     .where(eq(openingBalances.accountId, id));
+  const [terms] = await db
+    .select({ rows: count() })
+    .from(fixedPlanItemTerms)
+    .where(eq(fixedPlanItemTerms.accountId, id));
   return {
     transactions: counted.transactions,
     openingBalances: balances?.rows ?? 0,
+    fixedPlanTerms: terms?.rows ?? 0,
     followingScope: counted.followingScope,
     followingPerson: counted.followingPerson,
     references: await countReferences(db, ACCOUNT_REFERENCES, id),
@@ -332,15 +342,78 @@ export type CategoryEditImpact = {
   unlabeledLabelParts: number;
   /** Its parts with any other label, which keep its labels on. */
   otherLabelParts: number;
+  /**
+   * Its rows without a label in the columns of other areas that follow its
+   * labels (`LabelReference.toggle`: items of budgets, terms of fixed items),
+   * which turning its labels on labels.
+   */
+  unlabeledPlanRows: number;
+  /** Those rows labeled `UNLABELED_PART_LABEL` (any case), which turning its labels off clears. */
+  unlabeledLabelPlanRows: number;
+  /** Those rows with any other label, which keep its labels on. */
+  otherLabelPlanRows: number;
+  /**
+   * The items of budgets and the fixed items in it: a new kind concerns them,
+   * and with any, no subcategory goes under it.
+   */
+  planItems: PlanItemCounts;
   /** Its subcategories. */
   children: number;
   /**
    * Every row that points at it (`CATEGORY_REFERENCES`): its parts, the old
-   * categories it was made from, old classification results, subcategories.
-   * With any, it is not deleted.
+   * categories it was made from, old classification results, items of
+   * budgets, terms and matches of fixed items, subcategories. With any, it is
+   * not deleted.
    */
   references: number;
 };
+
+/** The rows of a column of labels of another area in one category, by what turning its labels on or off does to them. */
+export type LabelToggleRows = {
+  /** The table of the column (`getTableName`). */
+  table: string;
+  /** Rows without a label: turning the labels on labels them. */
+  unlabeled: number;
+  /** Rows labeled `UNLABELED_PART_LABEL` (any case): turning the labels off clears them. */
+  unlabeledLabel: number;
+  /** Rows with any other label: they keep the labels on. */
+  otherLabel: number;
+};
+
+/**
+ * For each column of `LABEL_REFERENCES` that follows the labels of its
+ * category being turned on or off (`toggle`), its rows in the category
+ * `categoryId`. Takes an open transaction too, so a write counts under its
+ * own locks.
+ */
+export async function labelToggleRows(
+  db: NodePgDatabase | DbTransaction,
+  categoryId: CategoryId,
+): Promise<LabelToggleRows[]> {
+  const unlabeledKey = labelKey(UNLABELED_PART_LABEL);
+  const counted: LabelToggleRows[] = [];
+  for (const reference of LABEL_REFERENCES) {
+    if (reference.toggle === undefined) {
+      continue;
+    }
+    const key = labelKeySql(reference.column);
+    const [row] = await db
+      .select({
+        unlabeled: sql<number>`(count(*) filter (where ${reference.column} is null))::int`,
+        unlabeledLabel: sql<number>`(count(*) filter (where ${key} = ${unlabeledKey}))::int`,
+        otherLabel: sql<number>`(count(*) filter (where ${reference.column} is not null and ${key} <> ${unlabeledKey}))::int`,
+      })
+      .from(reference.table)
+      .where(eq(reference.categoryColumn, categoryId));
+    counted.push({
+      table: getTableName(reference.table),
+      unlabeled: row?.unlabeled ?? 0,
+      unlabeledLabel: row?.unlabeledLabel ?? 0,
+      otherLabel: row?.otherLabel ?? 0,
+    });
+  }
+  return counted;
+}
 
 /** What an edit of the category `id` touches; zeros for a category that is not there. */
 export async function categoryEditImpact(
@@ -367,6 +440,9 @@ export async function categoryEditImpact(
     .select({ kind: categories.kind })
     .from(categories)
     .where(eq(categories.id, id));
+  const planRows = await labelToggleRows(db, id);
+  const sumOf = (field: "unlabeled" | "unlabeledLabel" | "otherLabel") =>
+    planRows.reduce((sum, rows) => sum + rows[field], 0);
   const mixedSplits: Partial<Record<CategoryKind, number>> = {};
   if (category !== undefined && (row?.approvedTransactions ?? 0) > 0) {
     for (const kind of categoryKind.enumValues) {
@@ -382,56 +458,109 @@ export async function categoryEditImpact(
     unlabeledParts: row?.unlabeledParts ?? 0,
     unlabeledLabelParts: row?.unlabeledLabelParts ?? 0,
     otherLabelParts: row?.otherLabelParts ?? 0,
+    unlabeledPlanRows: sumOf("unlabeled"),
+    unlabeledLabelPlanRows: sumOf("unlabeledLabel"),
+    otherLabelPlanRows: sumOf("otherLabel"),
+    planItems: await countPlanItems(db, id),
     children: children?.rows ?? 0,
     references: await countReferences(db, CATEGORY_REFERENCES, id),
   };
 }
 
-/** A label of a category with its parts, in every state. */
+/**
+ * A label of a category with its parts, in every state, and its rows in the
+ * columns of other areas (`LABEL_REFERENCES`: items of budgets, terms and
+ * matches of fixed items); a label only those use has no parts.
+ */
 export type CategoryLabelGroup = {
   /** The key of the label (`labelKey`), which names it in the address of its rename. */
   key: string;
   /** Its spelling in the category. */
   label: string;
   parts: number;
+  /** Its rows in the columns of `LABEL_REFERENCES`, all of them together. */
+  planRows: number;
 };
 
-/** The labels of the parts of the category `categoryId` (`key` narrowing them), by key. */
-async function labelGroups(
-  db: NodePgDatabase,
+/** The spellings of the labels of the rows of a column of labels in a category, by key. */
+async function columnSpellings(
+  db: NodePgDatabase | DbTransaction,
+  column: { table: PgTable; label: AnyPgColumn; category: AnyPgColumn },
   categoryId: CategoryId,
-  keys?: readonly string[],
-): Promise<CategoryLabelGroup[]> {
-  const key = labelKeySql(transactionParts.label);
+  keys: readonly string[] | undefined,
+): Promise<{ key: string; label: string; rows: number }[]> {
+  const key = labelKeySql(column.label);
   const rows = await db
-    .select({ key, label: transactionParts.label, parts: count() })
-    .from(transactionParts)
+    .select({ key, label: column.label, rows: count() })
+    .from(column.table)
     .where(
       and(
-        eq(transactionParts.categoryId, categoryId),
-        isNotNull(transactionParts.label),
+        eq(column.category, categoryId),
+        isNotNull(column.label),
         keys === undefined ? undefined : inArray(key, [...keys]),
       ),
     )
-    .groupBy(key, transactionParts.label);
-  const groups = new Map<string, { label: string; parts: number }[]>();
-  for (const row of rows) {
-    if (row.label !== null) {
-      groups.set(row.key, [...(groups.get(row.key) ?? []), { label: row.label, parts: row.parts }]);
-    }
-  }
-  return [...groups].map(([groupKey, spellings]) => ({
-    key: groupKey,
-    // One spelling in a category; should there still be several, the one
-    // the unification would keep.
-    label: spellings.length === 1 ? spellings[0].label : chooseLabelSpelling(spellings),
-    parts: spellings.reduce((sum, spelling) => sum + spelling.parts, 0),
-  }));
+    .groupBy(key, column.label);
+  return rows.flatMap((row) =>
+    typeof row.label === "string" ? [{ key: row.key, label: row.label, rows: row.rows }] : [],
+  );
 }
 
 /**
- * Every label of the parts of the category `categoryId`, in any state, with
- * its parts, in Polish alphabetical order.
+ * The labels of the category `categoryId` (`keys` narrowing them), by key:
+ * those of its parts and those of the columns of `LABEL_REFERENCES`.
+ */
+async function labelGroups(
+  db: NodePgDatabase | DbTransaction,
+  categoryId: CategoryId,
+  keys?: readonly string[],
+): Promise<CategoryLabelGroup[]> {
+  const groups = new Map<string, { parts: LabelSpelling[]; plan: LabelSpelling[] }>();
+  const groupOf = (key: string) => {
+    const group = groups.get(key) ?? { parts: [], plan: [] };
+    groups.set(key, group);
+    return group;
+  };
+  const parts = await columnSpellings(
+    db,
+    { table: transactionParts, label: transactionParts.label, category: transactionParts.categoryId },
+    categoryId,
+    keys,
+  );
+  for (const row of parts) {
+    groupOf(row.key).parts.push({ label: row.label, parts: row.rows });
+  }
+  for (const reference of LABEL_REFERENCES) {
+    const rows = await columnSpellings(
+      db,
+      { table: reference.table, label: reference.column, category: reference.categoryColumn },
+      categoryId,
+      keys,
+    );
+    for (const row of rows) {
+      groupOf(row.key).plan.push({ label: row.label, parts: row.rows });
+    }
+  }
+  const total = (spellings: readonly LabelSpelling[]) =>
+    spellings.reduce((sum, spelling) => sum + spelling.parts, 0);
+  return [...groups].map(([groupKey, { parts: partSpellings, plan }]) => {
+    // The spelling of the parts, as `canonicalLabel` takes it; one only the
+    // other columns use otherwise. One spelling in a category; should there
+    // still be several, the one the unification would keep.
+    const spellings = partSpellings.length > 0 ? partSpellings : plan;
+    return {
+      key: groupKey,
+      label: spellings.length === 1 ? spellings[0].label : chooseLabelSpelling(spellings),
+      parts: total(partSpellings),
+      planRows: total(plan),
+    };
+  });
+}
+
+/**
+ * Every label of the category `categoryId`, of its parts in any state and of
+ * the columns of other areas, with its parts and rows there, in Polish
+ * alphabetical order.
  */
 export async function listCategoryLabelGroups(
   db: NodePgDatabase,
@@ -481,6 +610,7 @@ export async function previewLabelRename(
   }
   const joined = toKey === fromKey ? null : (groups.find((group) => group.key === toKey) ?? null);
   if (joined === null && toKey === fromKey) {
+    // The very same spelling everywhere, in the parts and in the other columns.
     const [other] = await db
       .select({ rows: count() })
       .from(transactionParts)
@@ -491,7 +621,21 @@ export async function previewLabelRename(
           sql`${transactionParts.label} <> ${name}`,
         ),
       );
-    if ((other?.rows ?? 0) === 0) {
+    let respelled = other?.rows ?? 0;
+    for (const reference of LABEL_REFERENCES) {
+      const [row] = await db
+        .select({ rows: count() })
+        .from(reference.table)
+        .where(
+          and(
+            eq(reference.categoryColumn, categoryId),
+            eq(labelKeySql(reference.column), fromKey),
+            sql`${reference.column} <> ${name}`,
+          ),
+        );
+      respelled += row?.rows ?? 0;
+    }
+    if (respelled === 0) {
       return { ok: false, reason: "unchanged" };
     }
   }

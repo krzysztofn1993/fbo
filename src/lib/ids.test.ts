@@ -3,7 +3,11 @@ import { describe, expect, it } from "vitest";
 import {
   type AccountId,
   AccountIdSchema,
+  type BudgetId,
+  BudgetIdSchema,
+  BudgetItemIdSchema,
   type CategoryId,
+  FixedPlanItemIdSchema,
   CategoryIdSchema,
   HistoryBatchIdSchema,
   HistoryEntryIdSchema,
@@ -12,12 +16,16 @@ import {
   LegacyBalanceSnapshotIdSchema,
   LegacyBankConnectionIdSchema,
   LegacyBankSyncRunIdSchema,
+  LegacyBudgetAllocationIdSchema,
+  LegacyBudgetIdSchema,
   LegacyCategoryIdSchema,
   LegacyClassificationResultIdSchema,
   LegacyClassificationRuleIdSchema,
   LegacyHistoricalProposalIdSchema,
   LegacyImportRunIdSchema,
   LegacyMerchantIdSchema,
+  LegacyPlannedTransactionIdSchema,
+  LegacyRecurringExpenseIdSchema,
   LegacySourceFileIdSchema,
   type LegacyTransactionId,
   LegacyTransactionIdSchema,
@@ -38,6 +46,9 @@ const NEW_ID_SCHEMAS = {
   HistoryEntryIdSchema,
   HistoryBatchIdSchema,
   OpeningBalanceIdSchema,
+  BudgetIdSchema,
+  BudgetItemIdSchema,
+  FixedPlanItemIdSchema,
 };
 
 const LEGACY_ID_SCHEMAS = {
@@ -46,6 +57,10 @@ const LEGACY_ID_SCHEMAS = {
   LegacyTransactionIdSchema,
   LegacyClassificationResultIdSchema,
   LegacyBalanceSnapshotIdSchema,
+  LegacyBudgetIdSchema,
+  LegacyBudgetAllocationIdSchema,
+  LegacyRecurringExpenseIdSchema,
+  LegacyPlannedTransactionIdSchema,
   LegacyMerchantIdSchema,
   LegacyClassificationRuleIdSchema,
   LegacyHistoricalProposalIdSchema,
@@ -121,6 +136,14 @@ describe("brands", () => {
     // @ts-expect-error An old merchant ID is not an old transaction ID.
     const fromLegacyMerchant: LegacyTransactionId = legacyMerchantId;
 
+    const budgetItemId = BudgetItemIdSchema.parse(UUID_V7);
+    const legacyBudgetId = LegacyBudgetIdSchema.parse(UUID_V7);
+
+    // @ts-expect-error A budget item ID is not a budget ID.
+    const fromBudgetItem: BudgetId = budgetItemId;
+    // @ts-expect-error An old budget ID is not a new one.
+    const fromLegacyBudget: BudgetId = legacyBudgetId;
+
     // The brands exist only in the types; the values are the same strings.
     expect([
       fromCategory,
@@ -130,6 +153,8 @@ describe("brands", () => {
       fromPart,
       fromLegacyTransaction,
       fromLegacyMerchant,
-    ]).toEqual(Array(7).fill(UUID_V7));
+      fromBudgetItem,
+      fromLegacyBudget,
+    ]).toEqual(Array(9).fill(UUID_V7));
   });
 });

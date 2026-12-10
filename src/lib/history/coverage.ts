@@ -40,6 +40,11 @@ const CATEGORY_WRITE = "src/lib/catalog/category-write.ts";
 const CATEGORY_MERGE_WRITE = "src/lib/catalog/category-merge-write.ts";
 const OPENING_BALANCE_WRITE = "src/lib/balances/opening-balance-write.ts";
 const BALANCE_ACCOUNT_MERGE_WRITE = "src/lib/balances/account-merge-write.ts";
+const BUDGET_CATALOG_WRITE = "src/lib/budget/catalog-write.ts";
+const BUDGET_PLAN_WRITE = "src/lib/budget/plan-write.ts";
+const FIXED_ITEM_WRITE = "src/lib/fixed-plan/fixed-item-write.ts";
+const OCCURRENCE_WRITE = "src/lib/fixed-plan/occurrence-write.ts";
+const MATCH_WRITE = "src/lib/fixed-plan/match-write.ts";
 const AUTHORIZATION_WRITE = "src/lib/banking/authorization-write.ts";
 const ACCOUNT_MAPPING_WRITE = "src/lib/banking/account-mapping-write.ts";
 const SYNC_RUN_WRITE = "src/lib/banking/sync-run-write.ts";
@@ -174,11 +179,12 @@ export const historyCoverage: readonly HistoryCoverage[] = [
   { module: SYNC_WRITE, fn: "writeSyncResult", kinds: ["bank_sync_completed"] },
   // One entry for a decision about a transaction of a bank that waited; a
   // transaction added by hand replaced by it also gets its deletion entry, in
-  // the same batch.
+  // the same batch, and the match of a fixed item it paid, moved to the copy,
+  // a `fixed_occurrence_matched` entry about the copy.
   {
     module: HELD_RECORD_WRITE,
     fn: "resolveHeldRecord",
-    kinds: ["bank_record_resolved", "transaction_deleted"],
+    kinds: ["bank_record_resolved", "transaction_deleted", "fixed_occurrence_matched"],
   },
   // One entry for a connection removed: deleted, or kept unused when the
   // intermediary did not confirm the end of the consent; a retry that deletes
@@ -187,6 +193,24 @@ export const historyCoverage: readonly HistoryCoverage[] = [
   // One entry for a consent renewed by a new sign-in at the bank, with the
   // accounts of the bank matched by their `identification_hash`.
   { module: AUTHORIZATION_WRITE, fn: "renewBankConnection", kinds: ["bank_connection_renewed"] },
+  // One entry for a save of the plan of a month that added, removed or
+  // changed an item; a save that changes nothing writes nothing.
+  { module: BUDGET_PLAN_WRITE, fn: "saveBudgetPlan", kinds: ["budget_saved"] },
+  // One entry for each decision about a fixed item; a change or an end that
+  // changes nothing writes nothing.
+  { module: FIXED_ITEM_WRITE, fn: "createFixedItem", kinds: ["fixed_item_created"] },
+  { module: FIXED_ITEM_WRITE, fn: "changeFixedItem", kinds: ["fixed_item_changed"] },
+  { module: FIXED_ITEM_WRITE, fn: "endFixedItem", kinds: ["fixed_item_ended"] },
+  { module: FIXED_ITEM_WRITE, fn: "deleteFixedItem", kinds: ["fixed_item_deleted"] },
+  // One entry for a skip, another amount or a return to the terms of one
+  // occurrence; a write that leaves it as it is writes nothing.
+  { module: OCCURRENCE_WRITE, fn: "setOccurrence", kinds: ["fixed_occurrence_set"] },
+  // One entry for a match the user confirmed, one for a match undone and one
+  // for a candidate turned down, each with its transaction; turning down a
+  // candidate turned down already writes nothing.
+  { module: MATCH_WRITE, fn: "confirmMatch", kinds: ["fixed_occurrence_matched"] },
+  { module: MATCH_WRITE, fn: "undoMatch", kinds: ["fixed_occurrence_unmatched"] },
+  { module: MATCH_WRITE, fn: "dismissCandidate", kinds: ["fixed_candidate_dismissed"] },
   {
     module: "src/lib/legacy/write.ts",
     fn: "writeMigrationPlan",
@@ -209,6 +233,33 @@ export const historyExempt: readonly HistoryExemption[] = [
   // account that stays or deleted, by the `custom` rule of the registry; the
   // merge of the accounts appends its entry with their numbers.
   { module: BALANCE_ACCOUNT_MERGE_WRITE, fn: "mergeOpeningBalances", reason: PART_OF_A_WRITE },
+  // The items of budgets in a write of the catalog: moved (and summed) by the
+  // `custom` rule of a merge of categories, which appends `category_merged`
+  // with their numbers, and renamed (and summed) by the `join` of a rename of
+  // a label, which appends `label_renamed` with theirs.
+  {
+    module: BUDGET_CATALOG_WRITE,
+    fn: "mergeBudgetItems",
+    reason: "Part of a write of the catalog that appends its own entry.",
+  },
+  {
+    module: BUDGET_CATALOG_WRITE,
+    fn: "joinBudgetItemLabels",
+    reason: "Part of a write of the catalog that appends its own entry.",
+  },
+  {
+    module: BUDGET_CATALOG_WRITE,
+    fn: "toggleBudgetItemLabels",
+    reason: "Part of a write of the catalog that appends its own entry.",
+  },
+  // The match and the turned-down candidacies of a transaction being deleted,
+  // with the rows of their occurrences left empty; the deletion appends
+  // `transaction_deleted` with the match it broke.
+  { module: MATCH_WRITE, fn: "releaseTransactionOccurrences", reason: PART_OF_A_WRITE },
+  // The match and the turned-down candidacies of a transaction by hand moved
+  // to its copy from the bank; the resolution of the held record appends
+  // `fixed_occurrence_matched` about the copy with what it gives.
+  { module: MATCH_WRITE, fn: "moveTransactionOccurrences", reason: PART_OF_A_WRITE },
   // The positions of the siblings of a category, contiguous from 0 again
   // after a change of their order, a delete or a move.
   { module: CATEGORY_WRITE, fn: "renumberSiblings", reason: PART_OF_A_WRITE },

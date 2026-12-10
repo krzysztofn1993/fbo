@@ -1,12 +1,15 @@
 "use client";
 
 // The labels of a labeled category, on their own page: each label with the
-// number of its parts in every state, and "Zmień nazwę", which opens the
+// number of its parts in every state and of its rows in the plan (items of
+// budgets, fixed items; a label only the plan uses has no parts), and
+// "Zmień nazwę", which opens the
 // rename of that label below the list. The new name goes in the address
 // (`?label=<key>&to=<name>`), so the server counts what the rename changes:
-// the parts of the label, and, when the new name is the name of another label
-// of the category, the parts of that label it joins. "Zapisz" sends the
-// numbers shown, and the action refuses when they changed in between.
+// the parts and rows of the plan of the label, and, when the new name is the
+// name of another label of the category, those of the label it joins.
+// "Zapisz" sends the numbers shown, and the action refuses when they changed
+// in between.
 //
 // `CategoryLabels` holds the action state, `CategoryLabelsPreview` shows
 // made-up states in the kitchen sink and never submits, and both render the
@@ -32,7 +35,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
-import { labelJoinText, partCountName } from "@/i18n/pl";
+import { labelJoinText, labelUsageText } from "@/i18n/pl";
 import {
   initialRenameLabelActionState,
   LABEL_NOT_FOUND_MESSAGE,
@@ -116,8 +119,8 @@ function CategoryLabelsView({
             Etykiety kategorii „{category.name}”
           </CardTitle>
           <CardDescription>
-            Liczba części z każdą etykietą, we wszystkich stanach. Wielkość liter nie odróżnia
-            etykiet.
+            Liczba części z każdą etykietą, we wszystkich stanach, i pozycji planu (budżetu i
+            stałych pozycji). Wielkość liter nie odróżnia etykiet.
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -139,7 +142,7 @@ function CategoryLabelsView({
                   <div className="flex min-w-0 flex-1 flex-col gap-0.5 px-2">
                     <span className="fbo-label text-sm font-medium">{group.label}</span>
                     <span className="text-xs text-muted-foreground tabular-nums">
-                      {partCountName(group.parts)}
+                      {labelUsageText(group)}
                     </span>
                   </div>
                   <Button asChild variant="outline" className="shrink-0">
@@ -214,8 +217,8 @@ function RenameCard({
           Zmień nazwę etykiety „{group.label}”
         </CardTitle>
         <CardDescription>
-          Nowa nazwa trafi do wszystkich części tej kategorii z tą etykietą. Nazwa innej etykiety
-          tej kategorii połączy obie etykiety w jedną.
+          Nowa nazwa trafi do wszystkich części i pozycji planu tej kategorii z tą etykietą. Nazwa
+          innej etykiety tej kategorii połączy obie etykiety w jedną.
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-5">
@@ -264,9 +267,15 @@ function RenameCard({
             <input type="hidden" name="to" value={preview.to} />
             <input type="hidden" name="expectedParts" value={preview.from.parts} />
             <input type="hidden" name="expectedJoinedParts" value={preview.joined?.parts ?? 0} />
+            <input type="hidden" name="expectedPlanRows" value={preview.from.planRows} />
+            <input
+              type="hidden"
+              name="expectedJoinedPlanRows"
+              value={preview.joined?.planRows ?? 0}
+            />
             <div className="flex flex-col gap-1 rounded-lg bg-muted px-4 py-3 text-sm">
               <p className="fbo-label font-medium">
-                „{preview.from.label}” → „{preview.to}”: {partCountName(preview.from.parts)}
+                „{preview.from.label}” → „{preview.to}”: {labelUsageText(preview.from)}
               </p>
               {preview.joined !== null && (
                 <p className="fbo-label">{labelJoinText(preview.joined, preview.from.parts)}</p>

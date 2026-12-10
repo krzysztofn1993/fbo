@@ -1,8 +1,10 @@
 // The month overview of the home page: totals from approved transactions for
 // one month, currency and reporting view, the opening balances of its
-// accounts, how complete the classification is, and what needs attention, with
-// the transactions of banks waiting for a decision and the consents of banks
-// that end soon or ended. This
+// accounts, the plan of the budget of the month next to its execution in the
+// view (the plan is shared by both views), how complete the classification
+// is, and what needs attention, with the transactions of banks waiting for a
+// decision, the consents of banks that end soon or ended, and the fixed items
+// of the plan overdue or still expected. This
 // part reads the data; the view itself is in src/components/month-overview/.
 //
 // Render it inside a <Suspense> boundary: it reads the session, the query
@@ -17,6 +19,8 @@ import { NoAccounts } from "@/components/no-accounts";
 import { verifySession } from "@/lib/auth/dal";
 import { openingBalances } from "@/lib/balances/opening-balances";
 import { bankAttention } from "@/lib/banking/attention";
+import { monthPlanOverview } from "@/lib/budget/plan-overview";
+import { dayInWarsaw } from "@/lib/dates/day";
 import { getDb } from "@/lib/db/client";
 import { currentMonth, MonthSchema } from "@/lib/reporting/month";
 import {
@@ -66,6 +70,7 @@ async function MonthOverviewContent({ searchParams }: { searchParams: SearchPara
   await io();
   const now = new Date();
   const month = requestedMonth ?? currentMonth(now);
+  const today = dayInWarsaw(now);
 
   const currencies = await listReportingCurrencies(db);
   if (currencies.length === 0) {
@@ -79,12 +84,13 @@ async function MonthOverviewContent({ searchParams }: { searchParams: SearchPara
         : currencies[0];
 
   const selection = { month, currency, view };
-  const [rows, duplicateTransactions, refundCandidates, balances, bank] = await Promise.all([
+  const [rows, duplicateTransactions, refundCandidates, balances, bank, plan] = await Promise.all([
     monthTotals(db, selection),
     countTransactionsWithPossibleDuplicate(db, selection),
     countRefundCandidates(db, { fromMonth: month, toMonth: month, currency, view }),
     openingBalances(db, selection),
     bankAttention(db, now),
+    monthPlanOverview(db, { ...selection, today }),
   ]);
   const totals = rows[0] ?? emptyMonthTotals(view, month, currency);
 
@@ -99,6 +105,7 @@ async function MonthOverviewContent({ searchParams }: { searchParams: SearchPara
       refundCandidates={refundCandidates}
       openingBalances={balances}
       bank={bank}
+      plan={plan}
     />
   );
 }

@@ -6,15 +6,24 @@
 // needs the initial state too; and so the messages can be tested without a
 // request.
 //
-// Loaded by the unit tests and by the browser, so it imports only relative
-// `.ts` paths, and from the write modules only types.
+// Loaded by the unit tests and by the browser, so it imports relative `.ts`
+// paths and the Polish texts of `src/i18n/pl.ts`, and from the write modules
+// only types.
+
+import {
+  labelsInUseText,
+  moveParentHasPlanItemsText,
+  parentHasPlanItemsText,
+} from "@/i18n/pl";
 
 import { CATEGORY_NAME_MAX_LENGTH } from "./category-fields.ts";
 import type { MergeCategoriesResult } from "./category-merge-write.ts";
-import type { CategoryMoveProblem } from "./category-move-queries.ts";
+import type { CategoryMoveProblem, CategoryMoveRefusal } from "./category-move-queries.ts";
 import type {
   CreateCategoryProblem,
   DeleteCategoryProblem,
+  LabelsInUse,
+  ParentHasPlanItems,
   UpdateCategoryProblem,
 } from "./category-write.ts";
 import type { RenameLabelProblem } from "./label-write.ts";
@@ -84,6 +93,15 @@ export const CATEGORY_HAS_CHILDREN_MESSAGE =
 export const CATEGORY_IN_USE_MESSAGE =
   "Kategoria ma transakcje albo pochodzi ze starej wersji, więc nie można jej usunąć.";
 
+/**
+ * A refusal with its numbers, as a write gives it: the message says how many
+ * rows stop it. A plain problem has no numbers to give.
+ */
+export type CategoryCountedRefusal =
+  | { reason: "kind-mixes-splits"; transactions: number }
+  | LabelsInUse
+  | ParentHasPlanItems;
+
 /** "1 zatwierdzonej transakcji", "N zatwierdzonych transakcji": the genitive. */
 function approvedTransactionsGenitive(transactions: number): string {
   return transactions === 1
@@ -112,12 +130,25 @@ export function categoryMergeKindMixesSplitsMessage(transactions: number): strin
 const ECHOED_TEXT_MAX_LENGTH = CATEGORY_NAME_MAX_LENGTH + 1;
 
 function describeProblem(
-  problem: CategoryActionProblem,
+  problem: CategoryActionProblem | CategoryCountedRefusal,
   transactions: number,
 ): {
   message: string;
   field?: CategoryFormField;
 } {
+  if (typeof problem !== "string") {
+    switch (problem.reason) {
+      case "kind-mixes-splits":
+        return { message: categoryKindMixesSplitsMessage(problem.transactions), field: "kind" };
+      case "labels-in-use":
+        return {
+          message: labelsInUseText(problem.parts, problem.references),
+          field: "labeled",
+        };
+      case "parent-has-plan-items":
+        return { message: parentHasPlanItemsText(problem) };
+    }
+  }
   switch (problem) {
     case "name-required":
       return { message: CATEGORY_NAME_REQUIRED_MESSAGE, field: "name" };
@@ -137,6 +168,9 @@ function describeProblem(
       return { message: CATEGORY_PARENT_LABELED_MESSAGE };
     case "parent-has-parts":
       return { message: CATEGORY_PARENT_HAS_PARTS_MESSAGE };
+    case "parent-has-plan-items":
+      // Only a request not answered by a write lacks the numbers.
+      return { message: parentHasPlanItemsText({ budgetItems: 0, fixedItems: 0 }) };
     case "labeled-needs-root":
       return { message: CATEGORY_LABELED_NEEDS_ROOT_MESSAGE, field: "labeled" };
     case "labeled-has-children":
@@ -163,12 +197,13 @@ function describeProblem(
 }
 
 /**
- * The error state of an action for this problem. `values` are the fields of
- * the form as they were sent (the name cut after `ECHOED_TEXT_MAX_LENGTH`);
- * `transactions` is the number a `kind-mixes-splits` refusal gives.
+ * The error state of an action for this problem, or for a refusal with its
+ * numbers as the write gave it. `values` are the fields of the form as they
+ * were sent (the name cut after `ECHOED_TEXT_MAX_LENGTH`); `transactions` is
+ * the number a plain `kind-mixes-splits` refusal gives.
  */
 export function categoryErrorState(
-  problem: CategoryActionProblem,
+  problem: CategoryActionProblem | CategoryCountedRefusal,
   values?: CategoryTypedValues,
   transactions = 0,
 ): CategoryActionState {
@@ -272,7 +307,10 @@ export const initialCategoryPlaceActionState: CategoryPlaceActionState = {
  * write failing.
  */
 export type CategoryMoveActionProblem =
-  CategoryMoveProblem | "place-missing" | "database-not-configured" | "write-failed";
+  | Exclude<CategoryMoveProblem, "parent-has-plan-items">
+  | "place-missing"
+  | "database-not-configured"
+  | "write-failed";
 
 export const CATEGORY_MOVE_PARENT_NOT_FOUND_MESSAGE =
   "Nie ma już wybranej kategorii głównej. Wybierz inne miejsce.";
@@ -293,8 +331,17 @@ export const CATEGORY_MOVE_NAME_TAKEN_MESSAGE =
   "W wybranym miejscu jest już kategoria o tej nazwie (wielkość liter nie ma znaczenia). Najpierw zmień nazwę jednej z nich.";
 export const CATEGORY_MOVE_PLACE_MISSING_MESSAGE = "Wybierz, dokąd przenieść kategorię.";
 
-/** The message of a move for this problem; also the refusal its preview shows. */
-export function categoryMoveMessage(problem: CategoryMoveActionProblem): string {
+/**
+ * The message of a move for this problem, or for a refusal of the write or of
+ * its preview (`CategoryMoveRefusal`, with the numbers of a root that holds
+ * items of the plan); also the refusal its preview shows.
+ */
+export function categoryMoveMessage(problem: CategoryMoveActionProblem | CategoryMoveRefusal): string {
+  if (typeof problem !== "string") {
+    return problem.reason === "parent-has-plan-items"
+      ? moveParentHasPlanItemsText(problem)
+      : categoryMoveMessage(problem.reason);
+  }
   switch (problem) {
     case "not-found":
       return CATEGORY_NOT_FOUND_MESSAGE;
@@ -325,9 +372,9 @@ export function categoryMoveMessage(problem: CategoryMoveActionProblem): string 
   }
 }
 
-/** The error state of a move for this problem. */
+/** The error state of a move for this problem or refusal. */
 export function categoryMoveErrorState(
-  problem: CategoryMoveActionProblem,
+  problem: CategoryMoveActionProblem | CategoryMoveRefusal,
 ): CategoryPlaceActionState {
   return { status: "error", message: categoryMoveMessage(problem) };
 }

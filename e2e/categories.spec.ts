@@ -4,20 +4,30 @@ import { eq, inArray } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import pg from "pg";
 
-import { accounts, categories, transactionParts, transactions } from "../src/lib/db/schema.ts";
+import {
+  accounts,
+  budgetItems,
+  budgets,
+  categories,
+  transactionParts,
+  transactions,
+} from "../src/lib/db/schema.ts";
 import { insertRootCategory } from "../src/lib/db/test-rows.ts";
-import type { CategoryId, TransactionId } from "../src/lib/ids.ts";
+import type { BudgetId, CategoryId, TransactionId } from "../src/lib/ids.ts";
 import { password, username } from "./fixtures/test-account";
 import { e2eDatabaseUrl } from "./global-setup";
 
 // Editing the category tree: a root and its subcategories added, moved and
 // deleted through the pages; the labels of a category turned on and off; a
 // label renamed and joined with another one; and a category moved to another
-// place and merged into another category. The tests that need
-// transactions write their own made-up categories and transactions into a
-// month no other spec opens (the fixtures are booked in 2026-01…2026-04) and
-// remove them afterwards, as they remove every category they add, so the
-// other files and the screenshots see the fixtures only; their history
+// place and merged into another category; a label only the budget of the
+// fixtures uses renamed and named back; a root with an item of a budget
+// refusing a subcategory. The tests that need
+// transactions or budgets write their own made-up categories, transactions
+// and budgets into a month no other spec opens (the fixtures are booked in
+// 2026-01…2026-04) and remove them afterwards, as they remove every category
+// they add, and a rename of a label of the fixtures is named back at its end,
+// so the other files and the screenshots see the fixtures only; their history
 // entries stay, as they do for any deleted record. Only correct sign-ins here:
 // the sign-in throttle is shared by the server. A page left by a link stays in
 // the document, hidden, so every locator takes the visible element.
@@ -28,7 +38,11 @@ const MONTH = "2025-06";
 const FIXTURE_ROOTS = ["Zwroty", "Kategoria B", "Kategoria A", "Kategoria C"];
 
 let pool: pg.Pool;
+/** A label of the budget of March 2026 of the fixtures that no part uses, and its name in the rename test. */
+const PLAN_LABEL = "Etykieta 2";
+const RENAMED_PLAN_LABEL = "Etykieta planu testowa";
 const addedTransactions: TransactionId[] = [];
+const addedBudgets: BudgetId[] = [];
 const addedCategories: string[] = [];
 
 function database() {
@@ -44,11 +58,20 @@ test.afterAll(async () => {
 });
 
 // Runs after a failed test too: whatever a test added and did not delete goes,
-// the parts with their transactions, the subcategories before their roots.
+// the parts with their transactions, the budgets with their items, the
+// subcategories before their roots, and a label of the plan renamed by a test
+// gets its name of the fixtures back.
 test.afterEach(async () => {
   const db = database();
+  await db
+    .update(budgetItems)
+    .set({ label: PLAN_LABEL })
+    .where(eq(budgetItems.label, RENAMED_PLAN_LABEL));
   if (addedTransactions.length > 0) {
     await db.delete(transactions).where(inArray(transactions.id, addedTransactions.splice(0)));
+  }
+  if (addedBudgets.length > 0) {
+    await db.delete(budgets).where(inArray(budgets.id, addedBudgets.splice(0)));
   }
   const names = addedCategories.splice(0);
   if (names.length > 0) {
@@ -163,6 +186,17 @@ async function insertPart(
     .insert(transactionParts)
     .values({ transactionId: row.id, categoryId, amountMinor: -1000n, label, approved: true });
   return row.id;
+}
+
+/** Adds a budget of PLN for the month of the tests with one item of 1,00 in `categoryId`. */
+async function insertBudgetItem(categoryId: CategoryId): Promise<void> {
+  const db = database();
+  const [budget] = await db
+    .insert(budgets)
+    .values({ month: `${MONTH}-01`, currency: "PLN" })
+    .returning({ id: budgets.id });
+  addedBudgets.push(budget.id);
+  await db.insert(budgetItems).values({ budgetId: budget.id, categoryId, plannedAmountMinor: 100n });
 }
 
 test("a root category and its subcategories are added, reordered and deleted", async ({
@@ -514,4 +548,73 @@ test("a category merged into a labeled one gives its parts its name as a label",
       "Kategoria: Subskrypcja testowa → Kategoria docelowa z etykietami",
     );
   });
+});
+
+test("a label only a budget uses is listed, renamed in the budget and named back", async ({
+  page,
+}) => {
+  // "Etykieta 2" of "Kategoria A" is planned in the budget of March 2026 of
+  // the fixtures and used by no part. The rename is named back at the end, so
+  // the budget and the screenshots see the fixtures again.
+  const labels = page
+    .getByRole("list", { name: "Etykiety: Kategoria A" })
+    .filter({ visible: true })
+    .getByRole("listitem");
+  const expenseLabel = (name: string) =>
+    page
+      .getByRole("region", { name: "Budżet miesiąca" })
+      .getByRole("region", { name: "Wydatki", exact: true })
+      .getByRole("rowheader", { name: new RegExp(`^${name}`) });
+  const rename = async (from: string, to: string) => {
+    await page.goto("/categories");
+    await openFromMenu(page, "Kategoria A", "Etykiety");
+    await page.getByRole("link", { name: `Zmień nazwę: ${from}` }).click();
+    await field(page, "Nowa nazwa").fill(to);
+    await button(page, "Pokaż skutki").click();
+    await expect(page.getByText(`„${from}” → „${to}”: 0 części · 1 pozycja planu`)).toBeVisible();
+    await button(page, "Zapisz").click();
+    await expect(page).toHaveURL(/\/categories\/[^/]+\/labels$/);
+  };
+  await signIn(page);
+
+  await test.step("the labels page lists the label with its item of the plan", async () => {
+    await page.goto("/categories");
+    await openFromMenu(page, "Kategoria A", "Etykiety");
+    await expect(labels.filter({ hasText: /^Etykieta 2/ })).toHaveText(
+      /^Etykieta 2\s*0 części · 1 pozycja planu/,
+    );
+  });
+
+  await test.step("a rename shows in the budget", async () => {
+    await rename("Etykieta 2", "Etykieta planu testowa");
+    await expect(labels.filter({ hasText: /^Etykieta planu testowa/ })).toHaveText(
+      /^Etykieta planu testowa\s*0 części · 1 pozycja planu/,
+    );
+    await page.goto("/budget?month=2026-03&currency=PLN");
+    await expect(expenseLabel("Etykieta planu testowa")).toBeVisible();
+    await expect(expenseLabel("Etykieta 2")).toHaveCount(0);
+  });
+
+  await test.step("the label is named back", async () => {
+    await rename("Etykieta planu testowa", "Etykieta 2");
+    await page.goto("/budget?month=2026-03&currency=PLN");
+    await expect(expenseLabel("Etykieta 2")).toBeVisible();
+  });
+});
+
+test("a root with an item of a budget takes no subcategory", async ({ page }) => {
+  const planned = await insertRoot("Kategoria planowana testowa", "standard");
+  await insertBudgetItem(planned);
+  await signIn(page);
+
+  await page.goto("/categories");
+  await openFromMenu(page, "Kategoria planowana testowa", "Dodaj podkategorię");
+  await expect(page).toHaveURL(`/categories/new?parent=${planned}`);
+  await expect(
+    page
+      .getByRole("alert")
+      .filter({ visible: true })
+      .filter({ hasText: "Ta kategoria ma w planie 1 pozycję budżetu" }),
+  ).toBeVisible();
+  await expect(button(page, "Dodaj kategorię")).toBeDisabled();
 });

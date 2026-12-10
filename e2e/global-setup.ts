@@ -1,8 +1,8 @@
 // Playwright global setup: recreates the `_e2e` database, applies the
 // migrations (which give it the starter person and the built-in refunds
 // category) and writes the made-up people, accounts, categories,
-// transactions, opening balances, connection to a bank and history entries
-// the pages show. It also writes the made-up key of the application at the
+// transactions, opening balances, budgets, fixed items, connection to a bank and history
+// entries the pages show. It also writes the made-up key of the application at the
 // fake bank intermediary (`e2e/e2e-env.ts`), after Playwright has emptied
 // `test-results/`.
 //
@@ -18,7 +18,13 @@ import { entryHash } from "../src/lib/banking/entries.ts";
 import {
   bankConnectionAccounts,
   bankConnections,
+  budgetItems,
+  budgets,
   categories,
+  fixedPlanItems,
+  fixedPlanItemTerms,
+  fixedPlanMatches,
+  fixedPlanOccurrences,
   legacyTransactionSources,
   openingBalances,
   possibleDuplicates,
@@ -48,6 +54,8 @@ import { MonthSchema } from "../src/lib/reporting/month.ts";
 import { bankKeyFile, e2ePort, writeBankKey } from "./e2e-env.ts";
 import { fixtureOpeningBalances } from "./fixtures/balances.ts";
 import { fixtureBankConnections } from "./fixtures/banking.ts";
+import { fixtureBudgets } from "./fixtures/budget.ts";
+import { fixtureFixedItems } from "./fixtures/fixed-items.ts";
 import { fixtureAccounts, fixtureCategories, fixturePeople } from "./fixtures/catalog.ts";
 import {
   type FixtureHistoryEntry,
@@ -191,6 +199,57 @@ export default async function globalSetup(): Promise<void> {
         source: fixture.source,
         keptComputedMinor,
       });
+    }
+
+    // Plain rows, as the migration from the old version leaves them, with no history entries.
+    for (const fixture of fixtureBudgets) {
+      const month = MonthSchema.parse(fixture.month);
+      const [budget] = await db
+        .insert(budgets)
+        .values({ month: `${month}-01`, currency: fixture.currency })
+        .returning({ id: budgets.id });
+      for (const { category, ...item } of fixture.items) {
+        await db.insert(budgetItems).values({
+          ...item,
+          budgetId: budget.id,
+          categoryId: lookUp(categoryIds, category),
+        });
+      }
+    }
+
+    // Plain rows too, ended in the past with every occurrence decided.
+    for (const { terms, skipped, matched, ...fixture } of fixtureFixedItems) {
+      const [item] = await db
+        .insert(fixedPlanItems)
+        .values(fixture)
+        .returning({ id: fixedPlanItems.id });
+      for (const { category, account, ...term } of terms) {
+        await db.insert(fixedPlanItemTerms).values({
+          ...term,
+          itemId: item.id,
+          categoryId: lookUp(categoryIds, category),
+          accountId: account === undefined ? null : lookUp(accountIds, account),
+        });
+      }
+      for (const dueDate of skipped) {
+        await db.insert(fixedPlanOccurrences).values({ itemId: item.id, dueDate, skipped: true });
+      }
+      for (const { dueDate, transaction } of matched) {
+        const term = [...terms].reverse().find((each) => each.effectiveFrom <= dueDate);
+        if (term === undefined) {
+          throw new Error(`No terms of ${fixture.name} on ${dueDate}.`);
+        }
+        await db.insert(fixedPlanOccurrences).values({ itemId: item.id, dueDate });
+        await db.insert(fixedPlanMatches).values({
+          itemId: item.id,
+          dueDate,
+          transactionId: lookUp(transactionIds, transaction),
+          resolvedAmountMinor: term.amountMinor,
+          resolvedCategoryId: lookUp(categoryIds, term.category),
+          resolvedLabel: term.label ?? null,
+          resolvedReportingClass: term.reportingClass ?? "standard",
+        });
+      }
     }
 
     // The consent counted from now, as a sign-in now would give it.

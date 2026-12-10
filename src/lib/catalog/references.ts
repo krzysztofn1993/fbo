@@ -18,10 +18,18 @@ import type { AnyPgColumn, PgTable } from "drizzle-orm/pg-core";
 
 import { mergeOpeningBalances } from "../balances/account-merge-write.ts";
 import {
+  joinBudgetItemLabels,
+  mergeBudgetItems,
+  toggleBudgetItemLabels,
+} from "../budget/catalog-write.ts";
+import {
   accounts,
   bankConnectionAccounts,
+  budgetItems,
   bankHeldRecords,
   categories,
+  fixedPlanItemTerms,
+  fixedPlanMatches,
   legacyAccountMap,
   legacyCategoryMap,
   legacyClassificationResults,
@@ -40,12 +48,13 @@ import type { CategoryId } from "../ids.ts";
  * record such a row points at cannot be merged away either; `repoint` also
  * says that merging the record into another moves the row to the other one;
  * `repoint-label` moves it too and gives its column of labels the label the
- * merge gives the rows of that label (`MergedRecords.relabels`): a category
- * without labels merged into a labeled one names the rows without a label
- * after itself, and a label the target spells otherwise takes the target's
- * spelling; `custom` merges the rows with a function of the area that owns
- * them (one that sums rows meeting on the same key, say), from that area's
- * own `*-write.ts`.
+ * merge gives the rows of that label (`MergedRecords.relabels`, or with
+ * `labels: "like-parts"` the label a part of that label gets,
+ * `MergedRecords.labelOf`): a category without labels merged into a labeled
+ * one names the rows without a label after itself, and a label the target
+ * spells otherwise takes the target's spelling; `custom` merges the rows with
+ * a function of the area that owns them (one that sums rows meeting on the
+ * same key, say), from that area's own `*-write.ts`.
  */
 export type ReferenceRule = "block-delete" | "repoint" | "repoint-label" | "custom";
 
@@ -62,6 +71,14 @@ export type MergedRecords = {
    * gives no label.
    */
   relabels?: readonly MergeRelabel[];
+  /**
+   * The label a merge of categories gives a row of the source with the label
+   * `label` (null for none): the label a part of the source with that label
+   * gets (`categoryMergePlan` in `merge-queries.ts`). The `custom` rules of
+   * the plan and the `repoint-label` columns with `labels: "like-parts"`
+   * take it; none for a merge of accounts, which gives no label.
+   */
+  labelOf?: (label: string | null) => string | null;
 };
 
 /** A column that holds the ID of a record, and its rule. */
@@ -72,6 +89,11 @@ export type RecordReference =
       rule: "repoint-label";
       /** The column of the label, in the same table. */
       labelColumn: AnyPgColumn;
+      /**
+       * `like-parts`: the rows take the label a part with their label gets
+       * (`MergedRecords.labelOf`); left out, the labels of `relabels`.
+       */
+      labels?: "like-parts";
     }
   | {
       column: AnyPgColumn;
@@ -113,6 +135,8 @@ export const ACCOUNT_REFERENCES: readonly RecordReference[] = [
   { column: transactionBankSources.dedupeAccountId, rule: "repoint" },
   // The transactions of banks that wait for a decision on the account.
   { column: bankHeldRecords.accountId, rule: "repoint" },
+  // The account of the terms of fixed items of the plan, from a month on.
+  { column: fixedPlanItemTerms.accountId, rule: "repoint" },
 ];
 
 /** Every column that points at a category. */
@@ -120,7 +144,9 @@ export const CATEGORY_REFERENCES: readonly RecordReference[] = [
   // The parts of transactions in the category.
   { column: transactionParts.categoryId, rule: "repoint" },
   // The old categories the category was made from, so their later data lands
-  // on it, with the label an old category became, if any.
+  // on it, with the label an old category became, if any. Not like the
+  // parts: a row without a label of a labeled category stands for the whole
+  // old category and keeps none (`legacyMapRelabels`).
   {
     column: legacyCategoryMap.categoryId,
     rule: "repoint-label",
@@ -128,6 +154,28 @@ export const CATEGORY_REFERENCES: readonly RecordReference[] = [
   },
   // The classification results of the old version that chose the category.
   { column: legacyClassificationResults.categoryId, rule: "repoint" },
+  // The items of budgets in the category: they take the label a part with
+  // their label gets, and an item that lands on a label the target already
+  // has in the same budget is summed into it (`mergeBudgetItems`).
+  { column: budgetItems.categoryId, rule: "custom", merge: mergeBudgetItems },
+  // The terms of fixed items of the plan in the category: they take the label
+  // a part with their label gets, and are never summed (an item has one term
+  // per month it changed from).
+  {
+    column: fixedPlanItemTerms.categoryId,
+    rule: "repoint-label",
+    labelColumn: fixedPlanItemTerms.label,
+    labels: "like-parts",
+  },
+  // The category frozen in the match of an occurrence of a fixed item to a
+  // transaction: like the terms, it takes the label a part with its label
+  // gets, and matches are never summed (one per occurrence).
+  {
+    column: fixedPlanMatches.resolvedCategoryId,
+    rule: "repoint-label",
+    labelColumn: fixedPlanMatches.resolvedLabel,
+    labels: "like-parts",
+  },
   // The subcategories of a root: a category with any is neither deleted nor
   // merged, and the delete says so on its own (`has-children`).
   { column: categories.parentId, rule: "block-delete" },
@@ -144,6 +192,18 @@ export type LabelJoin = (
     to: string;
   },
 ) => Promise<{ updated: number; merged: number }>;
+
+/**
+ * What a column of labels of another area does when the labels of its
+ * category are turned on (`labeled: true`) or off, inside the open database
+ * transaction of the edit: the rows of the category without a label take
+ * `UNLABELED_PART_LABEL`, or the rows with that label (any case) lose it.
+ * Gives how many rows changed.
+ */
+export type LabelToggle = (
+  tx: DbTransaction,
+  change: { categoryId: CategoryId; labeled: boolean },
+) => Promise<number>;
 
 /**
  * A column that holds a label of a labeled category outside the parts of
@@ -163,7 +223,46 @@ export type LabelReference = {
   column: AnyPgColumn;
   categoryColumn: AnyPgColumn;
   join?: LabelJoin;
+  /**
+   * Whether the column follows the labels of its category being turned on or
+   * off, as the parts do (`updateCategory` in `category-write.ts`): turning
+   * them on gives its rows without a label `UNLABELED_PART_LABEL`, turning
+   * them off is refused while a row has another label and else takes that
+   * label away. `true` rewrites the column; a function rewrites the rows
+   * itself (budget lines that meet on one label, say). Left out for a frozen
+   * copy of a label that no one edits, which neither changes nor stops it.
+   */
+  toggle?: true | LabelToggle;
 };
 
-/** Every column that holds a label of a category, besides the parts; none yet. */
-export const LABEL_REFERENCES: readonly LabelReference[] = [];
+/** Every column that holds a label of a category, besides the parts. */
+export const LABEL_REFERENCES: readonly LabelReference[] = [
+  // The items of budgets: a rename that lands two items of one budget on the
+  // same label sums them into one (`joinBudgetItemLabels`), and so does
+  // turning the labels on or off (`toggleBudgetItemLabels`).
+  {
+    table: budgetItems,
+    column: budgetItems.label,
+    categoryColumn: budgetItems.categoryId,
+    join: joinBudgetItemLabels,
+    toggle: toggleBudgetItemLabels,
+  },
+  // The terms of fixed items: a rename only rewrites the label, two terms of
+  // one item are never joined; turning the labels on or off rewrites it too.
+  {
+    table: fixedPlanItemTerms,
+    column: fixedPlanItemTerms.label,
+    categoryColumn: fixedPlanItemTerms.categoryId,
+    toggle: true,
+  },
+  // The labels frozen in the matches of occurrences to transactions: a rename
+  // rewrites them too, so a paid occurrence stays on the line of its label;
+  // two matches are never joined. Turning the labels of the category on or
+  // off leaves them as they were, as the old classification results: a copy
+  // of the moment of the match that no one edits, which never stops it.
+  {
+    table: fixedPlanMatches,
+    column: fixedPlanMatches.resolvedLabel,
+    categoryColumn: fixedPlanMatches.resolvedCategoryId,
+  },
+];

@@ -20,7 +20,9 @@ import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { LabelInput } from "@/components/transactions/label-input";
 import { Label } from "@/components/ui/label";
+import { fixedMatchTexts } from "@/i18n/pl";
 import type { CategoryApprovalOption } from "@/lib/catalog/category-options";
+import type { CategoryId } from "@/lib/ids";
 import { cn } from "@/lib/utils";
 import {
   approveCategoryAction,
@@ -43,6 +45,7 @@ import {
   refundWarning,
   suggestsBusinessTax,
 } from "@/lib/transactions/classification-approval";
+import type { ReportingClass } from "@/lib/transactions/filters";
 import type { TransactionDetails, TransactionPartDetails } from "@/lib/transactions/queries";
 import {
   initialSplitActionState,
@@ -78,8 +81,20 @@ export type ClassificationTransaction = Pick<
   >[];
 };
 
+/**
+ * What the occurrence of a fixed item the transaction paid plans: for a
+ * transaction without parts, the form starts at it, as a default only.
+ */
+export type ClassificationSuggestion = {
+  categoryId: CategoryId;
+  label: string | null;
+  reportingClass: ReportingClass;
+};
+
 type ClassificationFormProps = {
   transaction: ClassificationTransaction;
+  /** The category, label and class to start at when the transaction has no parts. */
+  suggestion?: ClassificationSuggestion;
   /** The categories a part can be approved in (`categoryApprovalOptions`). */
   options: readonly CategoryApprovalOption[];
   /**
@@ -92,7 +107,12 @@ type ClassificationFormProps = {
 /** The forms of the card: the three approval actions and the save of a split. */
 type FormKind = ApprovalActionKind | "save-split";
 
-export function ClassificationForm({ transaction, options, taxLabels }: ClassificationFormProps) {
+export function ClassificationForm({
+  transaction,
+  suggestion,
+  options,
+  taxLabels,
+}: ClassificationFormProps) {
   const [categoryState, categoryAction, categoryPending] = useActionState(
     approveCategoryAction.bind(null, transaction.id),
     initialApprovalActionState,
@@ -145,6 +165,7 @@ export function ClassificationForm({ transaction, options, taxLabels }: Classifi
   return (
     <ClassificationFormView
       transaction={transaction}
+      suggestion={suggestion}
       options={options}
       taxLabels={taxLabels}
       outcome={outcome}
@@ -200,6 +221,7 @@ function previewOutcome(preview: PreviewOutcome): { kind: FormKind; outcome: Out
  */
 export function ClassificationFormPreview({
   transaction,
+  suggestion,
   options,
   taxLabels = [],
   pending = false,
@@ -217,6 +239,7 @@ export function ClassificationFormPreview({
   return (
     <ClassificationFormView
       transaction={transaction}
+      suggestion={suggestion}
       options={options}
       taxLabels={taxLabels}
       outcome={outcome}
@@ -245,6 +268,7 @@ type Outcome =
 
 type ViewProps = {
   transaction: ClassificationTransaction;
+  suggestion?: ClassificationSuggestion;
   options: readonly CategoryApprovalOption[];
   taxLabels: readonly string[];
   /** The outcome of the action sent last; none before the first. */
@@ -271,6 +295,7 @@ function labelHint(problem: LabelProblem): string {
 
 function ClassificationFormView({
   transaction,
+  suggestion,
   options,
   taxLabels,
   outcome,
@@ -334,7 +359,15 @@ function ClassificationFormView({
   );
   const categoryForm = (primary: boolean, extra?: ReactNode) => (
     <CategoryForm
+      // Starts again when a match of a fixed item comes or goes, so a choice
+      // it preset never stays as if the user had made it.
+      key={
+        suggestion === undefined
+          ? "no-suggestion"
+          : `${suggestion.categoryId}:${suggestion.label ?? ""}:${suggestion.reportingClass}`
+      }
       transaction={transaction}
+      suggestion={suggestion}
       options={options}
       taxLabels={taxLabels}
       binding={forms["approve-category"]}
@@ -571,10 +604,14 @@ function WithdrawForm({
  * by the server only, so its message reaches the field; a refused label comes
  * back in `error`, as React empties the fields after an action. An inflow in an
  * expense category gets the refund warning, and a label with the business tax
- * class in its category suggests that class until a class is picked.
+ * class in its category suggests that class until a class is picked. A
+ * transaction without parts that paid an occurrence of a fixed item starts at
+ * what the occurrence plans (`suggestion`), with a note saying where it comes
+ * from; it is saved only by "Zatwierdź kategorię", as any choice.
  */
 function CategoryForm({
   transaction,
+  suggestion,
   options,
   taxLabels,
   binding,
@@ -584,6 +621,7 @@ function CategoryForm({
   extra,
 }: {
   transaction: ClassificationTransaction;
+  suggestion?: ClassificationSuggestion;
   options: readonly CategoryApprovalOption[];
   taxLabels: readonly string[];
   binding: FormBinding;
@@ -596,8 +634,16 @@ function CategoryForm({
   extra?: ReactNode;
 }) {
   const id = useId();
-  const only = transaction.parts.length === 1 ? transaction.parts[0] : undefined;
+  const hint = transaction.parts.length === 0 ? suggestion : undefined;
+  // The only part, or what the fixed item plans for a transaction without parts.
+  const only =
+    transaction.parts.length === 1
+      ? transaction.parts[0]
+      : hint === undefined
+        ? undefined
+        : { ...hint, approved: false };
   const preset = options.find((option) => option.id === only?.categoryId);
+  const hinted = hint !== undefined && preset !== undefined;
   const [chosen, setChosen] = useState<CategoryApprovalOption | undefined>(preset);
   // The label as typed, for the class suggestion; the field itself is reset
   // by React after an action and shows `error.label` then.
@@ -646,6 +692,9 @@ function CategoryForm({
               setReportingClass((current) => suggestClass(current, suggests(option, label)));
             }}
           />
+          {hinted && (
+            <p className="text-sm text-muted-foreground">{fixedMatchTexts.classificationHint}</p>
+          )}
           {categoryError !== null && <FieldError id={categoryErrorId}>{categoryError}</FieldError>}
           {chosen !== undefined && refundWarning(transaction.amountMinor, chosen.kind) && (
             <FieldWarning>{REFUND_WARNING}</FieldWarning>

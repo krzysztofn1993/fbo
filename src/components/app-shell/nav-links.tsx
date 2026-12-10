@@ -13,6 +13,8 @@ import {
   Landmark,
   LayoutGrid,
   type LucideIcon,
+  PiggyBank,
+  Repeat,
   Tag,
   Users,
   WalletCards,
@@ -27,6 +29,8 @@ type NavItem = {
   segment: string | null;
   href:
     | "/"
+    | "/budget"
+    | "/fixed-items"
     | "/annual-report"
     | "/transactions"
     | "/history"
@@ -40,6 +44,8 @@ type NavItem = {
 
 const NAV_ITEMS: readonly NavItem[] = [
   { segment: null, href: "/", label: "Pulpit", icon: LayoutGrid },
+  { segment: "budget", href: "/budget", label: "Budżet", icon: PiggyBank },
+  { segment: "fixed-items", href: "/fixed-items", label: "Stałe pozycje", icon: Repeat },
   { segment: "annual-report", href: "/annual-report", label: "Raport roczny", icon: CalendarRange },
   { segment: "transactions", href: "/transactions", label: "Transakcje", icon: ArrowLeftRight },
   { segment: "history", href: "/history", label: "Historia zmian", icon: History },

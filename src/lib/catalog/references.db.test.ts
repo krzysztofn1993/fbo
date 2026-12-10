@@ -1,12 +1,14 @@
-import { getTableName, sql, TransactionRollbackError } from "drizzle-orm";
+import { asc, getTableName, sql, TransactionRollbackError } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import pg from "pg";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 
+import { joinBudgetItemLabels } from "@/lib/budget/catalog-write";
 import { repointReferences } from "@/lib/catalog/reference-write";
 import {
   ACCOUNT_REFERENCES,
   CATEGORY_REFERENCES,
+  LABEL_REFERENCES,
   PERSON_REFERENCES,
   type RecordReference,
 } from "@/lib/catalog/references";
@@ -14,16 +16,18 @@ import {
   accounts,
   bankConnectionAccounts,
   bankHeldRecords,
+  fixedPlanItemTerms,
   legacyAccountMap,
+  legacyCategoryMap,
   legacyOpeningBalanceSources,
   openingBalances,
   transactionBankSources,
   transactions,
 } from "@/lib/db/schema";
 import { testDatabaseUrl, truncateTables } from "@/lib/db/test-database";
-import { insertAccount, insertPerson } from "@/lib/db/test-rows";
+import { insertAccount, insertPerson, insertRootCategory } from "@/lib/db/test-rows";
 import type { DbTransaction } from "@/lib/db/transaction";
-import { LegacyAccountIdSchema } from "@/lib/ids";
+import { LegacyAccountIdSchema, LegacyCategoryIdSchema } from "@/lib/ids";
 
 // The registry of references against the foreign keys of the database: every
 // foreign key that points at a person, an account or a category is listed,
@@ -154,6 +158,7 @@ describe("repointReferences", () => {
       { column: bankConnectionAccounts.accountId, rows: 0 },
       { column: transactionBankSources.dedupeAccountId, rows: 0 },
       { column: bankHeldRecords.accountId, rows: 0 },
+      { column: fixedPlanItemTerms.accountId, rows: 0 },
     ]);
     const onSource = await db.execute<{ rows: number }>(sql`
       SELECT (SELECT count(*) FROM ${transactions} WHERE ${transactions.accountId} = ${source})
@@ -203,5 +208,119 @@ describe("repointReferences", () => {
       { column: accounts.personId, rows: 0 },
       { column: transactions.personOverrideId, rows: 0 },
     ]);
+  });
+
+  it("gives the rows of a column of labels like the parts the label the merge gives each label", async () => {
+    const source = await insertRootCategory(db, { name: "Kategoria A", kind: "expense" });
+    const target = await insertRootCategory(db, {
+      name: "Kategoria B",
+      kind: "expense",
+      type: "labeled",
+    });
+    const legacyId = (n: number) =>
+      LegacyCategoryIdSchema.parse(`01900000-0000-7000-8000-00000000c${String(n).padStart(3, "0")}`);
+    await db.insert(legacyCategoryMap).values([
+      { legacyId: legacyId(1), categoryId: source, label: null },
+      { legacyId: legacyId(2), categoryId: source, label: "etykieta 1" },
+      { legacyId: legacyId(3), categoryId: source, label: "Etykieta 2" },
+    ]);
+    const likeParts: RecordReference = {
+      column: legacyCategoryMap.categoryId,
+      rule: "repoint-label",
+      labelColumn: legacyCategoryMap.label,
+      labels: "like-parts",
+    };
+    const labelOf = (label: string | null) =>
+      label === null ? "Kategoria A" : label === "etykieta 1" ? "Etykieta 1" : label;
+
+    expect(
+      await db.transaction((tx) =>
+        repointReferences(tx, [likeParts], {
+          sourceId: source,
+          targetId: target,
+          // Not for a column like the parts.
+          relabels: [{ from: "Etykieta 2", to: "Etykieta 3" }],
+          labelOf,
+        }),
+      ),
+    ).toEqual([{ column: legacyCategoryMap.categoryId, rows: 3 }]);
+    const rows = await db
+      .select({
+        legacyId: legacyCategoryMap.legacyId,
+        categoryId: legacyCategoryMap.categoryId,
+        label: legacyCategoryMap.label,
+      })
+      .from(legacyCategoryMap)
+      .orderBy(asc(legacyCategoryMap.legacyId));
+    expect(rows).toEqual([
+      { legacyId: legacyId(1), categoryId: target, label: "Kategoria A" },
+      { legacyId: legacyId(2), categoryId: target, label: "Etykieta 1" },
+      { legacyId: legacyId(3), categoryId: target, label: "Etykieta 2" },
+    ]);
+  });
+});
+
+describe("the registry of labels", () => {
+  it("lists the label of a budget item, with the join that sums items", () => {
+    const listed = LABEL_REFERENCES.map((reference) => ({
+      column: `${getTableName(reference.table)}.${reference.column.name}`,
+      category: reference.categoryColumn.name,
+      join: reference.join,
+    }));
+    expect(listed).toContainEqual({
+      column: "budget_items.label",
+      category: "category_id",
+      join: joinBudgetItemLabels,
+    });
+  });
+
+  it("lists the label of a term of a fixed item, without a join", () => {
+    const listed = LABEL_REFERENCES.map((reference) => ({
+      column: `${getTableName(reference.table)}.${reference.column.name}`,
+      category: reference.categoryColumn.name,
+      join: reference.join,
+    }));
+    expect(listed).toContainEqual({
+      column: "fixed_plan_item_terms.label",
+      category: "category_id",
+      join: undefined,
+    });
+  });
+
+  it("lists the label frozen in a match of an occurrence, without a join", () => {
+    const listed = LABEL_REFERENCES.map((reference) => ({
+      column: `${getTableName(reference.table)}.${reference.column.name}`,
+      category: reference.categoryColumn.name,
+      join: reference.join,
+    }));
+    expect(listed).toContainEqual({
+      column: "fixed_plan_matches.resolved_label",
+      category: "resolved_category_id",
+      join: undefined,
+    });
+  });
+});
+
+describe("the registries of fixed items of the plan", () => {
+  it("move the terms with their account, and with their category like the parts", () => {
+    const account = ACCOUNT_REFERENCES.find(
+      ({ column }) => getTableName(column.table) === "fixed_plan_item_terms",
+    );
+    expect(account).toMatchObject({ rule: "repoint" });
+    expect(account?.column.name).toBe("account_id");
+    const category = CATEGORY_REFERENCES.find(
+      ({ column }) => getTableName(column.table) === "fixed_plan_item_terms",
+    );
+    expect(category).toMatchObject({ rule: "repoint-label", labels: "like-parts" });
+    expect(category?.column.name).toBe("category_id");
+  });
+
+  it("move a frozen match with its category like the parts", () => {
+    const match = CATEGORY_REFERENCES.find(
+      ({ column }) => getTableName(column.table) === "fixed_plan_matches",
+    );
+    expect(match).toMatchObject({ rule: "repoint-label", labels: "like-parts" });
+    expect(match?.column.name).toBe("resolved_category_id");
+    expect(match?.rule === "repoint-label" ? match.labelColumn.name : null).toBe("resolved_label");
   });
 });

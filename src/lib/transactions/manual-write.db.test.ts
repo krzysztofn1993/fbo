@@ -4,6 +4,8 @@ import pg from "pg";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 
 import {
+  fixedPlanMatches,
+  fixedPlanOccurrences,
   historyEntries,
   historyEntrySubjects,
   transactionParts,
@@ -11,6 +13,9 @@ import {
 } from "@/lib/db/schema";
 import { testDatabaseUrl, truncateTables } from "@/lib/db/test-database";
 import { insertAccount, insertRootCategory, insertSubcategory } from "@/lib/db/test-rows";
+import { createFixedItem } from "@/lib/fixed-plan/fixed-item-write";
+import { confirmMatch } from "@/lib/fixed-plan/match-write";
+import { readMonthOccurrences } from "@/lib/fixed-plan/queries";
 import { parseHistoryDetails } from "@/lib/history/entries";
 import { AccountIdSchema, CategoryIdSchema, type TransactionId, TransactionIdSchema } from "@/lib/ids";
 import { monthTotals } from "@/lib/reporting/month-totals";
@@ -23,6 +28,10 @@ import {
   deleteManualTransaction,
 } from "@/lib/transactions/manual-write";
 import { getTransaction } from "@/lib/transactions/queries";
+import { updateTransactionSettings } from "@/lib/transactions/settings-write";
+
+/** When the fixed items of these tests are added: before any of their starts. */
+const ADDED_ON = new Date("2024-12-15T12:00:00Z");
 
 const pool = new pg.Pool({ connectionString: testDatabaseUrl(), max: 1 });
 const db = drizzle({ client: pool });
@@ -437,5 +446,117 @@ describe("deleteManualTransaction", () => {
       }),
     ).toEqual({ ok: false, reason: "not-manual" });
     expect(await everything()).toEqual(before);
+  });
+});
+
+describe("a transaction added by hand that paid an occurrence of a fixed item", () => {
+  /** An expense added by hand, matched to the occurrence of 15 March of a monthly item. */
+  async function matchedExpense() {
+    const account = await insertAccount(db);
+    const category = await insertRootCategory(db, { name: "Kategoria 1", kind: "expense" });
+    const item = await createFixedItem(
+      db,
+      {
+        name: "Subskrypcja",
+        direction: "expense",
+        currency: "PLN",
+        schedule: { frequency: "monthly", interval: 1, startDate: "2026-01-15", endDate: null },
+        note: null,
+        terms: {
+          amountMinor: 1_250n,
+          categoryId: category,
+          label: null,
+          reportingClass: "standard",
+          accountId: null,
+        },
+      },
+      ADDED_ON,
+    );
+    if (!item.ok) {
+      throw new Error("The item was not created.");
+    }
+    const added = await createManualTransaction(db, cashExpense(account));
+    if (!added.ok) {
+      throw new Error(`refused: ${added.reason}`);
+    }
+    expect(
+      await confirmMatch(db, {
+        itemId: item.itemId,
+        dueDate: "2026-03-15",
+        transactionId: added.id,
+      }),
+    ).toEqual({ ok: true });
+    return { account, itemId: item.itemId, transactionId: added.id };
+  }
+
+  async function marchOccurrence() {
+    const [occurrence] = await readMonthOccurrences(db, {
+      month: "2026-03",
+      currency: "PLN",
+      today: "2026-03-20",
+    });
+    return occurrence;
+  }
+
+  it("breaks the match when deleted, records it in the entry, and the occurrence is expected again", async () => {
+    const { account, itemId, transactionId } = await matchedExpense();
+    expect(
+      await deleteManualTransaction(db, { transactionId, version: await versionOf(transactionId) }),
+    ).toEqual({ ok: true });
+
+    expect(await db.select().from(fixedPlanMatches)).toEqual([]);
+    expect(await db.select().from(fixedPlanOccurrences)).toEqual([]);
+    expect((await marchOccurrence()).status).toBe("expected");
+    const deleted = (await historyOf()).at(-1);
+    expect(deleted).toEqual({
+      kind: "transaction_deleted",
+      source: "manual",
+      transactionId,
+      details: {
+        accountId: account,
+        bookingDate: "2026-03-15",
+        amountMinor: -1250n,
+        currency: "PLN",
+        parts: [],
+        fixedPlanMatch: { itemId, dueDate: "2026-03-15" },
+      },
+    });
+    const [entry] = await db
+      .select({ id: historyEntries.id })
+      .from(historyEntries)
+      .where(eq(historyEntries.kind, "transaction_deleted"));
+    const subjects = await db
+      .select({ kind: historyEntrySubjects.subjectKind, id: historyEntrySubjects.subjectId })
+      .from(historyEntrySubjects)
+      .where(eq(historyEntrySubjects.entryId, entry.id));
+    expect(subjects.map((subject) => `${subject.kind}:${subject.id}`).sort()).toEqual(
+      [`account:${account}`, `fixed_plan_item:${itemId}`].sort(),
+    );
+  });
+
+  it("keeps the match when its date and amount are corrected, even out of the window", async () => {
+    const { account, transactionId } = await matchedExpense();
+    expect(
+      await updateTransactionSettings(db, {
+        transactionId,
+        version: await versionOf(transactionId),
+        accountId: account,
+        personOverrideId: "account",
+        scopeOverride: "account",
+        comment: "",
+        manual: {
+          bookingDate: "2026-04-30",
+          direction: "expense",
+          amount: "20,00",
+          description: "zakupy na targu",
+        },
+      }),
+    ).toMatchObject({ ok: true, unchanged: false });
+    expect(await db.select().from(fixedPlanMatches)).toHaveLength(1);
+    expect(await marchOccurrence()).toMatchObject({
+      status: "matched",
+      amountMinor: 1_250n,
+      match: { transactionId, bookingDate: "2026-04-30", amountMinor: -2_000n },
+    });
   });
 });

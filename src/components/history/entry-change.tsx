@@ -19,10 +19,14 @@ import {
   bankHeldUnreadableDonePhrase,
   bankHeldReasonNames,
   bankSyncChangeText,
+  budgetPlanningMethodText,
   categoryKindNames,
   categoryTypeNames,
   commentChangeNames,
+  fixedPlanDirectionNames,
+  fixedPlanFrequencyText,
   historyMissingSubjectNames,
+  labelReferenceTableName,
   openingBalanceSourceNames,
   reportingClassNames,
   reportingScopeNames,
@@ -31,6 +35,10 @@ import {
 import { formatMonthName } from "@/lib/dates/format";
 import type {
   BankAccountMappingSnapshot,
+  BudgetItemSnapshot,
+  FixedOccurrenceState,
+  FixedPlanScheduleSnapshot,
+  FixedPlanTermsSnapshot,
   HistoryDetails,
   HistoryEntryKind,
   OpeningBalanceChangeDetails,
@@ -439,6 +447,28 @@ function categoryLine(context: ChangeContext, id: CategoryId): string {
 }
 
 /**
+ * The rows of other areas an entry about labels changed, each column by its
+ * name, and only those with a row changed: an entry lists every column, also
+ * without one.
+ */
+function referenceLines(
+  references: readonly { table: string; updated: number; merged?: number }[] | undefined,
+): string[] {
+  return (references ?? []).flatMap((reference) => {
+    const merged = reference.merged ?? 0;
+    if (reference.updated === 0 && merged === 0) {
+      return [];
+    }
+    const name = labelReferenceTableName(reference.table);
+    return [
+      reference.merged === undefined
+        ? `${name}: ${reference.updated}`
+        : `${name}: zmienione ${reference.updated}, połączone ${merged}`,
+    ];
+  });
+}
+
+/**
  * A label renamed: its old spelling → the new one with its parts, or, when it
  * joined another label of the category, both old spellings → the new one with
  * the parts of each; then the rows of other areas that took the new name.
@@ -453,10 +483,7 @@ function labelRenamedLines(
     joined === null
       ? `${from} → ${to} (${partCount(parts)})`
       : `${from} i ${joined.label} → ${to} (${parts} + ${joined.parts} części)`,
-    ...details.references.map(
-      (reference) =>
-        `${reference.table}: zmienione ${reference.updated}, połączone ${reference.merged}`,
-    ),
+    ...referenceLines(details.references),
   ];
 }
 
@@ -494,6 +521,22 @@ function categoryMergedLines(
       : [
           `Rodzaj: ${categoryKindNames[kindChanged.before]} → ${categoryKindNames[kindChanged.after]}`,
         ]),
+    // Absent in the entries from before the plan, and for a source without them.
+    ...((details.budgetItems ?? 0) > 0
+      ? [
+          `Pozycje budżetu: ${details.budgetItems}${
+            (details.budgetItemsJoined ?? 0) > 0
+              ? ` (zsumowane z pozycją kategorii docelowej: ${details.budgetItemsJoined})`
+              : ""
+          }`,
+        ]
+      : []),
+    ...((details.fixedPlanTerms ?? 0) > 0
+      ? [`Warunki stałych pozycji: ${details.fixedPlanTerms}`]
+      : []),
+    ...((details.fixedPlanMatches ?? 0) > 0
+      ? [`Dopasowania stałych pozycji: ${details.fixedPlanMatches}`]
+      : []),
   ];
 }
 
@@ -668,6 +711,267 @@ function BankRecordResolved({
   );
 }
 
+/**
+ * An item of a budget: its category by the name it has now, its label in
+ * parentheses, its reporting class unless it is the standard one, and how
+ * its amount was worked out unless it was typed by hand.
+ */
+function budgetItemName(item: BudgetItemSnapshot, context: ChangeContext): string {
+  const method = budgetPlanningMethodText(item.planningMethod, item.lookbackMonths);
+  return [
+    `${categoryName(context.categoryPaths, item.categoryId)}${item.label === null ? "" : ` (${item.label})`}`,
+    ...(item.reportingClass === "standard" ? [] : [reportingClassNames[item.reportingClass]]),
+    ...(method === null ? [] : [method]),
+  ].join(" · ");
+}
+
+/**
+ * The plan of a month saved: the month and currency (and that the save
+ * created the budget), then each item added and removed with its amount, and
+ * each changed one with its amount before → after (once when it stayed) and
+ * whether its note changed, never the note itself. The amounts have no sign
+ * (the kind of the category gives the side), so they keep the text colour.
+ */
+function BudgetSaved({
+  details,
+  context,
+}: {
+  details: HistoryDetails<"budget_saved">;
+  context: ChangeContext;
+}) {
+  const { currency } = details;
+  return (
+    <ul className="flex flex-col gap-1">
+      <li>
+        Miesiąc: {formatMonthName(details.month)}, {currency}
+        {details.created && <span className="text-muted-foreground"> · nowy budżet</span>}
+      </li>
+      {details.added.map((item, index) => (
+        <li key={`added-${index}`} className="fbo-label">
+          Dodano: {budgetItemName(item, context)}{" "}
+          <Amount amountMinor={item.amountMinor} currency={currency} className="text-foreground" />
+        </li>
+      ))}
+      {details.removed.map((item, index) => (
+        <li key={`removed-${index}`} className="fbo-label">
+          Usunięto: {budgetItemName(item, context)}{" "}
+          <Amount amountMinor={item.amountMinor} currency={currency} className="text-foreground" />
+        </li>
+      ))}
+      {details.changed.map(({ before, after, noteChanged }, index) => {
+        const name = budgetItemName(before, context);
+        const nameAfter = budgetItemName(after, context);
+        return (
+          <li key={`changed-${index}`} className="fbo-label">
+            Zmieniono: {name === nameAfter ? name : `${name} → ${nameAfter}`}{" "}
+            <Amount amountMinor={before.amountMinor} currency={currency} className="text-foreground" />
+            {before.amountMinor !== after.amountMinor && (
+              <>
+                {" → "}
+                <Amount amountMinor={after.amountMinor} currency={currency} className="text-foreground" />
+              </>
+            )}
+            {noteChanged && <span className="text-muted-foreground"> · zmieniono notatkę</span>}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+/**
+ * The schedule of a fixed item: how often, from its first due date, and to
+ * its end date when it has one.
+ */
+function ScheduleText({ schedule }: { schedule: FixedPlanScheduleSnapshot }) {
+  return (
+    <>
+      {fixedPlanFrequencyText(schedule.frequency, schedule.interval)},{" "}
+      {schedule.frequency === "once" ? "" : "od "}
+      <DateText value={schedule.startDate} />
+      {schedule.endDate !== null && (
+        <>
+          {" do "}
+          <DateText value={schedule.endDate} />
+        </>
+      )}
+    </>
+  );
+}
+
+/** Whether two schedules of a fixed item are the same. */
+function sameSchedule(a: FixedPlanScheduleSnapshot, b: FixedPlanScheduleSnapshot): boolean {
+  return (
+    a.frequency === b.frequency &&
+    a.interval === b.interval &&
+    a.startDate === b.startDate &&
+    a.endDate === b.endDate
+  );
+}
+
+/**
+ * The terms of a fixed item, without the month they start in: the category
+ * by the name it has now with the label in parentheses, the reporting class
+ * unless it is the standard one, the account by the name it has now when
+ * there is one, and the amount without a sign (the direction gives it).
+ */
+function TermsText({
+  terms,
+  currency,
+  context,
+}: {
+  terms: FixedPlanTermsSnapshot;
+  currency: string;
+  context: ChangeContext;
+}) {
+  return (
+    <span className="fbo-label">
+      {categoryName(context.categoryPaths, terms.categoryId)}
+      {terms.label !== null && ` (${terms.label})`}{" "}
+      <Amount amountMinor={terms.amountMinor} currency={currency} className="text-foreground" />
+      {terms.reportingClass !== "standard" && (
+        <span className="text-muted-foreground"> · {reportingClassNames[terms.reportingClass]}</span>
+      )}
+      {terms.accountId !== null && (
+        <span className="text-muted-foreground">
+          {" "}
+          · konto {subjectName(context, "account", terms.accountId)}
+        </span>
+      )}
+    </span>
+  );
+}
+
+/** Whether two terms of a fixed item plan the same, whatever month they start in. */
+function sameTerms(a: FixedPlanTermsSnapshot, b: FixedPlanTermsSnapshot): boolean {
+  return (
+    a.amountMinor === b.amountMinor &&
+    a.categoryId === b.categoryId &&
+    a.label === b.label &&
+    a.reportingClass === b.reportingClass &&
+    a.accountId === b.accountId
+  );
+}
+
+/** A fixed item added: its direction and currency, its schedule and the terms it starts with. */
+function FixedItemCreated({
+  details,
+  context,
+}: {
+  details: HistoryDetails<"fixed_item_created">;
+  context: ChangeContext;
+}) {
+  return (
+    <ul className="flex flex-col gap-1">
+      <li>
+        {fixedPlanDirectionNames[details.direction]}, {details.currency},{" "}
+        <ScheduleText schedule={details.schedule} />
+      </li>
+      <li>
+        <TermsText terms={details.terms} currency={details.currency} context={context} />
+      </li>
+    </ul>
+  );
+}
+
+/**
+ * A fixed item changed: the month the change works from, the terms of that
+ * month before → after (once when they stayed the same), the later changes it
+ * replaced, the schedule before → after when it changed, and whether the name
+ * or the note changed, never their text.
+ */
+function FixedItemChanged({
+  details,
+  context,
+}: {
+  details: HistoryDetails<"fixed_item_changed">;
+  context: ChangeContext;
+}) {
+  const { currency, schedule } = details;
+  return (
+    <ul className="flex flex-col gap-1">
+      <li>Od miesiąca: {formatMonthName(details.fromMonth)}</li>
+      <li>
+        <TermsText terms={details.before} currency={currency} context={context} />
+        {!sameTerms(details.before, details.after) && (
+          <>
+            {" → "}
+            <TermsText terms={details.after} currency={currency} context={context} />
+          </>
+        )}
+      </li>
+      {schedule !== undefined && !sameSchedule(schedule.before, schedule.after) && (
+        <li>
+          Harmonogram: <ScheduleText schedule={schedule.before} />
+          {" → "}
+          <ScheduleText schedule={schedule.after} />
+        </li>
+      )}
+      {details.replacedLaterTerms > 0 && (
+        <li className="text-muted-foreground">
+          Zastąpione późniejsze zmiany: {details.replacedLaterTerms}
+        </li>
+      )}
+      {details.nameChanged && <li className="text-muted-foreground">Zmieniono nazwę</li>}
+      {details.noteChanged && <li className="text-muted-foreground">Zmieniono notatkę</li>}
+    </ul>
+  );
+}
+
+/** What was decided about one occurrence: skipped, another amount, or as the terms say. */
+function OccurrenceStateText({
+  state,
+  currency,
+}: {
+  state: FixedOccurrenceState;
+  currency: string;
+}) {
+  if (state.skipped) {
+    return <>pominięte</>;
+  }
+  return state.amountMinor === null ? (
+    <>kwota z warunków</>
+  ) : (
+    <>
+      inna kwota{" "}
+      <Amount amountMinor={state.amountMinor} currency={currency} className="text-foreground" />
+    </>
+  );
+}
+
+/**
+ * A match of an occurrence of a fixed item to the transaction of the entry,
+ * or its undoing: the due date, the state before → after, and what the match
+ * froze (the amount planned, the category with its label, the reporting
+ * class unless it is the standard one). The item is a subject of the entry.
+ */
+function OccurrenceMatchChange({
+  details,
+  context,
+  matched,
+}: {
+  details: HistoryDetails<"fixed_occurrence_matched" | "fixed_occurrence_unmatched">;
+  context: ChangeContext;
+  matched: boolean;
+}) {
+  const { resolved } = details;
+  return (
+    <ul className="flex flex-col gap-1">
+      <li>
+        Termin <DateText value={details.dueDate} />:{" "}
+        {matched ? "spodziewane → zapłacone" : "zapłacone → spodziewane"}
+      </li>
+      <li className="fbo-label">
+        W planie: <Amount amountMinor={resolved.amountMinor} currency={details.currency} />,{" "}
+        {categoryName(context.categoryPaths, resolved.categoryId)}
+        {resolved.label !== null && ` (${resolved.label})`}
+        {resolved.reportingClass !== "standard" &&
+          `, ${reportingClassNames[resolved.reportingClass]}`}
+      </li>
+    </ul>
+  );
+}
+
 /** How the details of every kind are shown; a kind missing here is a type error. */
 const entryChangeRenderers: {
   [K in HistoryEntryKind]: (details: HistoryDetails<K>, context: ChangeContext) => ReactNode;
@@ -682,11 +986,26 @@ const entryChangeRenderers: {
     <ClassificationChange details={details} context={context} />
   ),
   // An entry written before the migration counted the labels it unified, the
-  // people it created, a new name of a built-in category or the opening
-  // balances it moved has no such field.
+  // people it created, a new name of a built-in category, the opening
+  // balances, the budgets or the fixed items it moved has no such field.
   legacy_data_migrated: (details) =>
     `Konta: ${details.accounts}, kategorie: ${details.categories}, transakcje: ${details.transactions}` +
     (details.openingBalances === undefined ? "" : `, salda: ${details.openingBalances}`) +
+    (details.budgets === undefined ? "" : `, budżety: ${details.budgets}`) +
+    (details.budgetItems === undefined ? "" : `, pozycje budżetu: ${details.budgetItems}`) +
+    (details.plannedRefunds === undefined
+      ? ""
+      : `, planowane zwroty: ${details.plannedRefunds}`) +
+    (details.fixedItems === undefined ? "" : `, stałe pozycje: ${details.fixedItems}`) +
+    (details.skippedOccurrences === undefined
+      ? ""
+      : `, pominięte wystąpienia serii: ${details.skippedOccurrences}`) +
+    (details.pastOccurrencesMatched === undefined
+      ? ""
+      : `, wcześniejsze wystąpienia dopasowane: ${details.pastOccurrencesMatched}`) +
+    (details.pastOccurrencesSkipped === undefined
+      ? ""
+      : `, wcześniejsze wystąpienia pominięte: ${details.pastOccurrencesSkipped}`) +
     (details.labelSpellingsUnified === undefined
       ? ""
       : `, ujednolicone etykiety: ${details.labelSpellingsUnified}`) +
@@ -754,6 +1073,9 @@ const entryChangeRenderers: {
         ...((details.bankMappingsMoved ?? 0) > 0
           ? [`Przypisania kont banku: ${details.bankMappingsMoved}`]
           : []),
+        ...((details.fixedPlanTerms ?? 0) > 0
+          ? [`Warunki stałych pozycji: ${details.fixedPlanTerms}`]
+          : []),
       ]}
     />
   ),
@@ -766,7 +1088,16 @@ const entryChangeRenderers: {
   // The transaction is gone, so its entry keeps what it was, without its
   // description and comment.
   transaction_deleted: (details, context) => (
-    <TransactionSnapshot details={details} context={context} />
+    <div className="flex flex-col gap-1">
+      <TransactionSnapshot details={details} context={context} />
+      {details.fixedPlanMatch !== undefined && (
+        <span className="fbo-label">
+          Zapłacone wystąpienie stałej pozycji{" "}
+          {subjectName(context, "fixed_plan_item", details.fixedPlanMatch.itemId)} z terminem{" "}
+          <DateText value={details.fixedPlanMatch.dueDate} /> jest znowu spodziewane
+        </span>
+      )}
+    </div>
   ),
   // The category by its current name, then each label: its old spellings → the one it has now.
   label_spellings_unified: (details, context) => (
@@ -817,6 +1148,7 @@ const entryChangeRenderers: {
       lines={[
         categoryLine(context, details.categoryId),
         `Etykieta „${UNLABELED_PART_LABEL}” nadana: ${partCount(details.parts)}`,
+        ...referenceLines(details.references),
       ]}
     />
   ),
@@ -825,6 +1157,7 @@ const entryChangeRenderers: {
       lines={[
         categoryLine(context, details.categoryId),
         `Etykieta „${UNLABELED_PART_LABEL}” usunięta: ${partCount(details.parts)}`,
+        ...referenceLines(details.references),
       ]}
     />
   ),
@@ -881,6 +1214,56 @@ const entryChangeRenderers: {
   bank_connection_removed: (details) => bankConnectionRemovedText(details),
   // Numbers only: the accounts are the subjects of the entry.
   bank_connection_renewed: (details) => bankConnectionRenewedText(details),
+  // The amounts in the currency of the budget, which the entry carries; never a note.
+  budget_saved: (details, context) => <BudgetSaved details={details} context={context} />,
+  // The item is a subject of the entry, by the name it has now.
+  fixed_item_created: (details, context) => (
+    <FixedItemCreated details={details} context={context} />
+  ),
+  fixed_item_changed: (details, context) => (
+    <FixedItemChanged details={details} context={context} />
+  ),
+  fixed_item_ended: (details) => (
+    <ul className="flex flex-col gap-1">
+      <li>
+        Koniec:{" "}
+        {details.endDate.before === null ? (
+          <span className="text-muted-foreground">brak</span>
+        ) : (
+          <DateText value={details.endDate.before} />
+        )}
+        {" → "}
+        <DateText value={details.endDate.after} />
+      </li>
+      {details.removedEvents > 0 && (
+        <li className="text-muted-foreground">
+          Usunięte decyzje o wystąpieniach po końcu: {details.removedEvents}
+        </li>
+      )}
+    </ul>
+  ),
+  // The item is gone, so its entry keeps the name it had.
+  fixed_item_deleted: (details) => <span className="fbo-label">Nazwa: {details.removedName}</span>,
+  fixed_occurrence_set: (details) => (
+    <span>
+      Termin <DateText value={details.dueDate} />:{" "}
+      <OccurrenceStateText state={details.before} currency={details.currency} />
+      {" → "}
+      <OccurrenceStateText state={details.after} currency={details.currency} />
+    </span>
+  ),
+  // The transaction is that of the entry; the item and the category are its subjects.
+  fixed_occurrence_matched: (details, context) => (
+    <OccurrenceMatchChange details={details} context={context} matched />
+  ),
+  fixed_occurrence_unmatched: (details, context) => (
+    <OccurrenceMatchChange details={details} context={context} matched={false} />
+  ),
+  fixed_candidate_dismissed: (details) => (
+    <span>
+      Termin <DateText value={details.dueDate} />: transakcja nie będzie już podpowiadana
+    </span>
+  ),
 };
 
 /** The change recorded by an entry, by the renderer of its kind. */

@@ -12,6 +12,8 @@ import {
   bankConnections,
   bankHeldRecords,
   bankSyncRuns,
+  fixedPlanItems,
+  fixedPlanItemTerms,
   historyEntries,
   historyEntrySubjects,
   legacyAccountMap,
@@ -135,6 +137,7 @@ const NO_COUNTS: AccountMergeCounts = {
   personChanges: 0,
   openingBalancesSummed: 0,
   openingBalancesDropped: 0,
+  fixedPlanTerms: 0,
 };
 
 const UNKNOWN_ACCOUNT = AccountIdSchema.parse("01900000-0000-7000-8000-0000000000a9");
@@ -193,6 +196,7 @@ describe("previewAccountMerge", () => {
         personChanges: 3,
         openingBalancesSummed: 0,
         openingBalancesDropped: 0,
+        fixedPlanTerms: 0,
       },
     });
   });
@@ -740,5 +744,84 @@ describe("merging accounts with connections to banks", () => {
     expect(
       await mergeAccounts(db, { sourceId: source, targetId: target, expected }),
     ).toMatchObject({ ok: true });
+  });
+});
+
+// The fixed items of the plan: a term of a fixed item names an account from a
+// month on, and moves with the other references of the account.
+
+/** A made-up monthly fixed expense with one term on the account, from January 2026. */
+async function insertFixedTerm(accountId: AccountId): Promise<void> {
+  const categoryId = await insertRootCategory(db, {
+    name: `Kategoria ${accountId}`,
+    kind: "expense",
+  });
+  const [item] = await db
+    .insert(fixedPlanItems)
+    .values({
+      name: "Czynsz testowy",
+      direction: "expense",
+      currency: "PLN",
+      frequency: "monthly",
+      startDate: "2026-01-10",
+    })
+    .returning({ id: fixedPlanItems.id });
+  await db.insert(fixedPlanItemTerms).values({
+    itemId: item.id,
+    effectiveFrom: "2026-01-01",
+    amountMinor: 10_000n,
+    categoryId,
+    accountId,
+  });
+}
+
+describe("merging accounts with terms of fixed items", () => {
+  it("moves the terms to the target and counts them in the preview and the entry", async () => {
+    const source = await insertAccount(db, { name: "bank 1" });
+    const target = await insertAccount(db, { name: "bank 2" });
+    await insertFixedTerm(source);
+
+    const expected = await previewCounts(source, target);
+    expect(expected).toEqual({ ...NO_COUNTS, fixedPlanTerms: 1 });
+    expect(await mergeAccounts(db, { sourceId: source, targetId: target, expected })).toEqual({
+      ok: true,
+      transactions: 0,
+      legacyMapRows: 0,
+    });
+    expect(
+      await db.select({ accountId: fixedPlanItemTerms.accountId }).from(fixedPlanItemTerms),
+    ).toEqual([{ accountId: target }]);
+    expect(await entries()).toEqual([
+      expect.objectContaining({
+        kind: "account_merged",
+        details: {
+          sourceId: source,
+          targetId: target,
+          removedName: "bank 1",
+          transactions: 0,
+          legacyMapRows: 0,
+          openingBalancesSummed: 0,
+          openingBalancesDropped: 0,
+          fixedPlanTerms: 1,
+        },
+      }),
+    ]);
+  });
+
+  it("refuses when a term was added to the source after the preview, writing nothing", async () => {
+    const source = await insertAccount(db, { name: "bank 1" });
+    const target = await insertAccount(db, { name: "bank 2" });
+    const expected = await previewCounts(source, target);
+    await insertFixedTerm(source);
+
+    expect(await mergeAccounts(db, { sourceId: source, targetId: target, expected })).toEqual({
+      ok: false,
+      reason: "count-changed",
+    });
+    expect(await accountIds()).toContain(source);
+    expect(
+      await db.select({ accountId: fixedPlanItemTerms.accountId }).from(fixedPlanItemTerms),
+    ).toEqual([{ accountId: source }]);
+    expect(await entries()).toEqual([]);
   });
 });

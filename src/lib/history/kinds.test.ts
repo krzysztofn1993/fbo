@@ -17,8 +17,11 @@ import {
   BankConnectionIdSchema,
   BankHeldRecordIdSchema,
   BankSyncRunIdSchema,
+  BudgetIdSchema,
   type CategoryId,
   CategoryIdSchema,
+  type FixedPlanItemId,
+  FixedPlanItemIdSchema,
   type PersonId,
   PersonIdSchema,
   TransactionIdSchema,
@@ -41,6 +44,37 @@ const SYNC_RUN = BankSyncRunIdSchema.parse("019a1b2c-3d4e-7f00-8a00-0000000000b4
 const HELD_RECORD = BankHeldRecordIdSchema.parse("019a1b2c-3d4e-7f00-8a00-0000000000b5");
 const CATEGORY = CategoryIdSchema.parse(CATEGORY_ID);
 const OTHER_CATEGORY = CategoryIdSchema.parse("019a1b2c-3d4e-7f00-8a00-0000000000c2");
+const BUDGET = BudgetIdSchema.parse("019a1b2c-3d4e-7f00-8a00-0000000000f1");
+const FIXED_ITEM_ID = "019a1b2c-3d4e-7f00-8a00-0000000000f2";
+const FIXED_ITEM = FixedPlanItemIdSchema.parse(FIXED_ITEM_ID);
+
+/** The terms of a fixed item, without an account. */
+const FIXED_TERMS = {
+  effectiveFrom: "2026-03-01",
+  amountMinor: 5000n,
+  categoryId: CATEGORY,
+  label: null,
+  reportingClass: "standard",
+  accountId: null,
+} as const;
+
+/** A monthly schedule of a fixed item. */
+const FIXED_SCHEDULE = {
+  frequency: "monthly",
+  interval: 1,
+  startDate: "2026-03-10",
+  endDate: null,
+} as const;
+
+/** An item of a budget in the details of a save of a plan. */
+const BUDGET_ITEM = {
+  categoryId: CATEGORY,
+  label: null,
+  amountMinor: 10000n,
+  reportingClass: "standard",
+  planningMethod: "manual",
+  lookbackMonths: null,
+} as const;
 
 const PART = {
   categoryId: CategoryIdSchema.parse(CATEGORY_ID),
@@ -427,6 +461,127 @@ const ENTRIES: { [K in NewHistoryEntry["kind"]]: Extract<NewHistoryEntry, { kind
       accountIds: [ACCOUNT, OTHER_ACCOUNT],
     },
   },
+  budget_saved: {
+    kind: "budget_saved",
+    source: "manual",
+    transactionId: null,
+    details: {
+      budgetId: BUDGET,
+      month: "2026-03",
+      currency: "PLN",
+      created: false,
+      added: [{ ...BUDGET_ITEM, categoryId: OTHER_CATEGORY, label: "Etykieta 1" }],
+      removed: [],
+      changed: [
+        {
+          before: BUDGET_ITEM,
+          after: { ...BUDGET_ITEM, amountMinor: 15000n },
+          noteChanged: true,
+        },
+      ],
+    },
+  },
+  fixed_item_created: {
+    kind: "fixed_item_created",
+    source: "manual",
+    transactionId: null,
+    details: {
+      itemId: FIXED_ITEM,
+      direction: "expense",
+      currency: "PLN",
+      schedule: FIXED_SCHEDULE,
+      terms: { ...FIXED_TERMS, accountId: ACCOUNT },
+    },
+  },
+  fixed_item_changed: {
+    kind: "fixed_item_changed",
+    source: "manual",
+    transactionId: null,
+    details: {
+      itemId: FIXED_ITEM,
+      currency: "PLN",
+      fromMonth: "2026-04",
+      before: FIXED_TERMS,
+      after: {
+        ...FIXED_TERMS,
+        effectiveFrom: "2026-04-01",
+        categoryId: OTHER_CATEGORY,
+        accountId: ACCOUNT,
+      },
+      replacedLaterTerms: 0,
+      nameChanged: false,
+      noteChanged: false,
+    },
+  },
+  fixed_item_ended: {
+    kind: "fixed_item_ended",
+    source: "manual",
+    transactionId: null,
+    details: {
+      itemId: FIXED_ITEM,
+      endDate: { before: null, after: "2026-06-30" },
+      removedEvents: 0,
+      categoryId: CATEGORY,
+      accountId: null,
+    },
+  },
+  fixed_item_deleted: {
+    kind: "fixed_item_deleted",
+    source: "manual",
+    transactionId: null,
+    details: {
+      itemId: FIXED_ITEM,
+      removedName: "Pozycja 1",
+      terms: [FIXED_TERMS, { ...FIXED_TERMS, effectiveFrom: "2026-05-01", accountId: ACCOUNT }],
+    },
+  },
+  fixed_occurrence_set: {
+    kind: "fixed_occurrence_set",
+    source: "manual",
+    transactionId: null,
+    details: {
+      itemId: FIXED_ITEM,
+      currency: "PLN",
+      dueDate: "2026-03-10",
+      before: { skipped: false, amountMinor: null },
+      after: { skipped: true, amountMinor: null },
+      categoryId: CATEGORY,
+      accountId: OTHER_ACCOUNT,
+    },
+  },
+  fixed_occurrence_matched: {
+    kind: "fixed_occurrence_matched",
+    source: "manual",
+    transactionId: TRANSACTION_ID,
+    details: {
+      itemId: FIXED_ITEM,
+      dueDate: "2026-03-10",
+      currency: "PLN",
+      resolved: { amountMinor: 5000n, categoryId: CATEGORY, label: null, reportingClass: "standard" },
+    },
+  },
+  fixed_occurrence_unmatched: {
+    kind: "fixed_occurrence_unmatched",
+    source: "manual",
+    transactionId: TRANSACTION_ID,
+    details: {
+      itemId: FIXED_ITEM,
+      dueDate: "2026-03-10",
+      currency: "PLN",
+      resolved: {
+        amountMinor: 5000n,
+        categoryId: OTHER_CATEGORY,
+        label: "Etykieta 1",
+        reportingClass: "standard",
+      },
+    },
+  },
+  fixed_candidate_dismissed: {
+    kind: "fixed_candidate_dismissed",
+    source: "manual",
+    transactionId: TRANSACTION_ID,
+    details: { itemId: FIXED_ITEM, dueDate: "2026-03-10", categoryId: CATEGORY },
+  },
 };
 
 /** The kinds whose entries are about one person, named in their details. */
@@ -473,6 +628,15 @@ const KINDS_WITH_SUBJECTS: readonly string[] = [
   "bank_record_resolved",
   "bank_connection_removed",
   "bank_connection_renewed",
+  "budget_saved",
+  "fixed_item_created",
+  "fixed_item_changed",
+  "fixed_item_ended",
+  "fixed_item_deleted",
+  "fixed_occurrence_set",
+  "fixed_occurrence_matched",
+  "fixed_occurrence_unmatched",
+  "fixed_candidate_dismissed",
 ];
 
 describe("historyKinds", () => {
@@ -533,6 +697,15 @@ describe("historyKinds", () => {
       bank_record_resolved: "bank",
       bank_connection_removed: "bank",
       bank_connection_renewed: "bank",
+      budget_saved: "planning",
+      fixed_item_created: "planning",
+      fixed_item_changed: "planning",
+      fixed_item_ended: "planning",
+      fixed_item_deleted: "planning",
+      fixed_occurrence_set: "planning",
+      fixed_occurrence_matched: "planning",
+      fixed_occurrence_unmatched: "planning",
+      fixed_candidate_dismissed: "planning",
     });
   });
 });
@@ -700,6 +873,81 @@ describe("subjectsOf", () => {
     ).toEqual([]);
   });
 
+  it("gives the categories of the items a save of a plan added, removed or changed, once each", () => {
+    expect(subjectsOf(ENTRIES.budget_saved)).toEqual([
+      { kind: "category", id: OTHER_CATEGORY },
+      { kind: "category", id: CATEGORY },
+    ]);
+    expect(
+      subjectsOf({
+        ...ENTRIES.budget_saved,
+        details: {
+          ...ENTRIES.budget_saved.details,
+          added: [],
+          removed: [BUDGET_ITEM],
+          changed: [],
+        },
+      }),
+    ).toEqual([{ kind: "category", id: CATEGORY }]);
+  });
+
+  it("gives the fixed item and the categories and accounts of its terms", () => {
+    const item = { kind: "fixed_plan_item", id: FIXED_ITEM } as const;
+    expect(subjectsOf(ENTRIES.fixed_item_created)).toEqual([
+      item,
+      { kind: "category", id: CATEGORY },
+      { kind: "account", id: ACCOUNT },
+    ]);
+    expect(subjectsOf(ENTRIES.fixed_item_changed)).toEqual([
+      item,
+      { kind: "category", id: CATEGORY },
+      { kind: "category", id: OTHER_CATEGORY },
+      { kind: "account", id: ACCOUNT },
+    ]);
+    expect(subjectsOf(ENTRIES.fixed_item_ended)).toEqual([item, { kind: "category", id: CATEGORY }]);
+    expect(subjectsOf(ENTRIES.fixed_item_deleted)).toEqual([
+      item,
+      { kind: "category", id: CATEGORY },
+      { kind: "account", id: ACCOUNT },
+    ]);
+    expect(subjectsOf(ENTRIES.fixed_occurrence_set)).toEqual([
+      item,
+      { kind: "category", id: CATEGORY },
+      { kind: "account", id: OTHER_ACCOUNT },
+    ]);
+  });
+
+  it("gives the item and the frozen category of a match, its undoing and a candidate turned down", () => {
+    const item = { kind: "fixed_plan_item", id: FIXED_ITEM } as const;
+    expect(subjectsOf(ENTRIES.fixed_occurrence_matched)).toEqual([
+      item,
+      { kind: "category", id: CATEGORY },
+    ]);
+    expect(subjectsOf(ENTRIES.fixed_occurrence_unmatched)).toEqual([
+      item,
+      { kind: "category", id: OTHER_CATEGORY },
+    ]);
+    expect(subjectsOf(ENTRIES.fixed_candidate_dismissed)).toEqual([
+      item,
+      { kind: "category", id: CATEGORY },
+    ]);
+  });
+
+  it("gives the fixed item whose match a deleted transaction broke", () => {
+    expect(
+      subjectsOf({
+        ...ENTRIES.transaction_deleted,
+        details: {
+          ...ENTRIES.transaction_deleted.details,
+          fixedPlanMatch: { itemId: FIXED_ITEM, dueDate: "2026-03-10" },
+        },
+      }),
+    ).toEqual([
+      { kind: "account", id: ACCOUNT },
+      { kind: "fixed_plan_item", id: FIXED_ITEM },
+    ]);
+  });
+
   it("gives no subject for a new connection to a bank", () => {
     expect(subjectsOf(ENTRIES.bank_connected)).toEqual([]);
   });
@@ -750,15 +998,20 @@ describe("HistorySubjectSchema", () => {
     const account = HistorySubjectSchema.parse({ kind: "account", id: ACCOUNT_ID });
     const category = HistorySubjectSchema.parse({ kind: "category", id: CATEGORY_ID });
     const person = HistorySubjectSchema.parse({ kind: "person", id: PERSON_ID });
+    const fixedItem = HistorySubjectSchema.parse({ kind: "fixed_plan_item", id: FIXED_ITEM_ID });
 
     expect(account).toEqual({ kind: "account", id: AccountIdSchema.parse(ACCOUNT_ID) });
     expect(category).toEqual({ kind: "category", id: CategoryIdSchema.parse(CATEGORY_ID) });
     expect(person).toEqual({ kind: "person", id: PERSON });
+    expect(fixedItem).toEqual({ kind: "fixed_plan_item", id: FIXED_ITEM });
     expectTypeOf<Extract<HistorySubject, { kind: "account" }>["id"]>().toEqualTypeOf<AccountId>();
     expectTypeOf<
       Extract<HistorySubject, { kind: "category" }>["id"]
     >().toEqualTypeOf<CategoryId>();
     expectTypeOf<Extract<HistorySubject, { kind: "person" }>["id"]>().toEqualTypeOf<PersonId>();
+    expectTypeOf<
+      Extract<HistorySubject, { kind: "fixed_plan_item" }>["id"]
+    >().toEqualTypeOf<FixedPlanItemId>();
   });
 
   it("rejects an unknown kind, an ID that is not a UUIDv7 and an extra field", () => {

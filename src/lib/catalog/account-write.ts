@@ -27,6 +27,7 @@ import {
   accounts,
   bankConnectionAccounts,
   bankConnections,
+  fixedPlanItemTerms,
   openingBalances,
   persons,
   type reportingScope,
@@ -180,7 +181,12 @@ export async function updateAccount(
         .select({ rows: count() })
         .from(openingBalances)
         .where(eq(openingBalances.accountId, input.id));
-      if ((row?.rows ?? 0) > 0 || (balances?.rows ?? 0) > 0) {
+      // The terms of fixed items of the plan with the account are amounts in its currency too.
+      const [terms] = await tx
+        .select({ rows: count() })
+        .from(fixedPlanItemTerms)
+        .where(eq(fixedPlanItemTerms.accountId, input.id));
+      if ((row?.rows ?? 0) > 0 || (balances?.rows ?? 0) > 0 || (terms?.rows ?? 0) > 0) {
         return { ok: false, reason: "currency-locked" };
       }
       // An account of a bank downloads in its own currency only.

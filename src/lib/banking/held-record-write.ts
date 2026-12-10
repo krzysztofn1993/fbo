@@ -59,6 +59,7 @@ import {
   HistoryBatchIdSchema,
   type TransactionId,
 } from "../ids.ts";
+import { moveTransactionOccurrences } from "../fixed-plan/match-write.ts";
 import type { Month } from "../reporting/month.ts";
 import { deletedTransactionSnapshot } from "../transactions/transaction-snapshot.ts";
 import { lockTransaction, NEXT_VERSION } from "../transactions/transaction-version-write.ts";
@@ -302,8 +303,16 @@ export async function resolveHeldRecord(
       if (parts.length > 0) {
         await tx.insert(transactionParts).values(parts.map((part) => ({ transactionId, ...part })));
       }
+      // The occurrence the transaction by hand paid stays paid, by its copy.
+      const movedMatch = await moveTransactionOccurrences(tx, {
+        fromId: existingId,
+        toId: transactionId,
+      });
       await tx.delete(transactions).where(eq(transactions.id, existingId));
       const batchId = await newBatchId(tx);
+      // The deletion broke no match: it moved with the copy.
+      const deleted = { ...snapshot.details };
+      delete deleted.fixedPlanMatch;
       entries.push(
         {
           kind: "bank_record_resolved",
@@ -321,9 +330,19 @@ export async function resolveHeldRecord(
           source: "manual",
           transactionId: existingId,
           batchId,
-          details: snapshot.details,
+          details: deleted,
         },
       );
+      if (movedMatch !== null) {
+        const { transactionId: paidBy, ...details } = movedMatch;
+        entries.push({
+          kind: "fixed_occurrence_matched",
+          source: "manual",
+          transactionId: paidBy,
+          batchId,
+          details,
+        });
+      }
       const moved = monthChange(snapshot.details.bookingDate, held.bookingDate);
       result = { ok: true, transactionId, ...(moved === undefined ? {} : { monthChange: moved }) };
     } else if (decision === "add" && heldAmount !== null) {

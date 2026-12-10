@@ -48,11 +48,11 @@ import {
 } from "../transactions/classification-state.ts";
 import { COMMENT_MAX_LENGTH, normalizeComment } from "../transactions/comment.ts";
 import { normalizeCategoryName } from "./category-layout.ts";
-import type {
-  CategoryType,
-  MigrationPlan,
-  PlanCategoryKey,
-  ReportingScope,
+import {
+  legacyCategoryTarget,
+  type MigrationPlan,
+  type PlanCategoryKey,
+  type ReportingScope,
 } from "./accounts-categories.ts";
 import {
   type DuplicateReport,
@@ -430,29 +430,7 @@ export function translateTransactions(
   // Old category ID → category of the plan; only root categories can be
   // labeled. An old subcategory gathered into a built-in category gives its
   // label and, to tell a label of its own from its name, its name.
-  type PlanCategory = {
-    key: PlanCategoryKey;
-    type: CategoryType;
-    gathered?: { label: string; name: string };
-  };
-  const categoryOf = new Map<LegacyCategoryId, PlanCategory>();
-  for (const category of [...input.plan.rootCategories, ...input.plan.subcategories]) {
-    for (const legacyId of category.legacyIds) {
-      categoryOf.set(legacyId, { key: category.key, type: category.type });
-    }
-  }
-  const builtin = input.plan.builtin;
-  if (builtin !== null) {
-    for (const subcategory of builtin.gathered) {
-      for (const legacyId of subcategory.legacyIds) {
-        categoryOf.set(legacyId, {
-          key: builtin.role,
-          type: "labeled",
-          gathered: { label: subcategory.label, name: subcategory.name },
-        });
-      }
-    }
-  }
+  const categoryOf = legacyCategoryTarget(input.plan);
 
   const rows = [...input.snapshot.transactions].sort((a, b) => compareText(a.id, b.id));
   const known = new Set(rows.map((row) => row.id));

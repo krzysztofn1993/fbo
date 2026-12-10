@@ -1,5 +1,5 @@
-// Moves the active accounts, all categories, all transactions and the balance
-// snapshots of the old version into the empty tables of the new one, once,
+// Moves the active accounts, all categories, all transactions, the balance
+// snapshots and the budgets of the old version into the empty tables of the new one, once,
 // marks the pairs of possible duplicates among the transactions, and prints a
 // summary: the names of the renamed and merged accounts, of the people created
 // or found in the database and the person of each account, of the renamed,
@@ -11,9 +11,10 @@
 // transactions as counts only (no descriptions or amounts), the opening
 // balances of the accounts as counts and months only (with the merged accounts
 // whose balance in a month was skipped because only some of their old accounts
-// had one, by name and months, never an amount), the number of labels given one
-// spelling in their category, and a last line saying that the migration's entry
-// was recorded in the history of decisions.
+// had one, by name and months, never an amount), the budgets as counts only (no
+// labels, notes or amounts), the number of labels given one spelling in their
+// category, and a last line saying that the migration's entry was recorded in
+// the history of decisions.
 //
 // Needs DATABASE_URL (the new database), LEGACY_DATABASE_URL (a separate
 // database restored from the old version's dump) and
@@ -80,6 +81,28 @@ function formatBalances(report: MigrationReport["balances"]): string[] {
   ];
 }
 
+function formatBudgets(report: MigrationReport["budgets"]): string[] {
+  return [
+    `Budgets: ${report.budgets} migrated with ${report.items} items`,
+    `Budget items: ${report.gatheredLabels} of gathered subcategories with the label of the ` +
+      `layout file, ${report.labelsDropped} labels dropped outside labeled categories`,
+    `Planned refunds (negative expense items moved to the built-in refunds as income): ` +
+      `${report.plannedRefunds} in ${report.plannedRefundBudgets} budgets`,
+  ];
+}
+
+function formatFixedItems(report: MigrationReport["fixedItems"]): string[] {
+  return [
+    `Fixed items: ${report.fixedItems} migrated from recurring series, ` +
+      `${report.labelsDropped} labels dropped outside labeled categories`,
+    `Occurrences of the series checked and left out (worked out from the fixed items): ` +
+      `${report.skippedOccurrences}`,
+    `Occurrences of the fixed items before the month of the migration: ` +
+      `${report.pastOccurrencesMatched} matched to the one transaction that paid each in full, ` +
+      `${report.pastOccurrencesSkipped} skipped`,
+  ];
+}
+
 function formatPeople(report: MigrationReport["people"]): string[] {
   return [
     ...list("People created", report.created),
@@ -104,7 +127,7 @@ function peopleWarnings(report: MigrationReport["people"]): string[] {
 
 function formatReport(report: MigrationReport): string {
   const lines = [
-    "Accounts, categories, transactions and opening balances migrated.",
+    "Accounts, categories, transactions, opening balances, budgets and fixed items migrated.",
     `Accounts: ${report.accountsMigrated} migrated, ${report.accountsSkipped} inactive skipped`,
     `Categories: ${report.rootCategories} root, ${report.subcategories} subcategories`,
     `Legacy map rows: ${report.accountMapRows} accounts, ${report.categoryMapRows} categories`,
@@ -149,6 +172,8 @@ function formatReport(report: MigrationReport): string {
     ...list("Layout file warnings", [...report.layoutWarnings, ...peopleWarnings(report.people)]),
     ...formatTransactions(report.transactions),
     ...formatBalances(report.balances),
+    ...formatBudgets(report.budgets),
+    ...formatFixedItems(report.fixedItems),
     `Labels given one spelling in their category: ${report.labelSpellingsUnified}`,
     "The migration was recorded as one entry in the history of decisions (/history).",
   ];
@@ -177,6 +202,7 @@ async function main(): Promise<void> {
     newDatabaseUrl: newDatabase.url,
     legacyDatabaseUrl: legacyDatabase.url,
     layoutFile: layoutFile.data,
+    now: new Date(),
   });
   switch (outcome.status) {
     case "migrated":

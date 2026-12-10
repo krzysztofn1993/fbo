@@ -432,10 +432,12 @@ function ChatApprovalMarker({ approval }: { approval: ChatApproval }) {
 function Parts({
   transaction,
   classification,
+  categorySuggestion,
   chatApproval,
 }: {
   transaction: TransactionDetails;
   classification: ReactNode;
+  categorySuggestion: ReactNode;
   chatApproval: ChatApproval | null;
 }) {
   const { parts, currency } = transaction;
@@ -488,7 +490,16 @@ function Parts({
       {hasSlot && (
         <>
           <Separator />
-          <CardContent>{classification}</CardContent>
+          <CardContent>
+            {categorySuggestion === undefined ? (
+              classification
+            ) : (
+              <div className="flex flex-col gap-6">
+                {categorySuggestion}
+                {classification}
+              </div>
+            )}
+          </CardContent>
         </>
       )}
     </Card>
@@ -557,6 +568,7 @@ export function TransactionDetailsView({
   transaction,
   sourceTraceOpen = false,
   classification,
+  categorySuggestion,
   fixedPlan,
   settings,
   deletion,
@@ -568,6 +580,8 @@ export function TransactionDetailsView({
   sourceTraceOpen?: boolean;
   /** The approval of the classification, below the parts in their card. */
   classification?: ReactNode;
+  /** The current suggestion of a category, above the approval in the card of the parts. */
+  categorySuggestion?: ReactNode;
   /** The occurrence of a fixed item it paid, a card after the parts. */
   fixedPlan?: ReactNode;
   /** The settings of the transaction (person, scope, comment), a card after the parts. */
@@ -589,6 +603,7 @@ export function TransactionDetailsView({
       <Parts
         transaction={transaction}
         classification={classification}
+        categorySuggestion={categorySuggestion}
         chatApproval={chatApproval}
       />
       {fixedPlan}

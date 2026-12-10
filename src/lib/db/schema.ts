@@ -1,7 +1,8 @@
 // Database schema of the new version: people, accounts, categories, transactions and
 // their parts, the budgets of the months and the fixed items of the plan, the
 // history of decisions about them, the connections to banks with their
-// downloads, the proposals of the chat, and the tables that map rows of the
+// downloads, the proposals of the chat, the classification rules with the
+// suggestions of categories they give, and the tables that map rows of the
 // old version to the records created from them or keep old data that has no
 // target model yet.
 //
@@ -45,6 +46,7 @@ import type {
   BudgetId,
   BudgetItemId,
   CategoryId,
+  CategorySuggestionId,
   ChatProposalId,
   ClassificationRuleId,
   FixedPlanItemId,
@@ -1634,5 +1636,138 @@ export const classificationRules = pgTable(
       .on(t.kind, t.priority)
       .where(sql`${t.deletedAt} IS NULL`),
     index("classification_rules_source_transaction_id_idx").on(t.sourceTransactionId),
+  ],
+);
+
+/**
+ * Where a suggestion of a category comes from, from the strongest to the
+ * weakest: a rule on the other party, a rule on the description, the same
+ * description in the approved history, a similar one, the model.
+ */
+export const categorySuggestionSource = pgEnum("category_suggestion_source", [
+  "counterparty_rule",
+  "description_rule",
+  "exact_history",
+  "similar_history",
+  "model",
+]);
+
+/**
+ * What became of a suggestion: `pending` until it is decided, or `conflict`
+ * for rules of equal strength with different targets, which suggest nothing;
+ * then `approved` (the transaction was approved with its target), `rejected`
+ * (by the user), `overridden` (the transaction got parts otherwise),
+ * `superseded` (by a stronger suggestion or one of its own source with
+ * another target) or `withdrawn` (what it came from no longer holds).
+ */
+export const categorySuggestionStatus = pgEnum("category_suggestion_status", [
+  "pending",
+  "conflict",
+  "approved",
+  "rejected",
+  "overridden",
+  "superseded",
+  "withdrawn",
+]);
+
+/**
+ * A suggestion of a category, a label (in a `labeled` category) and a
+ * reporting class for a transaction without parts, kept next to the
+ * transaction and never a part of it: the transaction stays unclassified until
+ * the suggestion is approved. `transaction_version` is the version of the
+ * transaction when it was written or refreshed (as `transactionVersion` gives
+ * it); another version makes it stale, which is derived on every read, never
+ * stored. A conflict has no target. The row goes with its transaction.
+ */
+export const categorySuggestions = pgTable(
+  "category_suggestions",
+  {
+    id: uuid("id").$type<CategorySuggestionId>().primaryKey().default(sql`uuidv7()`),
+    transactionId: uuid("transaction_id")
+      .$type<TransactionId>()
+      .notNull()
+      .references(() => transactions.id, { onDelete: "cascade" }),
+    transactionVersion: text("transaction_version").notNull(),
+    source: categorySuggestionSource("source").notNull(),
+    status: categorySuggestionStatus("status").notNull(),
+    /** Null for a conflict only. */
+    categoryId: uuid("category_id")
+      .$type<CategoryId>()
+      .references(() => categories.id, { onDelete: "restrict" }),
+    /** Set for a `labeled` category only, in the spelling of the category. */
+    label: text("label"),
+    /** Null for a conflict only. */
+    reportingClass: reportingClass("reporting_class"),
+    /** How sure the source is, in basis points (10000 = certain); null when it gives none. */
+    confidenceBps: integer("confidence_bps"),
+    /** Why the source suggests it, in a few words; null when it gives none. */
+    reason: text("reason"),
+    createdAt: createdAt(),
+    /** When it stopped being `pending` or `conflict`. */
+    decidedAt: timestamp("decided_at", { withTimezone: true }),
+  },
+  (t) => [
+    // The status and the source are of types created in the same migration
+    // (see `bank_connections_bank_key`).
+    check(
+      "category_suggestions_decided_at_check",
+      sql`(${t.decidedAt} IS NULL) = (${t.status} IN ('pending', 'conflict'))`,
+    ),
+    // A target is a category with a class; only a conflict, which a rule
+    // layer alone gives, has none, also once it is decided.
+    check(
+      "category_suggestions_target_check",
+      sql`(${t.categoryId} IS NULL) = (${t.reportingClass} IS NULL)
+        AND (${t.categoryId} IS NOT NULL
+          OR (${t.label} IS NULL AND ${t.source} IN ('counterparty_rule', 'description_rule')))
+        AND (${t.status} <> 'conflict' OR ${t.categoryId} IS NULL)
+        AND (${t.status} NOT IN ('pending', 'approved', 'rejected') OR ${t.categoryId} IS NOT NULL)`,
+    ),
+    check(
+      "category_suggestions_label_check",
+      sql`${t.label} IS NULL OR (char_length(${t.label}) <= 200 AND btrim(${t.label}) <> '')`,
+    ),
+    check(
+      "category_suggestions_confidence_bps_check",
+      sql`${t.confidenceBps} IS NULL OR ${t.confidenceBps} BETWEEN 0 AND 10000`,
+    ),
+    check(
+      "category_suggestions_reason_check",
+      sql`${t.reason} IS NULL OR (char_length(${t.reason}) <= 200 AND btrim(${t.reason}) <> '')`,
+    ),
+    check(
+      "category_suggestions_transaction_version_check",
+      sql`${t.transactionVersion} ~ '^[0-9]+$'`,
+    ),
+    // One current suggestion (pending or a conflict) per transaction.
+    uniqueIndex("category_suggestions_current_key")
+      .on(t.transactionId)
+      .where(sql`${t.status} IN ('pending', 'conflict')`),
+    index("category_suggestions_transaction_id_idx").on(t.transactionId),
+    index("category_suggestions_category_id_idx").on(t.categoryId),
+  ],
+);
+
+/**
+ * The rules a suggestion from rules came from: one, or several of the same
+ * strength with the same target, or those of a conflict. A rule deleted for
+ * good (a hidden rule that goes with its category or account) takes its rows
+ * along, and the suggestion then names no rule.
+ */
+export const categorySuggestionRules = pgTable(
+  "category_suggestion_rules",
+  {
+    suggestionId: uuid("suggestion_id")
+      .$type<CategorySuggestionId>()
+      .notNull()
+      .references(() => categorySuggestions.id, { onDelete: "cascade" }),
+    ruleId: uuid("rule_id")
+      .$type<ClassificationRuleId>()
+      .notNull()
+      .references(() => classificationRules.id, { onDelete: "cascade" }),
+  },
+  (t) => [
+    primaryKey({ columns: [t.suggestionId, t.ruleId] }),
+    index("category_suggestion_rules_rule_id_idx").on(t.ruleId),
   ],
 );

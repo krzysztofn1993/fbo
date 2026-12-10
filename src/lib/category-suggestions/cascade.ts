@@ -1,0 +1,150 @@
+// Which suggestion the rules give a transaction: one pure rule for every run.
+//
+// A rule takes part when it is not deleted, its target still fits its
+// category (`ruleProblem` is null), its pattern compiles, and the direction
+// and the account it is narrowed to are those of the transaction. The rules
+// are tried in layers, the first layer with a match ending the cascade: today
+// the one layer of the patterns of the description (`description_pattern`);
+// a rule on the other party (`counterparty_exact`) does not suggest yet.
+// Within a layer the lowest priority wins; several rules of that priority
+// with the same target (`sameTarget`) give one candidate with all their IDs,
+// and different targets give a conflict, which ends the cascade too. A
+// candidate the user already rejected (the same source, target and set of
+// rules) counts as no match in its layer, so the cascade goes on to the next.
+//
+// Imports only relative `.ts` paths, so plain `node` scripts and the
+// database tests can load it.
+
+import type { AccountId, ClassificationRuleId } from "../ids.ts";
+import { matchesDescription } from "../rules/pattern.ts";
+import type { RuleProblem } from "../rules/rule-problem.ts";
+import type { RuleDirection } from "../rules/rule-write.ts";
+import { sameTarget, type Target } from "../rules/target.ts";
+import { isRuleSource, ruleIdSet, sameRuleIds, type SuggestionSource } from "./sources.ts";
+
+/** What the cascade reads of a transaction. */
+export type CascadeTransaction = {
+  description: string | null;
+  counterpartyName: string | null;
+  /** Null for an amount of zero, which no narrowed rule matches. */
+  direction: RuleDirection | null;
+  accountId: AccountId;
+};
+
+/** A rule as the cascade tries it. */
+export type CascadeRule = {
+  id: ClassificationRuleId;
+  kind: "description_pattern" | "counterparty_exact";
+  /** The compiled pattern of a `description_pattern` rule; null for another kind or a pattern that does not compile. */
+  pattern: RegExp | null;
+  target: Target;
+  priority: number;
+  /** Null for both directions. */
+  direction: RuleDirection | null;
+  /** Null for every account. */
+  accountId: AccountId | null;
+  deleted: boolean;
+  problem: RuleProblem | null;
+};
+
+/** What a source suggests for a transaction, before it is compared with what the transaction has. */
+export type Candidate =
+  | { kind: "none" }
+  | {
+      kind: "target";
+      source: SuggestionSource;
+      /** In ascending order; empty for a source that is not a rule. */
+      ruleIds: readonly ClassificationRuleId[];
+      target: Target;
+      confidenceBps: number | null;
+      reason: string | null;
+    }
+  | {
+      kind: "conflict";
+      source: SuggestionSource;
+      /** The rules of the conflict, in ascending order. */
+      ruleIds: readonly ClassificationRuleId[];
+    };
+
+export const NO_CANDIDATE: Candidate = { kind: "none" };
+
+/** A suggestion the user rejected for the transaction, which does not come back. */
+export type RejectedSuggestion = {
+  source: SuggestionSource;
+  target: Target;
+  ruleIds: readonly ClassificationRuleId[];
+};
+
+/**
+ * Whether the user already rejected this candidate: a rejected suggestion of
+ * the same source and target, for rules also with the same set of rules. A
+ * conflict is never rejected.
+ */
+export function isRejected(candidate: Candidate, rejected: readonly RejectedSuggestion[]): boolean {
+  if (candidate.kind !== "target") {
+    return false;
+  }
+  return rejected.some(
+    (item) =>
+      item.source === candidate.source &&
+      sameTarget(item.target, candidate.target) &&
+      (!isRuleSource(candidate.source) || sameRuleIds(item.ruleIds, candidate.ruleIds)),
+  );
+}
+
+/** Whether the rule takes part for this transaction and matches it. */
+function matchesDescriptionRule(rule: CascadeRule, transaction: CascadeTransaction): boolean {
+  return (
+    rule.kind === "description_pattern" &&
+    rule.pattern !== null &&
+    !rule.deleted &&
+    rule.problem === null &&
+    (rule.direction === null || rule.direction === transaction.direction) &&
+    (rule.accountId === null || rule.accountId === transaction.accountId) &&
+    matchesDescription(rule.pattern, transaction.description)
+  );
+}
+
+/** The candidate of one layer from the rules it matched: the lowest priority wins. */
+function layerCandidate(source: SuggestionSource, matched: readonly CascadeRule[]): Candidate {
+  if (matched.length === 0) {
+    return NO_CANDIDATE;
+  }
+  const best = Math.min(...matched.map((rule) => rule.priority));
+  const winners = matched
+    .filter((rule) => rule.priority === best)
+    .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  const ruleIds = ruleIdSet(winners.map((rule) => rule.id));
+  const [first] = winners;
+  if (!winners.every((rule) => sameTarget(rule.target, first.target))) {
+    return { kind: "conflict", source, ruleIds };
+  }
+  // Rules with one target may spell its label in another case; the rule with
+  // the lowest ID gives its spelling.
+  return { kind: "target", source, ruleIds, target: first.target, confidenceBps: null, reason: null };
+}
+
+/**
+ * The candidate of the rules for the transaction, layer by layer: the first
+ * layer with a match the user has not rejected, or a conflict; none when no
+ * rule matches.
+ */
+export function evaluateRules(
+  transaction: CascadeTransaction,
+  rules: readonly CascadeRule[],
+  rejected: readonly RejectedSuggestion[],
+): Candidate {
+  const layers: { source: SuggestionSource; matches: (rule: CascadeRule) => boolean }[] = [
+    {
+      source: "description_rule",
+      matches: (rule) => matchesDescriptionRule(rule, transaction),
+    },
+  ];
+  for (const layer of layers) {
+    const candidate = layerCandidate(layer.source, rules.filter(layer.matches));
+    if (candidate.kind !== "none" && !isRejected(candidate, rejected)) {
+      return candidate;
+    }
+  }
+  return NO_CANDIDATE;
+}

@@ -31,6 +31,7 @@ import {
   budgetItems,
   bankHeldRecords,
   categories,
+  categorySuggestions,
   chatProposals,
   classificationRules,
   fixedPlanItemTerms,
@@ -225,6 +226,17 @@ export const CATEGORY_REFERENCES: readonly RecordReference[] = [
     labels: "like-parts",
     inUseWhen: isNull(classificationRules.deletedAt),
   },
+  // The category of a suggestion: a merge moves every suggestion, decided
+  // ones too, with the label a part with its label gets. Only a pending
+  // suggestion (a stale one too) keeps the category from being deleted; the
+  // decided ones go with it. A conflict has no category.
+  {
+    column: categorySuggestions.categoryId,
+    rule: "repoint-label",
+    labelColumn: categorySuggestions.label,
+    labels: "like-parts",
+    inUseWhen: eq(categorySuggestions.status, "pending"),
+  },
   // The subcategories of a root: a category with any is neither deleted nor
   // merged, and the delete says so on its own (`has-children`).
   { column: categories.parentId, rule: "block-delete" },
@@ -332,5 +344,15 @@ export const LABEL_REFERENCES: readonly LabelReference[] = [
     table: classificationRules,
     column: classificationRules.label,
     categoryColumn: classificationRules.categoryId,
+  },
+  // The labels of the suggestions, in any status: a rename rewrites them, so
+  // a pending one is approved with the new name and a rejected one still
+  // keeps the same target from coming back. Turning the labels of the
+  // category on or off leaves them as they were: the rule they came from is
+  // then marked "Do poprawy", and the next run withdraws a pending one.
+  {
+    table: categorySuggestions,
+    column: categorySuggestions.label,
+    categoryColumn: categorySuggestions.categoryId,
   },
 ];

@@ -11,6 +11,7 @@ import { DateText } from "@/components/date-text";
 import {
   accountFieldNames,
   accountTypeNames,
+  approvedFromSuggestionText,
   asAccountName,
   bankAccountMappingNames,
   bankConnectionRemovedText,
@@ -195,6 +196,27 @@ function PartsWithAmounts({
  * parts before and after with their amounts, or says why there are none.
  */
 function ClassificationChange({
+  details,
+  context,
+}: {
+  details: HistoryDetails<"classification_changed">;
+  context: ChangeContext;
+}) {
+  if (details.suggestion === undefined) {
+    return <ClassificationPartsChange details={details} context={context} />;
+  }
+  // An approval taken from a suggestion of a category names where the suggestion came from.
+  return (
+    <div className="flex flex-col gap-1">
+      <ClassificationPartsChange details={details} context={context} />
+      <span className="text-muted-foreground">
+        {approvedFromSuggestionText(details.suggestion.source)}
+      </span>
+    </div>
+  );
+}
+
+function ClassificationPartsChange({
   details,
   context,
 }: {

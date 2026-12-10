@@ -17,12 +17,14 @@ import { Label } from "@/components/ui/label";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import {
   attentionFilterNames,
+  categorySuggestionTexts,
   classificationStateFilterNames,
   directionNames,
   labelFilterName,
   removeLabelFilterName,
   reportingClassNames,
   reportingViewNames,
+  suggestionFilterNames,
 } from "@/i18n/pl";
 import { categoryFilterOptions } from "@/lib/catalog/category-options";
 import type { AccountListItem, PersonListItem, RootCategoryNode } from "@/lib/catalog/queries";
@@ -32,6 +34,7 @@ import { CLASSIFICATION_STATES } from "@/lib/transactions/classification-state";
 import {
   ATTENTION_FILTERS,
   DIRECTIONS,
+  SUGGESTION_FILTERS,
   type TransactionFilters,
   transactionsHref,
 } from "@/lib/transactions/filters";
@@ -157,6 +160,20 @@ function FilterFields({
               {DIRECTIONS.map((direction) => (
                 <NativeSelectOption key={direction} value={direction}>
                   {directionNames[direction]}
+                </NativeSelectOption>
+              ))}
+            </NativeSelect>
+          </Field>
+          <Field label={categorySuggestionTexts.filter} className={WIDE_ON_PHONE}>
+            <NativeSelect
+              name="suggestion"
+              defaultValue={filters.suggestion ?? ""}
+              className="w-full"
+            >
+              <NativeSelectOption value="">{categorySuggestionTexts.filterAny}</NativeSelectOption>
+              {SUGGESTION_FILTERS.map((value) => (
+                <NativeSelectOption key={value} value={value}>
+                  {suggestionFilterNames[value]}
                 </NativeSelectOption>
               ))}
             </NativeSelect>
@@ -343,6 +360,7 @@ export function TransactionFiltersSkeleton() {
             <FieldSkeleton className="col-span-2" />
             <FieldSkeleton />
             <FieldSkeleton />
+            <FieldSkeleton className={WIDE_ON_PHONE} />
             <FieldSkeleton className={WIDE_ON_PHONE} />
             <FieldSkeleton className={WIDE_ON_PHONE} />
             <FieldSkeleton className={WIDE_ON_PHONE} />

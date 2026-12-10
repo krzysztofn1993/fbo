@@ -53,6 +53,7 @@ import {
 } from "./bulk-move-bar";
 import {
   CommentMark,
+  CategorySuggestionBadge,
   PossibleDuplicateBadge,
   ScopeOverriddenBadge,
   StateBadge,
@@ -108,11 +109,16 @@ function DescriptionLink({
 
 /** The badges of a transaction that may be a duplicate or has its own scope; nothing without. */
 function Marks({ item }: { item: TransactionListItem }) {
-  if (!item.hasPossibleDuplicate && item.reportingScopeOverride === null) {
+  if (
+    !item.hasPossibleDuplicate &&
+    item.reportingScopeOverride === null &&
+    item.categorySuggestion === null
+  ) {
     return null;
   }
   return (
     <span className="flex flex-wrap gap-1.5">
+      {item.categorySuggestion !== null && <CategorySuggestionBadge mark={item.categorySuggestion} />}
       {item.hasPossibleDuplicate && <PossibleDuplicateBadge />}
       {item.reportingScopeOverride !== null && <ScopeOverriddenBadge />}
     </span>

@@ -54,6 +54,9 @@ const HELD_RECORD_WRITE = "src/lib/banking/held-record-write.ts";
 const DISCONNECT_WRITE = "src/lib/banking/disconnect-write.ts";
 const PROPOSAL_WRITE = "src/lib/chat/proposal-write.ts";
 const RULE_WRITE = "src/lib/rules/rule-write.ts";
+const SUGGESTION_APPLY_WRITE = "src/lib/category-suggestions/apply-write.ts";
+const SUGGESTION_WRITE = "src/lib/category-suggestions/suggestion-write.ts";
+const SUGGESTION_SETTLE_WRITE = "src/lib/category-suggestions/settle-write.ts";
 
 export const historyCoverage: readonly HistoryCoverage[] = [
   {
@@ -231,6 +234,14 @@ export const historyCoverage: readonly HistoryCoverage[] = [
   // rule deleted already writes nothing.
   { module: RULE_WRITE, fn: "createRule", kinds: ["rule_created"] },
   { module: RULE_WRITE, fn: "deleteRule", kinds: ["rule_deleted"] },
+  // An approved suggestion is an approval of a category of a transaction
+  // without parts, with the source `manual` and the source of the suggestion
+  // in its details: always the first parts of the transaction.
+  {
+    module: SUGGESTION_WRITE,
+    fn: "approveCategorySuggestion",
+    kinds: ["classification_assigned"],
+  },
   {
     module: "src/lib/legacy/write.ts",
     fn: "writeMigrationPlan",
@@ -240,6 +251,9 @@ export const historyCoverage: readonly HistoryCoverage[] = [
 
 /** Why a helper of a write records nothing itself. */
 const PART_OF_A_WRITE = "Part of a write that appends its own entry.";
+
+/** Why the writes of the suggestions of categories other than their approval record nothing. */
+const SUGGESTION_NOT_A_DECISION = "A suggestion is not a decision about data.";
 
 /** Why the writes of a proposal of the chat other than its apply record nothing. */
 const PROPOSAL_NOT_A_DECISION =
@@ -332,4 +346,12 @@ export const historyExempt: readonly HistoryExemption[] = [
   { module: PROPOSAL_WRITE, fn: "rejectProposal", reason: PROPOSAL_NOT_A_DECISION },
   { module: PROPOSAL_WRITE, fn: "deleteProposal", reason: PROPOSAL_NOT_A_DECISION },
   { module: PROPOSAL_WRITE, fn: "refreshProposal", reason: PROPOSAL_NOT_A_DECISION },
+  // A run of the suggestions creates, refreshes, replaces and withdraws
+  // suggestions, and a rejection ends one; none writes a part or moves the
+  // version of a transaction.
+  { module: SUGGESTION_APPLY_WRITE, fn: "applyCategorySuggestions", reason: SUGGESTION_NOT_A_DECISION },
+  { module: SUGGESTION_WRITE, fn: "rejectCategorySuggestion", reason: SUGGESTION_NOT_A_DECISION },
+  // The current suggestion ended by an approval or a split, which append
+  // their own entry.
+  { module: SUGGESTION_SETTLE_WRITE, fn: "settleCategorySuggestion", reason: PART_OF_A_WRITE },
 ];

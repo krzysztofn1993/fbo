@@ -20,6 +20,8 @@ import type {
   bankSyncTrigger,
   budgetPlanningMethod,
   categoryKind,
+  categorySuggestionSource,
+  categorySuggestionStatus,
   categoryType,
   chatProposalStatus,
   classificationRuleKind,
@@ -56,12 +58,13 @@ import type {
   CommentChange,
 } from "@/lib/history/entries";
 import type { AnnualAmounts } from "@/lib/reporting/annual";
+import type { ApplySuggestionsSummary } from "@/lib/category-suggestions/apply-write";
 import type { PatternMode, RuleMatch } from "@/lib/rules/pattern";
 import type { RuleProblem } from "@/lib/rules/rule-problem";
 import type { MatrixSide } from "@/lib/reporting/category-totals";
 import type { MonthTotals, ReportingView } from "@/lib/reporting/month-totals";
 import type { ClassificationState } from "@/lib/transactions/classification-state";
-import type { AttentionFilter, Direction } from "@/lib/transactions/filters";
+import type { AttentionFilter, Direction, SuggestionFilter } from "@/lib/transactions/filters";
 import type { ManualDirection } from "@/lib/transactions/manual-fields";
 import type { SourceTrace } from "@/lib/transactions/queries";
 
@@ -1487,6 +1490,7 @@ export const labelReferenceTableNames: Readonly<Record<string, string>> = {
   fixed_plan_matches: "Dopasowania stałych pozycji",
   chat_proposals: "Propozycje czatu",
   classification_rules: "Reguły",
+  category_suggestions: "Podpowiedzi kategorii",
 };
 
 /** The name of the column of labels of the table `table`. */
@@ -2241,5 +2245,108 @@ export const rulePreviewTexts = {
     amount: "Kwota",
     state: "Stan",
     category: "Obecna kategoria",
+  },
+} as const;
+
+/** Where a suggestion of a category comes from. */
+export const categorySuggestionSourceNames: Record<
+  (typeof categorySuggestionSource.enumValues)[number],
+  string
+> = {
+  counterparty_rule: "reguła kontrahenta",
+  description_rule: "reguła opisu",
+  exact_history: "identyczny opis w historii",
+  similar_history: "podobny opis w historii",
+  model: "model",
+};
+
+/** What became of a suggestion of a category. */
+export const categorySuggestionStatusNames: Record<
+  (typeof categorySuggestionStatus.enumValues)[number],
+  string
+> = {
+  pending: "czeka",
+  conflict: "sprzeczne reguły",
+  approved: "zatwierdzona",
+  rejected: "odrzucona",
+  overridden: "zastąpiona decyzją",
+  superseded: "zastąpiona lepszą",
+  withdrawn: "wycofana",
+};
+
+/** The note of a history entry of an approval taken from a suggestion. */
+export function approvedFromSuggestionText(
+  source: (typeof categorySuggestionSource.enumValues)[number],
+): string {
+  return `z podpowiedzi: ${categorySuggestionSourceNames[source]}`;
+}
+
+/** The choice of the transaction list by the current suggestion. */
+export const suggestionFilterNames: Record<SuggestionFilter, string> = {
+  pending: "Jest podpowiedź",
+  conflict: "Sprzeczne reguły",
+};
+
+/** The card of the current suggestion on the details of a transaction, and its mark in the list. */
+export const categorySuggestionTexts = {
+  title: "Podpowiedź",
+  filter: "Podpowiedź",
+  filterAny: "Wszystkie",
+  fromRule: (match: string, priority: number) =>
+    `Podpowiedź z reguły: ${match} (priorytet ${priority})`,
+  fromRules: (count: number) => `Podpowiedź z reguł (${count}), z tym samym celem:`,
+  fromSource: (source: string) => `Podpowiedź: ${source}`,
+  rule: (match: string, priority: number) => `${match} (priorytet ${priority})`,
+  ruleDeleted: "reguła została usunięta",
+  target: "Cel",
+  rulesLink: "Zobacz reguły",
+  approve: "Zatwierdź podpowiedź",
+  reject: "Odrzuć",
+  conflictTitle: "Sprzeczne reguły — wybierz kategorię ręcznie",
+  conflictDescription:
+    "Pasuje kilka reguł o tym samym priorytecie, a każda wskazuje inny cel. Wybierz kategorię w formularzu poniżej albo popraw reguły.",
+  approved: "Zatwierdzono podpowiedź.",
+  rejected: "Podpowiedź odrzucona. Ta sama podpowiedź już nie wróci.",
+  listMark: (path: string, label: string | null) =>
+    `Podpowiedź: ${path}${label === null ? "" : ` (${label})`}`,
+  listConflict: "Sprzeczne reguły",
+  listSource: (source: string) => `Źródło: ${source}`,
+} as const;
+
+/** Why a decision about a suggestion was refused, next to its card. */
+export const categorySuggestionErrors = {
+  stale:
+    "Transakcja albo podpowiedź zmieniła się od otwarcia strony. Odśwież stronę i sprawdź podpowiedź.",
+  notFound: "Tej podpowiedzi już nie ma. Odśwież stronę.",
+  notPending: "Ta podpowiedź jest już rozstrzygnięta. Odśwież stronę.",
+  categoryChanged:
+    "Kategoria podpowiedzi zmieniła się i nie przyjmuje już jej celu. Wybierz kategorię ręcznie.",
+} as const;
+
+/** The button "Zastosuj reguły" of the rules page and what a run did, in words. */
+export const applyRulesTexts = {
+  button: "Zastosuj reguły",
+  description:
+    "Policz podpowiedzi dla transakcji bez kategorii. Podpowiedź niczego nie zatwierdza i nie zmienia sum.",
+  failedAfterRule: "Reguła zapisana, podpowiedzi nie udało się policzyć. Użyj „Zastosuj reguły”.",
+  failed: "Nie udało się policzyć podpowiedzi. Spróbuj ponownie.",
+  summary: (summary: ApplySuggestionsSummary): string => {
+    const parts = [
+      summary.created > 0 ? `nowe podpowiedzi: ${summary.created}` : null,
+      summary.replaced > 0 ? `zmienione: ${summary.replaced}` : null,
+      summary.conflicts > 0 ? `sprzeczne reguły: ${summary.conflicts}` : null,
+      summary.withdrawn + summary.overridden > 0
+        ? `wycofane: ${summary.withdrawn + summary.overridden}`
+        : null,
+      summary.refreshed + summary.unchanged > 0
+        ? `bez zmian: ${summary.refreshed + summary.unchanged}`
+        : null,
+      summary.skippedChanged > 0
+        ? `pominięte, bo transakcja zmieniła się w trakcie: ${summary.skippedChanged}`
+        : null,
+    ].filter((part) => part !== null);
+    return parts.length === 0
+      ? "Reguły zastosowane. Żadna transakcja bez kategorii nie pasuje do reguł."
+      : `Reguły zastosowane. ${parts.join(", ").replace(/^./, (first) => first.toUpperCase())}.`;
   },
 } as const;

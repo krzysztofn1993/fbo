@@ -316,6 +316,13 @@
       "when": 1796926571643,
       "tag": "0044_classification_rules",
       "breakpoints": true
+    },
+    {
+      "idx": 45,
+      "version": "7",
+      "when": 1796935073069,
+      "tag": "0045_category_suggestions",
+      "breakpoints": true
     }
   ]
 }

@@ -1970,3 +1970,43 @@ export const sampleRuleHistoryItems: HistoryListItem[] = [
     transaction: null,
   },
 ];
+
+/** Approvals taken from a suggestion: of a rule of the description, and of another source. */
+export const sampleSuggestionHistoryItems: HistoryListItem[] = [
+  {
+    id: ruleEntryId(4),
+    batch: null,
+    subjects: [],
+    recordedAt: new Date("2026-04-03T09:15:00Z"),
+    kind: "classification_assigned",
+    source: "manual",
+    details: {
+      before: [],
+      after: [part(SUBCATEGORY_1, -4590n)],
+      suggestion: { source: "description_rule" },
+    },
+    transactionId: transactionId(40),
+    transaction: {
+      id: transactionId(40),
+      bookingDate: "2026-04-02",
+      amountMinor: -4590n,
+      accountName: "bank 1",
+      currency: "PLN",
+    },
+  },
+  {
+    id: ruleEntryId(3),
+    batch: null,
+    subjects: [],
+    recordedAt: new Date("2026-04-03T09:10:00Z"),
+    kind: "classification_assigned",
+    source: "manual",
+    details: {
+      before: [],
+      after: [part(LABELED, -2000n, { label: "Etykieta 1" })],
+      suggestion: { source: "exact_history" },
+    },
+    transactionId: transactionId(41),
+    transaction: null,
+  },
+];

@@ -148,6 +148,7 @@ export const sampleTransactionDetails: TransactionDetails = {
     },
   ],
   hasPossibleDuplicate: true,
+  categorySuggestion: null,
   version: "1771000000000000",
 };
 
@@ -199,6 +200,7 @@ export const sampleApprovedTransactionDetails: TransactionDetails = {
   ],
   possibleDuplicates: [],
   hasPossibleDuplicate: false,
+  categorySuggestion: null,
   version: "1772000000000000",
 };
 
@@ -249,6 +251,7 @@ export const sampleManualTransactionDetails: TransactionDetails = {
   ],
   possibleDuplicates: [],
   hasPossibleDuplicate: false,
+  categorySuggestion: null,
   version: "1773000000000000",
 };
 
@@ -273,6 +276,7 @@ export const sampleBareTransactionDetails: TransactionDetails = {
   parts: [],
   possibleDuplicates: [],
   hasPossibleDuplicate: false,
+  categorySuggestion: null,
   version: "1774000000000000",
 };
 
@@ -308,6 +312,7 @@ export const sampleBankTransactionDetails: TransactionDetails = {
   parts: [],
   possibleDuplicates: [],
   hasPossibleDuplicate: false,
+  categorySuggestion: null,
   version: "1775000000000000",
 };
 
@@ -365,6 +370,7 @@ export const sampleAddedByHandTransactionDetails: TransactionDetails = {
   ],
   possibleDuplicates: [],
   hasPossibleDuplicate: false,
+  categorySuggestion: null,
   version: "1782000000000000",
 };
 
@@ -682,6 +688,7 @@ export const sampleMatchedTransactionDetails: TransactionDetails = {
   parts: [],
   possibleDuplicates: [],
   hasPossibleDuplicate: false,
+  categorySuggestion: null,
   version: "1783000000000000",
 };
 

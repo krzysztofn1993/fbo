@@ -255,6 +255,7 @@ export const sampleChatProposalTurn: ChatTurn[] = [
         skippedUnchanged: 2,
       },
     ],
+    amountMismatches: [],
   },
 ];
 

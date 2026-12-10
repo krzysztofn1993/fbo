@@ -1,11 +1,15 @@
 "use client";
 
 // "Jak policzono" under an answer: every query of the model in the order it
-// ran, in monospace, with its result table or its error, and the rows of the
-// month totals it asked for, folded until opened. Amounts of the views go
-// through <Amount> and dates through <DateText>; the tables scroll sideways on
-// a phone. Amounts keep the colour of the text, because the sign of a column
-// of the views does not always mean money in or out (an expense is positive).
+// ran, with its result table (Polish column headings from `chatColumnNames`,
+// an unknown alias as the model wrote it, in monospace) or its error, then its
+// SQL folded behind "Pokaż SQL"; and the rows of the month totals it asked
+// for, with a "Razem" row per view and currency for a range of months
+// (`totalsRangeSums`). All of it is folded until opened. Amounts of the views
+// go through <Amount> and dates through <DateText>; the tables scroll sideways
+// on a phone. Amounts keep the colour of the text, because the sign of a
+// column of the views does not always mean money in or out (an expense is
+// positive).
 
 import { ChevronDown, ChevronUp } from "lucide-react";
 
@@ -17,11 +21,13 @@ import {
   Table,
   TableBody,
   TableCell,
+  TableFooter,
   TableHead,
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { chatTexts, reportingViewNames } from "@/i18n/pl";
+import { chatColumnNames, chatTexts, reportingViewNames } from "@/i18n/pl";
+import { totalsRangeSums } from "@/lib/chat/amounts";
 import type {
   ChatEvidence,
   ChatQueryEvidence,
@@ -59,13 +65,56 @@ function Cell({
   }
 }
 
-function QueryBlock({ query, index }: { query: ChatQueryEvidence; index: number }) {
+/** The heading of a result column: its Polish name, or the alias as written. */
+function ColumnHead({ column }: { column: string }) {
+  return Object.hasOwn(chatColumnNames, column) ? (
+    <TableHead>{chatColumnNames[column]}</TableHead>
+  ) : (
+    <TableHead className="font-mono text-xs">{column}</TableHead>
+  );
+}
+
+/** The SQL of a query, folded behind its own button. */
+function QuerySql({ sql, open }: { sql: string; open: boolean }) {
+  return (
+    <Collapsible defaultOpen={open} className="flex min-w-0 flex-col gap-2">
+      <CollapsibleTrigger asChild>
+        <Button type="button" variant="ghost" className="self-start px-2">
+          <ChevronDown
+            aria-hidden="true"
+            data-icon="inline-start"
+            className="group-data-[state=open]/button:hidden"
+          />
+          <ChevronUp
+            aria-hidden="true"
+            data-icon="inline-start"
+            className="hidden group-data-[state=open]/button:block"
+          />
+          <span className="group-data-[state=open]/button:hidden">{chatTexts.showSql}</span>
+          <span className="hidden group-data-[state=open]/button:inline">{chatTexts.hideSql}</span>
+        </Button>
+      </CollapsibleTrigger>
+      <CollapsibleContent>
+        <pre className="overflow-x-auto rounded-lg bg-muted p-3 font-mono text-xs whitespace-pre-wrap break-words">
+          <code>{sql}</code>
+        </pre>
+      </CollapsibleContent>
+    </Collapsible>
+  );
+}
+
+function QueryBlock({
+  query,
+  index,
+  sqlOpen,
+}: {
+  query: ChatQueryEvidence;
+  index: number;
+  sqlOpen: boolean;
+}) {
   return (
     <section aria-label={chatTexts.queryName(index)} className="flex min-w-0 flex-col gap-2">
       <h3 className="text-sm font-medium">{chatTexts.queryName(index)}</h3>
-      <pre className="overflow-x-auto rounded-lg bg-muted p-3 font-mono text-xs whitespace-pre-wrap break-words">
-        <code>{query.sql}</code>
-      </pre>
       {query.error !== undefined ? (
         <div className="flex flex-col gap-1 text-sm">
           <p className="text-muted-foreground">{chatTexts.queryFailed}</p>
@@ -79,9 +128,7 @@ function QueryBlock({ query, index }: { query: ChatQueryEvidence; index: number 
             <TableHeader>
               <TableRow>
                 {query.columns.map((column, index) => (
-                  <TableHead key={index} className="font-mono text-xs">
-                    {column}
-                  </TableHead>
+                  <ColumnHead key={index} column={column} />
                 ))}
               </TableRow>
             </TableHeader>
@@ -100,12 +147,15 @@ function QueryBlock({ query, index }: { query: ChatQueryEvidence; index: number 
           )}
         </>
       )}
+      <QuerySql sql={query.sql} open={sqlOpen} />
     </section>
   );
 }
 
 function TotalsBlock({ totals }: { totals: ChatTotalsEvidence }) {
   const names = chatTexts.totalsColumns;
+  // One "Razem" row per view and currency of a range of more than one month.
+  const sums = totalsRangeSums(totals.rows);
   return (
     <section aria-label={chatTexts.totalsName} className="flex min-w-0 flex-col gap-2">
       <h3 className="text-sm font-medium">{chatTexts.totalsName}</h3>
@@ -145,6 +195,29 @@ function TotalsBlock({ totals }: { totals: ChatTotalsEvidence }) {
               </TableRow>
             ))}
           </TableBody>
+          {sums.length > 0 && (
+            <TableFooter>
+              {sums.map((sum) => (
+                <TableRow key={`${sum.view}-${sum.currency}`}>
+                  <TableCell className="whitespace-nowrap">{chatTexts.totalsRangeRow}</TableCell>
+                  <TableCell>{sum.currency}</TableCell>
+                  <TableCell>{reportingViewNames[sum.view]}</TableCell>
+                  {[sum.income, sum.expense, sum.net].map((amount, index) => (
+                    <TableCell key={index} className="text-right">
+                      <Amount
+                        amountMinor={BigInt(amount)}
+                        currency={sum.currency}
+                        className="text-foreground"
+                      />
+                    </TableCell>
+                  ))}
+                  <TableCell className="text-right whitespace-nowrap">
+                    {chatTexts.approvedOf(sum.approvedCount, sum.transactionCount)}
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableFooter>
+          )}
         </Table>
       )}
     </section>
@@ -155,9 +228,12 @@ function TotalsBlock({ totals }: { totals: ChatTotalsEvidence }) {
 export function QueryEvidence({
   evidence,
   defaultOpen = false,
+  sqlOpen = false,
 }: {
   evidence: readonly ChatEvidence[];
   defaultOpen?: boolean;
+  /** Unfolds the SQL of every query at first, for the kitchen sink. */
+  sqlOpen?: boolean;
 }) {
   if (evidence.length === 0) {
     return null;
@@ -190,7 +266,12 @@ export function QueryEvidence({
           item.kind === "totals" ? (
             <TotalsBlock key={index} totals={item} />
           ) : (
-            <QueryBlock key={index} query={item} index={queryNumbers[index]} />
+            <QueryBlock
+              key={index}
+              query={item}
+              index={queryNumbers[index]}
+              sqlOpen={sqlOpen}
+            />
           ),
         )}
       </CollapsibleContent>

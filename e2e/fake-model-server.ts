@@ -14,6 +14,9 @@
 // - "błędem": calls `run_sql` with a column that does not exist, then the
 //   corrected query, then answers;
 // - "sumy": calls `month_totals` for 2026-03, then answers;
+// - "rozbieżność": calls `run_sql` with the query of "wydaliśmy", then
+//   answers with a made-up amount that is not in its result, so the page
+//   warns about it;
 // - "środki": answers 402 with a `billing_error`, as a provider out of
 //   credits does;
 // - "zaproponuj": calls `propose_classification` with the category whose ID
@@ -72,6 +75,7 @@ export const FAKE_ANSWERS = {
   expense: "Wydatki w marcu 2026 w ujęciu łącznym są w tabeli pod odpowiedzią, osobno dla każdej waluty.",
   corrected: "Po poprawie zapytania: wydatki w marcu 2026 są w tabeli pod odpowiedzią.",
   totals: "Sumy marca 2026 w PLN są pod odpowiedzią.",
+  mismatch: "Wydatki w marcu 2026 w ujęciu Łącznie wyniosły 987 654,32 zł.",
   other: "Na to pytanie fałszywy model nie ma odpowiedzi.",
   proposal: "Zapisałem propozycję. Zatwierdź ją albo odrzuć na stronie Propozycje.",
   proposalRefused: "Nie udało się zapisać propozycji.",
@@ -145,6 +149,13 @@ function scriptedTurn(question: string, toolResults: number): Turn {
       { kind: "tool", call: { name: "run_sql", input: { query: BROKEN_QUERY } } },
       { kind: "tool", call: { name: "run_sql", input: { query: MARCH_EXPENSE_QUERY } } },
       { kind: "text", text: FAKE_ANSWERS.corrected },
+    ];
+    return steps[Math.min(toolResults, steps.length - 1)];
+  }
+  if (question.includes("rozbieżność")) {
+    const steps: Turn[] = [
+      { kind: "tool", call: { name: "run_sql", input: { query: MARCH_EXPENSE_QUERY } } },
+      { kind: "text", text: FAKE_ANSWERS.mismatch },
     ];
     return steps[Math.min(toolResults, steps.length - 1)];
   }

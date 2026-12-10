@@ -6,10 +6,11 @@
 // - The model gets the system prompt (`prompt.ts`), the earlier questions and
 //   answers of the conversation as text only (tool calls of earlier answers
 //   are not sent again), and the question.
-// - Each turn streams its text as it comes. Its tool calls run one after the
-//   other (`tools.ts`: a query, the month totals, or a proposal, which emits
-//   a `proposal` event), and their results go back to the model in the next
-//   turn. After `CHAT_MAX_TOOL_CALLS` calls the model is asked once more, for
+// - Each turn streams its text as it comes; the text of a turn after one
+//   that already streamed text starts with a paragraph break ("\n\n"). Its
+//   tool calls run one after the other (`tools.ts`: a query, the month
+//   totals, or a proposal, which emits a `proposal` event), and their
+//   results go back to the model in the next turn. After `CHAT_MAX_TOOL_CALLS` calls the model is asked once more, for
 //   an answer without tools.
 // - A question may take `CHAT_QUESTION_TIMEOUT_MS` once it has the model
 //   (`time-limit`); one model turn may take the model setting's `timeoutMs`
@@ -220,6 +221,19 @@ async function answer(
   for (;;) {
     const final = toolCalls >= CHAT_MAX_TOOL_CALLS;
     emit({ type: "step", kind: "model" });
+    // The text of a turn after one that streamed text starts a new paragraph,
+    // so the page, the history and `chat:check` never see two turns glued.
+    const breakBefore = answered;
+    let turnText = false;
+    const turnEmit: Emit = (event) => {
+      if (event.type === "text" && !turnText) {
+        turnText = true;
+        if (breakBefore) {
+          emit({ type: "text", delta: "\n\n" });
+        }
+      }
+      emit(event);
+    };
     const turn = await streamTurn(
       client,
       {
@@ -230,7 +244,7 @@ async function answer(
         maxTokens: CHAT_TURN_MAX_TOKENS,
         signal,
       },
-      emit,
+      turnEmit,
     );
     signal.throwIfAborted();
     answered ||= turn.hasText;

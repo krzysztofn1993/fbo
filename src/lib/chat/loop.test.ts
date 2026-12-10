@@ -228,6 +228,9 @@ describe("runAnswerLoop", () => {
       [wrong, 'column "expense" does not exist'],
       [right, undefined],
     ]);
+    // The text of the later turn starts a new paragraph.
+    const text = events.flatMap((event) => (event.type === "text" ? [event.delta] : [])).join("");
+    expect(text).toBe("Poprawiam zapytanie.\n\nWydatki: 123,45 PLN.");
     expect(events.at(-1)).toEqual({ type: "done" });
     expect(lastUserContent(client.requests[1])).toEqual([
       {

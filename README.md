@@ -363,6 +363,16 @@ superuser may not set some of the session limits; the command then says which
 were left out. Before each question the app checks that the role has no more
 rights than these, and refuses to answer when it has.
 
+In PostgreSQL 16 and later, an owner with `CREATEROLE` may manage only the
+roles it created itself or holds `ADMIN OPTION` on. So when the role of
+`CHAT_DATABASE_URL` already exists and another role created it first (for
+example a superuser, or the owner of another database on the same server),
+`npm run db:chat-role` stops before it changes anything, with a message that
+names the role. To fix it, either drop the role as a superuser
+(`DROP ROLE fbo_chat`) or, as a superuser, give the owner `ADMIN OPTION` on it
+(`GRANT fbo_chat TO <owner> WITH ADMIN OPTION`), then run
+`npm run db:chat-role` again.
+
 ### Model on a home computer
 
 The model runs in [Ollama](https://ollama.com) on a separate computer in the

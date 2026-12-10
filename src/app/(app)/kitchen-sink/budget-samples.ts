@@ -416,6 +416,16 @@ export const samplePoolMissingBalances: OpeningBalancesSummary = balances([
   balance(7, "Oszczędności osoby A z długą nazwą, która na telefonie się zawija", "missing", null),
 ]);
 
+/**
+ * The balances of the open editor: an account without a balance, whose field
+ * is open in the pool of the draft, so what is left to share out is unknown.
+ */
+export const samplePoolEditorBalances: OpeningBalancesSummary = balances([
+  balance(1, "bank 1", "migrated", 975000n, { computed: 971710n, kept: true }),
+  balance(4, "Dom", "computed", 122940n),
+  balance(5, "Gotówka w portfelu", "missing", null),
+]);
+
 /** A balance entered by hand that differs from the computed one, without a decision. */
 export const samplePoolUnresolvedBalances: OpeningBalancesSummary = balances([
   balance(1, "bank 1", "manual", 1600000n, { computed: 1500000n, kept: false }),

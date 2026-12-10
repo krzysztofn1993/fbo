@@ -138,6 +138,7 @@ const NO_COUNTS: AccountMergeCounts = {
   openingBalancesSummed: 0,
   openingBalancesDropped: 0,
   fixedPlanTerms: 0,
+  classificationRules: 0,
 };
 
 const UNKNOWN_ACCOUNT = AccountIdSchema.parse("01900000-0000-7000-8000-0000000000a9");
@@ -197,6 +198,7 @@ describe("previewAccountMerge", () => {
         openingBalancesSummed: 0,
         openingBalancesDropped: 0,
         fixedPlanTerms: 0,
+        classificationRules: 0,
       },
     });
   });

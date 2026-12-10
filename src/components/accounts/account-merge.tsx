@@ -38,6 +38,7 @@ import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   accountMergeBalanceNames,
+  accountMergeClassificationRulesName,
   accountMergeFixedPlanTermsName,
   accountMergeBalancesText,
   reportingScopeNames,
@@ -274,6 +275,12 @@ function PreviewCard({
               )}
               {counts.fixedPlanTerms > 0 && (
                 <CountField name={accountMergeFixedPlanTermsName} value={counts.fixedPlanTerms} />
+              )}
+              {counts.classificationRules > 0 && (
+                <CountField
+                  name={accountMergeClassificationRulesName}
+                  value={counts.classificationRules}
+                />
               )}
             </dl>
             <p className="text-sm font-medium">{totalsText(counts, target)}</p>

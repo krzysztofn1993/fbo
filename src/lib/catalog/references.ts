@@ -16,7 +16,7 @@
 // function of its area). Loaded by the database tests and by plain
 // `node` scripts, so it imports only packages and relative `.ts` paths.
 
-import { eq, type SQL } from "drizzle-orm";
+import { eq, isNull, type SQL } from "drizzle-orm";
 import type { AnyPgColumn, PgTable } from "drizzle-orm/pg-core";
 
 import { mergeOpeningBalances } from "../balances/account-merge-write.ts";
@@ -32,6 +32,7 @@ import {
   bankHeldRecords,
   categories,
   chatProposals,
+  classificationRules,
   fixedPlanItemTerms,
   fixedPlanMatches,
   legacyAccountMap,
@@ -155,6 +156,14 @@ export const ACCOUNT_REFERENCES: readonly RecordReference[] = [
   { column: bankHeldRecords.accountId, rule: "repoint" },
   // The account of the terms of fixed items of the plan, from a month on.
   { column: fixedPlanItemTerms.accountId, rule: "repoint" },
+  // The account a classification rule is narrowed to: a merge moves every
+  // rule, deleted ones too. Only a rule not deleted keeps the account from
+  // being deleted; the deleted ones go with it.
+  {
+    column: classificationRules.accountId,
+    rule: "repoint",
+    inUseWhen: isNull(classificationRules.deletedAt),
+  },
 ];
 
 /** Every column that points at a category. */
@@ -204,6 +213,17 @@ export const CATEGORY_REFERENCES: readonly RecordReference[] = [
     labelColumn: chatProposals.label,
     labels: "like-parts",
     inUseWhen: eq(chatProposals.status, "pending"),
+  },
+  // The category a classification rule suggests: a merge moves every rule,
+  // deleted ones too, with the label a part with its label gets. A rule not
+  // deleted keeps the category from being deleted, and the delete says so on
+  // its own (`has-rules`); the deleted ones go with it.
+  {
+    column: classificationRules.categoryId,
+    rule: "repoint-label",
+    labelColumn: classificationRules.label,
+    labels: "like-parts",
+    inUseWhen: isNull(classificationRules.deletedAt),
   },
   // The subcategories of a root: a category with any is neither deleted nor
   // merged, and the delete says so on its own (`has-children`).
@@ -303,5 +323,14 @@ export const LABEL_REFERENCES: readonly LabelReference[] = [
     table: chatProposals,
     column: chatProposals.label,
     categoryColumn: chatProposals.categoryId,
+  },
+  // The labels of the classification rules, deleted ones too: a rename
+  // rewrites them, and two rules that land on one label stay two rules.
+  // Turning the labels of the category on or off leaves them as they were:
+  // the rule is then marked "Do poprawy" (`ruleProblem`).
+  {
+    table: classificationRules,
+    column: classificationRules.label,
+    categoryColumn: classificationRules.categoryId,
   },
 ];

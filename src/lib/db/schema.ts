@@ -46,6 +46,7 @@ import type {
   BudgetItemId,
   CategoryId,
   ChatProposalId,
+  ClassificationRuleId,
   FixedPlanItemId,
   HistoryBatchId,
   HistoryEntryId,
@@ -155,6 +156,8 @@ export const historyEntryKind = pgEnum("history_entry_kind", [
   "fixed_occurrence_matched",
   "fixed_occurrence_unmatched",
   "fixed_candidate_dismissed",
+  "rule_created",
+  "rule_deleted",
 ]);
 
 /**
@@ -179,6 +182,7 @@ export const historySubjectKind = pgEnum("history_subject_kind", [
   "category",
   "person",
   "fixed_plan_item",
+  "classification_rule",
 ]);
 
 /**
@@ -1535,5 +1539,100 @@ export const chatProposalItems = pgTable(
   (t) => [
     primaryKey({ columns: [t.proposalId, t.transactionId] }),
     index("chat_proposal_items_transaction_id_idx").on(t.transactionId),
+  ],
+);
+
+/**
+ * What a classification rule matches: a regular expression on the normalised
+ * description, or the exact normalised name of the other party.
+ */
+export const classificationRuleKind = pgEnum("classification_rule_kind", [
+  "description_pattern",
+  "counterparty_exact",
+]);
+
+/**
+ * Where a classification rule came from: written on the rules page, from an
+ * approved transaction, from a proposal out of the approved history, or moved
+ * over from the old version.
+ */
+export const classificationRuleOrigin = pgEnum("classification_rule_origin", [
+  "manual",
+  "transaction",
+  "history_proposal",
+  "legacy",
+]);
+
+/**
+ * A rule that suggests a category, a label (in a `labeled` category) and a
+ * reporting class for the transactions it matches, narrowed to a direction
+ * and an account when they are set. A deleted rule is hidden
+ * (`deleted_at`), never removed while a category or an account keeps it: it
+ * no longer suggests, and it keeps no category or account from being deleted.
+ */
+export const classificationRules = pgTable(
+  "classification_rules",
+  {
+    id: uuid("id").$type<ClassificationRuleId>().primaryKey().default(sql`uuidv7()`),
+    kind: classificationRuleKind("kind").notNull(),
+    /** The regular expression of a `description_pattern` rule, flags `iu`. */
+    pattern: text("pattern"),
+    /** The normalised name of the other party of a `counterparty_exact` rule. */
+    counterpartyName: text("counterparty_name"),
+    categoryId: uuid("category_id")
+      .$type<CategoryId>()
+      .notNull()
+      .references(() => categories.id, { onDelete: "restrict" }),
+    /** Set for a `labeled` category only, in the spelling of the category. */
+    label: text("label"),
+    reportingClass: reportingClass("reporting_class").notNull().default("standard"),
+    /** The lower, the stronger. */
+    priority: integer("priority").notNull().default(100),
+    /** Null matches both directions. */
+    direction: fixedPlanDirection("direction"),
+    /** Null matches every account. */
+    accountId: uuid("account_id")
+      .$type<AccountId>()
+      .references(() => accounts.id, { onDelete: "restrict" }),
+    origin: classificationRuleOrigin("origin").notNull(),
+    sourceTransactionId: uuid("source_transaction_id")
+      .$type<TransactionId>()
+      .references(() => transactions.id, { onDelete: "set null" }),
+    usageCount: integer("usage_count").notNull().default(0),
+    lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
+    deletedAt: timestamp("deleted_at", { withTimezone: true }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    check(
+      "classification_rules_priority_check",
+      sql`${t.priority} >= 0 AND ${t.priority} <= 10000`,
+    ),
+    check(
+      "classification_rules_pattern_check",
+      sql`${t.pattern} IS NULL OR (char_length(${t.pattern}) <= 256 AND ${t.pattern} <> '')`,
+    ),
+    check(
+      "classification_rules_counterparty_name_check",
+      sql`${t.counterpartyName} IS NULL OR (char_length(${t.counterpartyName}) <= 200 AND btrim(${t.counterpartyName}) <> '')`,
+    ),
+    // The kind is of a type created in the same migration (see `bank_connections_bank_key`).
+    check(
+      "classification_rules_kind_check",
+      sql`(${t.kind} = 'description_pattern' AND ${t.pattern} IS NOT NULL AND ${t.counterpartyName} IS NULL)
+        OR (${t.kind} = 'counterparty_exact' AND ${t.counterpartyName} IS NOT NULL AND ${t.pattern} IS NULL)`,
+    ),
+    check(
+      "classification_rules_label_check",
+      sql`${t.label} IS NULL OR (char_length(${t.label}) <= 200 AND btrim(${t.label}) <> '')`,
+    ),
+    check("classification_rules_usage_count_check", sql`${t.usageCount} >= 0`),
+    index("classification_rules_category_id_idx").on(t.categoryId),
+    index("classification_rules_account_id_idx").on(t.accountId),
+    index("classification_rules_kind_priority_idx")
+      .on(t.kind, t.priority)
+      .where(sql`${t.deletedAt} IS NULL`),
+    index("classification_rules_source_transaction_id_idx").on(t.sourceTransactionId),
   ],
 );

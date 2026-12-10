@@ -74,6 +74,10 @@ export type FixedPlanItemId = z.infer<typeof FixedPlanItemIdSchema>;
 export const ChatProposalIdSchema = z.uuid({ version: "v7" }).brand<"ChatProposalId">();
 export type ChatProposalId = z.infer<typeof ChatProposalIdSchema>;
 
+/** A classification rule: what it matches and the category it suggests. */
+export const ClassificationRuleIdSchema = z.uuid({ version: "v7" }).brand<"ClassificationRuleId">();
+export type ClassificationRuleId = z.infer<typeof ClassificationRuleIdSchema>;
+
 // The old columns are of type `uuid`, which accepts any 8-4-4-4-12 hex value
 // regardless of version or variant, so old IDs are checked for that form only.
 

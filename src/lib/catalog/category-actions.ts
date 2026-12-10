@@ -213,7 +213,7 @@ export async function deleteCategoryAction(categoryId: string): Promise<Category
     return categoryErrorState("write-failed");
   }
   if (!result.ok) {
-    return categoryErrorState(result.reason);
+    return categoryErrorState(result.reason === "has-rules" ? result : result.reason);
   }
   refreshPages();
   redirect("/categories");
@@ -423,13 +423,14 @@ const MergeFormSchema = z.object({
   budgetItemsJoined: CountSchema,
   fixedPlanTerms: CountSchema,
   fixedPlanMatches: CountSchema,
+  classificationRules: CountSchema,
 });
 
 /**
  * Merges the category `categoryId` into the category the form names and goes
  * to the tree, where it is gone. Fields: `targetId` and the numbers of the
  * preview the page showed (`parts`, `approvedTransactions`, `labelsAssigned`,
- * `labelsUnified`, `legacyResults`, `budgetItems`, `budgetItemsJoined`, `fixedPlanTerms`, `fixedPlanMatches`) with
+ * `labelsUnified`, `legacyResults`, `budgetItems`, `budgetItemsJoined`, `fixedPlanTerms`, `fixedPlanMatches`, `classificationRules`) with
  * the kinds it showed (`sourceKind`, `targetKind`); the write refuses when
  * they no longer hold.
  */
@@ -453,6 +454,7 @@ export async function mergeCategoriesAction(
     budgetItemsJoined: formData.get("budgetItemsJoined"),
     fixedPlanTerms: formData.get("fixedPlanTerms"),
     fixedPlanMatches: formData.get("fixedPlanMatches"),
+    classificationRules: formData.get("classificationRules"),
   });
   const sourceId = CategoryIdSchema.safeParse(categoryId);
   if (!sourceId.success) {
@@ -471,6 +473,7 @@ export async function mergeCategoriesAction(
     budgetItemsJoined,
     fixedPlanTerms,
     fixedPlanMatches,
+    classificationRules,
   } = form;
   if (targetId === null) {
     return categoryMergeErrorState("target-missing");
@@ -485,6 +488,7 @@ export async function mergeCategoriesAction(
     budgetItemsJoined === null ||
     fixedPlanTerms === null ||
     fixedPlanMatches === null ||
+    classificationRules === null ||
     sourceKind === null ||
     targetKind === null
   ) {
@@ -504,6 +508,7 @@ export async function mergeCategoriesAction(
     budgetItemsJoined,
     fixedPlanTerms,
     fixedPlanMatches,
+    classificationRules,
     sourceKind,
     targetKind,
   };

@@ -1,0 +1,180 @@
+// The writes of the classification rules: a rule added on the rules page and
+// a rule deleted, each recorded in the history in one database transaction.
+// A rule is added only with a target a part could be approved with: its
+// category and label are checked by the same path as an approval
+// (`partCategoryLabel`, which locks the category `FOR KEY SHARE` and gives the
+// label the spelling of the category), and the account it is narrowed to is
+// locked `FOR KEY SHARE` too, so neither is deleted or merged away under it.
+// A deleted rule is hidden (`deleted_at`), never removed: the history and the
+// suggestions of the past keep pointing at it.
+//
+// Takes the database handle as a parameter and is loaded by the database
+// tests, so it imports only packages and relative `.ts` paths.
+
+import { eq, sql } from "drizzle-orm";
+import type { NodePgDatabase } from "drizzle-orm/node-postgres";
+
+import { accounts, classificationRules } from "../db/schema.ts";
+import type { RuleDetails } from "../history/entries.ts";
+import { appendHistoryEntry } from "../history/write.ts";
+import type { AccountId, CategoryId, ClassificationRuleId } from "../ids.ts";
+import type { ReportingClass } from "../transactions/filters.ts";
+import { type PartCategoryProblem, partCategoryLabel } from "../transactions/part-category.ts";
+import { checkPattern, type PatternProblem } from "./pattern.ts";
+import { isRulePriority } from "./priority.ts";
+
+/** The direction a rule may be narrowed to, as `fixed_plan_direction` has it. */
+export type RuleDirection = "income" | "expense";
+
+/** A new rule of the kind `description_pattern`, as the form gives it. */
+export type CreateRuleInput = {
+  /** The regular expression, already written from the mode of the form (`patternFor`). */
+  pattern: string;
+  categoryId: CategoryId;
+  /** Required for a labeled category, dropped for a standard one. */
+  label: string | null;
+  reportingClass: ReportingClass;
+  priority: number;
+  /** Null for any direction. */
+  direction: RuleDirection | null;
+  /** Null for any account. */
+  accountId: AccountId | null;
+};
+
+/** Why a rule was not added. */
+export type CreateRuleProblem =
+  | PatternProblem
+  | PartCategoryProblem
+  | "account-not-found"
+  | "priority-out-of-range";
+
+export type CreateRuleResult =
+  | { ok: true; id: ClassificationRuleId }
+  | { ok: false; reason: CreateRuleProblem };
+
+/**
+ * Adds a rule `description_pattern` from the rules page, with the entry
+ * `rule_created` of the source `manual`. Refused for a priority out of range,
+ * a pattern `checkPattern` refuses, a category a part cannot go into, a label
+ * that does not fit the type of the category, or an account that is not
+ * there; a refusal writes nothing.
+ */
+export async function createRule(
+  db: NodePgDatabase,
+  input: CreateRuleInput,
+): Promise<CreateRuleResult> {
+  if (!isRulePriority(input.priority)) {
+    return { ok: false, reason: "priority-out-of-range" };
+  }
+  const pattern = checkPattern(input.pattern);
+  if (!pattern.ok) {
+    return pattern;
+  }
+  return db.transaction(async (tx): Promise<CreateRuleResult> => {
+    const target = await partCategoryLabel(tx, input.categoryId, input.label);
+    if (!target.ok) {
+      return target;
+    }
+    if (input.accountId !== null) {
+      const [account] = await tx
+        .select({ id: accounts.id })
+        .from(accounts)
+        .where(eq(accounts.id, input.accountId))
+        .for("key share");
+      if (account === undefined) {
+        return { ok: false, reason: "account-not-found" };
+      }
+    }
+    const [rule] = await tx
+      .insert(classificationRules)
+      .values({
+        kind: "description_pattern",
+        pattern: input.pattern,
+        categoryId: input.categoryId,
+        label: target.label,
+        reportingClass: input.reportingClass,
+        priority: input.priority,
+        direction: input.direction,
+        accountId: input.accountId,
+        origin: "manual",
+      })
+      .returning({ id: classificationRules.id });
+    await appendHistoryEntry(tx, {
+      kind: "rule_created",
+      source: "manual",
+      transactionId: null,
+      details: {
+        ruleId: rule.id,
+        kind: "description_pattern",
+        categoryId: input.categoryId,
+        label: target.label,
+        reportingClass: input.reportingClass,
+        priority: input.priority,
+        direction: input.direction,
+        accountId: input.accountId,
+        origin: "manual",
+      },
+    });
+    return { ok: true, id: rule.id };
+  });
+}
+
+export type DeleteRuleResult =
+  | { ok: true; deleted: boolean }
+  | { ok: false; reason: "not-found" };
+
+/**
+ * Deletes (hides) the rule `id`, with the entry `rule_deleted` of the source
+ * `manual` and the target the rule had then. A rule deleted already stays as
+ * it was, with no entry (`deleted: false`).
+ */
+export async function deleteRule(
+  db: NodePgDatabase,
+  { id }: { id: ClassificationRuleId },
+): Promise<DeleteRuleResult> {
+  return db.transaction(async (tx): Promise<DeleteRuleResult> => {
+    const [rule] = await tx
+      .select({
+        kind: classificationRules.kind,
+        categoryId: classificationRules.categoryId,
+        label: classificationRules.label,
+        reportingClass: classificationRules.reportingClass,
+        priority: classificationRules.priority,
+        direction: classificationRules.direction,
+        accountId: classificationRules.accountId,
+        origin: classificationRules.origin,
+        deletedAt: classificationRules.deletedAt,
+      })
+      .from(classificationRules)
+      .where(eq(classificationRules.id, id))
+      .for("update");
+    if (rule === undefined) {
+      return { ok: false, reason: "not-found" };
+    }
+    if (rule.deletedAt !== null) {
+      return { ok: true, deleted: false };
+    }
+    await tx
+      .update(classificationRules)
+      .set({ deletedAt: sql`now()`, updatedAt: sql`now()` })
+      .where(eq(classificationRules.id, id));
+    const details: RuleDetails = {
+      ruleId: id,
+      kind: rule.kind,
+      categoryId: rule.categoryId,
+      label: rule.label,
+      reportingClass: rule.reportingClass,
+      priority: rule.priority,
+      direction: rule.direction,
+      accountId: rule.accountId,
+      origin: rule.origin,
+    };
+    await appendHistoryEntry(tx, {
+      kind: "rule_deleted",
+      source: "manual",
+      transactionId: null,
+      details,
+    });
+    return { ok: true, deleted: true };
+  });
+}

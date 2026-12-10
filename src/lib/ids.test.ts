@@ -7,6 +7,7 @@ import {
   BudgetIdSchema,
   BudgetItemIdSchema,
   type CategoryId,
+  ClassificationRuleIdSchema,
   FixedPlanItemIdSchema,
   CategoryIdSchema,
   HistoryBatchIdSchema,
@@ -49,6 +50,7 @@ const NEW_ID_SCHEMAS = {
   BudgetIdSchema,
   BudgetItemIdSchema,
   FixedPlanItemIdSchema,
+  ClassificationRuleIdSchema,
 };
 
 const LEGACY_ID_SCHEMAS = {

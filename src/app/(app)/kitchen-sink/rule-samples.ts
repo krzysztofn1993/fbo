@@ -1,0 +1,193 @@
+// Made-up classification rules for the kitchen sink: the list with a rule of
+// each way of writing a pattern (one with a label, a class and narrowed to a
+// direction and an account, one used, one to fix for each reason), the
+// accounts of the form, a preview with matches in every state and one with
+// none, and the refusals of the form (a syntax error, an unsafe pattern, a
+// missing label). Descriptions, names and amounts are made up.
+
+import type { RuleAccountOption } from "@/components/rules/rule-form";
+import type { RuleRow } from "@/components/rules/rule-list";
+import { AccountIdSchema, CategoryIdSchema, ClassificationRuleIdSchema, TransactionIdSchema } from "@/lib/ids";
+import type { RulePreview } from "@/lib/rules/preview";
+import {
+  EMPTY_RULE_FORM_VALUES,
+  type RuleActionState,
+  ruleErrorState,
+} from "@/lib/rules/rule-action-state";
+
+const ruleId = (n: number) =>
+  ClassificationRuleIdSchema.parse(`01900000-0000-7000-8000-0000000e10${String(n).padStart(2, "0")}`);
+const categoryId = (n: number) =>
+  CategoryIdSchema.parse(`01900000-0000-7000-8000-0000000e20${String(n).padStart(2, "0")}`);
+const accountId = (n: number) =>
+  AccountIdSchema.parse(`01900000-0000-7000-8000-0000000e30${String(n).padStart(2, "0")}`);
+const transactionId = (n: number) =>
+  TransactionIdSchema.parse(`01900000-0000-7000-8000-0000000e40${String(n).padStart(2, "0")}`);
+
+export const sampleRuleAccounts: RuleAccountOption[] = [
+  { id: accountId(1), name: "bank 1" },
+  { id: accountId(2), name: "Konto testowe" },
+];
+
+const BASE: Omit<RuleRow, "id" | "match"> = {
+  kind: "description_pattern",
+  categoryId: categoryId(1),
+  categoryPath: "Kategoria B / Podkategoria 1",
+  label: null,
+  reportingClass: "standard",
+  priority: 100,
+  direction: null,
+  accountId: null,
+  accountName: null,
+  origin: "manual",
+  usageCount: 0,
+  lastUsedOn: null,
+  problem: null,
+};
+
+/** The rules in the order they are tried: the lower priority first. */
+export const sampleRules: RuleRow[] = [
+  {
+    ...BASE,
+    id: ruleId(1),
+    match: { mode: "contains", text: "Sklep 1" },
+    categoryId: categoryId(2),
+    categoryPath: "Kategoria A",
+    label: "Etykieta 1",
+    reportingClass: "business_expense",
+    priority: 50,
+    direction: "expense",
+    accountId: accountId(1),
+    accountName: "bank 1",
+    usageCount: 12,
+    lastUsedOn: "2026-03-14",
+  },
+  {
+    ...BASE,
+    id: ruleId(2),
+    match: { mode: "equals", text: "Sklep (test). 1" },
+    usageCount: 3,
+    lastUsedOn: "2026-02-28",
+  },
+  {
+    ...BASE,
+    id: ruleId(3),
+    match: { mode: "regex", text: "^przelew .* czynsz$" },
+    categoryPath: "Kategoria C / Podkategoria 3",
+    direction: "income",
+  },
+];
+
+/** The rules marked "Do poprawy", one for each reason. */
+export const sampleProblemRules: RuleRow[] = [
+  {
+    ...BASE,
+    id: ruleId(4),
+    match: { mode: "contains", text: "Usługa 2" },
+    categoryPath: "Kategoria B",
+    problem: "category-not-selectable",
+  },
+  {
+    ...BASE,
+    id: ruleId(5),
+    match: { mode: "contains", text: "Stacja 3" },
+    categoryPath: "Kategoria A",
+    problem: "label-missing",
+  },
+  {
+    ...BASE,
+    id: ruleId(6),
+    match: {
+      mode: "contains",
+      text: "Bardzo długi opis sklepu, który musi się zawinąć w wąskiej kolumnie listy reguł",
+    },
+    label: "Etykieta 2",
+    problem: "label-not-allowed",
+  },
+];
+
+/** A preview with matches in every state, the target of the form chosen. */
+export const sampleRulePreview: RulePreview = {
+  ok: true,
+  matched: 14,
+  unclassified: 5,
+  needsReview: 2,
+  approvedSameTarget: 6,
+  approvedOtherTarget: 1,
+  sample: [
+    {
+      id: transactionId(1),
+      bookingDate: "2026-03-14",
+      description: "Sklep 1 zakupy",
+      amountMinor: "-12345",
+      currency: "PLN",
+      state: "unclassified",
+      category: null,
+      parts: 0,
+    },
+    {
+      id: transactionId(2),
+      bookingDate: "2026-03-10",
+      description: "SKLEP 1 płatność kartą",
+      amountMinor: "-4599",
+      currency: "PLN",
+      state: "needs_review",
+      category: { path: "Kategoria B / Podkategoria 2", label: null },
+      parts: 1,
+    },
+    {
+      id: transactionId(3),
+      bookingDate: "2026-02-27",
+      description: "Sklep 1 zwrot",
+      amountMinor: "2500",
+      currency: "EUR",
+      state: "approved",
+      category: { path: "Kategoria A", label: "Etykieta 1" },
+      parts: 1,
+    },
+    {
+      id: transactionId(4),
+      bookingDate: "2026-02-20",
+      description: "Sklep 1 i Stacja 3",
+      amountMinor: "-30000",
+      currency: "PLN",
+      state: "approved",
+      category: null,
+      parts: 2,
+    },
+  ],
+};
+
+/** A preview that matched nothing. */
+export const sampleEmptyRulePreview: RulePreview = {
+  ok: true,
+  matched: 0,
+  unclassified: 0,
+  needsReview: 0,
+  approvedSameTarget: null,
+  approvedOtherTarget: 0,
+  sample: [],
+};
+
+/** The refusal of an expression that does not compile. */
+export const sampleRuleSyntaxError: RuleActionState = ruleErrorState(["invalid"], {
+  ...EMPTY_RULE_FORM_VALUES,
+  mode: "regex",
+  text: "sklep (1",
+});
+
+/** The refusal of an expression that could take too long to check. */
+export const sampleRuleUnsafeError: RuleActionState = ruleErrorState(["unsafe"], {
+  ...EMPTY_RULE_FORM_VALUES,
+  mode: "regex",
+  text: "(a+)+b",
+});
+
+/** A labeled category chosen without a label. */
+export function sampleRuleLabelError(categoryIdOfLabeled: string): RuleActionState {
+  return ruleErrorState(["label-required"], {
+    ...EMPTY_RULE_FORM_VALUES,
+    text: "Sklep 1",
+    categoryId: categoryIdOfLabeled,
+  });
+}

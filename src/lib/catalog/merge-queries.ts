@@ -37,7 +37,10 @@
 // of fixed items of the plan in the source move to the target and take the
 // label a part with their label gets (`fixedPlanTermMergeCounts`), and so do
 // the matches of occurrences to transactions that froze the source
-// (`fixedPlanMatchMergeCounts`).
+// (`fixedPlanMatchMergeCounts`). The classification rules of the source move
+// to the target too, with the label a part with their label gets, and those
+// not deleted are counted (`ruleMergeCounts` in `src/lib/rules/merge-counts.ts`),
+// as are those narrowed to the source of a merge of accounts.
 //
 // Reads only. Takes the database handle, or an open transaction, as a
 // parameter and is loaded by the database tests, so it imports only packages
@@ -56,6 +59,7 @@ import {
   type FixedPlanTermMergeCounts,
   fixedPlanTermMergeCounts,
 } from "../fixed-plan/merge-counts.ts";
+import { type RuleMergeCounts, ruleMergeCounts } from "../rules/merge-counts.ts";
 import {
   bankConnectionAccounts,
   bankConnections,
@@ -89,10 +93,12 @@ import { LABEL_REFERENCES, type MergeRelabel } from "./references.ts";
 export type MergedAccount = Pick<AccountListItem, "id" | "reportingScope" | "personId">;
 
 /**
- * What a merge does to the transactions, stored opening balances and terms of
- * fixed items of the source.
+ * What a merge does to the transactions, stored opening balances, terms of
+ * fixed items and classification rules of the source.
  */
-export type AccountMergeCounts = AccountMergeBalanceCounts & FixedPlanTermMergeCounts & {
+export type AccountMergeCounts = AccountMergeBalanceCounts &
+  FixedPlanTermMergeCounts &
+  RuleMergeCounts & {
   /** Every transaction of the source, all of which move to the target. */
   transactions: number;
   /** The approved ones among them. */
@@ -244,6 +250,7 @@ export async function accountMergeCounts(
     targetId: target.id,
   });
   const terms = await fixedPlanTermMergeCounts(db, { column: "accountId", sourceId: source.id });
+  const rules = await ruleMergeCounts(db, { column: "accountId", sourceId: source.id });
   const scopeDiffers = source.reportingScope !== target.reportingScope;
   return {
     transactions: counted.transactions,
@@ -253,6 +260,7 @@ export async function accountMergeCounts(
     personChanges: source.personId !== target.personId ? counted.followingPerson : 0,
     ...balances,
     ...terms,
+    ...rules,
   };
 }
 
@@ -322,6 +330,8 @@ export type CategoryMergeCounts = {
   fixedPlanTerms: number;
   /** The matches of occurrences to transactions frozen in the source, all of which move to the target. */
   fixedPlanMatches: number;
+  /** The classification rules not deleted in the source; every rule of the source moves to the target. */
+  classificationRules: number;
   /** The kind the parts of the source have, and the kind of the target they take. */
   sourceKind: MergedCategory["kind"];
   targetKind: MergedCategory["kind"];
@@ -482,6 +492,7 @@ export async function categoryMergePlan(
   });
   const terms = await fixedPlanTermMergeCounts(db, { column: "categoryId", sourceId: source.id });
   const matches = await fixedPlanMatchMergeCounts(db, source.id);
+  const rules = await ruleMergeCounts(db, { column: "categoryId", sourceId: source.id });
 
   const relabels = new Map<string | null, CategoryMergeRelabel>();
   const counts: CategoryMergeCounts = {
@@ -493,6 +504,7 @@ export async function categoryMergePlan(
     ...budget,
     ...terms,
     ...matches,
+    ...rules,
     sourceKind: source.kind,
     targetKind: target.kind,
   };

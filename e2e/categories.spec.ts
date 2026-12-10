@@ -618,3 +618,26 @@ test("a root with an item of a budget takes no subcategory", async ({ page }) =>
   ).toBeVisible();
   await expect(button(page, "Dodaj kategorię")).toBeDisabled();
 });
+
+// The rule of the fixtures (`e2e/fixtures/rules.ts`) narrowed to "bank 1"
+// suggests "Kategoria B / Podkategoria 2": the delete names it and leads to
+// the rules of the category.
+test("a category a rule suggests is not deleted and leads to its rules", async ({ page }) => {
+  await signIn(page);
+  await page.goto("/categories");
+  await openFromMenu(page, "Podkategoria 2", "Edytuj");
+  await expect(field(page, "Nazwa")).toHaveValue("Podkategoria 2");
+  const remove = button(page, "Usuń");
+  await expect(remove).toBeDisabled();
+  await expect(remove).toHaveAccessibleDescription(
+    "Kategorię wskazuje 1 reguła, więc nie można jej usunąć. Najpierw usuń te reguły.",
+  );
+
+  await page.getByRole("link", { name: "Pokaż reguły", exact: true }).click();
+  await expect(page).toHaveURL(/\/rules\?category=[0-9a-f-]+$/);
+  await expect(page.getByText("Reguły kategorii: Kategoria B / Podkategoria 2")).toBeVisible();
+  const rules = page.getByRole("table").filter({ visible: true }).locator("tbody tr");
+  await expect(rules).toHaveCount(1);
+  await expect(rules.first()).toContainText("opis zawiera „sklep reguły testowej”");
+  await expect(rules.first()).toContainText("kierunek: wydatek · konto: bank 1");
+});

@@ -158,6 +158,11 @@ export async function mergeAccounts(
         ...(bankMappingsMoved > 0 ? { bankMappingsMoved } : {}),
         // Only when the source had any, as the items of budgets of a merge of categories.
         ...(fixedPlanTerms > 0 ? { fixedPlanTerms } : {}),
+        // Only when rules not deleted were narrowed to the source; the deleted
+        // ones move too, uncounted.
+        ...(counts.classificationRules > 0
+          ? { classificationRules: counts.classificationRules }
+          : {}),
       },
     });
     return { ok: true, ...moved };

@@ -309,6 +309,13 @@
       "when": 1796858268461,
       "tag": "0043_chat_proposals",
       "breakpoints": true
+    },
+    {
+      "idx": 44,
+      "version": "7",
+      "when": 1796926571643,
+      "tag": "0044_classification_rules",
+      "breakpoints": true
     }
   ]
 }

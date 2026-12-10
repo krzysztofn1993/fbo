@@ -27,6 +27,7 @@ import {
   historySourceFieldName,
   historySourceNames,
   historySubjectKindNames,
+  ruleSubjectText,
   wholeHistoryAreaName,
 } from "@/i18n/pl";
 import { historySource } from "@/lib/db/schema";
@@ -87,6 +88,7 @@ export const unknownSubjectTexts: Record<HistorySubjectKind, string> = {
   category: "Nie ma takiej kategorii",
   person: "Nie ma takiej osoby",
   fixed_plan_item: "Nie ma takiej stałej pozycji",
+  classification_rule: "Nie ma takiej reguły",
 };
 
 /**
@@ -175,6 +177,12 @@ function subjectName(
       return lookup.name;
     case "fixed_plan_item":
       return lookup.name;
+    case "classification_rule":
+      return ruleSubjectText(
+        lookup.name.match,
+        categoryPaths.get(lookup.name.categoryId) ?? historyMissingSubjectNames.category,
+        lookup.name.label,
+      );
   }
 }
 

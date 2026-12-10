@@ -1,0 +1,53 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  deleteRuleErrorState,
+  EMPTY_RULE_FORM_VALUES,
+  ruleErrorState,
+} from "@/lib/rules/rule-action-state";
+
+describe("ruleErrorState", () => {
+  it("puts each refusal at its field, a syntax error apart from an unsafe pattern", () => {
+    const invalid = ruleErrorState(["invalid"]);
+    const unsafe = ruleErrorState(["unsafe"]);
+    expect(invalid).toMatchObject({ status: "error", message: "Popraw zaznaczone pola." });
+    expect(invalid.status === "error" && invalid.fields.text).toMatch(/składnię/);
+    expect(unsafe.status === "error" && unsafe.fields.text).toMatch(/bardzo długo/);
+  });
+
+  it("names every refused field once, the first message of a field winning", () => {
+    expect(
+      ruleErrorState(["empty", "unsafe", "category-required", "priority-out-of-range"]),
+    ).toEqual({
+      status: "error",
+      message: "Popraw zaznaczone pola.",
+      fields: {
+        text: "Wpisz tekst.",
+        categoryId: "Wybierz kategorię.",
+        priority: "Wpisz liczbę całkowitą od 0 do 10 000.",
+      },
+    });
+    expect(ruleErrorState(["label-required"])).toMatchObject({
+      fields: { label: "Ta kategoria wymaga etykiety." },
+    });
+  });
+
+  it("gives a problem of the whole form as its message, with the values sent", () => {
+    const values = { ...EMPTY_RULE_FORM_VALUES, text: "sklep" };
+    expect(ruleErrorState(["write-failed"], values)).toEqual({
+      status: "error",
+      message: "Nie udało się zapisać. Spróbuj ponownie.",
+      fields: {},
+      values,
+    });
+  });
+});
+
+describe("deleteRuleErrorState", () => {
+  it("says a rule that is not there is gone", () => {
+    expect(deleteRuleErrorState("not-found")).toEqual({
+      status: "error",
+      message: "Nie ma takiej reguły. Odśwież stronę.",
+    });
+  });
+});

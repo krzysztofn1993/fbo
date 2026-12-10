@@ -1,0 +1,93 @@
+// "Ostatnie pobrania" of the page of a connection: its last downloads, the
+// latest first, each with its start, what started it, how it ended and its
+// numbers, and an empty state before the first one. Takes the downloads as
+// props and reads nothing, so the kitchen sink shows it with made-up rows.
+
+import { CircleAlert, CircleCheck, History, LoaderCircle, TriangleAlert } from "lucide-react";
+
+import { DateTimeText } from "@/components/date-time-text";
+import { Badge } from "@/components/ui/badge";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  bankSyncOutcomeNames,
+  bankSyncRunListTexts,
+  bankSyncRunNumbersText,
+  bankSyncTriggerNames,
+} from "@/i18n/pl";
+import type { BankSyncRunItem } from "@/lib/banking/queries";
+
+/** How a download ended, as a badge with its icon and name. */
+function OutcomeBadge({ outcome }: { outcome: BankSyncRunItem["outcome"] }) {
+  switch (outcome) {
+    case "succeeded":
+      return (
+        <Badge variant="approved">
+          <CircleCheck aria-hidden="true" />
+          {bankSyncOutcomeNames.succeeded}
+        </Badge>
+      );
+    case "running":
+      return (
+        <Badge variant="info">
+          <LoaderCircle aria-hidden="true" />
+          {bankSyncOutcomeNames.running}
+        </Badge>
+      );
+    case "rate_limited":
+    case "reconnect_required":
+      return (
+        <Badge variant="warning">
+          <TriangleAlert aria-hidden="true" />
+          {bankSyncOutcomeNames[outcome]}
+        </Badge>
+      );
+    case "failed":
+      return (
+        <Badge variant="destructive">
+          <CircleAlert aria-hidden="true" />
+          {bankSyncOutcomeNames.failed}
+        </Badge>
+      );
+  }
+}
+
+export function SyncRunList({ runs }: { runs: readonly BankSyncRunItem[] }) {
+  return (
+    <Card>
+      <CardHeader className="flex flex-row items-center gap-3">
+        <History aria-hidden="true" className="size-5 shrink-0 text-muted-foreground" />
+        <CardTitle className="font-heading text-base">
+          <h2>{bankSyncRunListTexts.title}</h2>
+        </CardTitle>
+      </CardHeader>
+      <CardContent>
+        {runs.length === 0 ? (
+          <p className="text-sm text-muted-foreground">{bankSyncRunListTexts.empty}</p>
+        ) : (
+          <ul className="flex flex-col divide-y divide-border" aria-label={bankSyncRunListTexts.title}>
+            {runs.map((run) => (
+              <li
+                key={run.id}
+                className="grid grid-cols-[auto_1fr] items-center gap-x-4 gap-y-1 py-3 text-sm first:pt-0 last:pb-0"
+                data-testid="sync-run"
+              >
+                <DateTimeText value={run.startedAt} />
+                <div className="flex flex-wrap items-center gap-2">
+                  <OutcomeBadge outcome={run.outcome} />
+                  <span className="text-muted-foreground">{bankSyncTriggerNames[run.trigger]}</span>
+                </div>
+                <p className="col-start-2 text-muted-foreground">
+                  {run.outcome === "succeeded"
+                    ? bankSyncRunNumbersText(run)
+                    : run.errorCode !== null
+                      ? bankSyncRunListTexts.errorCode(run.errorCode)
+                      : null}
+                </p>
+              </li>
+            ))}
+          </ul>
+        )}
+      </CardContent>
+    </Card>
+  );
+}

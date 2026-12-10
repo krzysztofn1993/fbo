@@ -5,6 +5,7 @@ import {
   ACCOUNT_NOT_FOUND_MESSAGE,
   type AccountActionProblem,
   accountErrorState,
+  CURRENCY_BANK_MAPPED_MESSAGE,
   CURRENCY_INVALID_MESSAGE,
   CURRENCY_LOCKED_MESSAGE,
 } from "@/lib/catalog/account-action-state";
@@ -22,6 +23,7 @@ describe("accountErrorState", () => {
       ["name-too-long", "name"],
       ["currency-invalid", "currency"],
       ["currency-locked", "currency"],
+      ["currency-bank-mapped", "currency"],
       ["type-invalid", "type"],
       ["scope-invalid", "reportingScope"],
       ["person-required", "personId"],
@@ -41,6 +43,10 @@ describe("accountErrorState", () => {
     });
     expect(accountErrorState("currency-locked")).toMatchObject({
       message: CURRENCY_LOCKED_MESSAGE,
+    });
+    expect(accountErrorState("currency-bank-mapped")).toMatchObject({
+      message: CURRENCY_BANK_MAPPED_MESSAGE,
+      field: "currency",
     });
   });
 
@@ -69,6 +75,7 @@ describe("accountErrorState", () => {
       "name-too-long",
       "currency-invalid",
       "currency-locked",
+      "currency-bank-mapped",
       "type-invalid",
       "scope-invalid",
       "person-required",

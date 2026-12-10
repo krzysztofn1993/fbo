@@ -13,6 +13,26 @@ import { EditAccountFormsPreview, NewAccountFormPreview } from "@/components/acc
 import { AccountFormSkeleton } from "@/components/accounts/account-form-skeleton";
 import { AccountList, AccountListSkeleton } from "@/components/accounts/account-list";
 import {
+  AccountMappingFormPreview,
+  type MappingAccount,
+} from "@/components/banking/account-mapping-form";
+import { BankConnectionSkeleton, ConnectionSummary } from "@/components/banking/bank-connection";
+import {
+  AuthorizationErrorAlert,
+  BankConnectionList,
+  BankConnectionsSkeleton,
+  BankListError,
+  DeletedBankConnections,
+  NoBankConnections,
+  ProviderNotConfigured,
+} from "@/components/banking/bank-connection-list";
+import { ConnectBankFormPreview } from "@/components/banking/connect-bank-form";
+import { DisconnectCardPreview } from "@/components/banking/disconnect-card";
+import { HeldRecordsPreview } from "@/components/banking/held-records";
+import { ReconnectFormPreview } from "@/components/banking/reconnect-form";
+import { SyncNowFormPreview } from "@/components/banking/sync-now-form";
+import { SyncRunList } from "@/components/banking/sync-run-list";
+import {
   AccountMergeFormPreview,
   AccountMergeSkeleton,
   NoMergeTargets,
@@ -100,6 +120,26 @@ import { Card, CardContent } from "@/components/ui/card";
 import { categoryMatrixTexts } from "@/i18n/pl";
 import { balanceErrorState, balanceSavedState } from "@/lib/balances/balance-action-state";
 import type { OpeningBalancesSummary } from "@/lib/balances/opening-balances";
+import {
+  type BankBalanceWarningItem,
+  type BankSyncResultCounts,
+  disconnectErrorState,
+  connectErrorState,
+  heldDecidedState,
+  heldDecisionErrorState,
+  mappingErrorState,
+  mappingSavedState,
+  syncErrorState,
+} from "@/lib/banking/action-state";
+import type { BankAttention } from "@/lib/banking/attention";
+import type {
+  BankConnectionDetails,
+  BankConnectionListItem,
+  BankSyncRunItem,
+  DeletedBankConnectionItem,
+  HeldRecordItem,
+  MappingTarget,
+} from "@/lib/banking/queries";
 import { accountErrorState } from "@/lib/catalog/account-action-state";
 import {
   CATEGORY_NOT_FOUND_MESSAGE,
@@ -129,6 +169,10 @@ import type { HistoryFilters } from "@/lib/history/filters";
 import type { HistoryTransactionLookup } from "@/lib/history/queries";
 import {
   AccountIdSchema,
+  BankConnectionAccountIdSchema,
+  BankConnectionIdSchema,
+  BankHeldRecordIdSchema,
+  BankSyncRunIdSchema,
   CategoryIdSchema,
   PersonIdSchema,
   TransactionIdSchema,
@@ -155,6 +199,10 @@ import { splitProblemsState, splitSavedState } from "@/lib/transactions/split-ac
 import {
   sampleAccountEntryHistoryItems,
   sampleAccountHistoryItem,
+  sampleBankHistoryItems,
+  sampleBankRemovedHistoryItems,
+  sampleBankRenewedHistoryItems,
+  sampleBankResolvedHistoryItems,
   sampleBatchHistoryItems,
   sampleHistoryAccount,
   sampleHistoryBatch,
@@ -179,6 +227,8 @@ import {
   sampleApprovalOptions,
   sampleApprovedSplitClassification,
   sampleApprovedTransactionDetails,
+  sampleBankTransactionDetails,
+  sampleDeletedConnectionTransactionDetails,
   sampleBareTransactionDetails,
   sampleLabeledClassification,
   sampleLongLabelClassification,
@@ -1044,6 +1094,7 @@ export default function KitchenSinkPage() {
           duplicateTransactions={2}
           refundCandidates={3}
           openingBalances={sampleOpeningBalances}
+          bank={NO_BANK_ATTENTION}
           balancePreviews={sampleBalancePreviews}
         />
       </Section>
@@ -1058,6 +1109,7 @@ export default function KitchenSinkPage() {
           duplicateTransactions={0}
           refundCandidates={0}
           openingBalances={emptyOpeningBalances}
+          bank={NO_BANK_ATTENTION}
           balancePreviews={{}}
         />
       </Section>
@@ -2471,6 +2523,882 @@ export default function KitchenSinkPage() {
       <Section title="Scalanie kategorii — ładowanie">
         <CategoryPlaceSkeleton label="Ładowanie scalania" />
       </Section>
+
+      <Section title="Banki — pośrednik nieskonfigurowany">
+        <ProviderNotConfigured
+          missing={["ENABLE_BANKING_APP_ID", "ENABLE_BANKING_KEY_FILE"]}
+          invalid={["ENABLE_BANKING_REDIRECT_URL"]}
+        />
+      </Section>
+
+      <Section title="Banki — brak połączeń">
+        <div className="flex flex-col gap-6">
+          <ConnectBankFormPreview banks={SAMPLE_BANKS} />
+          <NoBankConnections />
+        </div>
+      </Section>
+
+      <Section title="Banki — połączone banki, zgoda jednego wygasła">
+        <div className="flex flex-col gap-6">
+          <ConnectBankFormPreview banks={SAMPLE_BANKS.slice(2)} />
+          <BankConnectionList
+            connections={sampleBankConnections}
+            now={SAMPLE_NOW}
+            reconnectForm={reconnectPreview}
+          />
+        </div>
+      </Section>
+
+      <Section title="Banki — błąd listy banków">
+        <div className="flex flex-col gap-6">
+          <BankListError />
+          <BankConnectionList
+            connections={sampleBankConnections.slice(0, 1)}
+            now={SAMPLE_NOW}
+            reconnectForm={reconnectPreview}
+          />
+        </div>
+      </Section>
+
+      <Section title="Banki — bank nie potwierdził połączenia, bank już połączony">
+        <div className="flex flex-col gap-6">
+          <AuthorizationErrorAlert error="bank-denied" />
+          <ConnectBankFormPreview
+            banks={SAMPLE_BANKS.slice(2)}
+            state={connectErrorState("bank-already-connected")}
+          />
+        </div>
+      </Section>
+
+      <Section title="Banki — łączenie w toku">
+        <ConnectBankFormPreview banks={SAMPLE_BANKS} pending />
+      </Section>
+
+      <Section title="Banki — ładowanie">
+        <BankConnectionsSkeleton />
+      </Section>
+
+      <Section title="Połączenie z bankiem — konta banku">
+        <div className="flex flex-col gap-6">
+          <ConnectionSummary connection={sampleBankConnection} now={SAMPLE_NOW} />
+          <AccountMappingFormPreview accounts={sampleBankAccounts} targets={sampleMappingTargets} />
+        </div>
+      </Section>
+
+      <Section title="Połączenie z bankiem — wymagane „Pobieraj od”">
+        <AccountMappingFormPreview
+          accounts={sampleBankAccounts.slice(1, 2)}
+          targets={sampleMappingTargets}
+          state={mappingErrorState("start-date-required", sampleBankAccounts[1].id, {
+            [sampleBankAccounts[1].id]: { choice: MAPPING_DOM, fetchFrom: "" },
+          })}
+        />
+      </Section>
+
+      <Section title="Połączenie z bankiem — zapisano przypisanie, błąd zapisu, bank bez kont">
+        <div className="flex flex-col gap-6">
+          <AccountMappingFormPreview
+            accounts={sampleBankAccounts.slice(0, 1)}
+            targets={sampleMappingTargets}
+            state={mappingSavedState(true)}
+          />
+          <AccountMappingFormPreview
+            accounts={sampleBankAccounts.slice(0, 1)}
+            targets={sampleMappingTargets}
+            state={mappingErrorState("write-failed")}
+          />
+          <AccountMappingFormPreview accounts={[]} targets={sampleMappingTargets} />
+        </div>
+      </Section>
+
+      <Section title="Połączenie z bankiem — ładowanie">
+        <BankConnectionSkeleton />
+      </Section>
+
+      <Section title="Scalanie kont — oba konta pobierają operacje z banku">
+        <AccountMergeFormPreview
+          source={sampleMergeSource}
+          targets={sampleMergeTargets}
+          chosenId={sampleAccounts[2].id}
+          preview={{ ok: false, reason: "bank-mapped-both" }}
+        />
+      </Section>
+
+      <Section title="Scalanie kont — te same operacje z banku na obu kontach">
+        <AccountMergeFormPreview
+          source={sampleMergeSource}
+          targets={sampleMergeTargets}
+          chosenId={sampleAccounts[2].id}
+          preview={{ ok: false, reason: "bank-entry-conflict" }}
+        />
+      </Section>
+
+      <Section title="Historia zmian — połączenia z bankami">
+        <FilteredHistory filters={{}}>
+          <HistoryList
+            items={sampleBankHistoryItems}
+            total={sampleBankHistoryItems.length}
+            page={1}
+            pageCount={1}
+            filters={{}}
+            categoryPaths={sampleHistoryCategoryPaths}
+          />
+        </FilteredHistory>
+      </Section>
+
+      <Section title="Banki — „Pobierz teraz” przy aktywnym połączeniu">
+        <BankConnectionList
+          connections={sampleBankConnections}
+          now={SAMPLE_NOW}
+          syncForm={(connection) => <SyncNowFormPreview bankName={connection.aspspName} />}
+          reconnectForm={reconnectPreview}
+        />
+      </Section>
+
+      <Section title="Banki — ostatnie pobranie, ostatni błąd i następne automatyczne pobranie">
+        <BankConnectionList
+          connections={sampleSyncStateConnections}
+          now={SAMPLE_NOW}
+          reconnectForm={reconnectPreview}
+        />
+      </Section>
+
+      <Section title="Połączenie z bankiem — pobrano, z pominiętymi">
+        <ConnectionSummary connection={sampleBankConnection} now={SAMPLE_NOW}>
+          <SyncNowFormPreview
+            bankName={sampleBankConnection.aspspName}
+            state={{ status: "succeeded", counts: SAMPLE_SYNC_COUNTS, psuHeadersMissing: false }}
+          />
+        </ConnectionSummary>
+      </Section>
+
+      <Section title="Połączenie z bankiem — wyniki pobrania">
+        <div className="flex flex-col gap-6">
+          <SyncNowFormPreview
+            bankName="bank 1"
+            state={{ status: "succeeded", counts: SAMPLE_SYNC_COUNTS, psuHeadersMissing: true }}
+          />
+          <SyncNowFormPreview
+            bankName="bank 1"
+            state={{
+              status: "rate_limited",
+              nextAttemptAt: "2026-03-15T14:30:00.000Z",
+              nextAttemptTomorrow: false,
+            }}
+          />
+          <SyncNowFormPreview bankName="bank 1" state={{ status: "reconnect_required" }} />
+          <SyncNowFormPreview bankName="bank 1" state={{ status: "running" }} />
+          <SyncNowFormPreview
+            bankName="bank 1"
+            state={{ status: "conflict", accountName: "Konto osoby A" }}
+          />
+          <SyncNowFormPreview bankName="bank 1" state={{ status: "not_active" }} />
+          <SyncNowFormPreview
+            bankName="bank 1"
+            state={{ status: "failed", errorCode: "service_unavailable" }}
+          />
+          <SyncNowFormPreview bankName="bank 1" state={syncErrorState("write-failed")} />
+          <SyncNowFormPreview bankName="bank 1" pending />
+        </div>
+      </Section>
+
+      <Section title="Połączenie z bankiem — ostatnie pobrania">
+        <div className="flex flex-col gap-6">
+          <SyncRunList runs={sampleSyncRuns} />
+          <SyncRunList runs={[]} />
+        </div>
+      </Section>
+
+      <Section title="Szczegóły transakcji — pobrana z banku">
+        <TransactionDetailsView
+          transaction={sampleBankTransactionDetails}
+          sourceTraceOpen
+          classification={
+            <ClassificationFormPreview
+              transaction={sampleBankTransactionDetails}
+              options={sampleApprovalOptions}
+            />
+          }
+        />
+      </Section>
+
+      <Section title="Połączenie z bankiem — operacje do decyzji">
+        <div className="flex flex-col gap-6">
+          <HeldRecordsPreview records={sampleHeldRecords} />
+        </div>
+      </Section>
+
+      <Section title="Połączenie z bankiem — po decyzji i odmowy">
+        <div className="flex flex-col gap-6">
+          <HeldRecordsPreview
+            records={[]}
+            message={heldDecidedState("apply", { backToReview: true }).message}
+          />
+          <HeldRecordsPreview
+            records={[]}
+            message={
+              heldDecidedState("apply", { monthChange: { from: "2026-02", to: "2026-03" } }).message
+            }
+          />
+          <HeldRecordsPreview
+            records={sampleHeldRecords.slice(1, 3)}
+            message={heldDecidedState("replace", {}).message}
+            states={{
+              [sampleHeldRecords[2].id]: heldDecisionErrorState("stale"),
+            }}
+          />
+          <HeldRecordsPreview
+            records={[{ ...sampleHeldRecords[2], existing: null }]}
+            states={{
+              [sampleHeldRecords[2].id]: heldDecisionErrorState("manual-gone"),
+            }}
+          />
+        </div>
+      </Section>
+
+      <Section title="Pulpit miesiąca — operacje z banku do decyzji">
+        <MonthOverviewView
+          month="2026-04"
+          currency="PLN"
+          view="all"
+          currencies={sampleCurrencies}
+          totals={emptyMonthTotals("all", "2026-04", "PLN")}
+          duplicateTransactions={0}
+          refundCandidates={0}
+          openingBalances={emptyOpeningBalances}
+          bank={{ heldRecords: 3, expiringConsents: 0, reconnectRequired: 0 }}
+          balancePreviews={{}}
+        />
+      </Section>
+
+      <Section title="Historia zmian — rozstrzygnięte operacje z banku">
+        <FilteredHistory filters={{}}>
+          <HistoryList
+            items={sampleBankResolvedHistoryItems}
+            total={sampleBankResolvedHistoryItems.length}
+            page={1}
+            pageCount={1}
+            filters={{}}
+            categoryPaths={sampleHistoryCategoryPaths}
+          />
+        </FilteredHistory>
+      </Section>
+
+      <Section title="Połączenie z bankiem — usuwanie, pytanie w karcie">
+        <div className="flex flex-col gap-6">
+          <DisconnectCardPreview bankName="bank 1" status="active" />
+          <DisconnectCardPreview bankName="bank 1" status="active" confirming />
+          <DisconnectCardPreview
+            bankName="bank 1"
+            status="active"
+            state={disconnectErrorState("running")}
+          />
+        </div>
+      </Section>
+
+      <Section title="Połączenie z bankiem — odwołanie zgody nie powiodło się">
+        <div className="flex flex-col gap-6">
+          <ConnectionSummary connection={sampleRevocationFailedConnection} now={SAMPLE_NOW} />
+          <DisconnectCardPreview bankName="bank 1" status="revocation_failed" />
+          <DisconnectCardPreview
+            bankName="bank 1"
+            status="revocation_failed"
+            state={disconnectErrorState("revocation-failed-again")}
+          />
+          <DisconnectCardPreview bankName="bank 1" status="revocation_failed" pending />
+        </div>
+      </Section>
+
+      <Section title="Banki — sekcja „Usunięte”">
+        <div className="flex flex-col gap-6">
+          <BankConnectionList
+            connections={[
+              {
+                ...sampleBankConnections[1],
+                status: "revocation_failed",
+                lastErrorCode: "failed",
+                nextSyncAt: null,
+              },
+            ]}
+            now={SAMPLE_NOW}
+            reconnectForm={reconnectPreview}
+          />
+          <DeletedBankConnections connections={sampleDeletedBankConnections} />
+          <DeletedBankConnections connections={sampleDeletedBankConnections} open />
+        </div>
+      </Section>
+
+      <Section title="Połączenie z bankiem — usunięte">
+        <ConnectionSummary connection={sampleDeletedConnection} now={SAMPLE_NOW} />
+      </Section>
+
+      <Section title="Szczegóły transakcji — pobrana przez usunięte połączenie">
+        <TransactionDetailsView
+          transaction={sampleDeletedConnectionTransactionDetails}
+          sourceTraceOpen
+          classification={
+            <ClassificationFormPreview
+              transaction={sampleDeletedConnectionTransactionDetails}
+              options={sampleApprovalOptions}
+            />
+          }
+        />
+      </Section>
+
+      <Section title="Historia zmian — usunięte połączenia z bankami">
+        <FilteredHistory filters={{}}>
+          <HistoryList
+            items={sampleBankRemovedHistoryItems}
+            total={sampleBankRemovedHistoryItems.length}
+            page={1}
+            pageCount={1}
+            filters={{}}
+            categoryPaths={sampleHistoryCategoryPaths}
+          />
+        </FilteredHistory>
+      </Section>
+
+      <Section title="Banki — zgoda wygasa wkrótce, połączenie wymaga ponownego połączenia">
+        <div className="flex flex-col gap-6">
+          <BankConnectionList
+            connections={sampleConsentConnections}
+            now={SAMPLE_NOW}
+            syncForm={(connection) => <SyncNowFormPreview bankName={connection.aspspName} />}
+            reconnectForm={reconnectPreview}
+          />
+          <BankConnectionList
+            connections={sampleConsentConnections.slice(1)}
+            now={SAMPLE_NOW}
+            reconnectForm={(connection) => (
+              <ReconnectFormPreview
+                bankName={connection.aspspName}
+                state={connectErrorState("connection-not-renewable")}
+              />
+            )}
+          />
+          <BankConnectionList
+            connections={sampleConsentConnections.slice(1)}
+            now={SAMPLE_NOW}
+            reconnectForm={(connection) => (
+              <ReconnectFormPreview bankName={connection.aspspName} pending />
+            )}
+          />
+        </div>
+      </Section>
+
+      <Section title="Połączenie z bankiem — konto „Brak w banku” i nowe konto po ponownym połączeniu">
+        <AccountMappingFormPreview
+          accounts={[
+            { ...sampleBankAccounts[1], missingInBank: true },
+            { ...sampleBankAccounts[0], name: "konto 5", suggestion: null },
+          ]}
+          targets={sampleMappingTargets}
+        />
+      </Section>
+
+      <Section title="Pulpit miesiąca — zgody banków">
+        <MonthOverviewView
+          month="2026-04"
+          currency="PLN"
+          view="all"
+          currencies={sampleCurrencies}
+          totals={emptyMonthTotals("all", "2026-04", "PLN")}
+          duplicateTransactions={0}
+          refundCandidates={0}
+          openingBalances={emptyOpeningBalances}
+          bank={{ heldRecords: 2, expiringConsents: 1, reconnectRequired: 1 }}
+          balancePreviews={{}}
+        />
+      </Section>
+
+      <Section title="Historia zmian — odnowiona zgoda banku">
+        <FilteredHistory filters={{}}>
+          <HistoryList
+            items={sampleBankRenewedHistoryItems}
+            total={sampleBankRenewedHistoryItems.length}
+            page={1}
+            pageCount={1}
+            filters={{}}
+            categoryPaths={sampleHistoryCategoryPaths}
+          />
+        </FilteredHistory>
+      </Section>
+
+      <Section title="Połączenie z bankiem — saldo z banku, bez salda i saldo w innej walucie">
+        <div className="flex flex-col gap-6">
+          <ConnectionSummary connection={sampleBankConnection} now={SAMPLE_NOW}>
+            <SyncNowFormPreview
+              bankName={sampleBankConnection.aspspName}
+              state={{
+                status: "succeeded",
+                counts: SAMPLE_BALANCE_SYNC_COUNTS,
+                psuHeadersMissing: false,
+                balanceWarnings: sampleBalanceWarnings,
+              }}
+            />
+          </ConnectionSummary>
+          <AccountMappingFormPreview
+            accounts={sampleBalanceBankAccounts}
+            targets={sampleMappingTargets}
+          />
+        </div>
+      </Section>
     </>
   );
 }
+
+// The connections to banks, seen at a fixed moment, so the expired consent
+// and the days shown never change.
+const SAMPLE_NOW = new Date("2026-03-15T12:00:00Z");
+
+const SAMPLE_BANKS = ["bank 1", "bank 2", "bank 3", "bank 4"];
+
+const sampleBankConnectionId = (n: number) =>
+  BankConnectionIdSchema.parse(`01900000-0000-7000-8000-00000000090${n}`);
+const sampleBankAccountId = (n: number) =>
+  BankConnectionAccountIdSchema.parse(`01900000-0000-7000-8000-00000000091${n}`);
+const sampleMappingAccountId = (n: number) =>
+  AccountIdSchema.parse(`01900000-0000-7000-8000-00000000092${n}`);
+
+const sampleBankConnections: BankConnectionListItem[] = [
+  {
+    id: sampleBankConnectionId(1),
+    aspspName: "bank 1",
+    aspspCountry: "PL",
+    status: "active",
+    consentValidUntil: new Date("2026-09-01T10:00:00Z"),
+    lastSuccessfulSyncAt: new Date("2026-03-15T05:00:00Z"),
+    lastErrorCode: null,
+    accounts: 4,
+    assignedAccounts: 2,
+    unassignedAccounts: 1,
+    // 15:30 in Poland, the next hour of the automatic downloads after `SAMPLE_NOW`.
+    nextSyncAt: new Date("2026-03-15T14:30:00Z"),
+    heldRecords: 2,
+  },
+  {
+    id: sampleBankConnectionId(2),
+    aspspName: "bank 2",
+    aspspCountry: "PL",
+    status: "active",
+    consentValidUntil: new Date("2026-03-10T10:00:00Z"),
+    lastSuccessfulSyncAt: null,
+    lastErrorCode: null,
+    accounts: 2,
+    assignedAccounts: 0,
+    unassignedAccounts: 2,
+    nextSyncAt: new Date("2026-03-15T14:30:00Z"),
+    heldRecords: 0,
+  },
+];
+
+/**
+ * The downloads of two connections: "bank 1" refused by the bank for now at
+ * 8:00, with an earlier download that worked, and "bank 2" waiting for a new
+ * sign-in, which has no next automatic download.
+ */
+const sampleSyncStateConnections: BankConnectionListItem[] = [
+  {
+    ...sampleBankConnections[0],
+    lastSuccessfulSyncAt: new Date("2026-03-14T22:00:00Z"),
+    lastErrorCode: "aspsp_rate_limit_exceeded",
+  },
+  {
+    ...sampleBankConnections[1],
+    status: "reconnect_required",
+    lastSuccessfulSyncAt: new Date("2026-03-09T07:00:00Z"),
+    lastErrorCode: "consent_expired",
+    nextSyncAt: null,
+  },
+];
+
+const sampleBankConnection: Omit<BankConnectionDetails, "accounts"> = {
+  ...sampleBankConnections[0],
+  authorizedAt: new Date("2026-03-05T10:00:00Z"),
+  deletedAt: null,
+};
+
+/** "Połącz ponownie" of a connection in the lists, never submitting. */
+const reconnectPreview = (connection: BankConnectionListItem) => (
+  <ReconnectFormPreview bankName={connection.aspspName} />
+);
+
+/**
+ * The consents of two connections at `SAMPLE_NOW`: "bank 1" active, its
+ * consent ending in 10 days (within the warning of 14), and "bank 2" waiting
+ * for a new sign-in since its consent ended.
+ */
+const sampleConsentConnections: BankConnectionListItem[] = [
+  {
+    ...sampleBankConnections[0],
+    consentValidUntil: new Date("2026-03-25T10:00:00Z"),
+  },
+  {
+    ...sampleBankConnections[1],
+    status: "reconnect_required",
+    consentValidUntil: new Date("2026-03-10T10:00:00Z"),
+    lastSuccessfulSyncAt: new Date("2026-03-09T07:00:00Z"),
+    lastErrorCode: "consent_expired",
+    nextSyncAt: null,
+  },
+];
+
+/** "bank 1" removed, but the intermediary did not confirm the end of its consent. */
+const sampleRevocationFailedConnection: Omit<BankConnectionDetails, "accounts"> = {
+  ...sampleBankConnection,
+  status: "revocation_failed",
+  lastErrorCode: "service_unavailable",
+};
+
+/** "bank 1" deleted. */
+const sampleDeletedConnection: Omit<BankConnectionDetails, "accounts"> = {
+  ...sampleBankConnection,
+  status: "deleted",
+  deletedAt: new Date("2026-03-14T09:05:00Z"),
+};
+
+/** The deleted connections: one with transactions still waiting for a decision. */
+const sampleDeletedBankConnections: DeletedBankConnectionItem[] = [
+  {
+    id: sampleBankConnectionId(3),
+    aspspName: "bank 3",
+    deletedAt: new Date("2026-03-14T09:05:00Z"),
+    heldRecords: 2,
+  },
+  {
+    id: sampleBankConnectionId(4),
+    aspspName: "bank 4",
+    deletedAt: new Date("2026-01-20T08:00:00Z"),
+    heldRecords: 0,
+  },
+];
+
+const MAPPING_BANK_1 = sampleMappingAccountId(1);
+const MAPPING_DOM = sampleMappingAccountId(2);
+
+const NO_BANK_HISTORY = {
+  migratedTransactions: 0,
+  lastMigratedDate: null,
+  bankOperations: 0,
+  lastBankOperationDate: null,
+  startDateRequired: false,
+  suggestedFetchFrom: null,
+};
+
+/** Accounts of the app: one with old operations of the bank, one with sheet entries only. */
+const sampleMappingTargets: MappingTarget[] = [
+  {
+    ...NO_BANK_HISTORY,
+    id: MAPPING_BANK_1,
+    name: "bank 1",
+    currency: "PLN",
+    migratedTransactions: 80,
+    lastMigratedDate: "2026-02-27",
+    bankOperations: 80,
+    lastBankOperationDate: "2026-02-27",
+  },
+  { ...NO_BANK_HISTORY, id: sampleMappingAccountId(3), name: "Cyfrowe konto", currency: "PLN" },
+  { ...NO_BANK_HISTORY, id: sampleMappingAccountId(4), name: "Ćwiczebne konto", currency: "EUR" },
+  {
+    ...NO_BANK_HISTORY,
+    id: MAPPING_DOM,
+    name: "Dom",
+    currency: "PLN",
+    migratedTransactions: 120,
+    lastMigratedDate: "2026-02-28",
+    startDateRequired: true,
+    suggestedFetchFrom: "2026-03-01",
+  },
+];
+
+/**
+ * The accounts of a bank: one suggested (old operations of the bank), one
+ * assigned from a first day, one in another currency without a choice, and a
+ * business one.
+ */
+const sampleBankAccounts: MappingAccount[] = [
+  {
+    id: sampleBankAccountId(1),
+    name: "konto 1",
+    maskedNumber: "**** **** **** 0001",
+    currency: "PLN",
+    usage: "private",
+    mapping: "unassigned",
+    accountId: null,
+    fetchFrom: null,
+    missingInBank: false,
+    balance: null,
+    suggestion: {
+      reason: "migrated",
+      accountId: MAPPING_BANK_1,
+      bankOperations: 80,
+      lastBankOperationDate: "2026-02-27",
+    },
+  },
+  {
+    id: sampleBankAccountId(2),
+    name: "konto 2",
+    maskedNumber: "**** **** **** 0002",
+    currency: "PLN",
+    usage: "private",
+    mapping: "assigned",
+    accountId: MAPPING_DOM,
+    fetchFrom: "2026-03-01",
+    missingInBank: false,
+    balance: null,
+    suggestion: null,
+  },
+  {
+    id: sampleBankAccountId(3),
+    name: "konto 3",
+    maskedNumber: "**** **** **** 0003",
+    currency: "EUR",
+    usage: "unknown",
+    mapping: "unassigned",
+    accountId: null,
+    fetchFrom: null,
+    missingInBank: false,
+    balance: null,
+    suggestion: null,
+  },
+  {
+    id: sampleBankAccountId(4),
+    name: "konto firmowe 1",
+    maskedNumber: "**** **** **** 0004",
+    currency: "PLN",
+    usage: "business",
+    mapping: "ignored",
+    accountId: null,
+    fetchFrom: null,
+    missingInBank: false,
+    balance: null,
+    suggestion: null,
+  },
+];
+
+/**
+ * The accounts of a bank after "Pobierz teraz": "konto 1" with its closing
+ * booked balance, "konto 2" without a balance (the bank gave one in euro
+ * only), and "konto 3" in euro with a negative balance of another type from
+ * an earlier download (the bank failed to give one now).
+ */
+const sampleBalanceBankAccounts: MappingAccount[] = [
+  {
+    ...sampleBankAccounts[0],
+    mapping: "assigned",
+    accountId: MAPPING_BANK_1,
+    suggestion: null,
+    balance: { amountMinor: 1234567n, currency: "PLN", balanceType: "CLBD", date: "2026-03-14" },
+  },
+  sampleBankAccounts[1],
+  {
+    ...sampleBankAccounts[2],
+    mapping: "assigned",
+    accountId: sampleMappingAccountId(4),
+    balance: { amountMinor: -4510n, currency: "EUR", balanceType: "ITAV", date: "2026-03-10" },
+  },
+];
+
+/** The balances that download did not keep, as its result names them. */
+const sampleBalanceWarnings: BankBalanceWarningItem[] = [
+  { accountName: "konto 2", reason: "other_currency", accountCurrency: "PLN", currencies: ["EUR"] },
+  { accountName: "konto 3", reason: "read_failed" },
+];
+
+/** That download: new transactions, nothing skipped. */
+const SAMPLE_BALANCE_SYNC_COUNTS: BankSyncResultCounts = {
+  inserted: 2,
+  alreadyPresent: 10,
+  alreadyDecided: 0,
+  held: 0,
+  skipped: {
+    pending: 0,
+    no_reference: 0,
+    no_date: 0,
+    currency: 0,
+    zero_amount: 0,
+    before_start: 0,
+  },
+};
+
+/** A download with transactions skipped for two reasons. */
+const SAMPLE_SYNC_COUNTS: BankSyncResultCounts = {
+  inserted: 3,
+  alreadyPresent: 12,
+  alreadyDecided: 0,
+  held: 1,
+  skipped: {
+    pending: 2,
+    no_reference: 0,
+    no_date: 0,
+    currency: 0,
+    zero_amount: 0,
+    before_start: 5,
+  },
+};
+
+const sampleSyncRunId = (n: number) =>
+  BankSyncRunIdSchema.parse(`01900000-0000-7000-8000-00000000093${n}`);
+
+/** The last downloads of a connection, the latest first, one of each outcome. */
+const sampleSyncRuns: BankSyncRunItem[] = [
+  {
+    id: sampleSyncRunId(1),
+    trigger: "manual",
+    outcome: "succeeded",
+    startedAt: new Date("2026-03-15T07:00:00Z"),
+    finishedAt: new Date("2026-03-15T07:00:12Z"),
+    fetched: 23,
+    inserted: 3,
+    alreadyPresent: 12,
+    alreadyDecided: 0,
+    held: 1,
+    unreadable: 0,
+    counterpartiesFilled: 1,
+    errorCode: null,
+    skipped: 7,
+  },
+  {
+    id: sampleSyncRunId(2),
+    trigger: "scheduled",
+    outcome: "rate_limited",
+    startedAt: new Date("2026-03-14T22:00:00Z"),
+    finishedAt: new Date("2026-03-14T22:00:03Z"),
+    fetched: 0,
+    inserted: 0,
+    alreadyPresent: 0,
+    alreadyDecided: 0,
+    held: 0,
+    unreadable: 0,
+    counterpartiesFilled: 0,
+    errorCode: "aspsp_rate_limit_exceeded",
+    skipped: 0,
+  },
+  {
+    id: sampleSyncRunId(3),
+    trigger: "scheduled",
+    outcome: "failed",
+    startedAt: new Date("2026-03-14T14:30:00Z"),
+    finishedAt: new Date("2026-03-14T14:50:00Z"),
+    fetched: 0,
+    inserted: 0,
+    alreadyPresent: 0,
+    alreadyDecided: 0,
+    held: 0,
+    unreadable: 0,
+    counterpartiesFilled: 0,
+    errorCode: "time_budget",
+    skipped: 0,
+  },
+  {
+    id: sampleSyncRunId(4),
+    trigger: "scheduled",
+    outcome: "succeeded",
+    startedAt: new Date("2026-03-14T07:00:00Z"),
+    finishedAt: new Date("2026-03-14T07:00:08Z"),
+    fetched: 1,
+    inserted: 0,
+    alreadyPresent: 1,
+    alreadyDecided: 0,
+    held: 0,
+    unreadable: 0,
+    counterpartiesFilled: 0,
+    errorCode: null,
+    skipped: 0,
+  },
+];
+
+/** Nothing of the connections to banks needs attention. */
+const NO_BANK_ATTENTION: BankAttention = {
+  heldRecords: 0,
+  expiringConsents: 0,
+  reconnectRequired: 0,
+};
+
+const sampleHeldRecordId = (n: number) =>
+  BankHeldRecordIdSchema.parse(`01900000-0000-7000-8000-00000000094${n}`);
+const sampleHeldTransactionId = (n: number) =>
+  TransactionIdSchema.parse(`01900000-0000-7000-8000-00000000095${n}`);
+
+const HELD_ACCOUNT = { id: MAPPING_BANK_1, name: "bank 1", currency: "PLN" };
+
+/**
+ * The transactions of a bank that wait for a decision, one of each reason: a
+ * migrated one the bank now gives with another date and amount, an uncertain
+ * one without a transaction to compare, one like a transaction added by hand,
+ * and one whose amount the app cannot read, shown as the bank sent it.
+ */
+const sampleHeldRecords: HeldRecordItem[] = [
+  {
+    id: sampleHeldRecordId(1),
+    reason: "changed",
+    account: HELD_ACCOUNT,
+    bank: {
+      bookingDate: "2026-03-02",
+      operationDate: "2026-03-01",
+      amountMinor: -12500n,
+      amountText: null,
+      description: "zakupy 1 · sklep 1",
+      counterpartyName: "sklep 1",
+    },
+    existing: {
+      id: sampleHeldTransactionId(1),
+      bookingDate: "2026-02-27",
+      amountMinor: -12000n,
+      description: "zakupy 1",
+      counterpartyName: null,
+      origin: "legacy_migration",
+      version: "1772200000000000",
+    },
+  },
+  {
+    id: sampleHeldRecordId(2),
+    reason: "uncertain",
+    account: HELD_ACCOUNT,
+    bank: {
+      bookingDate: "2026-02-20",
+      operationDate: null,
+      amountMinor: -1500n,
+      amountText: null,
+      description: "Operacja bankowa",
+      counterpartyName: null,
+    },
+    existing: null,
+  },
+  {
+    id: sampleHeldRecordId(3),
+    reason: "manual_match",
+    account: HELD_ACCOUNT,
+    bank: {
+      bookingDate: "2026-03-11",
+      operationDate: "2026-03-10",
+      amountMinor: -4250n,
+      amountText: null,
+      description: "zakupy 2 · sklep 2",
+      counterpartyName: "sklep 2",
+    },
+    existing: {
+      id: sampleHeldTransactionId(2),
+      bookingDate: "2026-03-10",
+      amountMinor: -4250n,
+      description: "Zakupy na targu",
+      counterpartyName: null,
+      origin: "manual",
+      version: "1773100000000000",
+    },
+  },
+  {
+    id: sampleHeldRecordId(4),
+    reason: "unreadable",
+    account: HELD_ACCOUNT,
+    bank: {
+      bookingDate: "2026-03-14",
+      operationDate: null,
+      amountMinor: null,
+      amountText: "-10.505",
+      description: "zakupy 3 · sklep 3",
+      counterpartyName: "sklep 3",
+    },
+    existing: null,
+  },
+];

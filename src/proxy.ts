@@ -21,6 +21,13 @@
 // it passes without a session, whatever its path: a Route Handler (`route.ts`)
 // is reached as well and must check the session itself.
 //
+// The paths of `OPEN_PATHS` (`src/lib/auth/open-paths.ts`) pass in every
+// case, with a session, without one and without a configured sign-in, and
+// are never redirected: only the bounce of the return from a bank, a Route
+// Handler that reads and writes nothing, so the session cookie, which the
+// browser leaves out of a navigation another site started, is sent again on
+// the page it bounces to.
+//
 // This file must not import `server-only`: Proxy is not built with the
 // `react-server` condition.
 
@@ -29,6 +36,7 @@ import type { NextRequest } from "next/server";
 
 import { readAuthConfig, sessionCookieOptions } from "@/lib/auth/config";
 import type { AuthConfig, SessionCookieOptions } from "@/lib/auth/config";
+import { isOpenPath } from "@/lib/auth/open-paths";
 import { needsRefresh, openSession, sealSession, touch } from "@/lib/auth/session-token";
 
 /** Paths that need no session. */
@@ -88,6 +96,11 @@ function expireCookie(response: NextResponse, options: SessionCookieOptions): Ne
 }
 
 export async function proxy(request: NextRequest): Promise<NextResponse> {
+  // Before the configuration and the session: an open path passes whatever
+  // they are, and its response carries no cookie.
+  if (isOpenPath(request.nextUrl.pathname)) {
+    return NextResponse.next();
+  }
   const isPublic = PUBLIC_PATHS.includes(request.nextUrl.pathname);
 
   const result = readAuthConfig();

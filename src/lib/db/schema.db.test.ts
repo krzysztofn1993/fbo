@@ -5,6 +5,10 @@ import { afterAll, beforeEach, describe, expect, it } from "vitest";
 
 import {
   accounts,
+  bankConnectionAccounts,
+  bankConnections,
+  bankHeldRecords,
+  bankSyncRuns,
   categories,
   historyEntries,
   legacyAccountMap,
@@ -586,5 +590,118 @@ describe("history entries", () => {
 
     const rows = await db.select().from(historyEntries);
     expect(rows.map((row) => row.transactionId)).toEqual([transaction.id]);
+  });
+});
+
+/** A connection to "bank 1" in `status`. */
+async function insertConnection(status: (typeof bankConnections.$inferInsert)["status"] = "active") {
+  const [row] = await db
+    .insert(bankConnections)
+    .values({
+      provider: "enable_banking",
+      aspspName: "bank 1",
+      aspspCountry: "PL",
+      psuType: "personal",
+      sessionId: status === "deleted" ? null : "session-1",
+      status,
+      consentValidUntil: new Date("2026-09-01T00:00:00Z"),
+      authorizedAt: new Date("2026-03-01T00:00:00Z"),
+      deletedAt: status === "deleted" ? new Date("2026-04-01T00:00:00Z") : null,
+    })
+    .returning();
+  return row;
+}
+
+describe("connections to banks", () => {
+  it("allow one connection per bank that is not deleted, besides any deleted ones", async () => {
+    await insertConnection("deleted");
+    await insertConnection("deleted");
+    await insertConnection("active");
+
+    expect(await violation(insertConnection("reconnect_required"))).toEqual({
+      code: UNIQUE_VIOLATION,
+      constraint: "bank_connections_bank_key",
+    });
+  });
+
+  it("point an account of a bank at an account exactly when it is assigned, and never a business one", async () => {
+    const connection = await insertConnection();
+    const accountId = await insertAccount(db);
+    let n = 0;
+    const insertBankAccount = (fields: Partial<typeof bankConnectionAccounts.$inferInsert>) =>
+      db.insert(bankConnectionAccounts).values({
+        connectionId: connection.id,
+        identificationHash: `hash-${(n += 1)}`,
+        currency: "PLN",
+        usage: "private",
+        ...fields,
+      });
+
+    await insertBankAccount({});
+    await insertBankAccount({ mapping: "assigned", accountId });
+    await insertBankAccount({ mapping: "ignored", usage: "business" });
+    expect(await violation(insertBankAccount({ mapping: "assigned" }))).toEqual({
+      code: CHECK_VIOLATION,
+      constraint: "bank_connection_accounts_assigned_check",
+    });
+    expect(await violation(insertBankAccount({ mapping: "ignored", accountId }))).toEqual({
+      code: CHECK_VIOLATION,
+      constraint: "bank_connection_accounts_assigned_check",
+    });
+    expect(
+      await violation(insertBankAccount({ mapping: "assigned", accountId, usage: "business" })),
+    ).toEqual({ code: CHECK_VIOLATION, constraint: "bank_connection_accounts_business_check" });
+    // An account a bank downloads into is not deleted from under it.
+    expect(await violation(db.delete(accounts).where(eq(accounts.id, accountId)))).toEqual({
+      code: RESTRICT_VIOLATION,
+      constraint: "bank_connection_accounts_account_id_accounts_id_fk",
+    });
+  });
+
+  it("keep at most one open version of a held transaction of a bank", async () => {
+    const connection = await insertConnection();
+    const accountId = await insertAccount(db);
+    const [bankAccount] = await db
+      .insert(bankConnectionAccounts)
+      .values({
+        connectionId: connection.id,
+        identificationHash: "hash-1",
+        currency: "PLN",
+        usage: "private",
+        mapping: "assigned",
+        accountId,
+      })
+      .returning();
+    const [run] = await db
+      .insert(bankSyncRuns)
+      .values({ connectionId: connection.id, trigger: "manual" })
+      .returning();
+    const insertHeld = (versionHash: string, status: (typeof bankHeldRecords.$inferInsert)["status"]) =>
+      db.insert(bankHeldRecords).values({
+        accountId,
+        connectionAccountId: bankAccount.id,
+        entryHash: "entry-1",
+        versionHash,
+        reason: "uncertain",
+        status,
+        bookingDate: "2025-03-03",
+        amountMinor: -4200n,
+        description: "opis 1",
+        metadata: { direction: "DBIT", status: "BOOK", merchantCategoryCode: null },
+        firstSeenRunId: run.id,
+        lastSeenRunId: run.id,
+      });
+
+    await insertHeld("version-1", "superseded");
+    await insertHeld("version-2", "rejected");
+    await insertHeld("version-3", "open");
+    expect(await violation(insertHeld("version-4", "open"))).toEqual({
+      code: UNIQUE_VIOLATION,
+      constraint: "bank_held_records_open_key",
+    });
+    expect(await violation(insertHeld("version-3", "rejected"))).toEqual({
+      code: UNIQUE_VIOLATION,
+      constraint: "bank_held_records_account_id_entry_hash_version_hash_key",
+    });
   });
 });

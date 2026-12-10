@@ -4,10 +4,19 @@
 // here fails the type check.
 
 import type { OpeningBalanceStatus } from "@/lib/balances/opening-balances";
+import type { BankBalanceWarningItem, BankSyncResultCounts } from "@/lib/banking/action-state";
+import type { SkipReason } from "@/lib/banking/entries";
+import type { SyncErrorKind } from "@/lib/banking/sync-error";
 import { UNLABELED_PART_LABEL } from "@/lib/catalog/labels";
-import { formatMonthGenitiveName } from "@/lib/dates/format";
+import { formatDateTime, formatMonthGenitiveName } from "@/lib/dates/format";
 import type {
   accountType,
+  bankAccountMapping,
+  bankAccountUsage,
+  bankConnectionStatus,
+  bankHeldReason,
+  bankSyncOutcome,
+  bankSyncTrigger,
   categoryKind,
   categoryType,
   historyEntryKind,
@@ -20,7 +29,13 @@ import type {
   transactionOrigin,
 } from "@/lib/db/schema";
 import type { HistoryArea } from "@/lib/history/areas";
-import type { AccountUpdatedDetails, CommentChange } from "@/lib/history/entries";
+import type {
+  AccountUpdatedDetails,
+  BankConnectionRemovedDetails,
+  BankConnectionRenewedDetails,
+  BankHeldDecision,
+  CommentChange,
+} from "@/lib/history/entries";
 import type { AnnualAmounts } from "@/lib/reporting/annual";
 import type { MatrixSide } from "@/lib/reporting/category-totals";
 import type { MonthTotals, ReportingView } from "@/lib/reporting/month-totals";
@@ -108,6 +123,7 @@ export const manualDirectionNames: Record<ManualDirection, string> = {
 export const transactionOriginNames: Record<EnumValue<typeof transactionOrigin>, string> = {
   legacy_migration: "Przeniesiona ze starej wersji",
   manual: "Dodana ręcznie",
+  bank: "Pobrana z banku",
 };
 
 /** The badge of a transaction that may be a duplicate of another one. */
@@ -148,6 +164,25 @@ export const sourceTraceFieldNames: Record<Exclude<keyof SourceTrace, "importerV
     bankCountry: "Kraj",
     bankSyncStartedAt: "Pobrano",
   };
+
+/** The source of a transaction downloaded from a bank by this version, in its details. */
+export const BANK_SOURCE_NAME = "Połączenie z bankiem";
+
+/** The fields of the trace of a transaction downloaded from a bank by this version. */
+export const bankSourceTraceFieldNames = {
+  origin: "Pochodzenie",
+  bankName: "Bank",
+  provider: "Dostawca",
+  bankCountry: "Kraj",
+  firstSyncedAt: "Pobrano",
+  connectionStatus: "Stan połączenia",
+} as const;
+
+/** After the name of the bank of a transaction whose connection was deleted: "(usunięte 08.12.2026)". */
+export const BANK_SOURCE_DELETED_PREFIX = "usunięte";
+
+/** The trace of a transaction that holds nothing more about its source. */
+export const LEGACY_TRACE_EMPTY = "Stara wersja nie zapisała dalszych danych o źródle.";
 
 /** The transactions a filter of the list picks out for a look. */
 export const attentionFilterNames: Record<AttentionFilter, string> = {
@@ -195,6 +230,12 @@ export const historyEntryKindNames: Record<EnumValue<typeof historyEntryKind>, s
   opening_balance_computed_accepted: "Przyjęto wyliczone saldo",
   opening_balance_difference_kept: "Zostawiono wpisane saldo",
   opening_balance_deleted: "Usunięto saldo otwarcia",
+  bank_connected: "Połączono bank",
+  bank_accounts_assigned: "Przypisano konta banku",
+  bank_sync_completed: "Pobrano operacje z banku",
+  bank_record_resolved: "Rozstrzygnięto operację z banku",
+  bank_connection_removed: "Usunięto połączenie z bankiem",
+  bank_connection_renewed: "Odnowiono zgodę banku",
 };
 
 /** Where a stored opening balance came from. */
@@ -251,7 +292,162 @@ export const unreadableHistoryEntryName = "Nie można odczytać wpisu";
 export const historySourceNames: Record<EnumValue<typeof historySource>, string> = {
   manual: "Ręcznie",
   migration: "Migracja",
+  bank: "Bank",
 };
+
+/** The form of the accounts of a connection whose bank gave no account. */
+export const BANK_NO_ACCOUNTS =
+  "Bank nie udostępnił w tym połączeniu żadnego konta, więc nie ma czego przypisać.";
+
+/** The names of the intermediaries of banks, by the code a connection stores. */
+const bankProviderNames: Partial<Record<string, string>> = {
+  enable_banking: "Enable Banking",
+};
+
+/** The name of the intermediary `provider`, or its code when it has no name here. */
+export function bankProviderName(provider: string): string {
+  return bankProviderNames[provider] ?? provider;
+}
+
+/** The state of a connection to a bank. */
+export const bankConnectionStatusNames: Record<EnumValue<typeof bankConnectionStatus>, string> = {
+  active: "Aktywne",
+  reconnect_required: "Wymaga ponownego połączenia",
+  revocation_failed: "Odwołanie zgody nie powiodło się",
+  deleted: "Usunięte",
+};
+
+/** What started a download from a bank. */
+export const bankSyncTriggerNames: Record<EnumValue<typeof bankSyncTrigger>, string> = {
+  manual: "Przycisk",
+  scheduled: "Automat",
+};
+
+/** How a download from a bank ended. */
+export const bankSyncOutcomeNames: Record<EnumValue<typeof bankSyncOutcome>, string> = {
+  running: "W toku",
+  succeeded: "Udane",
+  rate_limited: "Bank chwilowo odmawia pobrań",
+  reconnect_required: "Wymaga ponownego połączenia",
+  failed: "Nieudane",
+};
+
+/** Why a transaction of a bank waits for a decision. */
+export const bankHeldReasonNames: Record<EnumValue<typeof bankHeldReason>, string> = {
+  changed: "Zmieniona przez bank",
+  uncertain: "Niepewna",
+  manual_match: "Podobna do ręcznej",
+  unreadable: "Nieczytelna kwota",
+};
+
+/** The buttons of a decision about a transaction of a bank that waits for one. */
+export const bankHeldDecisionNames: Record<BankHeldDecision, string> = {
+  add: "Dodaj jako nową",
+  skip: "To duplikat — pomiń",
+  replace: "Zastąp ręczną",
+  apply: "Przyjmij zmianę banku",
+  keep: "Zostaw zapisaną",
+};
+
+/** The texts of "Do decyzji" on the page of a connection. */
+export const bankHeldRecordsTexts = {
+  title: "Do decyzji",
+  description: "Operacje z banku, które czekają na Twoją decyzję, zanim trafią do danych.",
+  bank: "Bank",
+  saved: "Zapisana",
+  manual: "Dodana ręcznie",
+  bookingDate: "Data księgowania",
+  amount: "Kwota",
+  descriptionField: "Opis",
+  counterparty: "Kontrahent",
+  account: "Konto",
+  details: "Szczegóły transakcji",
+  explanations: {
+    changed: "Bank podał inne dane operacji, która jest już zapisana.",
+    uncertain:
+      "Nie rozpoznano tej operacji, a jest nie późniejsza niż ostatnia przeniesiona ze starej wersji — mogła już zostać zapisana pod innym identyfikatorem.",
+    manual_match:
+      "Ta sama kwota co transakcja dodana ręcznie na tym koncie, z datą księgowania najwyżej 3 dni od niej.",
+    unreadable:
+      "Bank przysłał kwotę, której aplikacja nie umie odczytać, więc tej operacji nie dodano. Dodaj ją ręcznie na tym koncie z danymi poniżej, a potem zamknij ją tutaj.",
+  },
+  manualGone: "Ręcznej transakcji, do której była podobna, już nie ma.",
+  /** The amount of an unreadable one, exactly as the bank sent it. */
+  amountAsSent: "Kwota od banku",
+  /** The one button of an unreadable one, which closes it. */
+  unreadableDone: "Dodałem ręcznie / pomiń",
+} as const;
+
+/** The decision about an unreadable transaction of a bank, as its entry of the history says it. */
+export const bankHeldUnreadableDonePhrase = "zamknięto (dodana ręcznie albo pominięta)";
+
+/** A decision about a transaction of a bank, as its entry of the history says it. */
+export const bankHeldDecisionPhrases: Record<BankHeldDecision, string> = {
+  add: "dodano jako nową",
+  skip: "pominięto jako duplikat",
+  replace: "zastąpiono ręczną",
+  apply: "przyjęto zmianę",
+  keep: "zostawiono zapisaną",
+};
+
+/** What is chosen for an account of a bank. */
+export const bankAccountMappingNames: Record<EnumValue<typeof bankAccountMapping>, string> = {
+  unassigned: "Nie przypisano",
+  assigned: "Pobieraj na konto",
+  ignored: "Nie pobieraj",
+};
+
+/** Whom an account of a bank is for, as the bank says. */
+export const bankAccountUsageNames: Record<EnumValue<typeof bankAccountUsage>, string> = {
+  private: "Prywatne",
+  business: "Firmowe",
+  unknown: "Nieznane",
+};
+
+/** Why a download skipped a transaction of a bank, in its summary. */
+export const bankSkipReasonNames: Record<SkipReason, string> = {
+  pending: "Oczekujące",
+  no_reference: "Bez identyfikatora",
+  no_date: "Bez daty",
+  currency: "Inna waluta",
+  zero_amount: "Kwota 0",
+  before_start: "Sprzed „Pobieraj od”",
+};
+
+/**
+ * The types of balance a bank gives, as the line "W banku" of an account of
+ * the bank names them; every other type is "inne" (`bankBalanceTypeName`).
+ */
+export const bankBalanceTypeNames: Readonly<Record<string, string>> = {
+  CLBD: "księgowe",
+  CLAV: "dostępne",
+};
+
+/** The name of the type of a balance: `bankBalanceTypeNames`, else "inne". */
+export function bankBalanceTypeName(balanceType: string): string {
+  return Object.hasOwn(bankBalanceTypeNames, balanceType)
+    ? bankBalanceTypeNames[balanceType]
+    : "inne";
+}
+
+/** The balance of an account of a bank next to it: "W banku: 1 234,56 zł z dnia 31.03.2025 (księgowe)". */
+export const bankBalanceTexts = {
+  label: "W banku:",
+  dated: "z dnia",
+} as const;
+
+/** The name of an account of a bank in a message; the bank may give none. */
+export function bankAccountTitle(name: string | null): string {
+  return name ?? "Konto bez nazwy";
+}
+
+/** A balance of an account of the bank that a download started by the user did not keep. */
+export function bankBalanceWarningText(warning: BankBalanceWarningItem): string {
+  const account = `„${bankAccountTitle(warning.accountName)}”`;
+  return warning.reason === "other_currency"
+    ? `Konto banku ${account}: pominięto saldo w ${warning.currencies.join(", ")}, bo konto jest w ${warning.accountCurrency}.`
+    : `Konto banku ${account}: nie udało się odczytać salda. Operacje pobrano.`;
+}
 
 /** The areas of the app whose decisions the history shows, as groups of the "Operacja" field. */
 export const historyAreaNames: Record<HistoryArea, string> = {
@@ -591,4 +787,256 @@ export function categoryUndeletableText(category: {
 /** What a rename of a label to the name of another label of the category does. */
 export function labelJoinText(joined: { label: string; parts: number }, parts: number): string {
   return `Połączy z etykietą „${joined.label}” (${partCountName(joined.parts)}) — razem ${parts} + ${joined.parts}.`;
+}
+
+/**
+ * What an account of the app holds from a bank, in the form of a connection:
+ * "Ma 1 przeniesioną operację z tego banku (ostatnia 10.03.2025)", "Ma 2
+ * przeniesione operacje…", "Ma 5 przeniesionych operacji…". `lastDate` is
+ * already formatted.
+ */
+export function bankOperationsHintText(count: number, lastDate: string | null): string {
+  const forms: Partial<Record<Intl.LDMLPluralRule, string>> = {
+    one: "przeniesioną operację",
+    few: "przeniesione operacje",
+  };
+  const operations = `${count} ${forms[polishPlural.select(count)] ?? "przeniesionych operacji"}`;
+  return `Ma ${operations} z tego banku${lastDate === null ? "" : ` (ostatnia ${lastDate})`}.`;
+}
+
+/**
+ * The accounts of a bank in the list of connections: "1 konto", "2 konta",
+ * "5 kont", with how many wait for a choice.
+ */
+export function bankAccountsSummaryText(accounts: number, unassigned: number): string {
+  const forms: Partial<Record<Intl.LDMLPluralRule, string>> = { one: "konto", few: "konta" };
+  const total = `${accounts} ${forms[polishPlural.select(accounts)] ?? "kont"}`;
+  return unassigned === 0 ? total : `${total}, ${unassigned} do przypisania`;
+}
+
+/** `count` with the form of its noun phrase for one, a few (2–4, 22–24…) and many. */
+function pluralForm(count: number, one: string, few: string, many: string): string {
+  const rule = polishPlural.select(count);
+  return `${count} ${rule === "one" ? one : rule === "few" ? few : many}`;
+}
+
+/** How a download was started, in the entry of the history: "uruchomione przyciskiem". */
+export const bankSyncTriggerPhrases: Record<EnumValue<typeof bankSyncTrigger>, string> = {
+  manual: "uruchomione przyciskiem",
+  scheduled: "uruchomione automatycznie",
+};
+
+/**
+ * What a download changed, in its entry of the history: "3 nowe, 1 uzupełniony
+ * kontrahent, 2 do decyzji; uruchomione przyciskiem".
+ */
+export function bankSyncChangeText(change: {
+  inserted: number;
+  counterpartiesFilled: number;
+  held: number;
+  trigger: EnumValue<typeof bankSyncTrigger>;
+}): string {
+  return [
+    pluralForm(change.inserted, "nowa", "nowe", "nowych"),
+    pluralForm(
+      change.counterpartiesFilled,
+      "uzupełniony kontrahent",
+      "uzupełnieni kontrahenci",
+      "uzupełnionych kontrahentów",
+    ),
+    `${change.held} do decyzji`,
+  ].join(", ") + `; ${bankSyncTriggerPhrases[change.trigger]}`;
+}
+
+/** The transactions skipped for any reason. */
+export function skippedTotal(skipped: Record<SkipReason, number>): number {
+  return Object.values(skipped).reduce((sum, count) => sum + count, 0);
+}
+
+/**
+ * The result of "Pobierz teraz": "Pobrano: 3 nowe, 2 już były, 1 do decyzji,
+ * 2 pominięte", with those decided on before when there are any.
+ */
+export function bankSyncResultText(counts: BankSyncResultCounts): string {
+  return `Pobrano: ${[
+    pluralForm(counts.inserted, "nowa", "nowe", "nowych"),
+    pluralForm(counts.alreadyPresent, "już była", "już były", "już było"),
+    ...(counts.alreadyDecided > 0
+      ? [
+          pluralForm(
+            counts.alreadyDecided,
+            "rozstrzygnięta wcześniej",
+            "rozstrzygnięte wcześniej",
+            "rozstrzygniętych wcześniej",
+          ),
+        ]
+      : []),
+    `${counts.held} do decyzji`,
+    ...unreadablePart(counts.unreadable ?? 0),
+    pluralForm(skippedTotal(counts.skipped), "pominięta", "pominięte", "pominiętych"),
+  ].join(", ")}`;
+}
+
+/** "1 z nieczytelną kwotą" when a download met transactions whose amount it cannot read. */
+function unreadablePart(count: number): string[] {
+  return count > 0 ? [`${count} z nieczytelną kwotą`] : [];
+}
+
+/** The summary that opens the list of skipped transactions by reason. */
+export const BANK_SYNC_SKIPPED_DETAILS = "Pominięte według powodu";
+
+/**
+ * A refusal of the bank for now (429), with the time of the next automatic
+ * try, "jutro" when it is on the next day.
+ */
+export function bankSyncRateLimitedText(nextAttemptAt: Date, tomorrow: boolean): string {
+  return `Bank chwilowo nie pozwala na kolejne pobranie. Automat spróbuje ${tomorrow ? "jutro " : ""}o ${formatDateTime(nextAttemptAt).slice(-5)}.`;
+}
+
+export const BANK_SYNC_CONSENT_EXPIRED = "Zgoda wygasła — połącz bank ponownie.";
+export const BANK_SYNC_RUNNING = "Pobieranie już trwa.";
+export const BANK_SYNC_NOT_ACTIVE = "To połączenie nie pobiera operacji. Odśwież stronę.";
+export const BANK_SYNC_PSU_HEADERS_MISSING =
+  "Nie udało się przekazać bankowi wszystkich danych o tym, że jesteś przy komputerze, więc bank mógł potraktować pobranie jak automatyczne.";
+
+/** Two transactions of one account of the app hold the same entry of the bank. */
+export function bankSyncConflictText(accountName: string): string {
+  return `Ta sama operacja z banku jest zapisana dwa razy na koncie ${accountName} — pobieranie tego połączenia jest wstrzymane.`;
+}
+
+/** A download that failed for another reason, with its code. */
+export function bankSyncFailedText(errorCode: string | null): string {
+  const reasons: Record<string, string> = {
+    time_budget: "trwało zbyt długo",
+    lock_lost: "zostało przejęte przez inne pobieranie",
+    assignment_changed: "w trakcie zmieniło się przypisanie kont",
+  };
+  const reason = errorCode === null ? undefined : reasons[errorCode];
+  if (reason !== undefined) {
+    return `Pobieranie nie powiodło się: ${reason}. Spróbuj ponownie.`;
+  }
+  return errorCode === null
+    ? "Pobieranie nie powiodło się. Spróbuj ponownie za chwilę."
+    : `Pobieranie nie powiodło się (kod: ${errorCode}). Spróbuj ponownie za chwilę.`;
+}
+
+/**
+ * A connection to a bank removed, in its entry of the history: deleted, with
+ * the name of its bank, or kept unused when the consent was not revoked.
+ */
+export function bankConnectionRemovedText(details: BankConnectionRemovedDetails): string {
+  return details.consentRevoked
+    ? `Usunięto połączenie z bankiem: ${details.bankName}`
+    : "Nie udało się odwołać zgody — połączenie nie jest używane";
+}
+
+/**
+ * A consent renewed by a new sign-in at the bank, in its entry of the
+ * history: how the accounts of the bank of the new session matched.
+ */
+export function bankConnectionRenewedText(details: BankConnectionRenewedDetails): string {
+  return `Odnowiono zgodę. Konta banku: bez zmian ${details.accountsKept}, nowe ${details.accountsNew}, brak w banku ${details.accountsMissing}`;
+}
+
+/**
+ * The consent of a connection on the page of banks: the warning before it
+ * ends, the state that needs a new sign-in, and "Połącz ponownie", which
+ * sends the user to the bank again for the same connection.
+ */
+export const bankConsentTexts = {
+  /** Before the day the consent ends: "Zgoda wygasa 08.12.2026 — połącz ponownie". */
+  expiringBefore: "Zgoda wygasa",
+  expiringAfter: "— połącz ponownie",
+  reconnectDescription:
+    "Bank nie pozwala już pobierać operacji. Połącz bank ponownie — przypisania kont zostaną.",
+  reconnect: "Połącz ponownie",
+  reconnecting: "Przechodzenie do banku…",
+} as const;
+
+/** An account of a bank the last session of its connection no longer had. */
+export const bankAccountMissingTexts = {
+  badge: "Brak w banku",
+  note: "Bank nie udostępnił tego konta przy ostatnim połączeniu, więc nie pobieramy z niego operacji. Przypisanie zostaje na wypadek, gdyby konto wróciło.",
+} as const;
+
+/** The items of the connections to banks in "Wymaga uwagi" of the month overview. */
+export const bankAttentionTexts = {
+  heldRecords: "Operacje z banku do decyzji",
+  expiringConsents: (days: number) => `Zgody banków wygasające w ciągu ${days} dni`,
+  reconnectRequired: "Banki do ponownego połączenia",
+  link: "Pokaż banki",
+} as const;
+
+/** The removal of a connection on its page, asked first and confirmed by a second button. */
+export const bankDisconnectTexts = {
+  title: "Usuń połączenie",
+  description:
+    "Aplikacja odwoła zgodę u pośrednika banków i przestanie pobierać operacje z tego banku.",
+  ask: "Usuń połączenie",
+  question: (bankName: string) => `Usunąć połączenie z bankiem „${bankName}”?`,
+  dataStays: "Transakcje i ich kategorie zostaną.",
+  confirm: "Tak, usuń połączenie",
+  cancel: "Nie usuwaj",
+  pending: "Usuwanie…",
+  failedDescription:
+    "Pośrednik banków nie potwierdził odwołania zgody. Połączenie nie jest już używane — spróbuj ponownie, żeby je usunąć. Transakcje i ich kategorie zostaną.",
+  retry: "Spróbuj ponownie",
+  retrying: "Ponawianie…",
+} as const;
+
+/** The section of the page of banks with the connections removed, folded by default. */
+export const bankDeletedConnectionsTexts = {
+  title: "Usunięte",
+  description: "Połączenia usunięte. Transakcje pobrane przez nie zostały w danych.",
+  deletedOn: "Usunięte",
+  details: "Szczegóły",
+} as const;
+
+/** The transactions of a connection, or a deleted one, that wait for a decision: "2 do decyzji". */
+export function bankHeldOnDeletedText(count: number): string {
+  return `${count} do decyzji`;
+}
+
+/** The terms of a connection in the list of the page of banks. */
+export const bankConnectionListTexts = {
+  lastError: "Ostatni błąd",
+  nextSync: "Następne automatyczne pobranie",
+} as const;
+
+/** The last error of a connection, by its kind, without the code or anything technical. */
+export const bankSyncErrorNames: Record<SyncErrorKind, string> = {
+  rate_limited: "Bank chwilowo nie pozwolił na kolejne pobranie",
+  reconnect: "Bank wymaga ponownego połączenia",
+  unavailable: "Pośrednik banków nie odpowiedział",
+  invalid_response: "Pośrednik banków odpowiedział w nieoczekiwany sposób",
+  too_many_transactions: "Bank podał zbyt wiele operacji naraz",
+  time_budget: "Pobieranie trwało zbyt długo",
+  lock_lost: "Pobieranie zostało przejęte przez inne pobieranie",
+  assignment_changed: "W trakcie pobierania zmieniło się przypisanie kont",
+  entry_conflict: "Ta sama operacja z banku jest zapisana dwa razy na jednym koncie",
+  other: "Nieoczekiwany błąd",
+};
+
+/** The headings of the list of the last downloads of a connection. */
+export const bankSyncRunListTexts = {
+  title: "Ostatnie pobrania",
+  empty: "Nie było jeszcze pobrań z tego połączenia.",
+  errorCode: (code: string) => `Kod: ${code}`,
+} as const;
+
+/** The numbers of a download in the list of the last downloads: "2 nowe · 5 już było · 0 do decyzji · 1 pominięta". */
+export function bankSyncRunNumbersText(run: {
+  inserted: number;
+  alreadyPresent: number;
+  held: number;
+  unreadable?: number;
+  skipped: number;
+}): string {
+  return [
+    pluralForm(run.inserted, "nowa", "nowe", "nowych"),
+    pluralForm(run.alreadyPresent, "już była", "już były", "już było"),
+    `${run.held} do decyzji`,
+    ...unreadablePart(run.unreadable ?? 0),
+    pluralForm(run.skipped, "pominięta", "pominięte", "pominiętych"),
+  ].join(" · ");
 }

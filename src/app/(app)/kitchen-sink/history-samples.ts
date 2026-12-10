@@ -16,7 +16,14 @@
 // one spelling, two categories in a batch, and a migration that counted them.
 // Then the tree of categories. Last of all, the decisions about opening
 // balances: one entered, a migrated one corrected, a computed one accepted, a
-// stored one kept and one deleted, a negative balance among them.
+// stored one kept and one deleted, a negative balance among them. Then the
+// connections to banks: a bank connected, the accounts of its bank assigned
+// (to an account, from a first day, not downloaded, moved to another account)
+// and a merge of accounts that moved the assignment of a bank. Last, the
+// decisions about transactions of banks that waited for one: each reason with
+// each of its decisions, a transaction added by hand replaced (with the
+// deletion of it in the same batch) and a change taken in for a transaction
+// that is gone since.
 
 import type { CategoryPaths } from "@/components/history/entry-change";
 import type { PartSnapshot } from "@/lib/history/entries";
@@ -24,6 +31,10 @@ import type { HistorySubject } from "@/lib/history/kinds";
 import type { HistoryBatch, HistoryListItem, HistoryTransaction } from "@/lib/history/queries";
 import {
   AccountIdSchema,
+  BankConnectionAccountIdSchema,
+  BankConnectionIdSchema,
+  BankHeldRecordIdSchema,
+  BankSyncRunIdSchema,
   CategoryIdSchema,
   HistoryBatchIdSchema,
   HistoryEntryIdSchema,
@@ -1107,6 +1118,353 @@ export const sampleOpeningBalanceHistoryItems: HistoryListItem[] = [
       currency: "PLN",
       before: null,
       after: { amountMinor: 450000n, source: "manual", keptComputedMinor: 448000n },
+    },
+    transactionId: null,
+    transaction: null,
+  },
+];
+
+const SAMPLE_CONNECTION = BankConnectionIdSchema.parse("01900000-0000-7000-8000-000000000701");
+const bankAccountId = (n: number) =>
+  BankConnectionAccountIdSchema.parse(`01900000-0000-7000-8000-0000000007${String(10 + n)}`);
+
+/**
+ * The decisions about the connections to banks, newest first: a download
+ * started with the button into two accounts, a merge of accounts that moved
+ * the assignment of a bank to the target, the accounts of a bank assigned (one
+ * to an account from a first day, one moved to another account, one not
+ * downloaded), and the bank connected with a business account among its
+ * accounts.
+ */
+export const sampleBankHistoryItems: HistoryListItem[] = [
+  {
+    id: entryId(96),
+    batch: null,
+    subjects: [
+      { kind: "account", id: SAMPLE_ACCOUNT, name: "bank 1" },
+      { kind: "account", id: accountId(2), name: "Dom" },
+    ],
+    recordedAt: new Date("2026-03-15T08:00:00Z"),
+    kind: "bank_sync_completed",
+    source: "bank",
+    details: {
+      connectionId: SAMPLE_CONNECTION,
+      runId: BankSyncRunIdSchema.parse("01900000-0000-7000-8000-000000000731"),
+      trigger: "manual",
+      inserted: 3,
+      counterpartiesFilled: 1,
+      held: 2,
+      accountIds: [SAMPLE_ACCOUNT, accountId(2)],
+    },
+    transactionId: null,
+    transaction: null,
+  },
+  {
+    id: entryId(95),
+    batch: null,
+    subjects: [{ kind: "account", id: SAMPLE_ACCOUNT, name: "bank 1", mergedIds: [accountId(7)] }],
+    recordedAt: new Date("2026-03-14T09:00:00Z"),
+    kind: "account_merged",
+    source: "manual",
+    details: {
+      sourceId: accountId(7),
+      targetId: SAMPLE_ACCOUNT,
+      removedName: "konto 4",
+      transactions: 3,
+      legacyMapRows: 0,
+      openingBalancesSummed: 0,
+      openingBalancesDropped: 0,
+      bankMappingsMoved: 1,
+    },
+    transactionId: null,
+    transaction: null,
+  },
+  {
+    id: entryId(94),
+    batch: null,
+    subjects: [
+      { kind: "account", id: SAMPLE_ACCOUNT, name: "bank 1" },
+      { kind: "account", id: accountId(2), name: "Dom" },
+    ],
+    recordedAt: new Date("2026-03-13T10:01:00Z"),
+    kind: "bank_accounts_assigned",
+    source: "manual",
+    details: {
+      connectionId: SAMPLE_CONNECTION,
+      changes: [
+        {
+          connectionAccountId: bankAccountId(1),
+          before: { mapping: "unassigned" },
+          after: { mapping: "assigned", accountId: SAMPLE_ACCOUNT, fetchFrom: "2026-03-01" },
+        },
+        {
+          connectionAccountId: bankAccountId(2),
+          before: { mapping: "assigned", accountId: accountId(2) },
+          after: { mapping: "ignored" },
+        },
+      ],
+    },
+    transactionId: null,
+    transaction: null,
+  },
+  {
+    id: entryId(93),
+    batch: null,
+    subjects: [],
+    recordedAt: new Date("2026-03-13T10:00:00Z"),
+    kind: "bank_connected",
+    source: "manual",
+    details: { connectionId: SAMPLE_CONNECTION, accounts: 3, businessAccounts: 1 },
+    transactionId: null,
+    transaction: null,
+  },
+];
+
+const heldRecordId = (n: number) =>
+  BankHeldRecordIdSchema.parse(`01900000-0000-7000-8000-0000000007${String(40 + n)}`);
+
+/** The batch of a transaction added by hand replaced by one of a bank: two entries. */
+const REPLACE_BATCH: HistoryBatch = { id: batchId(4), size: 2 };
+
+/** The part the transaction of a bank took from the one added by hand it replaced. */
+const REPLACED_PART: PartSnapshot = {
+  categoryId: SUBCATEGORY_1,
+  amountMinor: -4250n,
+  label: null,
+  reportingClass: "standard",
+  approved: true,
+};
+
+/** A transaction of "bank 1", which the decisions point at. */
+function bankTransaction(n: number, bookingDate: string, amountMinor: bigint) {
+  return {
+    id: transactionId(n),
+    bookingDate,
+    amountMinor,
+    accountName: "bank 1",
+    currency: "PLN",
+  };
+}
+
+const BANK_1_SUBJECT: HistorySubject & { name: string } = {
+  kind: "account",
+  id: SAMPLE_ACCOUNT,
+  name: "bank 1",
+};
+
+/**
+ * The decisions about transactions of banks that waited for one, newest first:
+ * a transaction added by hand replaced (and its deletion, in the same batch),
+ * a change of the bank taken in (a new date and amount, another description),
+ * a transaction kept, an uncertain one added and one skipped, one like a
+ * transaction added by hand skipped, and a change taken in for a transaction
+ * that is gone since, whose amounts cannot be shown.
+ */
+export const sampleBankResolvedHistoryItems: HistoryListItem[] = [
+  {
+    id: entryId(32),
+    batch: REPLACE_BATCH,
+    subjects: [BANK_1_SUBJECT],
+    recordedAt: new Date("2026-03-16T09:00:00Z"),
+    kind: "bank_record_resolved",
+    source: "manual",
+    details: {
+      heldRecordId: heldRecordId(1),
+      reason: "manual_match",
+      decision: "replace",
+      accountId: SAMPLE_ACCOUNT,
+      replacedTransactionId: transactionId(42),
+      parts: { before: [], after: [REPLACED_PART] },
+    },
+    transactionId: transactionId(41),
+    transaction: bankTransaction(41, "2026-03-11", -4250n),
+  },
+  {
+    id: entryId(31),
+    batch: REPLACE_BATCH,
+    subjects: [BANK_1_SUBJECT],
+    recordedAt: new Date("2026-03-16T09:00:00Z"),
+    kind: "transaction_deleted",
+    source: "manual",
+    details: {
+      accountId: SAMPLE_ACCOUNT,
+      bookingDate: "2026-03-10",
+      amountMinor: -4250n,
+      currency: "PLN",
+      parts: [REPLACED_PART],
+    },
+    transactionId: transactionId(42),
+    transaction: null,
+  },
+  {
+    id: entryId(30),
+    batch: null,
+    subjects: [BANK_1_SUBJECT],
+    recordedAt: new Date("2026-03-16T08:50:00Z"),
+    kind: "bank_record_resolved",
+    source: "manual",
+    details: {
+      heldRecordId: heldRecordId(2),
+      reason: "changed",
+      decision: "apply",
+      accountId: SAMPLE_ACCOUNT,
+      change: {
+        before: { bookingDate: "2026-02-27", amountMinor: -12000n },
+        after: { bookingDate: "2026-03-02", amountMinor: -12500n },
+        descriptionChanged: true,
+        counterpartyChanged: false,
+      },
+    },
+    transactionId: transactionId(43),
+    transaction: bankTransaction(43, "2026-03-02", -12500n),
+  },
+  {
+    id: entryId(29),
+    batch: null,
+    subjects: [BANK_1_SUBJECT],
+    recordedAt: new Date("2026-03-16T08:45:00Z"),
+    kind: "bank_record_resolved",
+    source: "manual",
+    details: {
+      heldRecordId: heldRecordId(3),
+      reason: "changed",
+      decision: "keep",
+      accountId: SAMPLE_ACCOUNT,
+    },
+    transactionId: transactionId(44),
+    transaction: bankTransaction(44, "2026-03-04", -3999n),
+  },
+  {
+    id: entryId(28),
+    batch: null,
+    subjects: [BANK_1_SUBJECT],
+    recordedAt: new Date("2026-03-16T08:40:00Z"),
+    kind: "bank_record_resolved",
+    source: "manual",
+    details: {
+      heldRecordId: heldRecordId(4),
+      reason: "uncertain",
+      decision: "add",
+      accountId: SAMPLE_ACCOUNT,
+    },
+    transactionId: transactionId(45),
+    transaction: bankTransaction(45, "2026-02-20", -1500n),
+  },
+  {
+    id: entryId(27),
+    batch: null,
+    subjects: [BANK_1_SUBJECT],
+    recordedAt: new Date("2026-03-16T08:35:00Z"),
+    kind: "bank_record_resolved",
+    source: "manual",
+    details: {
+      heldRecordId: heldRecordId(5),
+      reason: "uncertain",
+      decision: "skip",
+      accountId: SAMPLE_ACCOUNT,
+    },
+    transactionId: null,
+    transaction: null,
+  },
+  {
+    id: entryId(26),
+    batch: null,
+    subjects: [BANK_1_SUBJECT],
+    recordedAt: new Date("2026-03-16T08:30:00Z"),
+    kind: "bank_record_resolved",
+    source: "manual",
+    details: {
+      heldRecordId: heldRecordId(6),
+      reason: "manual_match",
+      decision: "skip",
+      accountId: SAMPLE_ACCOUNT,
+    },
+    transactionId: transactionId(46),
+    transaction: bankTransaction(46, "2026-03-08", -2000n),
+  },
+  {
+    id: entryId(25),
+    batch: null,
+    subjects: [BANK_1_SUBJECT],
+    recordedAt: new Date("2026-03-16T08:25:00Z"),
+    kind: "bank_record_resolved",
+    source: "manual",
+    details: {
+      heldRecordId: heldRecordId(7),
+      reason: "changed",
+      decision: "apply",
+      accountId: SAMPLE_ACCOUNT,
+      change: {
+        before: { amountMinor: -800n },
+        after: { amountMinor: -850n },
+        descriptionChanged: false,
+        counterpartyChanged: true,
+      },
+    },
+    transactionId: transactionId(47),
+    transaction: null,
+  },
+];
+
+/**
+ * A connection to "bank 1" removed, newest first: deleted after a retry, with
+ * the name of its bank, and before it the first try, which the intermediary
+ * did not confirm, so the connection was kept unused and no name was kept.
+ * Both are about the accounts of the app its accounts were assigned to.
+ */
+export const sampleBankRemovedHistoryItems: HistoryListItem[] = [
+  {
+    id: entryId(34),
+    batch: null,
+    subjects: [BANK_1_SUBJECT, { kind: "account", id: accountId(2), name: "Dom" }],
+    recordedAt: new Date("2026-03-17T09:05:00Z"),
+    kind: "bank_connection_removed",
+    source: "manual",
+    details: {
+      connectionId: SAMPLE_CONNECTION,
+      consentRevoked: true,
+      bankName: "bank 1",
+      accountIds: [SAMPLE_ACCOUNT, accountId(2)],
+    },
+    transactionId: null,
+    transaction: null,
+  },
+  {
+    id: entryId(33),
+    batch: null,
+    subjects: [BANK_1_SUBJECT, { kind: "account", id: accountId(2), name: "Dom" }],
+    recordedAt: new Date("2026-03-17T09:00:00Z"),
+    kind: "bank_connection_removed",
+    source: "manual",
+    details: {
+      connectionId: SAMPLE_CONNECTION,
+      consentRevoked: false,
+      accountIds: [SAMPLE_ACCOUNT, accountId(2)],
+    },
+    transactionId: null,
+    transaction: null,
+  },
+];
+
+/**
+ * The consent of the connection to "bank 1" renewed by a new sign-in: two
+ * accounts of the bank kept their choices, one came for the first time and
+ * one the bank no longer gives; about the accounts of the app assigned.
+ */
+export const sampleBankRenewedHistoryItems: HistoryListItem[] = [
+  {
+    id: entryId(35),
+    batch: null,
+    subjects: [BANK_1_SUBJECT, { kind: "account", id: accountId(2), name: "Dom" }],
+    recordedAt: new Date("2026-03-16T08:30:00Z"),
+    kind: "bank_connection_renewed",
+    source: "manual",
+    details: {
+      connectionId: SAMPLE_CONNECTION,
+      accountsKept: 2,
+      accountsNew: 1,
+      accountsMissing: 1,
+      accountIds: [SAMPLE_ACCOUNT, accountId(2)],
     },
     transactionId: null,
     transaction: null,

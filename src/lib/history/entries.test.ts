@@ -479,6 +479,11 @@ describe("parseHistoryDetails", () => {
     expect(() =>
       parseHistoryDetails("account_merged", { ...merged, openingBalancesDropped: 1.5 }),
     ).toThrow("openingBalancesDropped: invalid_type");
+    const moved = { ...merged, bankMappingsMoved: 1 };
+    expect(parseHistoryDetails("account_merged", moved)).toEqual(moved);
+    expect(() =>
+      parseHistoryDetails("account_merged", { ...merged, bankMappingsMoved: -1 }),
+    ).toThrow("bankMappingsMoved: too_small");
   });
 
   it("reads a move of a category with the roots it left and went under, null for the roots", () => {
@@ -746,5 +751,181 @@ describe("opening balance entries", () => {
     expect(() =>
       parseHistoryDetails("opening_balance_set", { ...stored, currency: "pln" }),
     ).toThrow("currency: invalid_format");
+  });
+});
+
+describe("the entries of the connections to banks", () => {
+  const CONNECTION = "019a1b2c-3d4e-7f00-8a00-0000000000b1";
+  const BANK_ACCOUNT = "019a1b2c-3d4e-7f00-8a00-0000000000b2";
+
+  it("reads a bank connected with its numbers of accounts, never the name of the bank", () => {
+    const connected = { connectionId: CONNECTION, accounts: 2, businessAccounts: 1 };
+    expect(parseHistoryDetails("bank_connected", connected)).toEqual(connected);
+    expect(() =>
+      parseHistoryDetails("bank_connected", { ...connected, bankName: "bank 1" }),
+    ).toThrow("(root): unrecognized_keys");
+    expect(() =>
+      parseHistoryDetails("bank_connected", { ...connected, accounts: -1 }),
+    ).toThrow("accounts: too_small");
+  });
+
+  it("reads the choices of the accounts of a bank before and after, with a date or none", () => {
+    const assigned = {
+      connectionId: CONNECTION,
+      changes: [
+        {
+          connectionAccountId: BANK_ACCOUNT,
+          before: { mapping: "unassigned" },
+          after: { mapping: "assigned", accountId: ACCOUNT_ID, fetchFrom: "2026-03-01" },
+        },
+      ],
+    };
+    expect(parseHistoryDetails("bank_accounts_assigned", assigned)).toEqual(assigned);
+    expect(() =>
+      parseHistoryDetails("bank_accounts_assigned", { ...assigned, changes: [] }),
+    ).toThrow("changes: too_small");
+    expect(() =>
+      parseHistoryDetails("bank_accounts_assigned", {
+        ...assigned,
+        changes: [{ ...assigned.changes[0], after: { mapping: "skipped" } }],
+      }),
+    ).toThrow("changes.0.after.mapping: invalid_value");
+    expect(() =>
+      parseHistoryDetails("bank_accounts_assigned", {
+        ...assigned,
+        changes: [
+          { ...assigned.changes[0], after: { ...assigned.changes[0].after, fetchFrom: "1.03.2026" } },
+        ],
+      }),
+    ).toThrow("changes.0.after.fetchFrom: invalid_format");
+    expect(() =>
+      parseHistoryDetails("bank_accounts_assigned", {
+        ...assigned,
+        changes: [{ ...assigned.changes[0], maskedNumber: "**** 1234" }],
+      }),
+    ).toThrow("changes.0: unrecognized_keys");
+  });
+
+  it("reads a download with its numbers and accounts, never a description or the bank", () => {
+    const completed = {
+      connectionId: CONNECTION,
+      runId: "019a1b2c-3d4e-7f00-8a00-0000000000b4",
+      trigger: "scheduled",
+      inserted: 3,
+      counterpartiesFilled: 0,
+      held: 1,
+      accountIds: [ACCOUNT_ID],
+    };
+    expect(parseHistoryDetails("bank_sync_completed", completed)).toEqual(completed);
+    expect(() =>
+      parseHistoryDetails("bank_sync_completed", { ...completed, description: "opis 1" }),
+    ).toThrow("(root): unrecognized_keys");
+    expect(() =>
+      parseHistoryDetails("bank_sync_completed", { ...completed, trigger: "chat" }),
+    ).toThrow("trigger: invalid_value");
+    expect(() =>
+      parseHistoryDetails("bank_sync_completed", { ...completed, inserted: -1 }),
+    ).toThrow("inserted: too_small");
+    expect(() =>
+      parseHistoryDetails("bank_sync_completed", { ...completed, accountIds: [] }),
+    ).toThrow("accountIds: too_small");
+  });
+
+  it("reads a decision about a transaction of a bank, never a description or a name", () => {
+    const applied = {
+      heldRecordId: "019a1b2c-3d4e-7f00-8a00-0000000000b5",
+      reason: "changed",
+      decision: "apply",
+      accountId: ACCOUNT_ID,
+      change: {
+        before: { bookingDate: "2026-03-10", amountMinor: "-12000" },
+        after: { bookingDate: "2026-04-01", amountMinor: "-12500" },
+        descriptionChanged: true,
+        counterpartyChanged: false,
+      },
+    };
+    expect(parseHistoryDetails("bank_record_resolved", applied)).toEqual({
+      ...applied,
+      change: {
+        ...applied.change,
+        before: { bookingDate: "2026-03-10", amountMinor: -12000n },
+        after: { bookingDate: "2026-04-01", amountMinor: -12500n },
+      },
+    });
+    const skipped = {
+      heldRecordId: "019a1b2c-3d4e-7f00-8a00-0000000000b5",
+      reason: "uncertain",
+      decision: "skip",
+      accountId: ACCOUNT_ID,
+    };
+    expect(parseHistoryDetails("bank_record_resolved", skipped)).toEqual(skipped);
+    expect(() =>
+      parseHistoryDetails("bank_record_resolved", { ...skipped, description: "opis 1" }),
+    ).toThrow("(root): unrecognized_keys");
+    expect(() =>
+      parseHistoryDetails("bank_record_resolved", { ...skipped, decision: "ignore" }),
+    ).toThrow("decision: invalid_value");
+    expect(() =>
+      parseHistoryDetails("bank_record_resolved", {
+        ...applied,
+        change: { ...applied.change, counterpartyName: "sklep 1" },
+      }),
+    ).toThrow("change: unrecognized_keys");
+    expect(() =>
+      parseHistoryDetails("bank_record_resolved", {
+        ...applied,
+        change: { ...applied.change, before: { amountMinor: -12000 } },
+      }),
+    ).toThrow("change.before.amountMinor: invalid_type");
+  });
+
+  it("reads a removed connection with the name of its bank only when the consent was revoked", () => {
+    const deleted = {
+      connectionId: CONNECTION,
+      consentRevoked: true,
+      bankName: "bank 1",
+      accountIds: [ACCOUNT_ID],
+    };
+    expect(parseHistoryDetails("bank_connection_removed", deleted)).toEqual(deleted);
+    const kept = { connectionId: CONNECTION, consentRevoked: false, accountIds: [] };
+    expect(parseHistoryDetails("bank_connection_removed", kept)).toEqual(kept);
+    expect(() =>
+      parseHistoryDetails("bank_connection_removed", { ...kept, bankName: "bank 1" }),
+    ).toThrow("(root): unrecognized_keys");
+    expect(() =>
+      parseHistoryDetails("bank_connection_removed", { ...deleted, bankName: undefined }),
+    ).toThrow("bankName: invalid_type");
+    expect(() =>
+      parseHistoryDetails("bank_connection_removed", { ...deleted, sessionId: "session-1" }),
+    ).toThrow("(root): unrecognized_keys");
+    expect(() =>
+      parseHistoryDetails("bank_connection_removed", { ...deleted, consentRevoked: "yes" }),
+    ).toThrow();
+  });
+
+  it("reads a renewed connection with its numbers of accounts and nothing of the session", () => {
+    const renewed = {
+      connectionId: CONNECTION,
+      accountsKept: 2,
+      accountsNew: 1,
+      accountsMissing: 1,
+      accountIds: [ACCOUNT_ID],
+    };
+    expect(parseHistoryDetails("bank_connection_renewed", renewed)).toEqual(renewed);
+    expect(
+      parseHistoryDetails("bank_connection_renewed", { ...renewed, accountIds: [] }),
+    ).toEqual({ ...renewed, accountIds: [] });
+    expect(() =>
+      parseHistoryDetails("bank_connection_renewed", { ...renewed, sessionId: "session-1" }),
+    ).toThrow("(root): unrecognized_keys");
+    expect(() =>
+      parseHistoryDetails("bank_connection_renewed", { ...renewed, bankName: "bank 1" }),
+    ).toThrow("(root): unrecognized_keys");
+    expect(() =>
+      parseHistoryDetails("bank_connection_renewed", { ...renewed, accountsKept: -1 }),
+    ).toThrow("accountsKept");
+    expect(() =>
+      parseHistoryDetails("bank_connection_renewed", { ...renewed, accountsNew: 1.5 }),
+    ).toThrow("accountsNew");
   });
 });

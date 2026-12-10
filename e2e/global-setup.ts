@@ -1,7 +1,10 @@
 // Playwright global setup: recreates the `_e2e` database, applies the
 // migrations (which give it the starter person and the built-in refunds
 // category) and writes the made-up people, accounts, categories,
-// transactions, opening balances and history entries the pages show.
+// transactions, opening balances, connection to a bank and history entries
+// the pages show. It also writes the made-up key of the application at the
+// fake bank intermediary (`e2e/e2e-env.ts`), after Playwright has emptied
+// `test-results/`.
 //
 // Playwright loads this file as CommonJS, so it imports only packages and
 // relative `.ts` paths and never uses `import.meta`.
@@ -11,7 +14,10 @@ import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import pg from "pg";
 
 import { computedOpeningBalance } from "../src/lib/balances/opening-balances.ts";
+import { entryHash } from "../src/lib/banking/entries.ts";
 import {
+  bankConnectionAccounts,
+  bankConnections,
   categories,
   legacyTransactionSources,
   openingBalances,
@@ -39,7 +45,9 @@ import {
   type TransactionId,
 } from "../src/lib/ids.ts";
 import { MonthSchema } from "../src/lib/reporting/month.ts";
+import { bankKeyFile, e2ePort, writeBankKey } from "./e2e-env.ts";
 import { fixtureOpeningBalances } from "./fixtures/balances.ts";
+import { fixtureBankConnections } from "./fixtures/banking.ts";
 import { fixtureAccounts, fixtureCategories, fixturePeople } from "./fixtures/catalog.ts";
 import {
   type FixtureHistoryEntry,
@@ -57,6 +65,7 @@ export function e2eDatabaseUrl(env: Env = process.env): string {
 }
 
 export default async function globalSetup(): Promise<void> {
+  writeBankKey(bankKeyFile(e2ePort()));
   const url = e2eDatabaseUrl();
   // Refuses any database whose name does not end in `_e2e` or another test suffix.
   await prepareTestDatabase(url);
@@ -146,6 +155,10 @@ export default async function globalSetup(): Promise<void> {
           bankName: source.bankName,
           bankProvider: source.bankProvider,
           bankCountry: source.bankCountry,
+          bankRecordIdHash:
+            source.bankEntryReference === undefined
+              ? undefined
+              : entryHash(source.bankEntryReference),
           bankSyncStartedAt:
             source.syncStartedAt === undefined ? undefined : new Date(source.syncStartedAt),
         });
@@ -178,6 +191,34 @@ export default async function globalSetup(): Promise<void> {
         source: fixture.source,
         keptComputedMinor,
       });
+    }
+
+    // The consent counted from now, as a sign-in now would give it.
+    const setupTime = new Date();
+    for (const fixture of fixtureBankConnections) {
+      const [connection] = await db
+        .insert(bankConnections)
+        .values({
+          provider: "enable_banking",
+          aspspName: fixture.bank,
+          aspspCountry: fixture.country,
+          psuType: "personal",
+          requiredPsuHeaders: fixture.requiredPsuHeaders,
+          sessionId: fixture.sessionId,
+          status: "active",
+          consentValidUntil: new Date(setupTime.getTime() + fixture.consentDays * 24 * 3600 * 1000),
+          authorizedAt: setupTime,
+        })
+        .returning({ id: bankConnections.id });
+      for (const { account, ...bankAccount } of fixture.accounts) {
+        await db.insert(bankConnectionAccounts).values({
+          ...bankAccount,
+          connectionId: connection.id,
+          mapping:
+            account !== undefined ? "assigned" : bankAccount.usage === "business" ? "ignored" : "unassigned",
+          accountId: account === undefined ? null : lookUp(accountIds, account),
+        });
+      }
     }
 
     // Through the same strict schema and serialization as the application,

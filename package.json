@@ -10,13 +10,15 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:e2e": "playwright test",
+    "e2e:manual": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON e2e/manual-server.ts",
     "verify": "npm run lint && npm run build && npm test && npm run test:e2e",
     "auth:hash-password": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/hash-password.ts",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "node --env-file-if-exists=.env.local --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/db-migrate.ts",
     "legacy:migrate": "node --env-file-if-exists=.env.local --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/legacy-migrate.ts",
     "report:months": "node --env-file-if-exists=.env.local --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/report-months.ts",
-    "catalog:unify-labels": "node --env-file-if-exists=.env.local --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/catalog-unify-labels.ts"
+    "catalog:unify-labels": "node --env-file-if-exists=.env.local --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/catalog-unify-labels.ts",
+    "bank:scheduler": "node --env-file-if-exists=.env.local --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/bank-scheduler.ts"
   },
   "dependencies": {
     "class-variance-authority": "0.7.1",

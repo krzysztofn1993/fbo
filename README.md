@@ -34,7 +34,8 @@ the sign-in screen requires the configuration described below.
 The instance has one administrator account. Its credentials and the session
 secret come from environment variables, as does everything else the app and
 its commands need; variables marked "migration" are read only by
-`npm run legacy:migrate`:
+`npm run legacy:migrate`, and those marked "bank" only by the connection to
+banks (see [Connection to banks](#connection-to-banks) below):
 
 | Variable                      | Required  | Meaning                                                                                |
 | ----------------------------- | --------- | -------------------------------------------------------------------------------------- |
@@ -45,6 +46,10 @@ its commands need; variables marked "migration" are read only by
 | `DATABASE_URL`                | yes       | PostgreSQL connection URL; see [Database](#database) below                             |
 | `LEGACY_DATABASE_URL`         | migration | URL of the restored old database; see [Moving data](#moving-data-from-the-old-version) |
 | `LEGACY_CATEGORY_LAYOUT_FILE` | migration | Path to the layout file (categories and accounts), kept outside the repository         |
+| `ENABLE_BANKING_APP_ID`       | bank      | ID of the application registered at Enable Banking (a UUID)                            |
+| `ENABLE_BANKING_KEY_FILE`     | bank      | Path to the private key of that application in PEM format, kept outside the repository |
+| `ENABLE_BANKING_REDIRECT_URL` | bank      | Address the bank returns to: `https://<host>/bank-connections/callback`                |
+| `ENABLE_BANKING_BASE_URL`     | no        | Address of the Enable Banking API; `https://api.enablebanking.com` by default          |
 
 Generate the password hash and the secret:
 
@@ -74,6 +79,31 @@ administrator waiting by sending a wrong password about once a minute. Put the
 instance behind an access gateway that admits only people you know (for
 example an identity-aware proxy or a VPN), and make sure the app cannot be
 reached around it.
+
+### Connection to banks
+
+The app downloads transactions from banks through Enable Banking, with
+read-only access to the user's own accounts. It never sees a password of a
+bank: the user signs in at the bank, which returns to
+`ENABLE_BANKING_REDIRECT_URL`. Register an application at Enable Banking with
+that return address, keep its private key outside the repository and set the
+variables, for example (placeholders):
+
+```bash
+ENABLE_BANKING_APP_ID=00000000-0000-0000-0000-000000000000
+ENABLE_BANKING_KEY_FILE=/path/to/enable-banking-app.pem
+ENABLE_BANKING_REDIRECT_URL=https://fbo.example.com/bank-connections/callback
+```
+
+The return address must use HTTPS, except `http://localhost` for
+development, and end in `/bank-connections/callback`. Without these variables
+the rest of the app works as before. A key file that cannot be read is
+reported by the name of its variable, never by its path or content.
+
+The automatic downloads run in a process of their own, next to the app:
+`npm run bank:scheduler` (see [Scripts](#scripts)). It needs `DATABASE_URL`
+and the same `ENABLE_BANKING_*` variables, with the key file outside the
+repository, and keeps running until it is stopped.
 
 ### HTTPS
 
@@ -398,13 +428,21 @@ history of decisions.
 | `npm run legacy:migrate`       | Move accounts, categories, transactions, balances of the old version  |
 | `npm run report:months`        | Print the month totals of `DATABASE_URL` as CSV                       |
 | `npm run catalog:unify-labels` | Give each label of a category one spelling, once after an update      |
+| `npm run bank:scheduler`       | Download from the banks at 8:00, 15:30 and 23:00 until stopped        |
+| `npm run e2e:manual`           | Start the made-up E2E data, fake bank and app for manual checks       |
 | `npm run auth:hash-password`   | Print the `ADMIN_PASSWORD_HASH` line                                  |
 
 `npm run test:e2e` starts the production build on port 3100 (or the port in
 `E2E_PORT`) with a test-only account and the `fbo_e2e` database filled with
-made-up accounts, categories and transactions, so run `npm run build` first
-and keep PostgreSQL running. Outside CI a server already listening on that port
-is reused, so when another app holds port 3100, set `E2E_PORT` to a free one.
+made-up accounts, categories, transactions and a connection to a made-up bank,
+so run `npm run build` first and keep PostgreSQL running. It also starts a fake
+bank intermediary on 127.0.0.1, 100 ports above the app (or on
+`FAKE_BANK_PORT`), and points the app at it with made-up `ENABLE_BANKING_*`
+values and a made-up key written to `test-results/`. Outside CI a server
+already listening on either port is reused, so when another app holds port
+3100, set `E2E_PORT` to a free one. `npm run e2e:manual` (after
+`npm run build`) starts the same database, fake bank and app for manual checks
+and stops them on Ctrl+C.
 The first run needs the browser: `npx playwright install chromium`.
 
 `npm run report:months` prints CSV with one line per reporting view (all,
@@ -426,6 +464,25 @@ classification results and the version of every changed transaction change in
 one database transaction, with one entry in the history of decisions for each
 category that changed. It prints how many categories, labels and parts
 changed, never the labels, and a second run changes nothing.
+
+`npm run bank:scheduler` is the process of the automatic downloads from
+banks. Run it all the time next to the app, with `DATABASE_URL` and the
+`ENABLE_BANKING_*` variables of the app (from the environment or
+`.env.local`): it waits for the next of 8:00, 15:30 and 23:00 in Poland
+(Europe/Warsaw, following the change of time), downloads every active
+connection in turn, as "Pobierz teraz" does but without the headers that say
+the user is present, and waits again. When a bank refuses more downloads for
+now (HTTP 429), that connection waits for the next hour and the others go on;
+an hour the process missed is not made up for. Each download that changed the
+data is one entry of the history of decisions with the source "Bank". A
+missing or invalid variable stops it at once, before it connects to the
+database, with a message that names the variable. On stdout it logs only
+times, the number of connections, the numbers of each download and codes of
+errors, never descriptions, amounts, names of banks or IDs. `SIGTERM` or
+Ctrl+C ends it after the current run (a second one ends it at once).
+`npm run bank:scheduler -- --once` downloads once at once and ends, with a
+non-zero exit code when a download ended in an error of the app or the
+database.
 
 ## Stack
 

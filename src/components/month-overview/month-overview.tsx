@@ -8,17 +8,20 @@
 // made-up numbers.
 
 import {
+  CalendarClock,
   ChevronLeft,
   ChevronRight,
   CircleCheck,
   CircleDashed,
   CircleHelp,
   Info,
+  Landmark,
   Scale,
   type LucideIcon,
   SearchCheck,
   TriangleAlert,
   Undo2,
+  Unplug,
 } from "lucide-react";
 import Form from "next/form";
 import Link from "next/link";
@@ -38,10 +41,12 @@ import { Skeleton } from "@/components/ui/skeleton";
 import {
   accountCountName,
   attentionFilterNames,
+  bankAttentionTexts,
   monthMetricNames,
   reportingViewNames,
 } from "@/i18n/pl";
 import { isUnresolved, type OpeningBalancesSummary } from "@/lib/balances/opening-balances";
+import { type BankAttention, CONSENT_WARNING_DAYS } from "@/lib/banking/attention";
 import { formatMonthName } from "@/lib/dates/format";
 import { addMonths, type Month, monthBounds, monthLastDay } from "@/lib/reporting/month";
 import {
@@ -97,6 +102,8 @@ export type MonthOverviewData = {
   /** The transactions of the selection with a positive part in an expense category. */
   refundCandidates: number;
   openingBalances: OpeningBalancesSummary;
+  /** What of the connections to banks needs attention, whatever the month. */
+  bank: BankAttention;
   /** Made-up states of the balance forms in the kitchen sink, which then never submit. */
   balancePreviews?: OpeningBalancePreviews;
 };
@@ -309,10 +316,14 @@ function Attention(data: MonthOverviewData) {
     duplicateTransactions,
     refundCandidates,
     openingBalances,
+    bank,
     balancePreviews,
   } = data;
   const differences = openingBalances.accounts.filter(isUnresolved);
   const nothing =
+    bank.heldRecords === 0 &&
+    bank.expiringConsents === 0 &&
+    bank.reconnectRequired === 0 &&
     totals.needsReviewCount === 0 &&
     totals.unclassifiedCount === 0 &&
     duplicateTransactions === 0 &&
@@ -333,6 +344,34 @@ function Attention(data: MonthOverviewData) {
             </p>
           ) : (
             <ul className="flex flex-col divide-y">
+              {bank.heldRecords > 0 && (
+                <AttentionItem
+                  icon={Landmark}
+                  href="/bank-connections"
+                  linkName={bankAttentionTexts.link}
+                >
+                  {bankAttentionTexts.heldRecords}: {bank.heldRecords}
+                </AttentionItem>
+              )}
+              {bank.reconnectRequired > 0 && (
+                <AttentionItem
+                  icon={Unplug}
+                  href="/bank-connections"
+                  linkName={bankAttentionTexts.link}
+                >
+                  {bankAttentionTexts.reconnectRequired}: {bank.reconnectRequired}
+                </AttentionItem>
+              )}
+              {bank.expiringConsents > 0 && (
+                <AttentionItem
+                  icon={CalendarClock}
+                  href="/bank-connections"
+                  linkName={bankAttentionTexts.link}
+                >
+                  {bankAttentionTexts.expiringConsents(CONSENT_WARNING_DAYS)}:{" "}
+                  {bank.expiringConsents}
+                </AttentionItem>
+              )}
               {totals.needsReviewCount > 0 && (
                 <AttentionItem
                   icon={SearchCheck}

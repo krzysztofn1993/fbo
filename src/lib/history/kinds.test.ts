@@ -13,6 +13,10 @@ import {
 import {
   type AccountId,
   AccountIdSchema,
+  BankConnectionAccountIdSchema,
+  BankConnectionIdSchema,
+  BankHeldRecordIdSchema,
+  BankSyncRunIdSchema,
   type CategoryId,
   CategoryIdSchema,
   type PersonId,
@@ -28,6 +32,13 @@ const OTHER_PERSON = PersonIdSchema.parse("019a1b2c-3d4e-7f00-8a00-0000000000e2"
 const ACCOUNT = AccountIdSchema.parse(ACCOUNT_ID);
 const OTHER_ACCOUNT = AccountIdSchema.parse("019a1b2c-3d4e-7f00-8a00-0000000000a2");
 const TRANSACTION_ID = TransactionIdSchema.parse("019a1b2c-3d4e-7f00-8a00-0000000000d1");
+const CONNECTION = BankConnectionIdSchema.parse("019a1b2c-3d4e-7f00-8a00-0000000000b1");
+const BANK_ACCOUNT = BankConnectionAccountIdSchema.parse("019a1b2c-3d4e-7f00-8a00-0000000000b2");
+const OTHER_BANK_ACCOUNT = BankConnectionAccountIdSchema.parse(
+  "019a1b2c-3d4e-7f00-8a00-0000000000b3",
+);
+const SYNC_RUN = BankSyncRunIdSchema.parse("019a1b2c-3d4e-7f00-8a00-0000000000b4");
+const HELD_RECORD = BankHeldRecordIdSchema.parse("019a1b2c-3d4e-7f00-8a00-0000000000b5");
 const CATEGORY = CategoryIdSchema.parse(CATEGORY_ID);
 const OTHER_CATEGORY = CategoryIdSchema.parse("019a1b2c-3d4e-7f00-8a00-0000000000c2");
 
@@ -336,6 +347,86 @@ const ENTRIES: { [K in NewHistoryEntry["kind"]]: Extract<NewHistoryEntry, { kind
       after: null,
     },
   },
+  bank_connected: {
+    kind: "bank_connected",
+    source: "manual",
+    transactionId: null,
+    details: { connectionId: CONNECTION, accounts: 2, businessAccounts: 1 },
+  },
+  bank_accounts_assigned: {
+    kind: "bank_accounts_assigned",
+    source: "manual",
+    transactionId: null,
+    details: {
+      connectionId: CONNECTION,
+      changes: [
+        {
+          connectionAccountId: BANK_ACCOUNT,
+          before: { mapping: "unassigned" },
+          after: { mapping: "assigned", accountId: ACCOUNT, fetchFrom: "2026-03-01" },
+        },
+        {
+          connectionAccountId: OTHER_BANK_ACCOUNT,
+          before: { mapping: "assigned", accountId: OTHER_ACCOUNT },
+          after: { mapping: "ignored" },
+        },
+      ],
+    },
+  },
+  bank_sync_completed: {
+    kind: "bank_sync_completed",
+    source: "bank",
+    transactionId: null,
+    details: {
+      connectionId: CONNECTION,
+      runId: SYNC_RUN,
+      trigger: "manual",
+      inserted: 3,
+      counterpartiesFilled: 1,
+      held: 2,
+      accountIds: [ACCOUNT, OTHER_ACCOUNT],
+    },
+  },
+  bank_record_resolved: {
+    kind: "bank_record_resolved",
+    source: "manual",
+    transactionId: TRANSACTION_ID,
+    details: {
+      heldRecordId: HELD_RECORD,
+      reason: "changed",
+      decision: "apply",
+      accountId: ACCOUNT,
+      change: {
+        before: { amountMinor: -12000n },
+        after: { amountMinor: -12500n },
+        descriptionChanged: false,
+        counterpartyChanged: false,
+      },
+    },
+  },
+  bank_connection_removed: {
+    kind: "bank_connection_removed",
+    source: "manual",
+    transactionId: null,
+    details: {
+      connectionId: CONNECTION,
+      consentRevoked: true,
+      bankName: "bank 1",
+      accountIds: [ACCOUNT, OTHER_ACCOUNT],
+    },
+  },
+  bank_connection_renewed: {
+    kind: "bank_connection_renewed",
+    source: "manual",
+    transactionId: null,
+    details: {
+      connectionId: CONNECTION,
+      accountsKept: 2,
+      accountsNew: 1,
+      accountsMissing: 0,
+      accountIds: [ACCOUNT, OTHER_ACCOUNT],
+    },
+  },
 };
 
 /** The kinds whose entries are about one person, named in their details. */
@@ -377,6 +468,11 @@ const KINDS_WITH_SUBJECTS: readonly string[] = [
   "transaction_created",
   "transaction_deleted",
   "category_merged",
+  "bank_accounts_assigned",
+  "bank_sync_completed",
+  "bank_record_resolved",
+  "bank_connection_removed",
+  "bank_connection_renewed",
 ];
 
 describe("historyKinds", () => {
@@ -431,6 +527,12 @@ describe("historyKinds", () => {
       opening_balance_computed_accepted: "balances",
       opening_balance_difference_kept: "balances",
       opening_balance_deleted: "balances",
+      bank_connected: "bank",
+      bank_accounts_assigned: "bank",
+      bank_sync_completed: "bank",
+      bank_record_resolved: "bank",
+      bank_connection_removed: "bank",
+      bank_connection_renewed: "bank",
     });
   });
 });
@@ -538,6 +640,68 @@ describe("subjectsOf", () => {
     for (const kind of CATEGORY_KINDS) {
       expect(subjectsOf(ENTRIES[kind]), kind).toEqual([{ kind: "category", id: CATEGORY }]);
     }
+  });
+
+  it("gives the accounts of the app chosen for the accounts of a bank before and after", () => {
+    expect(subjectsOf(ENTRIES.bank_accounts_assigned)).toEqual([
+      { kind: "account", id: ACCOUNT },
+      { kind: "account", id: OTHER_ACCOUNT },
+    ]);
+    const unchosen: NewHistoryEntry = {
+      ...ENTRIES.bank_accounts_assigned,
+      details: {
+        connectionId: CONNECTION,
+        changes: [
+          {
+            connectionAccountId: BANK_ACCOUNT,
+            before: { mapping: "unassigned" },
+            after: { mapping: "ignored" },
+          },
+        ],
+      },
+    };
+    expect(subjectsOf(unchosen)).toEqual([]);
+  });
+
+  it("gives the accounts of the app a download from a bank changed", () => {
+    expect(subjectsOf(ENTRIES.bank_sync_completed)).toEqual([
+      { kind: "account", id: ACCOUNT },
+      { kind: "account", id: OTHER_ACCOUNT },
+    ]);
+  });
+
+  it("gives the account of the app a decision about a transaction of a bank is on", () => {
+    expect(subjectsOf(ENTRIES.bank_record_resolved)).toEqual([{ kind: "account", id: ACCOUNT }]);
+  });
+
+  it("gives the accounts of the app a removed connection to a bank downloaded into", () => {
+    expect(subjectsOf(ENTRIES.bank_connection_removed)).toEqual([
+      { kind: "account", id: ACCOUNT },
+      { kind: "account", id: OTHER_ACCOUNT },
+    ]);
+    expect(
+      subjectsOf({
+        ...ENTRIES.bank_connection_removed,
+        details: { connectionId: CONNECTION, consentRevoked: false, accountIds: [] },
+      }),
+    ).toEqual([]);
+  });
+
+  it("gives the accounts of the app the accounts of a renewed connection are assigned to", () => {
+    expect(subjectsOf(ENTRIES.bank_connection_renewed)).toEqual([
+      { kind: "account", id: ACCOUNT },
+      { kind: "account", id: OTHER_ACCOUNT },
+    ]);
+    expect(
+      subjectsOf({
+        ...ENTRIES.bank_connection_renewed,
+        details: { ...ENTRIES.bank_connection_renewed.details, accountIds: [] },
+      }),
+    ).toEqual([]);
+  });
+
+  it("gives no subject for a new connection to a bank", () => {
+    expect(subjectsOf(ENTRIES.bank_connected)).toEqual([]);
   });
 
   it("gives the category merged away and the category it went into", () => {

@@ -63,6 +63,36 @@ async function settled(page: Page, heading: string, currentSection?: string): Pr
 }
 
 /**
+ * The days and times on the cards of the banks, by their field: the server
+ * counts them from its own clock (the consent from the start of the run, the
+ * next automatic download from the hour), so they would change the width of
+ * the text from run to run.
+ */
+const FIXED_BANK_DATES: Record<string, string> = {
+  "consent-valid-until": "01.09.2026",
+  "last-successful-sync": "15.03.2026 06:00",
+  "next-sync-at": "15.03.2026 15:30",
+};
+
+/**
+ * Puts the fixed text of `FIXED_BANK_DATES`, written as the page writes a
+ * date, into the date fields of the cards of the banks, so the frame of the
+ * real page stays in the screenshot and the clock does not move it.
+ */
+async function fixBankDates(page: Page): Promise<void> {
+  for (const [testId, text] of Object.entries(FIXED_BANK_DATES)) {
+    await page
+      .getByTestId(testId)
+      .locator("time")
+      .evaluateAll((times, fixed) => {
+        for (const time of times) {
+          time.textContent = fixed;
+        }
+      }, text);
+  }
+}
+
+/**
  * Writes a cash expense added by hand with one approved part to the fixture
  * account "Dom", in a month no other spec opens, and gives its ID.
  */
@@ -281,6 +311,13 @@ for (const [name, viewport] of [
         heading: "Nie znaleziono osoby",
         section: "Osoby",
       },
+      {
+        title: "a bank connection",
+        file: "bank-connection",
+        path: "/bank-connections/abc",
+        heading: "Nie znaleziono połączenia",
+        section: "Banki",
+      },
     ]) {
       test(`the 404 of ${record.title} that does not exist`, async ({ page }) => {
         await signIn(page);
@@ -416,6 +453,30 @@ for (const [name, viewport] of [
         page.getByText("Wspólne", { exact: true }).filter({ visible: true }),
       ).toBeVisible();
       await expect(page).toHaveScreenshot(`people-${name}.png`, { fullPage: true });
+    });
+
+    // The days of the consent, of the last download and of the next automatic
+    // one are counted by the server from its own clock, so they get fixed text.
+    test("the banks", async ({ page }) => {
+      await signIn(page);
+      await page.goto("/bank-connections");
+      await settled(page, "Banki", "Banki");
+      await expect(page.getByRole("link", { name: "Konta banku: bank 1" })).toBeVisible();
+      await expect(page.getByRole("button", { name: "Połącz bank" })).toBeVisible();
+      await expect(page.getByTestId("next-sync-at")).toBeVisible();
+      await fixBankDates(page);
+      await expect(page).toHaveScreenshot(`bank-connections-${name}.png`, { fullPage: true });
+    });
+
+    test("the accounts of a connected bank", async ({ page }) => {
+      await signIn(page);
+      await page.goto("/bank-connections");
+      await page.getByRole("link", { name: "Konta banku: bank 1" }).click();
+      await settled(page, "Połączenie z bankiem", "Banki");
+      await expect(page.getByRole("heading", { level: 2, name: "bank 1" })).toBeVisible();
+      await expect(page.getByRole("button", { name: "Zapisz przypisanie" })).toBeVisible();
+      await fixBankDates(page);
+      await expect(page).toHaveScreenshot(`bank-connection-${name}.png`, { fullPage: true });
     });
 
     test("the form of a new transaction", async ({ page }) => {

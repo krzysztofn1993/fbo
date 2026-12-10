@@ -36,6 +36,28 @@ export type HistoryBatchId = z.infer<typeof HistoryBatchIdSchema>;
 export const OpeningBalanceIdSchema = z.uuid({ version: "v7" }).brand<"OpeningBalanceId">();
 export type OpeningBalanceId = z.infer<typeof OpeningBalanceIdSchema>;
 
+/** A connection to a bank through the bank intermediary. */
+export const BankConnectionIdSchema = z.uuid({ version: "v7" }).brand<"BankConnectionId">();
+export type BankConnectionId = z.infer<typeof BankConnectionIdSchema>;
+
+/** An account of a bank as a connection sees it, assigned to an account or not. */
+export const BankConnectionAccountIdSchema = z
+  .uuid({ version: "v7" })
+  .brand<"BankConnectionAccountId">();
+export type BankConnectionAccountId = z.infer<typeof BankConnectionAccountIdSchema>;
+
+/** A sign-in at a bank in progress, from its start to the return from the bank. */
+export const BankAuthorizationIdSchema = z.uuid({ version: "v7" }).brand<"BankAuthorizationId">();
+export type BankAuthorizationId = z.infer<typeof BankAuthorizationIdSchema>;
+
+/** One download of the transactions of a connection. */
+export const BankSyncRunIdSchema = z.uuid({ version: "v7" }).brand<"BankSyncRunId">();
+export type BankSyncRunId = z.infer<typeof BankSyncRunIdSchema>;
+
+/** A transaction of a bank that waits for a decision before it enters the data. */
+export const BankHeldRecordIdSchema = z.uuid({ version: "v7" }).brand<"BankHeldRecordId">();
+export type BankHeldRecordId = z.infer<typeof BankHeldRecordIdSchema>;
+
 // The old columns are of type `uuid`, which accepts any 8-4-4-4-12 hex value
 // regardless of version or variant, so old IDs are checked for that form only.
 

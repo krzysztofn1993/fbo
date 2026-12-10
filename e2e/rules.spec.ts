@@ -17,19 +17,27 @@ import { e2eDatabaseUrl } from "./global-setup";
 
 // The rules page: a rule "opis zawiera" added after a preview of what it
 // matches, an unsafe expression refused, and the rule deleted, which leaves
-// the list and shows in the history of the rule. The test writes its own
-// made-up transactions into a month no other spec opens (the fixtures are
-// booked in 2026-01…2026-04), with descriptions no fixture has, so the
-// preview counts exactly them, and removes them and its rule afterwards: the
-// other specs and the screenshots see the rules of the fixtures only. Its
-// history entries stay, as they do for any deleted record. Only correct
-// sign-ins here: the sign-in throttle is shared by the server.
+// the list and shows in the history of the rule; and a rule made from an
+// approved transaction ("Zapamiętaj jako regułę"), whose form starts filled
+// from it with a preview of the other transactions and, saved, gives the
+// other one a suggestion. Each test writes its own made-up transactions into
+// a month no other spec opens (the fixtures are booked in 2026-01…2026-04),
+// with descriptions no fixture has, so the preview counts exactly them, and
+// removes them and its rule afterwards: the other specs and the screenshots
+// see the rules of the fixtures only. Its history entries stay, as they do for
+// any deleted record. Only correct sign-ins here: the sign-in throttle is
+// shared by the server.
 
 const MONTH = "2024-05";
+const FROM_TRANSACTION_MONTH = "2024-07";
 
 /** Unique among the fixtures and the other specs; the rule matches the three of them. */
 const TEXT = "Zakup testowy reguły e2e";
 const DESCRIPTIONS = [`${TEXT} 1`, `${TEXT.toUpperCase()} 2`, `Płatność ${TEXT} 3`];
+
+/** Unique too, and like no "Zakupy N" of the fixtures; the rule "opis jest równy" it. */
+const FROM_TEXT = "Sklep z transakcji reguły e2e";
+const FROM_PATTERN = `^${FROM_TEXT}$`;
 
 let pool: pg.Pool;
 const addedTransactions: TransactionId[] = [];
@@ -53,14 +61,13 @@ test.afterEach(async () => {
   if (addedTransactions.length > 0) {
     await db.delete(transactions).where(inArray(transactions.id, addedTransactions.splice(0)));
   }
-  await db.delete(classificationRules).where(eq(classificationRules.pattern, TEXT));
+  await db
+    .delete(classificationRules)
+    .where(inArray(classificationRules.pattern, [TEXT, FROM_PATTERN]));
 });
 
-/**
- * The three transactions of the test on "bank 1": two without parts, the
- * last with one approved part in "Kategoria B / Podkategoria 1".
- */
-async function insertTransactions(): Promise<void> {
+/** "bank 1" and "Kategoria B / Podkategoria 1" of the fixtures. */
+async function accountAndCategory() {
   const db = database();
   const [account] = await db
     .select({ id: accounts.id })
@@ -70,6 +77,16 @@ async function insertTransactions(): Promise<void> {
     .select({ id: categories.id })
     .from(categories)
     .where(eq(categories.name, "Podkategoria 1"));
+  return { account, category };
+}
+
+/**
+ * The three transactions of the test on "bank 1": two without parts, the
+ * last with one approved part in "Kategoria B / Podkategoria 1".
+ */
+async function insertTransactions(): Promise<void> {
+  const db = database();
+  const { account, category } = await accountAndCategory();
   for (const [index, description] of DESCRIPTIONS.entries()) {
     const [row] = await db
       .insert(transactions)
@@ -193,5 +210,99 @@ test("a rule is added after its preview, refused when unsafe, and deleted", asyn
     await expect(history).toHaveCount(2);
     await expect(history.nth(0)).toContainText("Usunięto regułę");
     await expect(history.nth(1)).toContainText("Dodano regułę");
+  });
+});
+
+/**
+ * Two transactions "FROM_TEXT" on "bank 1": the first approved in "Kategoria
+ * B / Podkategoria 1", the second without parts. Returns their IDs.
+ */
+async function insertFromTransactions(): Promise<[TransactionId, TransactionId]> {
+  const db = database();
+  const { account, category } = await accountAndCategory();
+  const ids: TransactionId[] = [];
+  for (const index of [0, 1]) {
+    const amountMinor = -2345n - BigInt(index);
+    const [row] = await db
+      .insert(transactions)
+      .values({
+        accountId: account.id,
+        bookingDate: `${FROM_TRANSACTION_MONTH}-1${index}`,
+        amountMinor,
+        description: FROM_TEXT,
+        origin: "legacy_migration",
+      })
+      .returning({ id: transactions.id });
+    addedTransactions.push(row.id);
+    ids.push(row.id);
+    if (index === 0) {
+      await db.insert(transactionParts).values({
+        transactionId: row.id,
+        categoryId: category.id,
+        amountMinor,
+        approved: true,
+      });
+    }
+  }
+  return [ids[0], ids[1]];
+}
+
+test("a rule made from an approved transaction gives the other one a suggestion", async ({
+  page,
+}) => {
+  const [approved, other] = await insertFromTransactions();
+  await signIn(page);
+
+  await test.step("the details of the approved transaction lead to the form filled from it", async () => {
+    await page.goto(`/transactions/${approved}`);
+    await page
+      .getByRole("region", { name: "Części" })
+      .getByRole("link", { name: "Zapamiętaj jako regułę" })
+      .click();
+    await expect(page).toHaveURL(`/rules/new?from=${approved}`);
+    await expect(form(page).getByLabel("Sposób")).toHaveValue("equals");
+    await expect(form(page).getByLabel("Tekst", { exact: true })).toHaveValue(FROM_TEXT);
+    await expect(form(page).getByRole("combobox", { name: "Kategoria" })).toContainText(
+      "Kategoria B / Podkategoria 1",
+    );
+    await expect(form(page).getByLabel("Kierunek")).toHaveValue("expense");
+    await expect(form(page).getByLabel("Konto")).toHaveValue("");
+  });
+
+  await test.step("the preview counts the other transaction", async () => {
+    const preview = page.getByRole("region", { name: "Dopasowania" });
+    await expect(preview.getByRole("heading", { name: "Pasuje: 2 transakcje" })).toBeVisible();
+    await expect(preview).toContainText("Obejmie jeszcze 1 transakcję, w tym 1 bez części.");
+    await expect(preview).not.toContainText("Zatwierdzone z innym celem:");
+  });
+
+  await test.step("saved, the form shows the result and the rule points at the transaction", async () => {
+    await form(page).getByRole("button", { name: "Zapisz regułę" }).click();
+    await expect(page.getByRole("status").filter({ hasText: "Zapisano regułę" })).toHaveText(
+      "Zapisano regułę, nowe podpowiedzi: 1.",
+    );
+    const [rule] = await database()
+      .select({
+        origin: classificationRules.origin,
+        sourceTransactionId: classificationRules.sourceTransactionId,
+      })
+      .from(classificationRules)
+      .where(eq(classificationRules.pattern, FROM_PATTERN));
+    expect(rule).toEqual({ origin: "transaction", sourceTransactionId: approved });
+  });
+
+  await test.step("the other transaction has the suggestion", async () => {
+    await page.getByRole("link", { name: "Pokaż transakcje z podpowiedzią" }).click();
+    await expect(page).toHaveURL(/\/transactions\?q=.*&suggestion=pending$/);
+    const rows = page.getByRole("table").filter({ visible: true }).locator("tbody tr");
+    await expect(rows).toHaveCount(1);
+    await expect(rows).toContainText(FROM_TEXT);
+    await expect(rows).toContainText("Podpowiedź: Kategoria B / Podkategoria 1");
+
+    await page.goto(`/transactions/${other}`);
+    const suggestion = page
+      .getByRole("region", { name: "Części" })
+      .getByRole("region", { name: "Podpowiedź", exact: true });
+    await expect(suggestion).toContainText(`Podpowiedź z reguły: opis jest równy „${FROM_TEXT}” (priorytet 100)`);
   });
 });

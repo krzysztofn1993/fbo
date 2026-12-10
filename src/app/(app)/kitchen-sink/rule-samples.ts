@@ -2,10 +2,12 @@
 // each way of writing a pattern (one with a label, a class and narrowed to a
 // direction and an account, one used, one to fix for each reason), the
 // accounts of the form, a preview with matches in every state and one with
-// none, and the refusals of the form (a syntax error, an unsafe pattern, a
-// missing label). Descriptions, names and amounts are made up.
+// none, the refusals of the form (a syntax error, an unsafe pattern, a
+// missing label), and a rule made from a transaction: the form filled from it
+// with others approved with another target, and its result after the save.
+// Descriptions, names and amounts are made up.
 
-import type { RuleAccountOption } from "@/components/rules/rule-form";
+import type { RuleAccountOption, RuleFormSource } from "@/components/rules/rule-form";
 import type { RuleRow } from "@/components/rules/rule-list";
 import { AccountIdSchema, CategoryIdSchema, ClassificationRuleIdSchema, TransactionIdSchema } from "@/lib/ids";
 import type { RulePreview } from "@/lib/rules/preview";
@@ -114,6 +116,7 @@ export const sampleRulePreview: RulePreview = {
   needsReview: 2,
   approvedSameTarget: 6,
   approvedOtherTarget: 1,
+  others: null,
   sample: [
     {
       id: transactionId(1),
@@ -166,8 +169,80 @@ export const sampleEmptyRulePreview: RulePreview = {
   needsReview: 0,
   approvedSameTarget: null,
   approvedOtherTarget: 0,
+  others: null,
   sample: [],
 };
+
+/** The preview of a rule made from a transaction: two others, one approved with another target. */
+const sampleRuleSourcePreview: RulePreview = {
+  ok: true,
+  matched: 3,
+  unclassified: 1,
+  needsReview: 0,
+  approvedSameTarget: 1,
+  approvedOtherTarget: 1,
+  others: { matched: 2, unclassified: 1, approvedOtherTarget: 1 },
+  sample: [
+    {
+      id: transactionId(5),
+      bookingDate: "2026-03-18",
+      description: "Sklep 1 zakupy",
+      amountMinor: "-8999",
+      currency: "PLN",
+      state: "unclassified",
+      category: null,
+      parts: 0,
+    },
+    {
+      id: transactionId(6),
+      bookingDate: "2026-03-11",
+      description: "Sklep 1 zakupy",
+      amountMinor: "-4250",
+      currency: "PLN",
+      state: "approved",
+      category: { path: "Kategoria B", label: "Etykieta 1" },
+      parts: 1,
+    },
+    {
+      id: transactionId(7),
+      bookingDate: "2026-02-25",
+      description: "SKLEP 1 ZAKUPY",
+      amountMinor: "-1500",
+      currency: "PLN",
+      state: "approved",
+      category: { path: "Kategoria B / Podkategoria 1", label: null },
+      parts: 1,
+    },
+  ],
+};
+
+/** The form filled from the approved transaction `transactionId(6)`, in the labeled category given. */
+export function sampleRuleSource(categoryIdOfLabeled: string): RuleFormSource {
+  return {
+    transactionId: transactionId(6),
+    values: {
+      ...EMPTY_RULE_FORM_VALUES,
+      mode: "equals",
+      text: "Sklep 1 zakupy",
+      categoryId: categoryIdOfLabeled,
+      label: "Etykieta 1",
+      direction: "expense",
+    },
+    preview: sampleRuleSourcePreview,
+  };
+}
+
+/** A rule made from a transaction, saved, with the suggestions it gave. */
+export const sampleRuleSaved: RuleActionState = {
+  status: "saved",
+  transactionId: transactionId(6),
+  text: "Sklep 1 zakupy",
+  created: 1,
+  conflicts: 0,
+};
+
+/** A rule made from a transaction, saved, whose suggestions could not be counted. */
+export const sampleRuleSavedFailed: RuleActionState = { ...sampleRuleSaved, created: null };
 
 /** The refusal of an expression that does not compile. */
 export const sampleRuleSyntaxError: RuleActionState = ruleErrorState(["invalid"], {

@@ -3,7 +3,11 @@
 // `matchesDescription` on the normalised description), narrowed to its
 // direction and account, how many of them are unclassified, to review, or
 // approved with the target of the rule or with another, and the newest of
-// them. Reads only: it writes nothing and counts no use of any rule.
+// them. A rule made from an approved transaction ("Zapamiętaj jako regułę",
+// `ruleFromTransaction`) starts as "opis jest równy" its description with the
+// target of its one part and the direction of its amount, and its preview
+// also counts the other transactions apart from that one. Reads only: it
+// writes nothing and counts no use of any rule.
 //
 // Takes the database handle as a parameter and is loaded by the database
 // tests, so it imports only packages and relative `.ts` paths.
@@ -19,7 +23,15 @@ import {
   classificationState,
 } from "../transactions/classification-state.ts";
 import type { ReportingClass } from "../transactions/filters.ts";
-import { checkPattern, compilePattern, matchesDescription, type PatternProblem } from "./pattern.ts";
+import { canRememberAsRule } from "../transactions/queries.ts";
+import { normalizeText } from "./normalize.ts";
+import {
+  checkPattern,
+  compilePattern,
+  equalsPattern,
+  matchesDescription,
+  type PatternProblem,
+} from "./pattern.ts";
 import type { RuleDirection } from "./rule-write.ts";
 import { sameTarget, type Target } from "./target.ts";
 
@@ -38,6 +50,8 @@ export type RuleDraft = {
   direction: RuleDirection | null;
   /** Null for any account. */
   accountId: AccountId | null;
+  /** The transaction the rule is made from, counted apart (`others`); absent or null for none. */
+  sourceTransactionId?: TransactionId | null;
 };
 
 /** A matched transaction as the preview shows it. */
@@ -65,6 +79,11 @@ export type RulePreview = {
   approvedSameTarget: number | null;
   /** Approved otherwise (all the approved ones when no target is given). */
   approvedOtherTarget: number;
+  /**
+   * For a rule made from a transaction, the counts without that transaction:
+   * what the rule adds to the decision taken there. Null for any other rule.
+   */
+  others: { matched: number; unclassified: number; approvedOtherTarget: number } | null;
   sample: PreviewSampleItem[];
 };
 
@@ -156,13 +175,24 @@ export async function previewRule(
     needsReview: 0,
     approvedSameTarget: draft.target === null ? null : 0,
     approvedOtherTarget: 0,
+    others:
+      draft.sourceTransactionId === undefined || draft.sourceTransactionId === null
+        ? null
+        : { matched: 0, unclassified: 0, approvedOtherTarget: 0 },
     sample: [],
   };
   for (const row of matched) {
     const parts = partsOf.get(row.id) ?? [];
     const state = classificationState(row.amountMinor, parts);
+    const other = row.id === draft.sourceTransactionId ? null : preview.others;
+    if (other !== null) {
+      other.matched += 1;
+    }
     if (state === "unclassified") {
       preview.unclassified += 1;
+      if (other !== null) {
+        other.unclassified += 1;
+      }
     } else if (state === "needs_review") {
       preview.needsReview += 1;
     } else if (
@@ -173,6 +203,9 @@ export async function previewRule(
       preview.approvedSameTarget += 1;
     } else {
       preview.approvedOtherTarget += 1;
+      if (other !== null) {
+        other.approvedOtherTarget += 1;
+      }
     }
     if (preview.sample.length < PREVIEW_SAMPLE_SIZE) {
       const [only] = parts;
@@ -189,4 +222,67 @@ export async function previewRule(
     }
   }
   return preview;
+}
+
+/** A rule as the form starts it from an approved transaction. */
+export type RuleFromTransaction = {
+  transactionId: TransactionId;
+  /** The normalised description, which the rule "opis jest równy" compares. */
+  text: string;
+  /** The category, label and class of the one part of the transaction. */
+  target: Target;
+  /** The direction of its amount; null for a zero amount. */
+  direction: RuleDirection | null;
+  /** What the rule would match, or null when the pattern of the description is refused (too long). */
+  preview: RulePreview | null;
+};
+
+/**
+ * The rule "opis jest równy" the description of the transaction `id`, with
+ * the target of its one part, the direction of its amount and any account,
+ * with its preview; null when there is no such transaction or no rule can be
+ * made from it (`canRememberAsRule`).
+ */
+export async function ruleFromTransaction(
+  db: NodePgDatabase,
+  id: TransactionId,
+): Promise<RuleFromTransaction | null> {
+  const [transaction] = await db
+    .select({ description: transactions.description, amountMinor: transactions.amountMinor })
+    .from(transactions)
+    .where(eq(transactions.id, id));
+  if (transaction === undefined) {
+    return null;
+  }
+  const parts = await db
+    .select({
+      categoryId: transactionParts.categoryId,
+      label: transactionParts.label,
+      reportingClass: transactionParts.reportingClass,
+      amountMinor: transactionParts.amountMinor,
+      approved: transactionParts.approved,
+    })
+    .from(transactionParts)
+    .where(eq(transactionParts.transactionId, id));
+  const state = classificationState(transaction.amountMinor, parts);
+  const { description } = transaction;
+  if (description === null || !canRememberAsRule({ state, description, parts })) {
+    return null;
+  }
+  const [part] = parts;
+  const text = normalizeText(description);
+  const target: Target = {
+    categoryId: part.categoryId,
+    label: part.label,
+    reportingClass: part.reportingClass,
+  };
+  const direction = directionOf(transaction.amountMinor);
+  const preview = await previewRule(db, {
+    pattern: equalsPattern(text),
+    target,
+    direction,
+    accountId: null,
+    sourceTransactionId: id,
+  });
+  return { transactionId: id, text, target, direction, preview: preview.ok ? preview : null };
 }

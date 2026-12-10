@@ -11,9 +11,12 @@
 // too, not to a new page. The summary has no header for them. The header of
 // the parts card links to the history of the transaction and, when its latest
 // classification decision came from an applied proposal of the chat, says so
-// with the day of that decision and a link to the proposal.
+// with the day of that decision and a link to the proposal. An approved
+// transaction with one part and a description also links to the form of a
+// rule filled from it ("Zapamiętaj jako regułę", `canRememberAsRule`).
 
 import {
+  BookmarkPlus,
   ChevronDown,
   ChevronRight,
   ChevronUp,
@@ -67,6 +70,7 @@ import {
   possibleDuplicateName,
   proposalTexts,
   reportingClassNames,
+  ruleFromTransactionTexts,
   reportingScopeNames,
   sourceTraceFieldNames,
   transactionOriginNames,
@@ -75,13 +79,14 @@ import type { ChatApproval } from "@/lib/chat/proposal-queries";
 import { dayInWarsaw } from "@/lib/dates/day";
 import { historyHref } from "@/lib/history/filters";
 import { transactionDetailsHref, type TransactionFilters } from "@/lib/transactions/filters";
-import type {
-  BankSourceTrace,
-  PartCategory,
-  PossibleDuplicate,
-  SourceTrace,
-  TransactionDetails,
-  TransactionPartDetails,
+import {
+  type BankSourceTrace,
+  canRememberAsRule,
+  type PartCategory,
+  type PossibleDuplicate,
+  type SourceTrace,
+  type TransactionDetails,
+  type TransactionPartDetails,
 } from "@/lib/transactions/queries";
 
 import { PossibleDuplicateBadge, StateBadge } from "./badges";
@@ -429,6 +434,9 @@ function ChatApprovalMarker({ approval }: { approval: ChatApproval }) {
   );
 }
 
+const headerLinkClassName =
+  "inline-flex min-h-11 items-center gap-2 text-sm font-medium text-foreground underline-offset-4 hover:text-primary hover:underline md:min-h-10";
+
 function Parts({
   transaction,
   classification,
@@ -455,14 +463,17 @@ function Parts({
           <h2 id={headingId}>Części</h2>
         </CardTitle>
         {/* Always there: a transaction without entries leads to its empty history. */}
-        <CardAction>
-          <Link
-            href={historyHref({ transactionId: transaction.id })}
-            className="inline-flex min-h-11 items-center gap-2 text-sm font-medium text-foreground underline-offset-4 hover:text-primary hover:underline md:min-h-10"
-          >
+        <CardAction className="flex flex-wrap justify-end gap-x-6">
+          <Link href={historyHref({ transactionId: transaction.id })} className={headerLinkClassName}>
             <History aria-hidden="true" className="size-4 shrink-0" />
             Historia tej transakcji
           </Link>
+          {canRememberAsRule(transaction) && (
+            <Link href={`/rules/new?from=${transaction.id}`} className={headerLinkClassName}>
+              <BookmarkPlus aria-hidden="true" className="size-4 shrink-0" />
+              {ruleFromTransactionTexts.link}
+            </Link>
+          )}
         </CardAction>
         {chatApproval !== null && <ChatApprovalMarker approval={chatApproval} />}
       </CardHeader>

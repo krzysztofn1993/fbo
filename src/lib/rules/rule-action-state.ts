@@ -14,9 +14,10 @@ import {
   DATABASE_NOT_CONFIGURED_MESSAGE,
   WRITE_FAILED_MESSAGE,
 } from "../transactions/approval-action-state.ts";
+import type { TransactionId } from "../ids.ts";
 import type { ReportingClass } from "../transactions/filters.ts";
 import type { PatternMode } from "./pattern.ts";
-import type { RulePreview } from "./preview.ts";
+import type { RuleFromTransaction, RulePreview } from "./preview.ts";
 import type { CreateRuleProblem } from "./rule-write.ts";
 
 /** A field of the form of a rule a refusal can point at. */
@@ -48,9 +49,36 @@ export const EMPTY_RULE_FORM_VALUES: RuleFormValues = {
   accountId: "",
 };
 
+/**
+ * The form filled from an approved transaction: "opis jest równy" its
+ * normalised description, the target of its one part, the direction of its
+ * amount, any account and the usual priority.
+ */
+export function ruleFormValuesFrom(rule: RuleFromTransaction): RuleFormValues {
+  return {
+    ...EMPTY_RULE_FORM_VALUES,
+    mode: "equals",
+    text: rule.text,
+    categoryId: rule.target.categoryId,
+    label: rule.target.label ?? "",
+    reportingClass: rule.target.reportingClass,
+    direction: rule.direction ?? "any",
+  };
+}
+
 export type RuleActionState =
   | { status: "idle" }
   | { status: "preview"; preview: RulePreview; values: RuleFormValues }
+  | {
+      /** A rule made from a transaction was saved; the form shows the result in its place. */
+      status: "saved";
+      transactionId: TransactionId;
+      /** The text of the rule, which the link to the transactions with a suggestion searches. */
+      text: string;
+      /** The suggestions the run after the save created; null when the run failed. */
+      created: number | null;
+      conflicts: number;
+    }
   | {
       status: "error";
       message: string;

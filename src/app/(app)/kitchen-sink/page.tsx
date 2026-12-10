@@ -283,6 +283,9 @@ import {
   sampleRuleLabelError,
   sampleRulePreview,
   sampleRules,
+  sampleRuleSaved,
+  sampleRuleSavedFailed,
+  sampleRuleSource,
   sampleRuleSyntaxError,
   sampleRuleUnsafeError,
 } from "./rule-samples";
@@ -3751,6 +3754,48 @@ export default function KitchenSinkPage() {
             options={sampleApprovalOptions}
             accounts={sampleRuleAccounts}
             state={sampleRuleLabelError(SAMPLE_LABELED_CATEGORY)}
+            preview={null}
+            pending={null}
+            send={null}
+          />
+        </State>
+        <State title="Formularz — wypełniony z transakcji, z ostrzeżeniem o innym celu">
+          <RuleFormView
+            options={sampleApprovalOptions}
+            accounts={sampleRuleAccounts}
+            source={sampleRuleSource(SAMPLE_LABELED_CATEGORY)}
+            state={{ status: "idle" }}
+            preview={sampleRuleSource(SAMPLE_LABELED_CATEGORY).preview}
+            pending={null}
+            send={null}
+          />
+        </State>
+        <State title="Formularz — transakcji nie da się użyć">
+          <RuleFormView
+            options={sampleApprovalOptions}
+            accounts={sampleRuleAccounts}
+            sourceUnavailable
+            state={{ status: "idle" }}
+            preview={null}
+            pending={null}
+            send={null}
+          />
+        </State>
+        <State title="Formularz z transakcji — wynik po zapisie">
+          <RuleFormView
+            options={sampleApprovalOptions}
+            accounts={sampleRuleAccounts}
+            state={sampleRuleSaved}
+            preview={null}
+            pending={null}
+            send={null}
+          />
+        </State>
+        <State title="Formularz z transakcji — zapisano, podpowiedzi nie policzono">
+          <RuleFormView
+            options={sampleApprovalOptions}
+            accounts={sampleRuleAccounts}
+            state={sampleRuleSavedFailed}
             preview={null}
             pending={null}
             send={null}

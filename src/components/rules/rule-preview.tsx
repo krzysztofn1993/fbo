@@ -1,7 +1,11 @@
 // The preview of a rule under its form: how many transactions the rule would
 // match, by state and by target, and the newest of them (a table on wide
-// screens, cards on a phone), or that it matches none. Takes the preview as a
-// prop and reads nothing, so the kitchen sink can show it with made-up data.
+// screens, cards on a phone), or that it matches none. For a rule made from a
+// transaction it says first how many others it would cover, and warns when
+// some of them are approved with another target. Takes the preview as a prop
+// and reads nothing, so the kitchen sink can show it with made-up data.
+
+import { TriangleAlert } from "lucide-react";
 
 import { Amount } from "@/components/amount";
 import { DateText } from "@/components/date-text";
@@ -14,7 +18,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { rulePreviewTexts } from "@/i18n/pl";
+import { ruleFromTransactionTexts, rulePreviewTexts } from "@/i18n/pl";
 import type { PreviewSampleItem, RulePreview } from "@/lib/rules/preview";
 
 /** The current category of a matched transaction: its path and label, a split, or none. */
@@ -117,6 +121,24 @@ export function RulePreviewView({ preview }: { preview: RulePreview }) {
         </h2>
         <p className="text-sm text-muted-foreground">{rulePreviewTexts.note}</p>
       </div>
+      {preview.others !== null && (
+        <div className="flex flex-col gap-3">
+          <p className="text-sm font-medium">
+            {ruleFromTransactionTexts.others(preview.others.matched, preview.others.unclassified)}
+          </p>
+          {preview.others.approvedOtherTarget > 0 && (
+            <div className="flex items-start gap-2 rounded-lg bg-warning px-4 py-3 text-sm text-warning-foreground">
+              <TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+              <div className="flex flex-col gap-1">
+                <p className="font-medium">
+                  {ruleFromTransactionTexts.otherTarget(preview.others.approvedOtherTarget)}
+                </p>
+                <p>{ruleFromTransactionTexts.otherTargetNote}</p>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
       {preview.matched === 0 ? (
         <div className="flex flex-col gap-1 rounded-lg bg-muted px-4 py-3">
           <p className="text-sm font-medium">{rulePreviewTexts.none}</p>

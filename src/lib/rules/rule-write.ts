@@ -5,6 +5,10 @@
 // (`partCategoryLabel`, which locks the category `FOR KEY SHARE` and gives the
 // label the spelling of the category), and the account it is narrowed to is
 // locked `FOR KEY SHARE` too, so neither is deleted or merged away under it.
+// A rule made from an approved transaction ("Zapamiętaj jako regułę") has the
+// origin `transaction` and points at it; that transaction is locked
+// `FOR KEY SHARE` first, before the category, in the order of the writes
+// (transactions, categories, rules).
 // A deleted rule is hidden (`deleted_at`), never removed: the history and the
 // suggestions of the past keep pointing at it.
 //
@@ -14,10 +18,10 @@
 import { eq, sql } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 
-import { accounts, classificationRules } from "../db/schema.ts";
+import { accounts, classificationRules, transactions } from "../db/schema.ts";
 import type { RuleDetails } from "../history/entries.ts";
 import { appendHistoryEntry } from "../history/write.ts";
-import type { AccountId, CategoryId, ClassificationRuleId } from "../ids.ts";
+import type { AccountId, CategoryId, ClassificationRuleId, TransactionId } from "../ids.ts";
 import type { ReportingClass } from "../transactions/filters.ts";
 import { type PartCategoryProblem, partCategoryLabel } from "../transactions/part-category.ts";
 import { checkPattern, type PatternProblem } from "./pattern.ts";
@@ -39,6 +43,11 @@ export type CreateRuleInput = {
   direction: RuleDirection | null;
   /** Null for any account. */
   accountId: AccountId | null;
+  /**
+   * The approved transaction the rule is made from (origin `transaction`);
+   * absent or null for a rule added on the rules page (origin `manual`).
+   */
+  sourceTransactionId?: TransactionId | null;
 };
 
 /** Why a rule was not added. */
@@ -53,11 +62,14 @@ export type CreateRuleResult =
   | { ok: false; reason: CreateRuleProblem };
 
 /**
- * Adds a rule `description_pattern` from the rules page, with the entry
- * `rule_created` of the source `manual`. Refused for a priority out of range,
- * a pattern `checkPattern` refuses, a category a part cannot go into, a label
- * that does not fit the type of the category, or an account that is not
- * there; a refusal writes nothing.
+ * Adds a rule `description_pattern` from the rules page, or from a
+ * transaction with `sourceTransactionId`, with the entry `rule_created` of the
+ * source `manual`. Refused for a priority out of range, a pattern
+ * `checkPattern` refuses, a category a part cannot go into, a label that does
+ * not fit the type of the category, or an account that is not there; a
+ * refusal writes nothing. A source transaction deleted in the meantime leaves
+ * the rule its origin `transaction` without the link, as its deletion would
+ * have done later (`ON DELETE SET NULL`).
  */
 export async function createRule(
   db: NodePgDatabase,
@@ -70,7 +82,18 @@ export async function createRule(
   if (!pattern.ok) {
     return pattern;
   }
+  const sourceId = input.sourceTransactionId ?? null;
+  const origin = sourceId === null ? "manual" : "transaction";
   return db.transaction(async (tx): Promise<CreateRuleResult> => {
+    let sourceTransactionId: TransactionId | null = null;
+    if (sourceId !== null) {
+      const [source] = await tx
+        .select({ id: transactions.id })
+        .from(transactions)
+        .where(eq(transactions.id, sourceId))
+        .for("key share");
+      sourceTransactionId = source?.id ?? null;
+    }
     const target = await partCategoryLabel(tx, input.categoryId, input.label);
     if (!target.ok) {
       return target;
@@ -96,7 +119,8 @@ export async function createRule(
         priority: input.priority,
         direction: input.direction,
         accountId: input.accountId,
-        origin: "manual",
+        origin,
+        sourceTransactionId,
       })
       .returning({ id: classificationRules.id });
     await appendHistoryEntry(tx, {
@@ -112,7 +136,7 @@ export async function createRule(
         priority: input.priority,
         direction: input.direction,
         accountId: input.accountId,
-        origin: "manual",
+        origin,
       },
     });
     return { ok: true, id: rule.id };

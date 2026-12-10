@@ -132,6 +132,40 @@ describe("applyChatEvent", () => {
     expect(exact).toMatchObject({ status: "done", amountMismatches: [] });
   });
 
+  it("passes the amounts of the question and of earlier answers that passed the check", () => {
+    const marchQuery: ChatEvent = {
+      type: "query",
+      sql: "SELECT currency, expense_minor FROM category_month_totals",
+      columns: ["currency", "expense_minor"],
+      rows: [["PLN", "246656"]],
+      rowCount: 1,
+      truncated: false,
+    };
+    const march = play(startTurn(1, "Ile wydaliśmy w marcu?"), [
+      marchQuery,
+      { type: "text", delta: "W marcu 2 466,56 zł, a nie 99,00 zł." },
+      { type: "done" },
+    ]);
+    expect(march.amountMismatches).toEqual([
+      { text: "99,00 zł", amountMinor: 9900n, currency: "PLN" },
+    ]);
+
+    const februaryQuery: ChatEvent = { ...marchQuery, rows: [["PLN", "184550"]] };
+    const february = play(startTurn(2, "A w lutym? Było więcej niż 1 000 zł?", [march]), [
+      februaryQuery,
+      {
+        type: "text",
+        delta: "W lutym 1 845,50 zł, więcej niż 1 000 zł i mniej niż 2 466,56 zł w marcu; 99,00 zł.",
+      },
+      { type: "done" },
+    ]);
+    // The question's amount and the March amount are known; the amount the
+    // March answer got wrong stays flagged.
+    expect(february.amountMismatches).toEqual([
+      { text: "99,00 zł", amountMinor: 9900n, currency: "PLN" },
+    ]);
+  });
+
   it("checks no amounts of a turn that failed or was stopped", () => {
     const events: ChatEvent[] = [{ type: "accepted" }, { type: "text", delta: "Wydatki: 99,00 zł." }];
     const failed = play(startTurn(1, "Pytanie"), [...events, { type: "error", code: "failed" }]);

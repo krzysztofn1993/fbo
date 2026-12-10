@@ -12,8 +12,10 @@
 //   transaction.
 // - It is allowed when it equals, in its currency, an amount cell of a query
 //   without an error (`chatCell`), an amount of a totals row, a range total
-//   (`totalsRangeSums`), or the difference of two of these. A sum is never
-//   allowed: it comes from SQL or from the range total.
+//   (`totalsRangeSums`), an amount the model read in the conversation before
+//   (the question, or an earlier answer that passed this check), or the
+//   difference of two of these. A sum is never allowed: it comes from SQL or
+//   from the range total.
 //
 // Read in the browser and by plain `node` scripts, so it imports only
 // packages and relative `.ts` paths.
@@ -39,15 +41,26 @@ const CURRENCY_WORDS: Record<string, readonly string[]> = {
 };
 
 /** A space between digit groups or between a number and its marker. */
-const SPACE = "[ \\u00a0\\u202f]";
+const SPACE = "[ \\u00a0\\u202f\\u2009]";
 
 /**
- * A number: digits, optionally in groups of three separated by a space, then
- * optionally a decimal comma or dot with its decimal places.
+ * The whole part of a number: digits, optionally in groups of three separated
+ * by a space, or by a dot when a decimal comma follows ("266.656,00").
  */
-const NUMBER = `(\\d{1,3}(?:${SPACE}\\d{3})+|\\d+)(?:[,.](\\d+))?`;
+const WHOLE = `(\\d{1,3}(?:${SPACE}\\d{3})+|\\d{1,3}(?:\\.\\d{3})+(?=,\\d)|\\d+)`;
 
-const GROUP_SEPARATORS = /[   ]/g;
+/** A number: its whole part, then optionally a decimal comma or dot with its decimal places. */
+const NUMBER = `${WHOLE}(?:[,.](\\d+))?`;
+
+/**
+ * A number written after its marker must have decimal places ("PLN 2 466,56"),
+ * so a count or a year after a currency name ("w PLN 12 transakcji") is not
+ * read as an amount.
+ */
+const DECIMAL_NUMBER = `${WHOLE}[,.](\\d+)`;
+
+/** What separates the digit groups of a whole part. */
+const GROUP_SEPARATORS = /[ \u00a0\u202f\u2009.]/g;
 
 function escapeRegExp(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -65,7 +78,10 @@ function magnitude(amountMinor: bigint): bigint {
 }
 
 /** The allowed magnitudes of each currency, as digit text. */
-function allowedAmounts(evidence: readonly ChatEvidence[]): Map<string, Set<string>> {
+function allowedAmounts(
+  evidence: readonly ChatEvidence[],
+  known: readonly AnswerAmount[],
+): Map<string, Set<string>> {
   const allowed = new Map<string, Set<string>>();
   const add = (currency: string, amountMinor: bigint) => {
     let set = allowed.get(currency);
@@ -76,6 +92,9 @@ function allowedAmounts(evidence: readonly ChatEvidence[]): Map<string, Set<stri
     set.add(magnitude(amountMinor).toString());
   };
 
+  for (const amount of known) {
+    add(amount.currency, amount.amountMinor);
+  }
   for (const item of evidence) {
     if (item.kind === "query") {
       if (item.error !== undefined) {
@@ -118,7 +137,7 @@ function amountMatcher(currencies: Iterable<string>): {
     .sort((a, b) => b.length - a.length)
     .map(escapeRegExp)
     .join("|");
-  const before = `(?<![\\p{L}\\p{N}])(${markers})${SPACE}?${NUMBER}(?![\\p{N}]|[,.]\\p{N})`;
+  const before = `(?<![\\p{L}\\p{N}])(${markers})${SPACE}?${DECIMAL_NUMBER}(?![\\p{N}]|[,.]\\p{N})`;
   const after = `(?<![\\p{N},.])${NUMBER}${SPACE}?(${markers})(?![\\p{L}\\p{N}])`;
   return { pattern: new RegExp(`${before}|${after}`, "giu"), currencyOf };
 }
@@ -164,17 +183,27 @@ function answerAmounts(answer: string, currencies: Iterable<string>): AnswerAmou
 }
 
 /**
- * The amounts of `answer` that equal no allowed value of `evidence` in their
- * currency: no amount of a result, of a range total, nor the difference of
- * two such amounts. The differences are never listed: `x` is a difference
- * when some allowed `a` has `a + x` allowed too, one pass per amount of the
- * answer.
+ * The amounts written in `text`, read with the markers of the known
+ * currencies and of `currencies`, each once per currency and size.
+ */
+export function textAmounts(text: string, currencies: Iterable<string> = []): AnswerAmount[] {
+  return answerAmounts(text, new Set([...KNOWN_CURRENCIES, ...currencies]));
+}
+
+/**
+ * The amounts of `answer` that equal no allowed value of `evidence` and
+ * `known` in their currency: no amount of a result, of a range total, no
+ * amount the model already read in the conversation (`known`), nor the
+ * difference of two such amounts. The differences are never listed: `x` is a
+ * difference when some allowed `a` has `a + x` allowed too, one pass per
+ * amount of the answer.
  */
 export function answerAmountMismatches(
   answer: string,
   evidence: readonly ChatEvidence[],
+  known: readonly AnswerAmount[] = [],
 ): AnswerAmount[] {
-  const allowed = allowedAmounts(evidence);
+  const allowed = allowedAmounts(evidence, known);
   const amounts = answerAmounts(answer, new Set([...KNOWN_CURRENCIES, ...allowed.keys()]));
   return amounts.filter(({ amountMinor, currency }) => {
     const set = allowed.get(currency);

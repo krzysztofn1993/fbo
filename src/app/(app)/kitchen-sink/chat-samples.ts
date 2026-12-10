@@ -119,6 +119,7 @@ export const sampleChatQueued: ChatTurn[] = [
     answer: "",
     evidence: [],
     proposals: [],
+    knownAmounts: [],
     amountMismatches: [],
   },
 ];
@@ -133,6 +134,7 @@ export const sampleChatInProgress: ChatTurn[] = [
     answer: "W marcu 2026 (ujęcie łączne) wydatki wyniosły",
     evidence: [categoryQuery],
     proposals: [],
+    knownAmounts: [],
     amountMismatches: [],
   },
 ];
@@ -147,6 +149,7 @@ export const sampleChatAnswered: ChatTurn[] = [
     answer: ANSWER,
     evidence: [categoryQuery, totals],
     proposals: [],
+    knownAmounts: [],
     amountMismatches: [],
   },
 ];
@@ -161,6 +164,7 @@ export const sampleChatTruncated: ChatTurn[] = [
     answer: "Oto transakcje z marca 2026. Jest ich więcej, niż mieści tabela.",
     evidence: [transactionsQuery],
     proposals: [],
+    knownAmounts: [],
     amountMismatches: [],
   },
 ];
@@ -175,6 +179,7 @@ export const sampleChatCorrected: ChatTurn[] = [
     answer: "W marcu 2026 (ujęcie łączne) wydatki wyniosły 2 466,56 zł oraz 42,00 €.",
     evidence: [failedQuery, correctedQuery],
     proposals: [],
+    knownAmounts: [],
     amountMismatches: [],
   },
 ];
@@ -189,6 +194,7 @@ function checkedTurn(question: string, answer: string, evidence: ChatEvidence[])
     answer,
     evidence,
     proposals: [],
+    knownAmounts: [],
     amountMismatches: answerAmountMismatches(answer, evidence),
   };
 }
@@ -249,6 +255,7 @@ export const sampleChatFailed: ChatTurn[] = [
     answer: "W marcu 2026 (ujęcie łączne) wydatki",
     evidence: [categoryQuery],
     proposals: [],
+    knownAmounts: [],
     amountMismatches: [],
     problem: "time-limit",
   },
@@ -264,6 +271,7 @@ export const sampleChatSessionExpired: ChatTurn[] = [
     answer: "",
     evidence: [],
     proposals: [],
+    knownAmounts: [],
     amountMismatches: [],
     problem: "session-expired",
   },

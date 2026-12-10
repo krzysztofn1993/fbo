@@ -178,7 +178,7 @@ export function ChatView() {
     const update = (change: (turn: ChatTurn) => ChatTurn) =>
       setTurns((current) => current.map((turn) => (turn.id === id ? change(turn) : turn)));
 
-    setTurns((current) => [...current, startTurn(id, question)]);
+    setTurns((current) => [...current, startTurn(id, question, turns)]);
     setDraft("");
     setPending(true);
     try {

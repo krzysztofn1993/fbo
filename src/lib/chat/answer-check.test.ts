@@ -112,6 +112,35 @@ describe("answerAmountMismatches", () => {
     ]);
   });
 
+  it("reads dots between the thousands when a decimal comma follows", () => {
+    expect(answerAmountMismatches("Wydatki: 2.666,56 zł.", evidence)).toEqual([]);
+    expect(answerAmountMismatches("Wydatki: 266.656,00 zł.", evidence)).toEqual([
+      { text: "266.656,00 zł", amountMinor: 26665600n, currency: "PLN" },
+    ]);
+  });
+
+  it("reads a thin space between the thousands", () => {
+    expect(answerAmountMismatches("Wydatki: 2\u2009666,56\u2009zł.", evidence)).toEqual([]);
+    expect(answerAmountMismatches("Wydatki: 266\u2009656,00 zł.", evidence)).toEqual([
+      { text: "266\u2009656,00 zł", amountMinor: 26665600n, currency: "PLN" },
+    ]);
+  });
+
+  it("reads no count or year written after a currency name", () => {
+    expect(answerAmountMismatches("W PLN 12 transakcji, w EUR 3 transakcje.", evidence)).toEqual([]);
+    expect(answerAmountMismatches("Wydatki w euro 2026 roku: 42,00 €.", evidence)).toEqual([]);
+  });
+
+  it("passes the amounts the model read before in the conversation", () => {
+    const known = [{ text: "1 000 zł", amountMinor: 100000n, currency: "PLN" }];
+    const answer = "Tak, 2 666,56 zł to więcej niż 1 000 zł, o 1 666,56 zł.";
+    expect(answerAmountMismatches(answer, evidence, known)).toEqual([]);
+    expect(answerAmountMismatches(answer, evidence)).toEqual([
+      { text: "1 000 zł", amountMinor: 100000n, currency: "PLN" },
+      { text: "1 666,56 zł", amountMinor: 166656n, currency: "PLN" },
+    ]);
+  });
+
   it("flags an amount in a currency with no evidence", () => {
     expect(answerAmountMismatches("Na koncie było 42,00 USD.", evidence)).toEqual([
       { text: "42,00 USD", amountMinor: 4200n, currency: "USD" },

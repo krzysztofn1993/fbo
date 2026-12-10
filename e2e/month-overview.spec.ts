@@ -459,8 +459,6 @@ function attention(page: Page): Locator {
     .filter({ has: page.getByRole("heading", { name: "Wymaga uwagi" }) });
 }
 
-const BALANCE_FIELD = "Saldo na 1. dzień miesiąca (PLN)";
-
 async function expectBalance(
   page: Page,
   account: string,
@@ -494,16 +492,18 @@ test("March 2026: the balances of the accounts, a moved-over difference kept out
   await expect(balanceRow(page, "Dom")).not.toContainText("Wyliczone:");
   await expect(attention(page).getByText(/^bank 1/)).toHaveCount(0);
   await expect(attention(page).getByText(/^Brak salda otwarcia/)).toHaveCount(0);
-  await expect(attention(page).getByRole("button", { name: /^Przyjmij wyliczone/ })).toHaveCount(
-    0,
-  );
+  await expect(
+    attention(page).getByRole("link", { name: /^Rozstrzygnij w budżecie/ }),
+  ).toHaveCount(0);
 
-  // A balance moved over can be corrected, not deleted.
-  await balanceRow(page, "bank 1").getByRole("button", { name: "Popraw: bank 1" }).click();
-  await expect(balanceRow(page, "bank 1").getByLabel(BALANCE_FIELD)).toHaveValue("9750,00");
-  await expect(balanceRow(page, "bank 1").getByRole("button", { name: "Usuń saldo" })).toHaveCount(
-    0,
-  );
+  // The section only reads: the balances are entered and decided in the pool of the budget.
+  await expect(balances(page).getByRole("textbox")).toHaveCount(0);
+  for (const name of [/^Popraw/, /^Wpisz saldo/]) {
+    await expect(balances(page).getByRole("button", { name })).toHaveCount(0);
+  }
+  await expect(
+    balances(page).getByRole("link", { name: "Edytuj salda w budżecie", exact: true }),
+  ).toHaveAttribute("href", "/budget?month=2026-03&currency=PLN#pula");
 });
 
 test("the balances follow the currency and the view of the overview", async ({ page }) => {
@@ -513,6 +513,9 @@ test("the balances follow the currency and the view of the overview", async ({ p
   await expect(
     balances(page).getByText("Brak kont w tej walucie i ujęciu — nie ma sald do pokazania."),
   ).toBeVisible();
+  await expect(balances(page).getByRole("link", { name: "Edytuj salda w budżecie" })).toHaveCount(
+    0,
+  );
 
   await page.goto("/?month=2026-03&currency=EUR&scope=all");
   await expect(balances(page).getByRole("listitem")).toHaveCount(1);

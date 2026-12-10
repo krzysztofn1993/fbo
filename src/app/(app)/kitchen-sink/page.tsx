@@ -93,7 +93,6 @@ import {
 } from "@/components/history/history-list";
 import { AnnualReportSkeleton, AnnualReportView } from "@/components/annual-report/annual-report";
 import { BudgetSkeleton, BudgetView } from "@/components/budget/budget-view";
-import type { OpeningBalancePreviews } from "@/components/budget/opening-balance-form";
 import { FixedItemSkeleton } from "@/components/fixed-plan/fixed-item-details";
 import { FixedItemView } from "@/components/fixed-plan/fixed-item-view";
 import { MatchedItemCardPreview } from "@/components/fixed-plan/matched-item-card";
@@ -140,7 +139,6 @@ import {
   APPLY_PROPOSAL_PROBLEMS,
   proposalErrorState,
 } from "@/lib/chat/proposal-action-state";
-import { balanceErrorState, balanceSavedState } from "@/lib/balances/balance-action-state";
 import type { OpeningBalancesSummary } from "@/lib/balances/opening-balances";
 import {
   type BankBalanceWarningItem,
@@ -676,21 +674,6 @@ const sampleOpeningBalances: OpeningBalancesSummary = {
   missingCount: 1,
   computedCount: 1,
   unresolvedDifferenceCount: 1,
-};
-
-// The forms of the sample open: a refused amount, the question before a
-// deletion, a saved balance, and a decision refused as the computed balance
-// changed.
-const sampleBalancePreviews: OpeningBalancePreviews = {
-  editors: {
-    [accountId(4)]: {
-      open: true,
-      saveState: balanceErrorState("amount-invalid", { amount: "12,34,56" }),
-    },
-    [accountId(6)]: { open: true, confirmingDelete: true },
-    [accountId(1)]: { saveState: balanceSavedState("set", "saved") },
-  },
-  decisions: { [accountId(7)]: balanceErrorState("stale") },
 };
 
 const emptyOpeningBalances: OpeningBalancesSummary = {
@@ -1243,7 +1226,6 @@ export default function KitchenSinkPage() {
           openingBalances={sampleOpeningBalances}
           bank={NO_BANK_ATTENTION}
           plan={sampleMonthPlan}
-          balancePreviews={sampleBalancePreviews}
         />
       </Section>
 
@@ -1263,7 +1245,6 @@ export default function KitchenSinkPage() {
           openingBalances={emptyOpeningBalances}
           bank={NO_BANK_ATTENTION}
           plan={sampleNoMonthPlan}
-          balancePreviews={{}}
         />
       </Section>
 
@@ -2975,7 +2956,6 @@ export default function KitchenSinkPage() {
           openingBalances={emptyOpeningBalances}
           bank={{ heldRecords: 3, expiringConsents: 0, reconnectRequired: 0 }}
           plan={sampleQuietMonthPlan}
-          balancePreviews={{}}
         />
       </Section>
 
@@ -3116,7 +3096,6 @@ export default function KitchenSinkPage() {
           openingBalances={emptyOpeningBalances}
           bank={{ heldRecords: 2, expiringConsents: 1, reconnectRequired: 1 }}
           plan={sampleQuietMonthPlan}
-          balancePreviews={{}}
         />
       </Section>
 

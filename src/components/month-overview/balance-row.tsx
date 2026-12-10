@@ -4,18 +4,16 @@
 // comes from, the amount or "brak", the computed balance next to a stored one
 // with the difference and whether it is kept, and the transactions with a
 // possible duplicate in the period of the computed balance, with a link to
-// them. Also the props the forms of a row start from. Takes the data as props
-// and reads nothing; renders on the server and in a client component alike.
+// them. Takes the data as props and reads nothing; renders on the server and
+// in a client component alike.
 
 import { TriangleAlert } from "lucide-react";
 import Link from "next/link";
 
 import { Amount } from "@/components/amount";
-import type { OpeningBalanceEditorProps } from "@/components/budget/opening-balance-form";
 import { Button } from "@/components/ui/button";
-import { computedFromMonthText, openingBalanceRowTexts } from "@/i18n/pl";
+import { openingBalanceRowTexts } from "@/i18n/pl";
 import type { OpeningBalanceRow } from "@/lib/balances/opening-balances";
-import { formatSignedAmountInput } from "@/lib/money/parse";
 import { addMonths, type Month, monthLastDay } from "@/lib/reporting/month";
 import { transactionsHref } from "@/lib/transactions/filters";
 
@@ -104,24 +102,4 @@ export function BalanceRowSummary({
       <DuplicatesWarning row={row} month={month} />
     </>
   );
-}
-
-/** What the editor of the balance of a row starts from. */
-export function balanceEditorProps(
-  row: OpeningBalanceRow,
-  month: Month,
-  currency: string,
-): OpeningBalanceEditorProps {
-  const stored = row.status === "migrated" || row.status === "manual";
-  return {
-    accountId: row.accountId,
-    accountName: row.accountName,
-    month,
-    currency,
-    storedAmount:
-      stored && row.amountMinor !== null ? formatSignedAmountInput(row.amountMinor, currency) : null,
-    deletable: row.status === "manual",
-    computedFrom: row.computed === null ? null : computedFromMonthText(row.computed.fromMonth),
-    alwaysOpen: row.status === "missing",
-  };
 }

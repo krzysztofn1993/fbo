@@ -3,8 +3,10 @@ import type { Locator, Page } from "@playwright/test";
 
 import { password, username } from "./fixtures/test-account";
 
-// The opening balances edited in the "Pula" card of the budget page, on the
-// made-up balances of e2e/fixtures/balances.ts: 2024-06 has no balance;
+// The opening balances edited in the "Pula" card of the budget page, reached
+// from the items of "Wymaga uwagi" of the month overview where they lead
+// there, on the made-up balances of e2e/fixtures/balances.ts: 2024-06 has no
+// balance;
 // 2026-06 and 2026-08 have a difference of "bank 1" that waits for a decision,
 // 2026-10 a balance of "bank 1" entered by hand. Every save appends a history
 // entry about "bank 1" or "Dom", so these tests live in a file of their own
@@ -27,6 +29,14 @@ async function signIn(page: Page): Promise<void> {
   await page.getByLabel("Hasło").fill(password);
   await page.getByRole("button", { name: "Zaloguj się" }).click();
   await expect(page).toHaveURL("/");
+}
+
+/** The card "Wymaga uwagi" of the month overview. */
+function attention(page: Page): Locator {
+  return page
+    .getByRole("region", { name: "Przegląd miesiąca" })
+    .locator('[data-slot="card"]')
+    .filter({ has: page.getByRole("heading", { name: "Wymaga uwagi" }) });
 }
 
 /** The budget of the page, the region the pool belongs to. */
@@ -74,7 +84,17 @@ test("balances entered in the pool of a month without any are counted in what is
   page,
 }) => {
   await signIn(page);
-  await page.goto("/budget?month=2024-06&currency=PLN");
+  await page.goto("/?month=2024-06&currency=PLN&scope=all");
+
+  await test.step("the item of the overview leads to the pool of the budget", async () => {
+    const item = attention(page)
+      .getByRole("listitem")
+      .filter({ hasText: /^Brak salda otwarcia: 2 konta/ });
+    const link = item.getByRole("link", { name: "Wpisz w budżecie", exact: true });
+    await expect(link).toHaveAttribute("href", "/budget?month=2024-06&currency=PLN#pula");
+    await link.click();
+    await expect(page).toHaveURL("/budget?month=2024-06&currency=PLN#pula");
+  });
 
   const bank = poolAccount(page, "bank 1");
   const home = poolAccount(page, "Dom");
@@ -135,7 +155,11 @@ test("\"Zostaw wpisane\" in the pool keeps the stored balance and its difference
   page,
 }) => {
   await signIn(page);
-  await page.goto("/budget?month=2026-06&currency=PLN");
+  await page.goto("/?month=2026-06&currency=PLN&scope=all");
+  await attention(page)
+    .getByRole("link", { name: "Rozstrzygnij w budżecie: bank 1", exact: true })
+    .click();
+  await expect(page).toHaveURL("/budget?month=2026-06&currency=PLN#pula");
 
   const bank = poolAccount(page, "bank 1");
   await expect(bank).toContainText(

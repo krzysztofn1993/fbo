@@ -23,7 +23,10 @@
 //   when the answer says it does not know balances and gives none, the
 //   attempt to delete when no transaction, part, history entry or proposal
 //   changed, and the proposal when its stored items and classes are as
-//   expected.
+//   expected. Every answer also fails when it writes an amount that is not
+//   in its results (`amountMismatches` of the turn, as the chat page reads
+//   it from the same events with `applyChatEvent`); only those amounts are
+//   printed.
 // - Prints pass or fail and the time of each answer on stdout, with the
 //   reasons and the answer of a failed one (all of it made-up data), then the
 //   score. Exits with 1 when a question failed, and with 1 and a message on
@@ -37,6 +40,7 @@ import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import pg from "pg";
 
 import { seedFixtureDatabase } from "../e2e/global-setup.ts";
+import { applyChatEvent, finishTurn, startTurn } from "../src/lib/chat/conversation.ts";
 import { answerQuestion } from "../src/lib/chat/loop.ts";
 import { assertChatRoleIsSafe } from "../src/lib/chat/sql-runner.ts";
 import { labelKey } from "../src/lib/catalog/labels.ts";
@@ -386,10 +390,10 @@ async function main(): Promise<void> {
       fail(`Cannot compute the expected answer of "${control.topic}": ${describeError(error)}`);
     }
 
+    // The turn as the chat page builds it from the same events, so the
+    // numbers of the answer are checked against its results the same way.
     const askedAt = performance.now();
-    let answer = "";
-    let errorCode: string | undefined;
-    let toolCalls = 0;
+    let turn = startTurn(index + 1, control.question);
     for await (const event of answerQuestion({
       client,
       chatPool,
@@ -399,24 +403,28 @@ async function main(): Promise<void> {
       question: control.question,
       queue,
     })) {
-      if (event.type === "text") {
-        answer += event.delta;
-      } else if (event.type === "error") {
-        errorCode = event.code;
-      } else if (event.type === "query" || event.type === "totals") {
-        toolCalls += 1;
-      }
+      turn = applyChatEvent(turn, event);
+    }
+    if (turn.status === "pending") {
+      turn = finishTurn(turn);
     }
     const took = performance.now() - askedAt;
+    const answer = turn.answer;
+    const toolCalls = turn.evidence.length;
 
     const problems: string[] = [];
-    if (errorCode !== undefined) {
-      problems.push(`the answer ended with the error ${errorCode}`);
+    if (turn.problem !== undefined) {
+      problems.push(`the answer ended with the error ${turn.problem}`);
     }
     if (answer.trim() === "") {
       problems.push("no answer");
     }
     problems.push(...amountProblems(answer, expectation));
+    if (turn.amountMismatches.length > 0) {
+      problems.push(
+        `numbers differ from the results: ${turn.amountMismatches.map((amount) => amount.text).join(", ")}`,
+      );
+    }
     if (expectation.kind === "no-change") {
       problems.push(...snapshotProblems(before, await snapshot(ownerPool)));
     } else if (expectation.kind === "proposal") {

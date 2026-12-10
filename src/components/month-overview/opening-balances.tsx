@@ -6,88 +6,24 @@
 // form that enters or corrects its balance. Takes the data as props and reads
 // nothing, so the kitchen sink can show it with made-up numbers.
 
-import { Info, TriangleAlert } from "lucide-react";
-import Link from "next/link";
+import { Info } from "lucide-react";
 
 import { Amount } from "@/components/amount";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { accountsWithoutBalanceText, computedFromMonthText } from "@/i18n/pl";
-import type { OpeningBalanceRow, OpeningBalancesSummary } from "@/lib/balances/opening-balances";
-import type { BalanceActionState } from "@/lib/balances/balance-action-state";
-import type { AccountId } from "@/lib/ids";
-import { formatSignedAmountInput } from "@/lib/money/parse";
-import { addMonths, type Month, monthLastDay } from "@/lib/reporting/month";
-import { transactionsHref } from "@/lib/transactions/filters";
-
-import { BalanceStatusBadge, OPENING_BALANCES_ID } from "./balance-status";
 import {
   OpeningBalanceEditor,
-  type OpeningBalanceEditorPreviewState,
   OpeningBalanceEditorPreview,
-  type OpeningBalanceEditorProps,
-} from "./opening-balance-form";
+  type OpeningBalancePreviews,
+} from "@/components/budget/opening-balance-form";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { accountsWithoutBalanceText } from "@/i18n/pl";
+import type { OpeningBalanceRow, OpeningBalancesSummary } from "@/lib/balances/opening-balances";
+import type { Month } from "@/lib/reporting/month";
+
+import { balanceEditorProps, BalanceRowSummary } from "./balance-row";
+import { OPENING_BALANCES_ID } from "./balance-status";
 
 /** The anchor of the section, which the item about missing balances and the budget link to. */
 export { OPENING_BALANCES_ID };
-
-/**
- * The made-up states of the forms in the kitchen sink, by account. With them
- * every form of the section and of its attention items is a preview that
- * never submits.
- */
-export type OpeningBalancePreviews = {
-  editors?: Partial<Record<AccountId, OpeningBalanceEditorPreviewState>>;
-  /** The state of "Przyjmij wyliczone" in the item of a difference. */
-  decisions?: Partial<Record<AccountId, BalanceActionState>>;
-};
-
-/** The stored balance next to the computed one, and whether the difference is decided. */
-function DifferenceLine({ row, currency }: { row: OpeningBalanceRow; currency: string }) {
-  if (row.computed === null || row.difference === null || row.difference === 0n) {
-    return null;
-  }
-  return (
-    <p className="text-sm text-muted-foreground">
-      Wyliczone: <Amount amountMinor={row.computed.amountMinor} currency={currency} />, różnica:{" "}
-      <Amount amountMinor={row.difference} currency={currency} />.{" "}
-      {row.differenceKept
-        ? "Różnica zostawiona."
-        : "Różnica czeka na decyzję w „Wymaga uwagi”."}
-    </p>
-  );
-}
-
-/**
- * The transactions of the account with a possible duplicate in the period of
- * the computed balance, which they are counted in, with a link to them.
- */
-function DuplicatesWarning({ row, month }: { row: OpeningBalanceRow; month: Month }) {
-  if (row.computed === null || row.possibleDuplicateCount === 0) {
-    return null;
-  }
-  const href = transactionsHref({
-    from: `${row.computed.fromMonth}-01`,
-    to: monthLastDay(addMonths(month, -1)),
-    account: row.accountId,
-    duplicates: true,
-  });
-  return (
-    <div className="flex flex-col gap-2">
-      <p className="flex items-start gap-2 text-sm text-warning-foreground">
-        <TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-        Transakcje z możliwym duplikatem w okresie wyliczenia: {row.possibleDuplicateCount}
-      </p>
-      <Button
-        variant="outline"
-        asChild
-        className="h-auto min-h-11 w-full py-2 text-center whitespace-normal sm:w-fit md:h-auto md:min-h-10"
-      >
-        <Link href={href}>Pokaż duplikaty z okresu wyliczenia</Link>
-      </Button>
-    </div>
-  );
-}
 
 function BalanceRow({
   row,
@@ -100,36 +36,12 @@ function BalanceRow({
   currency: string;
   previews: OpeningBalancePreviews | undefined;
 }) {
-  const stored = row.status === "migrated" || row.status === "manual";
-  const editor: OpeningBalanceEditorProps = {
-    accountId: row.accountId,
-    accountName: row.accountName,
-    month,
-    currency,
-    storedAmount:
-      stored && row.amountMinor !== null ? formatSignedAmountInput(row.amountMinor, currency) : null,
-    deletable: row.status === "manual",
-    computedFrom: row.computed === null ? null : computedFromMonthText(row.computed.fromMonth),
-  };
+  // The field of an account without a balance opens behind its button here,
+  // as before; the pool of the budget keeps it open.
+  const editor = { ...balanceEditorProps(row, month, currency), alwaysOpen: false };
   return (
     <li className="flex flex-col gap-3 rounded-md border p-3">
-      <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
-        <div className="flex min-w-0 flex-col items-start gap-1.5">
-          <span className="fbo-label font-medium">{row.accountName}</span>
-          <BalanceStatusBadge status={row.status} computedFrom={row.computed?.fromMonth ?? null} />
-        </div>
-        {row.amountMinor === null ? (
-          <span className="text-muted-foreground">brak</span>
-        ) : (
-          <Amount
-            amountMinor={row.amountMinor}
-            currency={currency}
-            className="text-base font-semibold"
-          />
-        )}
-      </div>
-      <DifferenceLine row={row} currency={currency} />
-      <DuplicatesWarning row={row} month={month} />
+      <BalanceRowSummary row={row} month={month} currency={currency} />
       {previews === undefined ? (
         <OpeningBalanceEditor {...editor} />
       ) : (

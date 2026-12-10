@@ -34,6 +34,12 @@ import { Fragment, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
 
 import { Amount } from "@/components/amount";
+import {
+  BalanceDecision,
+  BalanceDecisionPreview,
+  BalanceDecisionStatus,
+  type OpeningBalancePreviews,
+} from "@/components/budget/opening-balance-form";
 import { SelectionForm } from "@/components/selection-form";
 import { Alert, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -60,16 +66,7 @@ import { type TransactionFilters, transactionsHref } from "@/lib/transactions/fi
 
 import { formatBps } from "./format-bps";
 import { budgetHref, fixedItemsHref, MonthPlan } from "./month-plan";
-import {
-  BalanceDecision,
-  BalanceDecisionPreview,
-  BalanceDecisionStatus,
-} from "./opening-balance-form";
-import {
-  OPENING_BALANCES_ID,
-  type OpeningBalancePreviews,
-  OpeningBalances,
-} from "./opening-balances";
+import { OPENING_BALANCES_ID, OpeningBalances } from "./opening-balances";
 
 type Metric = keyof typeof monthMetricNames;
 

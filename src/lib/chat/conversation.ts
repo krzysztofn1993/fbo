@@ -7,6 +7,7 @@
 // Read in the browser and by plain `node` tests, so it imports only packages
 // and relative `.ts` paths.
 
+import { type AnswerAmount, answerAmountMismatches } from "./answer-check.ts";
 import type {
   ChatErrorCode,
   ChatEvent,
@@ -58,6 +59,11 @@ export type ChatTurn = {
   evidence: ChatEvidence[];
   /** The proposals stored while answering, in the order they came. */
   proposals: ChatProposalSummary[];
+  /**
+   * The amounts of a done answer that equal no amount of its evidence
+   * (`answerAmountMismatches`); empty until `done` and for a failed turn.
+   */
+  amountMismatches: AnswerAmount[];
   /** Set when `status` is `failed`. */
   problem?: ChatTurnProblem;
 };
@@ -72,6 +78,7 @@ export function startTurn(id: number, question: string): ChatTurn {
     answer: "",
     evidence: [],
     proposals: [],
+    amountMismatches: [],
   };
 }
 
@@ -117,7 +124,11 @@ export function applyChatEvent(turn: ChatTurn, event: ChatEvent): ChatTurn {
     case "text":
       return { ...turn, answer: turn.answer + event.delta };
     case "done":
-      return { ...turn, status: "done" };
+      return {
+        ...turn,
+        status: "done",
+        amountMismatches: answerAmountMismatches(turn.answer, turn.evidence),
+      };
     case "error":
       return endTurn(turn, event.code);
   }

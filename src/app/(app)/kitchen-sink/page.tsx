@@ -249,11 +249,13 @@ import {
 } from "./history-samples";
 import { sampleMatrices, sampleRefund } from "./annual-matrix-samples";
 import {
+  sampleChatAmountMismatch,
   sampleChatAnswered,
   sampleChatCorrected,
   sampleChatFailed,
   sampleChatInProgress,
   sampleChatQueued,
+  sampleChatRange,
   sampleChatSessionExpired,
   sampleChatTruncated,
 } from "./chat-samples";
@@ -3499,6 +3501,15 @@ export default function KitchenSinkPage() {
         </State>
         <State title="Błąd zapytania poprawiony przez model">
           <ChatViewPreview turns={sampleChatCorrected} />
+        </State>
+        <State title="Zapytania z rozwiniętym SQL">
+          <ChatViewPreview turns={sampleChatCorrected} sqlOpen />
+        </State>
+        <State title="Liczba w odpowiedzi różna od wyników — ostrzeżenie">
+          <ChatViewPreview turns={sampleChatAmountMismatch} />
+        </State>
+        <State title="Sumy dwóch miesięcy z wierszem „Razem”">
+          <ChatViewPreview turns={sampleChatRange} />
         </State>
         <State title="Każdy błąd — część odpowiedzi i przekroczony czas, potem wszystkie kody">
           <ChatViewPreview turns={sampleChatFailed} />

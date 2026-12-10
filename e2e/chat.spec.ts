@@ -10,7 +10,8 @@ import { password, username } from "./fixtures/test-account";
 // the fixtures. Read-only: the questions write nothing. The fake answers by a
 // keyword of the question: "wydaliśmy" runs a query of the expense of March
 // 2026 by currency, "błędem" a query that fails and its correction, "sumy"
-// the month totals, "środki" a 402 of a provider out of credits. Only correct
+// the month totals, "rozbieżność" the query of March with an amount that is
+// not in its result, "środki" a 402 of a provider out of credits. Only correct
 // sign-ins here: the sign-in throttle is shared by the server.
 
 const EXPENSE_QUESTION = "Ile wydaliśmy w marcu 2026?";
@@ -78,12 +79,19 @@ test("a question shows its progress, then the answer with the query and a table 
   await expect(answer.getByRole("status", { includeHidden: true })).toBeEmpty();
   await expect(page.getByRole("button", { name: "Przerwij" })).toHaveCount(0);
 
-  // The evidence is folded until opened.
+  // The evidence is folded until opened, and its SQL until "Pokaż SQL".
   await expect(answer.locator("pre")).toHaveCount(0);
   await answer.getByRole("button", { name: "Jak policzono" }).click();
-  await expect(answer.locator("pre")).toHaveText(MARCH_EXPENSE_QUERY);
   const table = answer.getByRole("table");
-  await expect(table.getByRole("columnheader")).toHaveText(["currency", "expense_minor"]);
+  await expect(table).toBeVisible();
+  await expect(answer.locator("pre")).toHaveCount(0);
+  await answer.getByRole("button", { name: "Pokaż SQL" }).click();
+  await expect(answer.locator("pre")).toHaveText(MARCH_EXPENSE_QUERY);
+  await expect(answer.getByRole("button", { name: "Ukryj SQL" })).toBeVisible();
+  // The columns of the views get Polish headings.
+  await expect(table.getByRole("columnheader")).toHaveText(["Waluta", "Wydatki"]);
+  // The answer names no amount, so it gets no warning.
+  await expect(answer.getByText("Liczby w odpowiedzi różnią się od wyników:")).toHaveCount(0);
   const pln = table.getByRole("row").filter({ has: page.getByRole("cell", { name: "PLN", exact: true }) });
   await expect(pln.getByRole("cell").nth(1)).toHaveText(expected);
 });
@@ -97,6 +105,12 @@ test("a corrected query and the month totals are shown under the answer", async 
   const first = turn(page, corrected);
   await expect(first.getByText(FAKE_ANSWERS.corrected, { exact: true })).toBeVisible();
   await first.getByRole("button", { name: "Jak policzono" }).click();
+  // Each query has its own SQL button.
+  const showSql = first.getByRole("button", { name: "Pokaż SQL" });
+  await expect(showSql).toHaveCount(2);
+  await showSql.first().click();
+  await expect(showSql).toHaveCount(1);
+  await showSql.click();
   await expect(first.locator("pre")).toHaveText([BROKEN_QUERY, MARCH_EXPENSE_QUERY]);
   await expect(first.getByText("Zapytanie się nie udało, model je poprawił albo pominął:")).toBeVisible();
   await expect(first.getByRole("table")).toHaveCount(1);
@@ -113,6 +127,19 @@ test("a corrected query and the month totals are shown under the answer", async 
   await page.getByRole("button", { name: "Nowa rozmowa" }).click();
   await expect(page.getByRole("listitem").filter({ hasText: corrected })).toHaveCount(0);
   await expect(page.getByText("Zapytaj o swoje dane")).toBeVisible();
+});
+
+test("an amount of the answer that is not in its results gets a warning", async ({ page }) => {
+  await signIn(page);
+  await openChat(page);
+  const question = "Rozbieżność wydatków w marcu 2026";
+  await ask(page, question);
+  const answer = turn(page, question);
+  await expect(answer.getByText(FAKE_ANSWERS.mismatch, { exact: true })).toBeVisible();
+  const warning = answer.getByText("Liczby w odpowiedzi różnią się od wyników:");
+  await expect(warning).toBeVisible();
+  await expect(warning).toContainText("987 654,32 zł");
+  await expect(warning).toContainText("sprawdź „Jak policzono”.");
 });
 
 test("a provider out of credits shows its message", async ({ page }) => {

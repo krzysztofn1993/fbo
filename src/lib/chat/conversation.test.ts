@@ -105,6 +105,42 @@ describe("applyChatEvent", () => {
     expect(turn.evidence).toEqual([]);
   });
 
+  it("stores at done the amounts of the answer that no result has", () => {
+    expect(startTurn(1, "Pytanie").amountMismatches).toEqual([]);
+    const evidence: ChatEvent[] = [
+      {
+        type: "query",
+        sql: "SELECT currency, expense_minor FROM category_month_totals",
+        columns: ["currency", "expense_minor"],
+        rows: [["PLN", "266656"]],
+        rowCount: 1,
+        truncated: false,
+      },
+      { type: "text", delta: "Wydatki: 266 656,00 zł." },
+    ];
+    const pending = play(startTurn(1, "Ile wydaliśmy?"), [{ type: "accepted" }, ...evidence]);
+    expect(pending.amountMismatches).toEqual([]);
+    expect(applyChatEvent(pending, { type: "done" }).amountMismatches).toEqual([
+      { text: "266 656,00 zł", amountMinor: 26665600n, currency: "PLN" },
+    ]);
+
+    const exact = play(startTurn(2, "Ile wydaliśmy?"), [
+      ...evidence.slice(0, 1),
+      { type: "text", delta: "Wydatki: 2 666,56 zł." },
+      { type: "done" },
+    ]);
+    expect(exact).toMatchObject({ status: "done", amountMismatches: [] });
+  });
+
+  it("checks no amounts of a turn that failed or was stopped", () => {
+    const events: ChatEvent[] = [{ type: "accepted" }, { type: "text", delta: "Wydatki: 99,00 zł." }];
+    const failed = play(startTurn(1, "Pytanie"), [...events, { type: "error", code: "failed" }]);
+    expect(failed).toMatchObject({ status: "failed", amountMismatches: [] });
+    const aborted = endTurn(play(startTurn(2, "Pytanie"), events), "aborted");
+    expect(aborted).toMatchObject({ status: "failed", amountMismatches: [] });
+    expect(finishTurn(play(startTurn(3, "Pytanie"), events)).amountMismatches).toEqual([]);
+  });
+
   it("ends the turn with the code of an error and keeps what came before", () => {
     const turn = play(startTurn(1, "Pytanie"), [
       { type: "accepted" },

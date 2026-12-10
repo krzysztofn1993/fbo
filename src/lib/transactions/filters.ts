@@ -38,6 +38,14 @@ export type Direction = (typeof DIRECTIONS)[number];
 export const ATTENTION_FILTERS = ["income-in-expense"] as const;
 export type AttentionFilter = (typeof ATTENTION_FILTERS)[number];
 
+/**
+ * Transactions with a current suggestion of a category: `pending` one with a
+ * target, `conflict` rules that disagree. A stale or decided suggestion is no
+ * current one.
+ */
+export const SUGGESTION_FILTERS = ["pending", "conflict"] as const;
+export type SuggestionFilter = (typeof SUGGESTION_FILTERS)[number];
+
 export type TransactionFilters = {
   /** Text searched in the description and the comment, trimmed, never empty. */
   q?: string;
@@ -65,6 +73,7 @@ export type TransactionFilters = {
   duplicates?: true;
   attention?: AttentionFilter;
   state?: ClassificationState;
+  suggestion?: SuggestionFilter;
 };
 
 /** The query string values the page receives from Next. */
@@ -96,6 +105,7 @@ const ParamsSchema = z.object({
   duplicates: optional(z.literal("only")),
   attention: optional(z.enum(ATTENTION_FILTERS)),
   state: optional(z.enum(CLASSIFICATION_STATES)),
+  suggestion: optional(z.enum(SUGGESTION_FILTERS)),
 });
 
 /** The filters in the query string; anything not understood is left out. */
@@ -115,6 +125,7 @@ export function parseTransactionFilters(params: SearchParamValues): TransactionF
     duplicates: params.duplicates,
     attention: params.attention,
     state: params.state,
+    suggestion: params.suggestion,
   });
   const filters: TransactionFilters = {
     q: parsed.q,
@@ -131,6 +142,7 @@ export function parseTransactionFilters(params: SearchParamValues): TransactionF
     duplicates: parsed.duplicates === "only" ? true : undefined,
     attention: parsed.attention,
     state: parsed.state,
+    suggestion: parsed.suggestion,
   };
   // Only the filters that are set, so equal filters compare equal.
   return Object.fromEntries(
@@ -178,6 +190,7 @@ export function transactionsQuery(filters: TransactionFilters, page?: number): s
     ["duplicates", filters.duplicates === true ? "only" : undefined],
     ["attention", filters.attention],
     ["state", filters.state],
+    ["suggestion", filters.suggestion],
     ["page", page !== undefined && Number.isInteger(page) && page > 1 ? String(page) : undefined],
   ];
   const params = new URLSearchParams();

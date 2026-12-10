@@ -21,6 +21,7 @@ import {
   bankSyncTrigger,
   budgetPlanningMethod,
   categoryKind,
+  categorySuggestionSource,
   categoryType,
   classificationRuleKind,
   classificationRuleOrigin,
@@ -73,10 +74,21 @@ export type PartSnapshot = z.output<typeof PartSnapshotSchema>;
 /** A part snapshot in its stored JSON form. */
 export type PartSnapshotJson = z.input<typeof PartSnapshotSchema>;
 
+/**
+ * The suggestion an approval took its target from: its source only, never
+ * the rule or its pattern (optional: older entries and other approvals have
+ * none).
+ */
+export const ApprovedSuggestionSchema = z.strictObject({
+  source: z.enum(categorySuggestionSource.enumValues),
+});
+export type ApprovedSuggestion = z.output<typeof ApprovedSuggestionSchema>;
+
 /** The parts of a transaction before and after a decision about its classification. */
 export const ClassificationChangeDetailsSchema = z.strictObject({
   before: z.array(PartSnapshotSchema),
   after: z.array(PartSnapshotSchema),
+  suggestion: ApprovedSuggestionSchema.optional(),
 });
 export type ClassificationChangeDetails = z.output<typeof ClassificationChangeDetailsSchema>;
 

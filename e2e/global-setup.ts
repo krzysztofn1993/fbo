@@ -16,6 +16,7 @@ import pg from "pg";
 
 import { computedOpeningBalance } from "../src/lib/balances/opening-balances.ts";
 import { entryHash } from "../src/lib/banking/entries.ts";
+import { applyCategorySuggestions } from "../src/lib/category-suggestions/apply-write.ts";
 import {
   bankConnectionAccounts,
   bankConnections,
@@ -332,6 +333,16 @@ export async function seedFixtureDatabase(url: string, chatUrl: string): Promise
           historySubject(subject, accountIds, categoryIds),
         ),
       });
+    }
+
+    // The rules of the fixtures match no transaction of the fixtures, so the
+    // specs and the screenshots see no suggestion they did not make. A run of
+    // the suggestions on the data must leave none.
+    const suggestions = await applyCategorySuggestions(db, { scope: "all", trigger: "manual" });
+    if (suggestions.created > 0 || suggestions.conflicts > 0) {
+      throw new Error(
+        `The E2E fixtures give suggestions of categories: ${suggestions.created} created, ${suggestions.conflicts} conflicts. Change the rules or the descriptions of the fixtures.`,
+      );
     }
   } finally {
     await pool.end();

@@ -33,6 +33,13 @@ import {
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { alias, QueryBuilder } from "drizzle-orm/pg-core";
 
+import {
+  type CategorySuggestionDetails,
+  type CategorySuggestionMark,
+  getCurrentCategorySuggestion,
+  readSuggestionMarks,
+} from "../category-suggestions/queries.ts";
+import { hasCurrentSuggestion } from "../category-suggestions/suggestion-sql.ts";
 import { labelKeySql } from "../catalog/label-sql.ts";
 import { effectivePerson } from "../catalog/person-sql.ts";
 import {
@@ -86,6 +93,8 @@ export type TransactionListItem = Pick<
   /** In the order of the part IDs. */
   parts: PartCategory[];
   hasPossibleDuplicate: boolean;
+  /** The current suggestion of a category, or null without one. */
+  categorySuggestion: CategorySuggestionMark | null;
 };
 
 export type TransactionList = {
@@ -158,7 +167,10 @@ export type BankSourceTrace = {
   connectionDeletedAt: Date | null;
 };
 
-export type TransactionDetails = Omit<TransactionListItem, "parts" | "hasComment"> &
+export type TransactionDetails = Omit<
+  TransactionListItem,
+  "parts" | "hasComment" | "categorySuggestion"
+> &
   Pick<Transaction, "accountId" | "operationDate" | "personOverrideId" | "comment" | "origin"> & {
     accountReportingScope: Account["reportingScope"];
     /** The person of the transaction: `personOverrideId` when set, else the person of its account. */
@@ -182,6 +194,8 @@ export type TransactionDetails = Omit<TransactionListItem, "parts" | "hasComment
      * and a write refuses any other.
      */
     version: string;
+    /** The current suggestion of a category with where it comes from, or null without one. */
+    categorySuggestion: CategorySuggestionDetails | null;
   };
 
 const parentCategories = alias(categories, "parent_categories");
@@ -383,6 +397,9 @@ function filterConditions(filters: TransactionFilters): SQL | undefined {
   if (filters.state !== undefined) {
     conditions.push(sql`${classificationStateColumn} = ${filters.state}`);
   }
+  if (filters.suggestion !== undefined) {
+    conditions.push(hasCurrentSuggestion(filters.suggestion));
+  }
   return and(...conditions);
 }
 
@@ -445,7 +462,11 @@ export async function listTransactions(
     .offset((shown - 1) * TRANSACTIONS_PAGE_SIZE);
 
   const ids = rows.map((row) => row.id);
-  const [parts, pairs] = await Promise.all([readParts(db, ids), readPairs(db, ids)]);
+  const [parts, pairs, suggestions] = await Promise.all([
+    readParts(db, ids),
+    readPairs(db, ids),
+    readSuggestionMarks(db, ids),
+  ]);
 
   const partsByTransaction = new Map<TransactionId, typeof parts>();
   for (const part of parts) {
@@ -468,6 +489,7 @@ export async function listTransactions(
         parentCategoryName,
       })),
       hasPossibleDuplicate: paired.has(row.id),
+      categorySuggestion: suggestions.get(row.id) ?? null,
     };
   });
 
@@ -580,7 +602,11 @@ export async function getTransaction(
     return null;
   }
 
-  const [parts, pairs] = await Promise.all([readPartDetails(db, id), readPairs(db, [id])]);
+  const [parts, pairs, categorySuggestion] = await Promise.all([
+    readPartDetails(db, id),
+    readPairs(db, [id]),
+    getCurrentCategorySuggestion(db, id),
+  ]);
   const otherIds = pairs.map((pair) =>
     pair.firstTransactionId === id ? pair.secondTransactionId : pair.firstTransactionId,
   );
@@ -679,6 +705,7 @@ export async function getTransaction(
     ),
     hasPossibleDuplicate: others.length > 0,
     possibleDuplicates: others,
+    categorySuggestion,
   };
 }
 

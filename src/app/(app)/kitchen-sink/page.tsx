@@ -73,6 +73,7 @@ import {
   ProposalDetailsView,
 } from "@/components/proposals/proposal-details";
 import { ProposalListSkeleton, ProposalListView } from "@/components/proposals/proposal-list";
+import { ApplyRulesFormPreview } from "@/components/rules/apply-rules-form";
 import { RuleFormSkeleton, RuleFormView } from "@/components/rules/rule-form";
 import { RuleList, RulesSkeleton } from "@/components/rules/rule-list";
 import { DatabaseNotConfigured } from "@/components/database-not-configured";
@@ -107,6 +108,7 @@ import type { OpeningBalancePreviews } from "@/components/month-overview/opening
 import { NoAccounts } from "@/components/no-accounts";
 import { PageError } from "@/components/page-error";
 import { PossibleDuplicateBadge, StateBadge } from "@/components/transactions/badges";
+import { CategorySuggestionCardPreview } from "@/components/transactions/category-suggestion-card";
 import { ClassificationFormPreview } from "@/components/transactions/classification-form";
 import {
   DeleteTransactionCardPreview,
@@ -250,6 +252,7 @@ import {
   sampleManualTransactionHistoryItems,
   sampleOpeningBalanceHistoryItems,
   sampleRuleHistoryItems,
+  sampleSuggestionHistoryItems,
   sampleTransactionSettingsHistoryItems,
 } from "./history-samples";
 import { sampleMatrices, sampleRefund } from "./annual-matrix-samples";
@@ -283,6 +286,18 @@ import {
   sampleRuleSyntaxError,
   sampleRuleUnsafeError,
 } from "./rule-samples";
+import {
+  sampleApplyRulesFailed,
+  sampleApplyRulesNothing,
+  sampleApplyRulesSummary,
+  sampleConflictSuggestion,
+  sampleDeletedRuleSuggestion,
+  sampleRuleSuggestion,
+  sampleStaleSuggestionState,
+  sampleSuggestedTransactionDetails,
+  sampleSuggestionItems,
+  sampleTwoRulesSuggestion,
+} from "./suggestion-samples";
 import {
   sampleMonthPlan,
   sampleNoMonthPlan,
@@ -394,6 +409,7 @@ const sampleItems: TransactionListItem[] = [
     state: "approved",
     parts: [{ categoryName: "Podkategoria 3", parentCategoryName: "Kategoria C" }],
     hasPossibleDuplicate: false,
+    categorySuggestion: null,
     reportingScopeOverride: null,
     hasComment: true,
   },
@@ -410,6 +426,7 @@ const sampleItems: TransactionListItem[] = [
       { categoryName: "Kategoria A", parentCategoryName: null },
     ],
     hasPossibleDuplicate: true,
+    categorySuggestion: null,
     reportingScopeOverride: "business",
     hasComment: false,
   },
@@ -423,6 +440,7 @@ const sampleItems: TransactionListItem[] = [
     state: "unclassified",
     parts: [],
     hasPossibleDuplicate: false,
+    categorySuggestion: null,
     reportingScopeOverride: null,
     hasComment: false,
   },
@@ -436,6 +454,7 @@ const sampleItems: TransactionListItem[] = [
     state: "approved",
     parts: [{ categoryName: "Kategoria A", parentCategoryName: null }],
     hasPossibleDuplicate: false,
+    categorySuggestion: null,
     reportingScopeOverride: null,
     hasComment: false,
   },
@@ -3773,6 +3792,97 @@ export default function KitchenSinkPage() {
             <NoSubjectHistory kind="classification_rule" />
             <UnknownSubjectHistory kind="classification_rule" />
           </div>
+        </State>
+      </Section>
+
+      <Section title="Podpowiedzi kategorii">
+        <State title="Szczegóły — podpowiedź z reguły nad formularzem zatwierdzenia">
+          <TransactionDetailsView
+            transaction={sampleSuggestedTransactionDetails}
+            categorySuggestion={
+              <CategorySuggestionCardPreview
+                suggestion={sampleRuleSuggestion}
+                version={sampleSuggestedTransactionDetails.version}
+              />
+            }
+            classification={
+              <ClassificationFormPreview
+                transaction={sampleSuggestedTransactionDetails}
+                options={sampleApprovalOptions}
+              />
+            }
+          />
+        </State>
+        <State title="Karta — podpowiedź z usuniętej reguły">
+          <CategorySuggestionCardPreview
+            suggestion={sampleDeletedRuleSuggestion}
+            version={sampleSuggestedTransactionDetails.version}
+          />
+        </State>
+        <State title="Karta — dwie reguły z tym samym celem, etykieta i klasa">
+          <CategorySuggestionCardPreview
+            suggestion={sampleTwoRulesSuggestion}
+            version={sampleSuggestedTransactionDetails.version}
+          />
+        </State>
+        <State title="Karta — sprzeczne reguły">
+          <CategorySuggestionCardPreview
+            suggestion={sampleConflictSuggestion}
+            version={sampleSuggestedTransactionDetails.version}
+          />
+        </State>
+        <State title="Karta — odmowa, transakcja zmieniła się w międzyczasie">
+          <CategorySuggestionCardPreview
+            suggestion={sampleRuleSuggestion}
+            version={sampleSuggestedTransactionDetails.version}
+            state={sampleStaleSuggestionState}
+          />
+        </State>
+        <State title="Karta — zatwierdzanie">
+          <CategorySuggestionCardPreview
+            suggestion={sampleRuleSuggestion}
+            version={sampleSuggestedTransactionDetails.version}
+            pending="approve"
+          />
+        </State>
+        <State title="Lista — filtr podpowiedzi, wiersz z podpowiedzią i z konfliktem">
+          <FilteredList filters={{ suggestion: "pending" }}>
+            <TransactionList
+              items={sampleSuggestionItems}
+              total={sampleSuggestionItems.length}
+              page={1}
+              pageCount={1}
+              filters={{ suggestion: "pending" }}
+            />
+          </FilteredList>
+        </State>
+        <State title="Zastosuj reguły — przed uruchomieniem">
+          <ApplyRulesFormPreview />
+        </State>
+        <State title="Zastosuj reguły — podsumowanie">
+          <ApplyRulesFormPreview state={sampleApplyRulesSummary} />
+        </State>
+        <State title="Zastosuj reguły — nic nie pasuje">
+          <ApplyRulesFormPreview state={sampleApplyRulesNothing} />
+        </State>
+        <State title="Zastosuj reguły — błąd i trwające uruchomienie">
+          <div className="flex flex-col gap-4">
+            <ApplyRulesFormPreview state={sampleApplyRulesFailed} />
+            <ApplyRulesFormPreview pending />
+          </div>
+        </State>
+        <State title="Zastosuj reguły — reguła zapisana, podpowiedzi nie policzone">
+          <ApplyRulesFormPreview failedAfterRule />
+        </State>
+        <State title="Historia zmian — zatwierdzenie z podpowiedzi">
+          <HistoryList
+            items={sampleSuggestionHistoryItems}
+            total={sampleSuggestionHistoryItems.length}
+            page={1}
+            pageCount={1}
+            filters={{}}
+            categoryPaths={sampleHistoryCategoryPaths}
+          />
         </State>
       </Section>
     </>

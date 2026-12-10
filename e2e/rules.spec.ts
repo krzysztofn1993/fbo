@@ -168,7 +168,10 @@ test("a rule is added after its preview, refused when unsafe, and deleted", asyn
     const row = ruleRows(page).filter({ hasText: `opis zawiera „${TEXT}”` });
     await expect(row).toHaveCount(1);
     await expect(row).toContainText("Kategoria B / Podkategoria 1");
-    await expect(row).toContainText("nigdy");
+    // Saved, the rule suggested its category to the two transactions of the
+    // test without parts: two uses, the last one today.
+    await expect(row.locator("td").nth(4)).toHaveText("2");
+    await expect(row).not.toContainText("nigdy");
   });
 
   await test.step("the rule is deleted after a confirmation and shows in its history", async () => {

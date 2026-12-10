@@ -679,3 +679,79 @@ describe("the migration of the classification rules", () => {
     ).rejects.toThrow(/classification_rules_counterparty_name_check/);
   });
 });
+
+/** The last migration before the suggestions of categories. */
+const BEFORE_SUGGESTIONS = "0044_classification_rules";
+
+describe("the migration of the suggestions of categories", () => {
+  it("applies on a database with data, leaves it as it was and keeps one current suggestion per transaction", async () => {
+    await prepareTestDatabase(url, { untilMigration: BEFORE_SUGGESTIONS });
+    const db = connect();
+    await db.query(
+      "INSERT INTO accounts (name, type, currency, reporting_scope, person_id)" +
+        " SELECT 'bank 1', 'bank', 'PLN', 'personal', id FROM persons",
+    );
+    await db.query(
+      "INSERT INTO categories (name, kind, type, position)" +
+        " SELECT 'Kategoria A', 'expense', 'standard', coalesce(max(position) + 1, 0)" +
+        " FROM categories WHERE parent_id IS NULL",
+    );
+    await db.query(
+      "INSERT INTO transactions (account_id, booking_date, amount_minor, description, origin)" +
+        " SELECT id, '2026-03-01', -1250, 'sklep 1', 'manual' FROM accounts",
+    );
+    await db.query(
+      "INSERT INTO classification_rules (category_id, origin, kind, pattern)" +
+        " SELECT id, 'manual', 'description_pattern', 'sklep' FROM categories WHERE name = 'Kategoria A'",
+    );
+    const snapshot = async () => ({
+      transactions: (await connect().query("SELECT to_jsonb(t) AS row FROM transactions t")).rows,
+      rules: (await connect().query("SELECT to_jsonb(r) AS row FROM classification_rules r")).rows,
+    });
+    const before = await snapshot();
+    await pool?.end();
+    pool = undefined;
+
+    await applyMigrations(url);
+
+    expect(await snapshot()).toEqual(before);
+    const count = await connect().query<{ rows: number }>(
+      "SELECT count(*)::int AS rows FROM category_suggestions",
+    );
+    expect(count.rows[0].rows).toBe(0);
+
+    const insert = (columns: Record<string, string | null>, category = true) => {
+      const names = Object.keys(columns);
+      const values = names.map((_, index) => `$${index + 1}`);
+      return connect().query(
+        `INSERT INTO category_suggestions (transaction_id, transaction_version, source${category ? ", category_id, reporting_class" : ""}, ${names.join(", ")})` +
+          ` SELECT t.id, '1', 'description_rule'${category ? ", c.id, 'standard'" : ""}, ${values.join(", ")}` +
+          " FROM transactions t, categories c WHERE c.name = 'Kategoria A'",
+        Object.values(columns),
+      );
+    };
+    await insert({ status: "pending" });
+    await expect(insert({ status: "pending" })).rejects.toThrow(/category_suggestions_current_key/);
+    await expect(insert({ status: "conflict" }, false)).rejects.toThrow(
+      /category_suggestions_current_key/,
+    );
+    // Decided suggestions do not count against the one current suggestion.
+    await insert({ status: "rejected", decided_at: "2026-03-02T10:00:00Z" });
+    await insert({ status: "withdrawn", decided_at: "2026-03-02T10:00:00Z" }, false);
+
+    await expect(insert({ status: "rejected" })).rejects.toThrow(
+      /category_suggestions_decided_at_check/,
+    );
+    await connect().query("DELETE FROM category_suggestions WHERE status = 'pending'");
+    await expect(
+      insert({ status: "pending", decided_at: "2026-03-02T10:00:00Z" }),
+    ).rejects.toThrow(/category_suggestions_decided_at_check/);
+    await expect(insert({ status: "pending" }, false)).rejects.toThrow(
+      /category_suggestions_target_check/,
+    );
+    await expect(insert({ status: "conflict" })).rejects.toThrow(
+      /category_suggestions_target_check/,
+    );
+    await insert({ status: "conflict" }, false);
+  });
+});

@@ -1,13 +1,16 @@
-// The page "Reguły": the rules not deleted in the order they are tried, each
-// with what it matches, its target and whether it is to fix, narrowed by the
-// address to the rules of one category (`?category=`) or to those to fix
-// (`?problem=1`). This part reads the data; the view itself is in
+// The page "Reguły": "Zastosuj reguły", which runs the suggestions of
+// categories (with the warning of `?suggestions=failed` after a rule whose
+// suggestions were not counted), and the rules not deleted in the order they
+// are tried, each with what it matches, its target and whether it is to fix,
+// narrowed by the address to the rules of one category (`?category=`) or to
+// those to fix (`?problem=1`). This part reads the data; the view itself is in
 // src/components/rules/.
 //
 // Render it inside a <Suspense> boundary: it reads the session, the query
 // string and the database at request time.
 
 import { DatabaseNotConfigured } from "@/components/database-not-configured";
+import { ApplyRulesForm } from "@/components/rules/apply-rules-form";
 import { RuleList, type RuleListFilter } from "@/components/rules/rule-list";
 import { verifySession } from "@/lib/auth/dal";
 import { categoryFilterOptions } from "@/lib/catalog/category-options";
@@ -56,26 +59,29 @@ async function RulesContent({ searchParams }: { searchParams: SearchParams }) {
   }
 
   return (
-    <RuleList
-      rules={rules.map((rule) => ({
-        id: rule.id,
-        kind: rule.kind,
-        match: rule.match,
-        categoryId: rule.categoryId,
-        categoryPath: rule.categoryPath,
-        label: rule.label,
-        reportingClass: rule.reportingClass,
-        priority: rule.priority,
-        direction: rule.direction,
-        accountId: rule.accountId,
-        accountName: rule.accountName,
-        origin: rule.origin,
-        usageCount: rule.usageCount,
-        problem: rule.problem,
-        lastUsedOn: rule.lastUsedAt === null ? null : dayInWarsaw(rule.lastUsedAt),
-      }))}
-      filter={filter}
-      problems={problems}
-    />
+    <div className="flex flex-col gap-6">
+      <ApplyRulesForm failedAfterRule={params.suggestions === "failed"} />
+      <RuleList
+        rules={rules.map((rule) => ({
+          id: rule.id,
+          kind: rule.kind,
+          match: rule.match,
+          categoryId: rule.categoryId,
+          categoryPath: rule.categoryPath,
+          label: rule.label,
+          reportingClass: rule.reportingClass,
+          priority: rule.priority,
+          direction: rule.direction,
+          accountId: rule.accountId,
+          accountName: rule.accountName,
+          origin: rule.origin,
+          usageCount: rule.usageCount,
+          problem: rule.problem,
+          lastUsedOn: rule.lastUsedAt === null ? null : dayInWarsaw(rule.lastUsedAt),
+        }))}
+        filter={filter}
+        problems={problems}
+      />
+    </div>
   );
 }

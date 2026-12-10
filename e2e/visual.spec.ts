@@ -266,6 +266,25 @@ for (const [name, viewport] of [
       await expect(rules).toHaveScreenshot(`kitchen-sink-rules-${name}.png`, { timeout: 20_000 });
     });
 
+    // The suggestions of categories on made-up data (the card on the details,
+    // the list with its filter, "Zastosuj reguły", the history entry), apart
+    // from the slices of the whole page like the rules.
+    test("the states of the suggestions in the kitchen sink", async ({ page }) => {
+      await signIn(page);
+      await page.goto("/kitchen-sink");
+      await settled(page, "Stany komponentów");
+      const suggestions = page.getByRole("region", { name: "Podpowiedzi kategorii", exact: true });
+      await expect(
+        suggestions.getByRole("heading", {
+          level: 3,
+          name: "Historia zmian — zatwierdzenie z podpowiedzi",
+        }),
+      ).toBeVisible();
+      await expect(suggestions).toHaveScreenshot(`kitchen-sink-suggestions-${name}.png`, {
+        timeout: 20_000,
+      });
+    });
+
     // Every spec finishes the proposals it makes, so none is open here.
     test("the proposals with none open", async ({ page }) => {
       await signIn(page);

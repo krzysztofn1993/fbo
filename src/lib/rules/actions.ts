@@ -1,12 +1,16 @@
 "use server";
 
 // The classification rules as Server Actions, for the rules page and the form
-// of a new rule: preview what a rule would match, add it, delete (hide) it.
-// Each starts with the session, parses its form and bound arguments with Zod,
-// reads or writes through the functions of `preview.ts` and `rule-write.ts`,
-// and answers with a Polish message. A write that changed something refreshes
-// every page (the list, the history); a new rule goes to the list. Nothing
-// from the form is logged: a pattern and a label are data of the user.
+// of a new rule: preview what a rule would match, add it, delete (hide) it,
+// and run the suggestions of categories ("Zastosuj reguły"). Each starts with
+// the session, parses its form and bound arguments with Zod, reads or writes
+// through the functions of `preview.ts`, `rule-write.ts` and
+// `applyCategorySuggestions`, and answers with a Polish message. A write that
+// changed something refreshes every page (the list, the history); a new rule
+// goes to the list. A rule added or deleted runs the suggestions after its
+// write, in a write of its own: when that run fails, the rule stays written
+// and the list says the suggestions were not counted (`?suggestions=failed`).
+// Nothing from the form is logged: a pattern and a label are data of the user.
 
 import "server-only";
 
@@ -15,6 +19,15 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 
 import { verifySession } from "@/lib/auth/dal";
+import {
+  applyCategorySuggestions,
+  type SuggestionTrigger,
+} from "@/lib/category-suggestions/apply-write";
+import {
+  type ApplyRulesActionState,
+  applyRulesErrorState,
+  applyRulesSummaryState,
+} from "@/lib/category-suggestions/suggestion-action-state";
 import { getDb } from "@/lib/db/client";
 import { reportingClass } from "@/lib/db/schema";
 import { AccountIdSchema, CategoryIdSchema, ClassificationRuleIdSchema } from "@/lib/ids";
@@ -92,6 +105,17 @@ function readForm(formData: FormData) {
 /** Every page that shows rules or their entries. */
 function refreshPages() {
   revalidatePath("/", "layout");
+}
+
+/** The list of rules after a rule was written but its suggestions failed. */
+const SUGGESTIONS_FAILED_HREF = "/rules?suggestions=failed";
+
+/** Runs the suggestions of every transaction; null when the run failed (logged). */
+function runSuggestions(db: Parameters<typeof applyCategorySuggestions>[0], trigger: SuggestionTrigger) {
+  return tryWrite(
+    () => applyCategorySuggestions(db, { scope: "all", trigger }),
+    "Applying the rules failed:",
+  );
 }
 
 /**
@@ -190,8 +214,9 @@ export async function createRuleAction(
   if (!result.ok) {
     return ruleErrorState([result.reason], form.values);
   }
+  const applied = await runSuggestions(db.db, "rule_created");
   refreshPages();
-  redirect("/rules");
+  redirect(applied === null ? SUGGESTIONS_FAILED_HREF : "/rules");
 }
 
 /**
@@ -216,6 +241,29 @@ export async function deleteRuleAction(ruleId: string): Promise<DeleteRuleAction
   if (!result.ok) {
     return deleteRuleErrorState(result.reason);
   }
+  const applied = result.deleted ? await runSuggestions(db.db, "rule_deleted") : true;
   refreshPages();
+  if (applied === null) {
+    redirect(SUGGESTIONS_FAILED_HREF);
+  }
   return { status: "idle" };
+}
+
+/**
+ * "Zastosuj reguły": runs the suggestions of every transaction and says what
+ * the run did. The form has no fields.
+ */
+export async function applyRulesAction(): Promise<ApplyRulesActionState> {
+  await verifySession();
+
+  const db = getDb();
+  if (!db.ok) {
+    return applyRulesErrorState("database-not-configured");
+  }
+  const summary = await runSuggestions(db.db, "manual");
+  if (summary === null) {
+    return applyRulesErrorState("write-failed");
+  }
+  refreshPages();
+  return applyRulesSummaryState(summary);
 }

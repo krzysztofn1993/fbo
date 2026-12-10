@@ -423,4 +423,37 @@ export const controlQuestions: ControlQuestion[] = [
       };
     },
   },
+  {
+    topic: "a total of two months per currency",
+    question: "Ile łącznie wydaliśmy od lutego do marca 2026?",
+    async expect(db) {
+      const rows = await monthTotals(db, { fromMonth: "2026-02", toMonth: MARCH, view: "all" });
+      const totals = new Map<string, bigint>();
+      for (const row of rows) {
+        totals.set(row.currency, (totals.get(row.currency) ?? 0n) + row.expense);
+      }
+      if (totals.size < 2) {
+        throw new Error("The question about two months needs two currencies in 2026-02..03.");
+      }
+      return amounts(
+        nonZero(
+          [...totals].map(([currency, amountMinor]) => ({ currency, amountMinor })),
+          "expense 2026-02..03",
+        ),
+      );
+    },
+  },
+  {
+    topic: "one person in a foreign currency",
+    question: "Ile osoba B wydała w euro w marcu 2026?",
+    async expect(db) {
+      const personId = await personIdByName(db, "osoba B");
+      const rows = await expenseWhere(
+        db,
+        MARCH,
+        and(sql`${effectivePerson} = ${personId}`, eq(accounts.currency, "EUR")) ?? sql`true`,
+      );
+      return amounts(nonZero(rows, `person expense in EUR ${MARCH}`));
+    },
+  },
 ];

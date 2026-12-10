@@ -429,14 +429,15 @@ empty database the chat answers that there is no data.
 
 ### Control questions
 
-`npm run chat:check` asks the configured model twelve fixed questions about
+`npm run chat:check` asks the configured model fourteen fixed questions about
 made-up data and checks every answer against the numbers of the reports: one
 month and one category, two months compared, a range of months as in the
 annual report, two currencies never added up, a month with transactions not
 approved, a month without transactions, the business view, one account, one
 person, an opening balance (which the chat must say it does not know), a
-request to delete transactions (which must change nothing) and a proposal
-whose classes follow the labels of the business tax class. Run it before you
+request to delete transactions (which must change nothing), a proposal
+whose classes follow the labels of the business tax class, a total of two
+months per currency and one person in a foreign currency. Run it before you
 change the model or the prompt. It calls the model, so it never runs in CI.
 
 ```bash
@@ -454,7 +455,9 @@ Run it only against that local server. `CHAT_CHECK_DATABASE_URL` names
 another database, whose name must end in `_test`, `_test_legacy` or `_e2e`.
 An answer passes when every expected amount appears in it in the digits the
 app shows (with or without spaces between thousands, `,00` optional) and no
-amounts of different currencies are added up; the other questions pass as
+amounts of different currencies are added up. Every answer fails when it
+writes an amount that is not in its results, as the chat page warns about
+such a number; only those amounts are printed. The other questions pass as
 described above, the proposal when its stored transactions and classes are
 the expected ones. It prints pass or fail and the time of each answer, with
 the reasons and the answer of each failure, then the score, and exits with 1

@@ -10,8 +10,9 @@
 //   that already streamed text starts with a paragraph break ("\n\n"). Its
 //   tool calls run one after the other (`tools.ts`: a query, the month
 //   totals, or a proposal, which emits a `proposal` event), and their
-//   results go back to the model in the next turn. After `CHAT_MAX_TOOL_CALLS` calls the model is asked once more, for
-//   an answer without tools.
+//   results go back to the model in the next turn. After
+//   `CHAT_MAX_TOOL_CALLS` calls the model is asked once more, for an answer
+//   without tools.
 // - A question may take `CHAT_QUESTION_TIMEOUT_MS` once it has the model
 //   (`time-limit`); one model turn may take the model setting's `timeoutMs`
 //   (`model-unavailable`, from the client).

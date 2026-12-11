@@ -43,6 +43,7 @@ import {
   transactions,
 } from "../db/schema.ts";
 import type { DbTransaction } from "../db/transaction.ts";
+import { uuidIn } from "../db/uuid-any.ts";
 import type { CategorySuggestionId, ClassificationRuleId, TransactionId } from "../ids.ts";
 import { labelKey } from "../catalog/labels.ts";
 import { ruleProblem } from "../rules/rule-problem.ts";
@@ -316,7 +317,7 @@ export async function applyCategorySuggestions(
     .innerJoin(accounts, eq(accounts.id, transactions.accountId))
     .where(
       and(
-        input.scope === "all" ? undefined : inArray(transactions.id, [...input.scope]),
+        input.scope === "all" ? undefined : uuidIn(transactions.id, input.scope),
         or(sql`NOT ${hasPartsSql}`, hasCurrent),
       ),
     )
@@ -325,7 +326,7 @@ export async function applyCategorySuggestions(
     db,
     input.scope === "all"
       ? sql`true`
-      : inArray(categorySuggestions.transactionId, [...input.scope]),
+      : uuidIn(categorySuggestions.transactionId, input.scope),
   );
 
   // 2. The decisions.

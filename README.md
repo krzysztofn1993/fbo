@@ -465,6 +465,35 @@ the reasons and the answer of each failure, then the score, and exits with 1
 when a question failed or when a variable is missing or invalid (the message
 names the variable, never its value).
 
+## Rules and suggestions of categories
+
+The page "Reguły" (`/rules`) lists the classification rules. A rule matches
+the description of a transaction ("opis zawiera", "opis jest równy" or a
+regular expression) or the exact name of its other party ("kontrahent jest
+równy"), and suggests a category, a label in a labeled category and a
+reporting class, with a priority and optionally a direction and an account.
+"Sprawdź dopasowania" shows what a new rule would match before it is saved.
+"Zapamiętaj jako regułę" on an approved transaction fills the form from it.
+A rule whose category no longer fits it is marked "Do poprawy". A regular
+expression that could run for very long on a long description (repeated
+groups with alternatives or quantifiers inside, more than two unbounded
+quantifiers) is refused.
+
+A transaction without a category gets one suggestion at a time: from the
+rules, else from approved transactions with the same or a similar
+description, else (in the scheduler, when a model is set up) from the local
+model. A suggestion is never a part: it changes no total until it is
+approved, one at a time in the details of a transaction or many at once from
+the list with the filter "Podpowiedź". A rejected suggestion does not come
+back. Suggestions are worked out again after a rule is added or deleted,
+with "Zastosuj reguły", after a download from a bank and after any change
+of a transaction without a category.
+
+"Propozycje z historii" (`/rules/proposals`) lists descriptions approved at
+least twice with one category and never with another, which no rule covers
+yet. "Utwórz regułę" adds the rule "opis jest równy" for that description and
+direction; "Odrzuć" hides the proposal for good.
+
 ## Moving data from the old version
 
 `npm run legacy:migrate` moves the accounts, categories, transactions, the
@@ -917,7 +946,8 @@ Ctrl+C ends it after the current run and stops a model pass at once (a second on
 With `MODEL_BASE_URL` and `MODEL_NAME` (see
 [Model on a home computer](#model-on-a-home-computer)) in its environment,
 the scheduler then asks the local model about the transactions that neither
-a rule nor the history caught, the newest first, at most 50 an hour, one
+a rule nor the history caught and that some category it may choose fits, the
+newest first, at most 50 an hour, one
 question at a time with a pause of 5 seconds between two, each under the lock
 it shares with the chat (it waits at most 10 minutes for a question of the
 chat). The model gets only the description with every run of 8 or more

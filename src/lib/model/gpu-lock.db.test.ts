@@ -8,7 +8,7 @@
 import { randomInt } from "node:crypto";
 
 import pg from "pg";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 
 import { testDatabaseUrl } from "@/lib/db/test-database";
 import { createGpuGate, GPU_LOCK_KEY } from "@/lib/model/gpu-lock";
@@ -135,5 +135,36 @@ describe("createGpuGate", () => {
     ).rejects.toThrow("Made-up failure.");
     expect(await holders()).toBe(0);
     expect(app.totalCount - app.idleCount).toBe(0);
+  });
+  it("survives the end of its connection while it holds the lock, logging the code only", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const release = await createGpuGate(app, gateOptions).acquire();
+      expect(await holders()).toBe(1);
+      const [holder] = (
+        await observer.query<{ pid: number }>(
+          `SELECT pid FROM pg_locks
+           WHERE locktype = 'advisory' AND objsubid = 1 AND granted
+             AND ((classid::bigint << 32) | objid::bigint) = $1::bigint`,
+          [KEY.toString()],
+        )
+      ).rows;
+      await observer.query("SELECT pg_terminate_backend($1)", [holder.pid]);
+      // The connection learns of its end: an error the gate handles.
+      for (let attempt = 0; attempt < 100 && logged.mock.calls.length === 0; attempt += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      // The end of the session (57P01), then the end of the socket; codes only.
+      expect(logged.mock.calls[0]).toEqual(["The connection of the model lock failed: code=57P01"]);
+      for (const call of logged.mock.calls) {
+        expect(call).toEqual([expect.stringMatching(/^The connection of the model lock failed: code=\w+$/)]);
+      }
+
+      await release();
+      expect(await holders()).toBe(0);
+      expect(app.totalCount - app.idleCount).toBe(0);
+    } finally {
+      logged.mockRestore();
+    }
   });
 });

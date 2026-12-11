@@ -14,13 +14,17 @@
 // freed in a `finally` of the queue: `pg_advisory_unlock`, then the
 // connection goes back to the pool; when that fails the connection is
 // destroyed (`release(true)`), and the lock of the session ends with it, so
-// it never stays in the pool.
+// it never stays in the pool. While the connection is out of the pool, the
+// pool does not listen for its errors, so the gate does: a connection that the
+// database ends (a restart, `pg_terminate_backend`) would otherwise raise an
+// unhandled error and end the scheduler. It logs the code only.
 //
 // Loaded by plain `node` scripts and tests, so it imports only packages and
 // relative `.ts` paths.
 
 import type pg from "pg";
 
+import { loggableErrorCode } from "../error-code.ts";
 import { type ModelGate, type ModelGateRelease, ModelGateTimeoutError } from "./queue.ts";
 
 /**
@@ -80,6 +84,14 @@ export function createGpuGate(pool: pg.Pool, options: GpuGateOptions = {}): Mode
     async acquire(signal, onBusy): Promise<ModelGateRelease> {
       signal?.throwIfAborted();
       const client = await pool.connect();
+      const onError = (error: unknown) => {
+        console.error(`The connection of the model lock failed: code=${loggableErrorCode(error)}`);
+      };
+      client.on("error", onError);
+      const giveBack = (destroy: boolean) => {
+        client.removeListener("error", onError);
+        client.release(destroy ? true : undefined);
+      };
       const started = Date.now();
       let toldBusy = false;
       let held = false;
@@ -110,7 +122,7 @@ export function createGpuGate(pool: pg.Pool, options: GpuGateOptions = {}): Mode
         // A connection that holds the lock, or whose query failed, is
         // destroyed, so the lock ends with its session; one that only waited
         // goes back to the pool.
-        client.release(held || queryFailed ? true : undefined);
+        giveBack(held || queryFailed);
         throw error;
       }
 
@@ -122,9 +134,9 @@ export function createGpuGate(pool: pg.Pool, options: GpuGateOptions = {}): Mode
         released = true;
         try {
           await client.query("SELECT pg_advisory_unlock($1::bigint)", [key.toString()]);
-          client.release();
+          giveBack(false);
         } catch {
-          client.release(true);
+          giveBack(true);
         }
       };
     },

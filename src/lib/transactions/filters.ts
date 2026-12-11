@@ -47,7 +47,7 @@ export const SUGGESTION_FILTERS = ["pending", "conflict"] as const;
 export type SuggestionFilter = (typeof SUGGESTION_FILTERS)[number];
 
 export type TransactionFilters = {
-  /** Text searched in the description and the comment, trimmed, never empty. */
+  /** Text searched in the description, the comment and the name of the other party, trimmed, never empty. */
   q?: string;
   /** Booking date from, inclusive, as `YYYY-MM-DD`. */
   from?: string;

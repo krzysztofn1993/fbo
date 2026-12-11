@@ -1061,6 +1061,14 @@ const entryChangeRenderers: {
     (details.pastOccurrencesSkipped === undefined
       ? ""
       : `, wcześniejsze wystąpienia pominięte: ${details.pastOccurrencesSkipped}`) +
+    (details.rules === undefined ? "" : `, reguły: ${details.rules}`) +
+    (details.rulesDeleted === undefined ? "" : `, usunięte reguły: ${details.rulesDeleted}`) +
+    (details.ruleLabelsDropped === undefined
+      ? ""
+      : `, porzucone etykiety reguł: ${details.ruleLabelsDropped}`) +
+    (details.counterparties === undefined
+      ? ""
+      : `, transakcje z kontrahentem: ${details.counterparties}`) +
     (details.labelSpellingsUnified === undefined
       ? ""
       : `, ujednolicone etykiety: ${details.labelSpellingsUnified}`) +

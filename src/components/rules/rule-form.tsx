@@ -1,15 +1,17 @@
 "use client";
 
-// The form of a new rule: how the pattern is written ("opis zawiera", "opis
-// jest równy" or a regular expression), its text, the category with a label
-// in a labeled category, the reporting class, the priority, and what the rule
-// is narrowed to (a direction, an account). "Sprawdź dopasowania" shows under
-// the form what the rule would match, without writing anything; "Zapisz
-// regułę" adds it and goes to the list. Opened from an approved transaction
-// ("Zapamiętaj jako regułę"), the form starts filled from it with its preview,
-// sends the transaction along in a hidden field, and after the save shows in
-// its place how many suggestions the rule gave, with links to them and back
-// to the transaction.
+// The form of a new rule: what it matches ("opis zawiera", "opis jest równy",
+// a regular expression, or "kontrahent jest równy", the name of the other
+// party), its text, the category with a label in a labeled category, the
+// reporting class, the priority, and what the rule is narrowed to (a
+// direction, an account). "Sprawdź dopasowania" shows under the form what the
+// rule would match, without writing anything; "Zapisz regułę" adds it and goes
+// to the list. Opened from an approved transaction ("Zapamiętaj jako
+// regułę"), the form starts filled from it with its preview (as "kontrahent
+// jest równy" when the transaction has the name of its other party), sends
+// the transaction along in a hidden field, and after the save shows in its
+// place how many suggestions the rule gave, with links to them and back to
+// the transaction.
 //
 // The form is sent without being reset, so a refused one keeps what was typed
 // and marks the refused fields. The view takes its state as props, so the
@@ -42,7 +44,8 @@ import { ruleFormTexts, ruleFromTransactionTexts, rulePatternModeNames } from "@
 import type { CategoryApprovalOption } from "@/lib/catalog/category-options";
 import type { AccountId, TransactionId } from "@/lib/ids";
 import { createRuleAction, previewRuleAction } from "@/lib/rules/actions";
-import { PATTERN_MAX_LENGTH, PATTERN_MODES, type PatternMode } from "@/lib/rules/pattern";
+import { COUNTERPARTY_NAME_MAX_LENGTH } from "@/lib/rules/normalize";
+import { PATTERN_MAX_LENGTH, RULE_MODES, type RuleMode } from "@/lib/rules/pattern";
 import type { RulePreview } from "@/lib/rules/preview";
 import { RULE_PRIORITY_MAX, RULE_PRIORITY_MIN } from "@/lib/rules/priority";
 import {
@@ -166,7 +169,7 @@ function RuleFormFields({
   const initial = source?.values ?? EMPTY_RULE_FORM_VALUES;
   const values: RuleFormValues =
     state.status === "error" || state.status === "preview" ? (state.values ?? initial) : initial;
-  const [mode, setMode] = useState<PatternMode>(values.mode);
+  const [mode, setMode] = useState<RuleMode>(values.mode);
   const [chosen, setChosen] = useState<CategoryApprovalOption | undefined>(() =>
     options.find((option) => option.id === values.categoryId),
   );
@@ -241,7 +244,7 @@ function RuleFormFields({
                     name="mode"
                     value={mode}
                     onChange={(event) => {
-                      const next = PATTERN_MODES.find((option) => option === event.target.value);
+                      const next = RULE_MODES.find((option) => option === event.target.value);
                       if (next !== undefined) {
                         setMode(next);
                       }
@@ -249,7 +252,7 @@ function RuleFormFields({
                     aria-describedby={describedBy}
                     className="w-full"
                   >
-                    {PATTERN_MODES.map((option) => (
+                    {RULE_MODES.map((option) => (
                       <NativeSelectOption key={option} value={option}>
                         {rulePatternModeNames[option]}
                       </NativeSelectOption>
@@ -270,7 +273,10 @@ function RuleFormFields({
                     autoComplete="off"
                     spellCheck={false}
                     // One past the limit, so a pattern that is too long gets its message.
-                    maxLength={PATTERN_MAX_LENGTH + 1}
+                    maxLength={
+                      (mode === "counterparty" ? COUNTERPARTY_NAME_MAX_LENGTH : PATTERN_MAX_LENGTH) +
+                      1
+                    }
                     defaultValue={values.text}
                     aria-invalid={invalid || undefined}
                     aria-describedby={describedBy}

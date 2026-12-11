@@ -63,6 +63,7 @@ describe("ruleFormValuesFrom", () => {
       ruleFormValuesFrom({
         transactionId,
         text: "Sklep (test). 1",
+        counterpartyName: null,
         target: { categoryId, label: "Etykieta 1", reportingClass: "business_expense" },
         direction: "expense",
         preview: null,
@@ -84,10 +85,24 @@ describe("ruleFormValuesFrom", () => {
       ruleFormValuesFrom({
         transactionId,
         text: "Sklep 1",
+        counterpartyName: null,
         target: { categoryId, label: null, reportingClass: "standard" },
         direction: null,
         preview: null,
       }),
     ).toMatchObject({ label: "", direction: "any" });
+  });
+
+  it("fills „kontrahent jest równy” the name of the other party when the transaction has one", () => {
+    expect(
+      ruleFormValuesFrom({
+        transactionId,
+        text: "Płatność kartą 1",
+        counterpartyName: "SKLEP 1",
+        target: { categoryId, label: null, reportingClass: "standard" },
+        direction: "expense",
+        preview: null,
+      }),
+    ).toMatchObject({ mode: "counterparty", text: "SKLEP 1", categoryId, direction: "expense" });
   });
 });

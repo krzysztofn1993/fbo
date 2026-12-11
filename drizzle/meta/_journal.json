@@ -323,6 +323,13 @@
       "when": 1796935073069,
       "tag": "0045_category_suggestions",
       "breakpoints": true
+    },
+    {
+      "idx": 46,
+      "version": "7",
+      "when": 1796952754534,
+      "tag": "0046_legacy_classification_rule_map",
+      "breakpoints": true
     }
   ]
 }

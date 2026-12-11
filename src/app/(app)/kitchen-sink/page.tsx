@@ -283,6 +283,7 @@ import {
   sampleStaleItemsProposal,
 } from "./proposal-samples";
 import {
+  sampleCounterpartyRuleSource,
   sampleEmptyRulePreview,
   sampleProblemRules,
   sampleRuleAccounts,
@@ -3698,7 +3699,7 @@ export default function KitchenSinkPage() {
         <State title="Lista — brak reguł">
           <RuleList rules={[]} filter={{ problemOnly: false }} problems={0} />
         </State>
-        <State title="Lista — z etykietą i zawężeniem, każdy sposób wzorca, odnośnik do reguł do poprawy">
+        <State title="Lista — reguła kontrahenta, z etykietą i zawężeniem, każdy sposób wzorca, odnośnik do reguł do poprawy">
           <RuleList rules={sampleRules} filter={{ problemOnly: false }} problems={3} />
         </State>
         <State title="Lista — tylko do poprawy, każdy powód">
@@ -3706,10 +3707,10 @@ export default function KitchenSinkPage() {
         </State>
         <State title="Lista — reguły kategorii, potwierdzenie usunięcia">
           <RuleList
-            rules={sampleRules.slice(1, 2)}
+            rules={sampleRules.slice(2, 3)}
             filter={{ category: "Kategoria B / Podkategoria 1", problemOnly: false }}
             problems={0}
-            confirmingId={sampleRules[1].id}
+            confirmingId={sampleRules[2].id}
           />
         </State>
         <State title="Lista — filtr bez reguł">
@@ -3785,6 +3786,17 @@ export default function KitchenSinkPage() {
             source={sampleRuleSource(SAMPLE_LABELED_CATEGORY)}
             state={{ status: "idle" }}
             preview={sampleRuleSource(SAMPLE_LABELED_CATEGORY).preview}
+            pending={null}
+            send={null}
+          />
+        </State>
+        <State title="Formularz — wypełniony z transakcji z kontrahentem, kontrahent jest równy">
+          <RuleFormView
+            options={sampleApprovalOptions}
+            accounts={sampleRuleAccounts}
+            source={sampleCounterpartyRuleSource(SAMPLE_LABELED_CATEGORY)}
+            state={{ status: "idle" }}
+            preview={sampleCounterpartyRuleSource(SAMPLE_LABELED_CATEGORY).preview}
             pending={null}
             send={null}
           />

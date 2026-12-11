@@ -59,7 +59,7 @@ import type {
 } from "@/lib/history/entries";
 import type { AnnualAmounts } from "@/lib/reporting/annual";
 import type { ApplySuggestionsSummary } from "@/lib/category-suggestions/apply-write";
-import type { PatternMode, RuleMatch } from "@/lib/rules/pattern";
+import type { RuleMatch, RuleMode } from "@/lib/rules/pattern";
 import type { RuleProblem } from "@/lib/rules/rule-problem";
 import type { MatrixSide } from "@/lib/reporting/category-totals";
 import type { MonthTotals, ReportingView } from "@/lib/reporting/month-totals";
@@ -191,6 +191,9 @@ export const sourceTraceFieldNames: Record<Exclude<keyof SourceTrace, "importerV
 
 /** The source of a transaction downloaded from a bank by this version, in its details. */
 export const BANK_SOURCE_NAME = "Połączenie z bankiem";
+
+/** The name of the other party of a transaction in its details, as the bank or the old version gave it. */
+export const COUNTERPARTY_FIELD_NAME = "Kontrahent";
 
 /** The fields of the trace of a transaction downloaded from a bank by this version. */
 export const bankSourceTraceFieldNames = {
@@ -2088,16 +2091,17 @@ export const ruleOriginNames: Record<EnumValue<typeof classificationRuleOrigin>,
   legacy: "ze starej wersji",
 };
 
-/** How the form of a rule writes its pattern. */
-export const rulePatternModeNames: Record<PatternMode, string> = {
+/** How the form of a rule says what it matches. */
+export const rulePatternModeNames: Record<RuleMode, string> = {
   contains: "opis zawiera",
   equals: "opis jest równy",
   regex: "wyrażenie regularne (zaawansowane)",
+  counterparty: "kontrahent jest równy",
 };
 
 /**
  * What a rule matches, in words: "opis zawiera „Sklep 1”", "opis jest równy
- * „Sklep 1”", "wyrażenie ^sklep \d+", "kontrahent „SKLEP 1”".
+ * „Sklep 1”", "wyrażenie ^sklep \d+", "kontrahent jest równy „SKLEP 1”".
  */
 export function ruleMatchText(match: RuleMatch): string {
   switch (match.mode) {
@@ -2108,7 +2112,7 @@ export function ruleMatchText(match: RuleMatch): string {
     case "regex":
       return `wyrażenie ${match.text}`;
     case "counterparty":
-      return `kontrahent „${match.text}”`;
+      return `kontrahent jest równy „${match.text}”`;
   }
 }
 
@@ -2189,6 +2193,8 @@ export const ruleFormTexts = {
     contains: "Wielkość liter i odstępy nie mają znaczenia.",
     equals: "Cały opis musi być taki sam. Wielkość liter i odstępy nie mają znaczenia.",
     regex: "Wyrażenie regularne JavaScript, bez rozróżniania wielkości liter.",
+    counterparty:
+      "Cała nazwa kontrahenta, jak podaje ją bank, musi być taka sama. Wielkość liter i odstępy nie mają znaczenia.",
   },
   category: "Kategoria",
   chooseCategory: "Wybierz kategorię",
@@ -2235,6 +2241,7 @@ export const ruleFormErrors = {
   form: "Popraw zaznaczone pola.",
   textEmpty: "Wpisz tekst.",
   textTooLong: "Wzorzec może mieć najwyżej 256 znaków.",
+  counterpartyTooLong: "Nazwa kontrahenta może mieć najwyżej 200 znaków.",
   invalid: "Wyrażenie ma błędną składnię. Sprawdź nawiasy i znaki specjalne.",
   unsafe:
     "Wyrażenie mogłoby działać bardzo długo: ma odwołanie wsteczne, spojrzenie wstecz, powtórzoną grupę z powtórzeniem w środku albo więcej niż jedno „.*” lub „.+”. Uprość je.",

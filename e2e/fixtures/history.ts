@@ -15,6 +15,7 @@
 // (a batch and an entry about an account instead of a transaction), are
 // outside the January period of the history screenshot as well.
 
+import type { LegacyDataMigratedDetails } from "../../src/lib/history/entries.ts";
 import { fixtureAccounts, fixtureCategories } from "./catalog.ts";
 import { fixtureTransactions } from "./transactions.ts";
 
@@ -60,7 +61,8 @@ export type FixtureHistoryEntry = FixtureHistoryEntryBase &
         kind: "legacy_data_migrated";
         source: "migration";
         transaction: null;
-        details: { accounts: number; categories: number; transactions: number };
+        /** The counts of the migration; the later ones (rules, counterparties…) are optional. */
+        details: LegacyDataMigratedDetails;
       }
   );
 

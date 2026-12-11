@@ -1,5 +1,6 @@
-// The writes of the classification rules: a rule added on the rules page and
-// a rule deleted, each recorded in the history in one database transaction.
+// The writes of the classification rules: a rule added on the rules page (a
+// pattern of the description, or the exact name of the other party) and a
+// rule deleted, each recorded in the history in one database transaction.
 // A rule is added only with a target a part could be approved with: its
 // category and label are checked by the same path as an approval
 // (`partCategoryLabel`, which locks the category `FOR KEY SHARE` and gives the
@@ -24,16 +25,32 @@ import { appendHistoryEntry } from "../history/write.ts";
 import type { AccountId, CategoryId, ClassificationRuleId, TransactionId } from "../ids.ts";
 import type { ReportingClass } from "../transactions/filters.ts";
 import { type PartCategoryProblem, partCategoryLabel } from "../transactions/part-category.ts";
+import { checkCounterpartyName, type CounterpartyNameProblem } from "./normalize.ts";
 import { checkPattern, type PatternProblem } from "./pattern.ts";
 import { isRulePriority } from "./priority.ts";
 
 /** The direction a rule may be narrowed to, as `fixed_plan_direction` has it. */
 export type RuleDirection = "income" | "expense";
 
-/** A new rule of the kind `description_pattern`, as the form gives it. */
-export type CreateRuleInput = {
-  /** The regular expression, already written from the mode of the form (`patternFor`). */
-  pattern: string;
+/**
+ * What a new rule matches: a pattern of the description (`description_pattern`,
+ * the kind when none is given), or the name of the other party
+ * (`counterparty_exact`).
+ */
+export type RuleMatchInput =
+  | {
+      kind?: "description_pattern";
+      /** The regular expression, already written from the mode of the form (`patternFor`). */
+      pattern: string;
+    }
+  | {
+      kind: "counterparty_exact";
+      /** The name of the other party as typed; the rule stores it normalised (`normalizeCounterparty`). */
+      counterpartyName: string;
+    };
+
+/** A new rule, as the form gives it. */
+export type CreateRuleInput = RuleMatchInput & {
   categoryId: CategoryId;
   /** Required for a labeled category, dropped for a standard one. */
   label: string | null;
@@ -53,6 +70,7 @@ export type CreateRuleInput = {
 /** Why a rule was not added. */
 export type CreateRuleProblem =
   | PatternProblem
+  | CounterpartyNameProblem
   | PartCategoryProblem
   | "account-not-found"
   | "priority-out-of-range";
@@ -62,10 +80,38 @@ export type CreateRuleResult =
   | { ok: false; reason: CreateRuleProblem };
 
 /**
- * Adds a rule `description_pattern` from the rules page, or from a
- * transaction with `sourceTransactionId`, with the entry `rule_created` of the
- * source `manual`. Refused for a priority out of range, a pattern
- * `checkPattern` refuses, a category a part cannot go into, a label that does
+ * The columns of what the rule matches, or why it is refused: a pattern
+ * `checkPattern` refuses, or a name of the other party `checkCounterpartyName`
+ * refuses.
+ */
+function ruleMatchColumns(
+  input: RuleMatchInput,
+):
+  | {
+      ok: true;
+      kind: "description_pattern" | "counterparty_exact";
+      pattern: string | null;
+      counterpartyName: string | null;
+    }
+  | { ok: false; reason: PatternProblem | CounterpartyNameProblem } {
+  if (input.kind === "counterparty_exact") {
+    const name = checkCounterpartyName(input.counterpartyName);
+    return name.ok
+      ? { ok: true, kind: "counterparty_exact", pattern: null, counterpartyName: name.name }
+      : name;
+  }
+  const pattern = checkPattern(input.pattern);
+  return pattern.ok
+    ? { ok: true, kind: "description_pattern", pattern: input.pattern, counterpartyName: null }
+    : pattern;
+}
+
+/**
+ * Adds a rule from the rules page, or from a transaction with
+ * `sourceTransactionId`, with the entry `rule_created` of the source
+ * `manual`. Refused for a priority out of range, a pattern `checkPattern`
+ * refuses, a name of the other party `checkCounterpartyName` refuses (blank or
+ * too long), a category a part cannot go into, a label that does
  * not fit the type of the category, or an account that is not there; a
  * refusal writes nothing. A source transaction deleted in the meantime leaves
  * the rule its origin `transaction` without the link, as its deletion would
@@ -78,9 +124,9 @@ export async function createRule(
   if (!isRulePriority(input.priority)) {
     return { ok: false, reason: "priority-out-of-range" };
   }
-  const pattern = checkPattern(input.pattern);
-  if (!pattern.ok) {
-    return pattern;
+  const match = ruleMatchColumns(input);
+  if (!match.ok) {
+    return match;
   }
   const sourceId = input.sourceTransactionId ?? null;
   const origin = sourceId === null ? "manual" : "transaction";
@@ -111,8 +157,9 @@ export async function createRule(
     const [rule] = await tx
       .insert(classificationRules)
       .values({
-        kind: "description_pattern",
-        pattern: input.pattern,
+        kind: match.kind,
+        pattern: match.pattern,
+        counterpartyName: match.counterpartyName,
         categoryId: input.categoryId,
         label: target.label,
         reportingClass: input.reportingClass,
@@ -129,7 +176,7 @@ export async function createRule(
       transactionId: null,
       details: {
         ruleId: rule.id,
-        kind: "description_pattern",
+        kind: match.kind,
         categoryId: input.categoryId,
         label: target.label,
         reportingClass: input.reportingClass,

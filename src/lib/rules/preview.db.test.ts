@@ -1,8 +1,10 @@
 // The rule made from an approved transaction ("Zapamiętaj jako regułę"): the
-// form starts as "opis jest równy" its normalised description with the target
-// of its one part and the direction of its amount, only for an approved
-// transaction with one part and a description, and its preview counts the
-// other transactions apart from that one, without writing anything.
+// form starts as "kontrahent jest równy" the normalised name of its other
+// party when it has one, else as "opis jest równy" its normalised description,
+// with the target of its one part and the direction of its amount, only for
+// an approved transaction with one part and a description, and its preview
+// counts the other transactions apart from that one, without writing
+// anything. The preview of a rule on the other party compares the names.
 
 import { asc } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
@@ -56,7 +58,12 @@ type NewPart = {
 async function insertTransaction(
   description: string | null,
   parts: NewPart[] = [],
-  fields: { amountMinor?: bigint; bookingDate?: string; accountId?: AccountId } = {},
+  fields: {
+    amountMinor?: bigint;
+    bookingDate?: string;
+    accountId?: AccountId;
+    counterpartyName?: string;
+  } = {},
 ): Promise<TransactionId> {
   const amountMinor = fields.amountMinor ?? -1000n;
   const [row] = await db
@@ -67,6 +74,7 @@ async function insertTransaction(
       bookingDate: fields.bookingDate ?? "2026-03-15",
       origin: "manual",
       description,
+      counterpartyName: fields.counterpartyName ?? null,
     })
     .returning({ id: transactions.id });
   for (const part of parts) {
@@ -141,6 +149,26 @@ describe("ruleFromTransaction", () => {
     ).toEqual(versionsBefore);
   });
 
+  it("starts as „kontrahent jest równy” the name of the other party, and previews by that name", async () => {
+    const category = await insertRootCategory(db, { name: "Kategoria A", kind: "expense" });
+    const source = await insertTransaction(
+      "Płatność kartą 1",
+      [{ categoryId: category, approved: true }],
+      { counterpartyName: " sklep   1 " },
+    );
+    // The same name in other letters and another description match; the
+    // description alone or another name do not.
+    await insertTransaction("Płatność kartą 2", [], { counterpartyName: "SKLEP 1" });
+    await insertTransaction("Płatność kartą 1");
+    await insertTransaction("Płatność kartą 1", [], { counterpartyName: "Sklep 12" });
+
+    expect(await ruleFromTransaction(db, source)).toMatchObject({
+      text: "Płatność kartą 1",
+      counterpartyName: "SKLEP 1",
+      preview: { matched: 2, unclassified: 1, others: { matched: 1, unclassified: 1 } },
+    });
+  });
+
   it("leaves the direction open for a zero amount", async () => {
     const category = await insertRootCategory(db, { name: "Kategoria A", kind: "expense" });
     const source = await insertTransaction(
@@ -188,6 +216,33 @@ describe("ruleFromTransaction", () => {
       text: "a".repeat(300),
       preview: null,
     });
+  });
+});
+
+describe("previewRule of a rule on the other party", () => {
+  it("matches the normalised name of the other party, and refuses a blank one", async () => {
+    const named = await insertTransaction("opis 1", [], { counterpartyName: "Sklep Żabka 1" });
+    await insertTransaction("Sklep Żabka 1");
+    await insertTransaction("opis 2", [], { counterpartyName: "Sklep Żabka 12" });
+
+    const preview = await previewRule(db, {
+      kind: "counterparty_exact",
+      counterpartyName: "sklep  żabka 1",
+      target: null,
+      direction: null,
+      accountId: null,
+    });
+    expect(preview).toMatchObject({ ok: true, matched: 1, unclassified: 1 });
+    expect(preview.ok && preview.sample.map((item) => item.id)).toEqual([named]);
+    expect(
+      await previewRule(db, {
+        kind: "counterparty_exact",
+        counterpartyName: "  ",
+        target: null,
+        direction: null,
+        accountId: null,
+      }),
+    ).toEqual({ ok: false, reason: "empty" });
   });
 });
 

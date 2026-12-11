@@ -180,6 +180,40 @@ describe("applyCategorySuggestions", () => {
     expect(await usageOf(rule)).toEqual({ usage: 1, used: true });
   });
 
+  it("suggests from a rule on the other party before a rule on the description", async () => {
+    const [row] = await db
+      .insert(transactions)
+      .values({
+        accountId,
+        bookingDate: "2026-03-10",
+        amountMinor: -1250n,
+        description: "Sklep 1 zakupy",
+        counterpartyName: " sklep  żabka 1",
+        origin: "bank",
+      })
+      .returning({ id: transactions.id });
+    await addRule("sklep 1", categoryA, { priority: 0 });
+    const result = await createRule(db, {
+      kind: "counterparty_exact",
+      counterpartyName: "Sklep Żabka 1",
+      categoryId: categoryB,
+      label: null,
+      reportingClass: "standard",
+      priority: 10000,
+      direction: null,
+      accountId: null,
+    });
+    if (!result.ok) {
+      throw new Error(`The rule was refused: ${result.reason}`);
+    }
+
+    expect(await run()).toEqual({ ...EMPTY, created: 1 });
+    expect(await suggestionsOf(row.id)).toMatchObject([
+      { status: "pending", source: "counterparty_rule", categoryId: categoryB, ruleIds: [result.id] },
+    ]);
+    expect(await usageOf(result.id)).toEqual({ usage: 1, used: true });
+  });
+
   it("keeps the same suggestion on a second run, counting no new use", async () => {
     const id = await insertTransaction("Sklep 1");
     const rule = await addRule("sklep 1", categoryA);

@@ -1,13 +1,16 @@
 // The preview of a rule before it is saved: which transactions its pattern
 // matches, by the same functions the suggestions will use (`compilePattern`,
-// `matchesDescription` on the normalised description), narrowed to its
-// direction and account, how many of them are unclassified, to review, or
-// approved with the target of the rule or with another, and the newest of
-// them. A rule made from an approved transaction ("Zapamiętaj jako regułę",
-// `ruleFromTransaction`) starts as "opis jest równy" its description with the
-// target of its one part and the direction of its amount, and its preview
-// also counts the other transactions apart from that one. Reads only: it
-// writes nothing and counts no use of any rule.
+// `matchesDescription` on the normalised description), or, for a rule on the
+// other party, whose name of the other party is its name once normalised
+// (`normalizeCounterparty`), narrowed to its direction and account, how many
+// of them are unclassified, to review, or approved with the target of the
+// rule or with another, and the newest of them. A rule made from an approved
+// transaction ("Zapamiętaj jako regułę", `ruleFromTransaction`) starts as
+// "kontrahent jest równy" the name of its other party when it has one, else
+// as "opis jest równy" its description, with the target of its one part and
+// the direction of its amount, and its preview also counts the other
+// transactions apart from that one. Reads only: it writes nothing and counts
+// no use of any rule.
 //
 // Takes the database handle as a parameter and is loaded by the database
 // tests, so it imports only packages and relative `.ts` paths.
@@ -24,7 +27,12 @@ import {
 } from "../transactions/classification-state.ts";
 import type { ReportingClass } from "../transactions/filters.ts";
 import { canRememberAsRule } from "../transactions/queries.ts";
-import { normalizeText } from "./normalize.ts";
+import {
+  checkCounterpartyName,
+  type CounterpartyNameProblem,
+  normalizeCounterparty,
+  normalizeText,
+} from "./normalize.ts";
 import {
   checkPattern,
   compilePattern,
@@ -32,7 +40,7 @@ import {
   matchesDescription,
   type PatternProblem,
 } from "./pattern.ts";
-import type { RuleDirection } from "./rule-write.ts";
+import type { RuleDirection, RuleMatchInput } from "./rule-write.ts";
 import { sameTarget, type Target } from "./target.ts";
 
 /** The most matched transactions the preview shows, the newest first. */
@@ -41,9 +49,8 @@ export const PREVIEW_SAMPLE_SIZE = 10;
 /** Transactions whose parts are read in one query. */
 const PARTS_BATCH_SIZE = 1000;
 
-/** A rule not saved yet, as the form gives it. */
-export type RuleDraft = {
-  pattern: string;
+/** A rule not saved yet, as the form gives it: a pattern of the description or a name of the other party. */
+export type RuleDraft = RuleMatchInput & {
   /** The target to compare approved transactions with; null when no category is chosen yet. */
   target: Target | null;
   /** Null for any direction. */
@@ -87,7 +94,9 @@ export type RulePreview = {
   sample: PreviewSampleItem[];
 };
 
-export type RulePreviewResult = RulePreview | { ok: false; reason: PatternProblem };
+export type RulePreviewResult =
+  | RulePreview
+  | { ok: false; reason: PatternProblem | CounterpartyNameProblem };
 
 /** The direction of an amount: money in above zero, money out below; zero has none. */
 function directionOf(amountMinor: bigint): RuleDirection | null {
@@ -97,25 +106,53 @@ function directionOf(amountMinor: bigint): RuleDirection | null {
 const parentCategories = alias(categories, "parent_categories");
 
 /**
- * What the rule `draft` would match among all the transactions, or why its
- * pattern is refused. The descriptions are read once and matched here, so the
- * preview takes the same path as the suggestions; the parts are read for the
- * matched transactions only.
+ * Whether a transaction matches what the draft matches, or why the draft is
+ * refused: its pattern, or its name of the other party.
  */
-export async function previewRule(
-  db: NodePgDatabase,
-  draft: RuleDraft,
-): Promise<RulePreviewResult> {
+function draftMatcher(
+  draft: RuleMatchInput,
+):
+  | { ok: true; matches: (row: { description: string | null; counterpartyName: string | null }) => boolean }
+  | { ok: false; reason: PatternProblem | CounterpartyNameProblem } {
+  if (draft.kind === "counterparty_exact") {
+    const checked = checkCounterpartyName(draft.counterpartyName);
+    if (!checked.ok) {
+      return checked;
+    }
+    return {
+      ok: true,
+      matches: (row) =>
+        row.counterpartyName !== null && normalizeCounterparty(row.counterpartyName) === checked.name,
+    };
+  }
   const checked = checkPattern(draft.pattern);
   if (!checked.ok) {
     return checked;
   }
   const compiled = compilePattern(draft.pattern);
+  return { ok: true, matches: (row) => matchesDescription(compiled, row.description) };
+}
+
+/**
+ * What the rule `draft` would match among all the transactions, or why its
+ * pattern or name is refused. The descriptions and names are read once and
+ * matched here, so the preview takes the same path as the suggestions; the
+ * parts are read for the matched transactions only.
+ */
+export async function previewRule(
+  db: NodePgDatabase,
+  draft: RuleDraft,
+): Promise<RulePreviewResult> {
+  const matcher = draftMatcher(draft);
+  if (!matcher.ok) {
+    return matcher;
+  }
   const rows = await db
     .select({
       id: transactions.id,
       bookingDate: transactions.bookingDate,
       description: transactions.description,
+      counterpartyName: transactions.counterpartyName,
       amountMinor: transactions.amountMinor,
       accountId: transactions.accountId,
       currency: accounts.currency,
@@ -127,7 +164,7 @@ export async function previewRule(
     (row) =>
       (draft.direction === null || directionOf(row.amountMinor) === draft.direction) &&
       (draft.accountId === null || row.accountId === draft.accountId) &&
-      matchesDescription(compiled, row.description),
+      matcher.matches(row),
   );
 
   type PreviewPart = {
@@ -229,26 +266,40 @@ export type RuleFromTransaction = {
   transactionId: TransactionId;
   /** The normalised description, which the rule "opis jest równy" compares. */
   text: string;
+  /**
+   * The normalised name of the other party, which the rule "kontrahent jest
+   * równy" compares, and which the form starts with when the transaction has
+   * one; null without one.
+   */
+  counterpartyName: string | null;
   /** The category, label and class of the one part of the transaction. */
   target: Target;
   /** The direction of its amount; null for a zero amount. */
   direction: RuleDirection | null;
-  /** What the rule would match, or null when the pattern of the description is refused (too long). */
+  /**
+   * What the rule the form starts with would match, or null when its pattern
+   * or name is refused (too long).
+   */
   preview: RulePreview | null;
 };
 
 /**
- * The rule "opis jest równy" the description of the transaction `id`, with
- * the target of its one part, the direction of its amount and any account,
- * with its preview; null when there is no such transaction or no rule can be
- * made from it (`canRememberAsRule`).
+ * The rule "kontrahent jest równy" the name of the other party of the
+ * transaction `id` when it has one, else "opis jest równy" its description,
+ * with the target of its one part, the direction of its amount and any
+ * account, with its preview; null when there is no such transaction or no
+ * rule can be made from it (`canRememberAsRule`).
  */
 export async function ruleFromTransaction(
   db: NodePgDatabase,
   id: TransactionId,
 ): Promise<RuleFromTransaction | null> {
   const [transaction] = await db
-    .select({ description: transactions.description, amountMinor: transactions.amountMinor })
+    .select({
+      description: transactions.description,
+      counterpartyName: transactions.counterpartyName,
+      amountMinor: transactions.amountMinor,
+    })
     .from(transactions)
     .where(eq(transactions.id, id));
   if (transaction === undefined) {
@@ -277,12 +328,28 @@ export async function ruleFromTransaction(
     reportingClass: part.reportingClass,
   };
   const direction = directionOf(transaction.amountMinor);
+  const counterpartyName =
+    transaction.counterpartyName === null ||
+    normalizeCounterparty(transaction.counterpartyName) === ""
+      ? null
+      : normalizeCounterparty(transaction.counterpartyName);
+  const match: RuleMatchInput =
+    counterpartyName === null
+      ? { pattern: equalsPattern(text) }
+      : { kind: "counterparty_exact", counterpartyName };
   const preview = await previewRule(db, {
-    pattern: equalsPattern(text),
+    ...match,
     target,
     direction,
     accountId: null,
     sourceTransactionId: id,
   });
-  return { transactionId: id, text, target, direction, preview: preview.ok ? preview : null };
+  return {
+    transactionId: id,
+    text,
+    counterpartyName,
+    target,
+    direction,
+    preview: preview.ok ? preview : null,
+  };
 }

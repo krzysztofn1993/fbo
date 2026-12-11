@@ -1,11 +1,13 @@
-// Made-up classification rules for the kitchen sink: the list with a rule of
-// each way of writing a pattern (one with a label, a class and narrowed to a
+// Made-up classification rules for the kitchen sink: the list with a rule on
+// the other party moved over from the old version and a rule of each way of
+// writing a pattern (one with a label, a class and narrowed to a
 // direction and an account, one used, one to fix for each reason), the
 // accounts of the form, a preview with matches in every state and one with
 // none, the refusals of the form (a syntax error, an unsafe pattern, a
 // missing label), and a rule made from a transaction: the form filled from it
-// with others approved with another target, and its result after the save.
-// Descriptions, names and amounts are made up.
+// with others approved with another target, the form filled from a
+// transaction with the name of its other party ("kontrahent jest równy"), and
+// its result after the save. Descriptions, names and amounts are made up.
 
 import type { RuleAccountOption, RuleFormSource } from "@/components/rules/rule-form";
 import type { RuleRow } from "@/components/rules/rule-list";
@@ -47,8 +49,19 @@ const BASE: Omit<RuleRow, "id" | "match"> = {
   problem: null,
 };
 
-/** The rules in the order they are tried: the lower priority first. */
+/** The rules in the order they are tried: those on the other party first, then the lower priority first. */
 export const sampleRules: RuleRow[] = [
+  {
+    ...BASE,
+    id: ruleId(7),
+    kind: "counterparty_exact",
+    match: { mode: "counterparty", text: "SKLEP 1" },
+    categoryId: categoryId(3),
+    categoryPath: "Kategoria B / Podkategoria 2",
+    origin: "legacy",
+    usageCount: 7,
+    lastUsedOn: "2026-03-02",
+  },
   {
     ...BASE,
     id: ruleId(1),
@@ -229,6 +242,58 @@ export function sampleRuleSource(categoryIdOfLabeled: string): RuleFormSource {
       direction: "expense",
     },
     preview: sampleRuleSourcePreview,
+  };
+}
+
+/** The preview of a rule on the other party made from a transaction: one other without parts. */
+const sampleCounterpartyRulePreview: RulePreview = {
+  ok: true,
+  matched: 2,
+  unclassified: 1,
+  needsReview: 0,
+  approvedSameTarget: 1,
+  approvedOtherTarget: 0,
+  others: { matched: 1, unclassified: 1, approvedOtherTarget: 0 },
+  sample: [
+    {
+      id: transactionId(8),
+      bookingDate: "2026-03-20",
+      description: "Płatność kartą 2",
+      amountMinor: "-3199",
+      currency: "PLN",
+      state: "unclassified",
+      category: null,
+      parts: 0,
+    },
+    {
+      id: transactionId(9),
+      bookingDate: "2026-03-12",
+      description: "Płatność kartą 1",
+      amountMinor: "-2750",
+      currency: "PLN",
+      state: "approved",
+      category: { path: "Kategoria B", label: "Etykieta 1" },
+      parts: 1,
+    },
+  ],
+};
+
+/**
+ * The form filled from the approved transaction `transactionId(9)`, which has
+ * the name of its other party: "kontrahent jest równy" that name.
+ */
+export function sampleCounterpartyRuleSource(categoryIdOfLabeled: string): RuleFormSource {
+  return {
+    transactionId: transactionId(9),
+    values: {
+      ...EMPTY_RULE_FORM_VALUES,
+      mode: "counterparty",
+      text: "SKLEP 1",
+      categoryId: categoryIdOfLabeled,
+      label: "Etykieta 1",
+      direction: "expense",
+    },
+    preview: sampleCounterpartyRulePreview,
   };
 }
 

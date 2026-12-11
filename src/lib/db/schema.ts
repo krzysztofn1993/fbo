@@ -474,8 +474,10 @@ export const transactions = pgTable(
     origin: transactionOrigin("origin").notNull(),
     /**
      * The name of the other party as the bank gives it (the creditor of an
-     * outflow, the debtor of an inflow); null when the bank gave none. Not
-     * normalised, and not part of the comparison of a known bank transaction.
+     * outflow, the debtor of an inflow), or for a transaction moved over from
+     * the old version the name of its old merchant, cut at 200 characters;
+     * null when neither gave one. Not normalised, and not part of the
+     * comparison of a known bank transaction.
      */
     counterpartyName: text("counterparty_name"),
     createdAt: createdAt(),
@@ -1638,6 +1640,20 @@ export const classificationRules = pgTable(
     index("classification_rules_source_transaction_id_idx").on(t.sourceTransactionId),
   ],
 );
+
+/**
+ * Old classification rule ID → rule created from it, one to one. A hidden
+ * rule deleted for good with its category or account takes its row along.
+ */
+export const legacyClassificationRuleMap = pgTable("legacy_classification_rule_map", {
+  legacyId: uuid("legacy_id").$type<LegacyClassificationRuleId>().primaryKey(),
+  ruleId: uuid("rule_id")
+    .$type<ClassificationRuleId>()
+    .notNull()
+    .unique("legacy_classification_rule_map_rule_id_key")
+    .references(() => classificationRules.id, { onDelete: "cascade" }),
+  migratedAt: timestamp("migrated_at", { withTimezone: true }).notNull().defaultNow(),
+});
 
 /**
  * Where a suggestion of a category comes from, from the strongest to the

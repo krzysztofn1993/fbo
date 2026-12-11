@@ -10,6 +10,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import {
   accounts,
   categories,
+  classificationRules,
   historyEntries,
   historyEntrySubjects,
   legacyAccountMap,
@@ -31,6 +32,7 @@ import {
   starterPersonId,
 } from "@/lib/db/test-rows";
 import { openingBalances } from "@/lib/balances/opening-balances";
+import { applyCategorySuggestions } from "@/lib/category-suggestions/apply-write";
 import { createAccount } from "@/lib/catalog/account-write";
 import { renamePerson } from "@/lib/catalog/person-write";
 import { parseHistoryDetails } from "@/lib/history/entries";
@@ -76,6 +78,7 @@ import {
   LEGACY_PLANNED_TRANSACTIONS,
   LEGACY_RECURRING_EXPENSES,
   LEGACY_REFUND_TRANSACTIONS,
+  LEGACY_RULES,
   LEGACY_TRANSACTIONS,
   MERCHANT_1,
   PROPOSAL_1,
@@ -89,6 +92,11 @@ import {
   ROOT_C,
   RULE_1,
   RULE_2,
+  RULE_DISABLED,
+  RULE_GATHERED,
+  RULE_LABELED,
+  RULE_MERCHANT_1,
+  RULE_MERCHANT_2,
   SECOND_KEY_BANK_BOTH,
   SECOND_KEY_BANK_ONE,
   SECOND_KEY_SHEET_EARLY,
@@ -102,6 +110,7 @@ import {
   seedLegacySeriesPayments,
   seedLegacyMergedBalances,
   seedLegacyRefunds,
+  seedLegacyRules,
   snapshotId,
   SOURCE_FILE_1,
   SOURCE_ORDER,
@@ -117,6 +126,7 @@ import {
   SUB_B_TAX_REFUND_2,
   TX_BANK_APPROVED,
   TX_BANK_APRIL,
+  TX_BANK_MERCHANT_2,
   TX_BANK_REVIEW,
   TX_BANK_UNCLASSIFIED,
   TX_REFUND_1,
@@ -198,6 +208,8 @@ async function rowCounts() {
            (SELECT count(*)::int FROM fixed_plan_item_terms) AS fixed_item_terms,
            (SELECT count(*)::int FROM fixed_plan_occurrences) AS fixed_occurrences,
            (SELECT count(*)::int FROM legacy_fixed_plan_item_map) AS fixed_item_map,
+           (SELECT count(*)::int FROM classification_rules) AS rules,
+           (SELECT count(*)::int FROM legacy_classification_rule_map) AS rule_map,
            (SELECT count(*)::int FROM history_entries) AS history_entries,
            (SELECT count(*)::int FROM history_entry_subjects) AS history_entry_subjects,
            (SELECT count(*)::int FROM persons) AS persons`);
@@ -226,6 +238,8 @@ const NO_ROWS = {
   fixed_item_terms: 0,
   fixed_occurrences: 0,
   fixed_item_map: 0,
+  rules: 0,
+  rule_map: 0,
   history_entries: 0,
   history_entry_subjects: 0,
   // The starter person of a fresh database.
@@ -389,6 +403,10 @@ describe("runLegacyMigration", () => {
       skippedOccurrences: outcome.report.fixedItems.skippedOccurrences,
       pastOccurrencesMatched: outcome.report.fixedItems.pastOccurrencesMatched,
       pastOccurrencesSkipped: outcome.report.fixedItems.pastOccurrencesSkipped,
+      rules: outcome.report.rules.rules,
+      rulesDeleted: outcome.report.rules.deleted,
+      ruleLabelsDropped: outcome.report.rules.labelsDropped,
+      counterparties: outcome.report.rules.counterparties,
     });
     // The made-up old database: two active accounts, 3 + 5 categories, a
     // label of one spelling each, and a balance per snapshot; the layout file
@@ -408,6 +426,11 @@ describe("runLegacyMigration", () => {
       skippedOccurrences: 0,
       pastOccurrencesMatched: 0,
       pastOccurrencesSkipped: 0,
+      rules: 0,
+      rulesDeleted: 0,
+      ruleLabelsDropped: 0,
+      // The merchant of one bank transaction.
+      counterparties: 1,
     });
 
     // The entry is about the data as a whole: no subjects and no batch.
@@ -446,6 +469,8 @@ describe("runLegacyMigration", () => {
       fixed_item_terms: 0,
       fixed_occurrences: 0,
       fixed_item_map: 0,
+      rules: 0,
+      rule_map: 0,
       history_entries: 1,
       history_entry_subjects: 0,
       persons: 1,
@@ -489,8 +514,14 @@ describe("runLegacyMigration", () => {
       accountId: accountIdOf.get(ACCOUNT_BANK_1),
       operationDate: "2024-03-04",
       reportingScopeOverride: null,
+      // The name of its old merchant, trimmed, as the name of its other party.
+      counterpartyName: "sprzedawca 1",
     });
     expect(transactionOf.get(newId(TX_SHEET_UNCLASSIFIED))?.description).toBeNull();
+    // A transaction without a merchant has no other party.
+    expect(
+      transactionRows.filter((row) => row.counterpartyName !== null).map((row) => row.id),
+    ).toEqual([newId(TX_BANK_APPROVED)]);
 
     // Inserted one by one in source order, so the UUIDv7 IDs keep it.
     const ordered = await newPool.query<{ legacy_id: string }>(`
@@ -848,6 +879,8 @@ describe("runLegacyMigration", () => {
       fixed_item_terms: 0,
       fixed_occurrences: 0,
       fixed_item_map: 0,
+      rules: 0,
+      rule_map: 0,
       history_entries: 1,
       history_entry_subjects: 0,
       persons: 1,
@@ -2052,6 +2085,10 @@ describe("runLegacyMigration", () => {
         skippedOccurrences: 0,
         pastOccurrencesMatched: 0,
         pastOccurrencesSkipped: 0,
+        rules: 0,
+        rulesDeleted: 0,
+        ruleLabelsDropped: 0,
+        counterparties: 1,
       });
       // Written after the budgets, so its UUIDv7 ID is past theirs.
       const order = await newPool.query<{ entry_is_latest: boolean }>(`
@@ -2221,6 +2258,10 @@ describe("runLegacyMigration", () => {
         skippedOccurrences: 3,
         pastOccurrencesMatched: 0,
         pastOccurrencesSkipped: 3,
+        rules: 0,
+        rulesDeleted: 0,
+        ruleLabelsDropped: 0,
+        counterparties: 1,
       });
       // Written after the fixed items, so its UUIDv7 ID is past theirs.
       const order = await newPool.query<{ entry_is_latest: boolean }>(`
@@ -2379,6 +2420,258 @@ describe("runLegacyMigration", () => {
         ]);
         // By old ID and field, never by an amount or a description.
         expect(outcome.problems.join("\n")).not.toMatch(/5000|4999|opis 9|Subskrypcja/);
+      }
+      expect(await rowCounts()).toEqual(NO_ROWS);
+    });
+  });
+
+  describe("with the classification rules of the old version", () => {
+    beforeEach(async () => {
+      await seedLegacyRefunds(legacyPool);
+      await seedLegacyRules(legacyPool);
+      await writeFile(layoutFile, JSON.stringify(REFUNDS_LAYOUT));
+    });
+
+    /** The migrated rules in the order of their IDs, by old ID, with names in place of IDs. */
+    async function migratedRules() {
+      const rows = await newPool.query<Record<string, unknown>>(`
+        SELECT m.legacy_id::text AS legacy_id, r.kind::text AS kind, r.pattern,
+               r.counterparty_name, c.name AS category, c.builtin_role::text AS builtin_role,
+               r.label, r.reporting_class::text AS reporting_class, r.priority,
+               r.direction::text AS direction, a.name AS account, r.origin::text AS origin,
+               r.source_transaction_id, r.usage_count, r.last_used_at, r.deleted_at,
+               r.created_at, r.updated_at
+        FROM classification_rules r
+        JOIN legacy_classification_rule_map m ON m.rule_id = r.id
+        JOIN categories c ON c.id = r.category_id
+        LEFT JOIN accounts a ON a.id = r.account_id
+        ORDER BY r.id`);
+      return rows.rows;
+    }
+
+    const day = (n: number) => new Date(Date.UTC(2024, 0, n, 12));
+    const migratedRule = {
+      kind: "description_pattern",
+      pattern: null,
+      counterparty_name: null,
+      builtin_role: null,
+      label: null,
+      reporting_class: "standard",
+      priority: 100,
+      direction: null,
+      account: null,
+      origin: "legacy",
+      source_transaction_id: null,
+      usage_count: 0,
+      last_used_at: null,
+      deleted_at: null,
+    };
+
+    it("moves every rule with its target, narrowing and counters, the disabled ones as deleted", async () => {
+      const outcome = await migrate();
+      expect(outcome.status).toBe("migrated");
+      if (outcome.status !== "migrated") {
+        return;
+      }
+
+      // Inserted one by one in the order of their creation, so the IDs keep it.
+      expect(await migratedRules()).toEqual([
+        {
+          ...migratedRule,
+          legacy_id: RULE_LABELED,
+          pattern: "^opis \\d+$",
+          category: "Kategoria C",
+          // The spelling the parts of the category use.
+          label: "Etykieta 1",
+          usage_count: 4,
+          last_used_at: day(25),
+          created_at: day(10),
+          updated_at: day(11),
+        },
+        {
+          ...migratedRule,
+          legacy_id: RULE_MERCHANT_1,
+          kind: "counterparty_exact",
+          counterparty_name: "SPRZEDAWCA 1",
+          category: "Podkategoria 2",
+          priority: 50,
+          direction: "expense",
+          account: "bank 1",
+          usage_count: 12,
+          last_used_at: day(26),
+          created_at: day(11),
+          updated_at: day(12),
+        },
+        {
+          ...migratedRule,
+          legacy_id: RULE_MERCHANT_2,
+          kind: "counterparty_exact",
+          counterparty_name: "SPRZEDAWCA 2",
+          category: "Podkategoria 1",
+          reporting_class: "business_expense",
+          created_at: day(12),
+          updated_at: day(13),
+        },
+        {
+          ...migratedRule,
+          legacy_id: RULE_DISABLED,
+          pattern: "opis",
+          category: "Podkategoria 1",
+          // Its label is dropped: the subcategory is not labeled.
+          deleted_at: day(28),
+          created_at: day(13),
+          updated_at: day(28),
+        },
+        {
+          ...migratedRule,
+          legacy_id: RULE_GATHERED,
+          pattern: "zwrot",
+          category: "Zwroty",
+          builtin_role: "refunds",
+          // The label the layout file gives its old subcategory.
+          label: "Refund 1",
+          deleted_at: day(29),
+          created_at: day(14),
+          updated_at: day(29),
+        },
+      ]);
+      expect(outcome.report.rules).toEqual({
+        rules: LEGACY_RULES.length,
+        active: 3,
+        deleted: 2,
+        counterpartyRules: 2,
+        labeled: 2,
+        labelsDropped: 1,
+        counterparties: 2,
+      });
+      expect(await rowCounts()).toMatchObject({
+        rules: LEGACY_RULES.length,
+        rule_map: LEGACY_RULES.length,
+        history_entries: 1,
+      });
+
+      // The name of the old merchant, trimmed, as the bank would give it.
+      const named = await newPool.query<{ legacy_id: string; counterparty_name: string }>(`
+        SELECT m.legacy_id::text AS legacy_id, t.counterparty_name
+        FROM transactions t JOIN legacy_transaction_map m ON m.transaction_id = t.id
+        WHERE t.counterparty_name IS NOT NULL ORDER BY 1`);
+      expect(named.rows).toEqual([
+        { legacy_id: TX_BANK_APPROVED, counterparty_name: "sprzedawca 1" },
+        { legacy_id: TX_BANK_MERCHANT_2, counterparty_name: "sprzedawca   2" },
+      ]);
+
+      const [entry] = await db.select().from(historyEntries);
+      expect(entry.details).toMatchObject({
+        rules: 5,
+        rulesDeleted: 2,
+        ruleLabelsDropped: 1,
+        counterparties: 2,
+      });
+      // No entry per rule, and written after the rules.
+      expect(await db.select().from(historyEntrySubjects)).toEqual([]);
+      const order = await newPool.query<{ entry_is_latest: boolean }>(`
+        SELECT (SELECT id FROM history_entries) >
+               (SELECT id FROM classification_rules ORDER BY id DESC LIMIT 1) AS entry_is_latest`);
+      expect(order.rows[0].entry_is_latest).toBe(true);
+    });
+
+    it("suggests from the migrated rules without touching a transaction with migrated parts", async () => {
+      expect((await migrate()).status).toBe("migrated");
+      const state = async () =>
+        (
+          await newPool.query<{ legacy_id: string; updated_at: Date; parts: unknown }>(`
+            SELECT m.legacy_id::text AS legacy_id, t.updated_at,
+                   (SELECT jsonb_agg(to_jsonb(p) ORDER BY p.id) FROM transaction_parts p
+                    WHERE p.transaction_id = t.id) AS parts
+            FROM transactions t JOIN legacy_transaction_map m ON m.transaction_id = t.id
+            WHERE EXISTS (SELECT 1 FROM transaction_parts p WHERE p.transaction_id = t.id)
+            ORDER BY 1`)
+        ).rows;
+      const before = await state();
+      expect(before.length).toBeGreaterThan(0);
+
+      await applyCategorySuggestions(db, { scope: "all", trigger: "manual" });
+
+      expect(await state()).toEqual(before);
+      const suggested = await newPool.query<{
+        legacy_id: string;
+        source: string;
+        category: string;
+        rule: string;
+      }>(`
+        SELECT m.legacy_id::text AS legacy_id, s.source::text AS source, c.name AS category,
+               rm.legacy_id::text AS rule
+        FROM category_suggestions s
+        JOIN legacy_transaction_map m ON m.transaction_id = s.transaction_id
+        JOIN categories c ON c.id = s.category_id
+        JOIN category_suggestion_rules sr ON sr.suggestion_id = s.id
+        JOIN legacy_classification_rule_map rm ON rm.rule_id = sr.rule_id
+        ORDER BY 1`);
+      // The rule on the second merchant finds the transaction without parts.
+      expect(suggested.rows).toEqual([
+        {
+          legacy_id: TX_BANK_MERCHANT_2,
+          source: "counterparty_rule",
+          category: "Podkategoria 1",
+          rule: RULE_MERCHANT_2,
+        },
+      ]);
+      const withParts = await newPool.query<{ count: number }>(`
+        SELECT count(*)::int AS count FROM category_suggestions s
+        WHERE EXISTS (SELECT 1 FROM transaction_parts p WHERE p.transaction_id = s.transaction_id)`);
+      expect(withParts.rows[0].count).toBe(0);
+    });
+
+    it("refuses a second run and leaves the rules as they are", async () => {
+      expect((await migrate()).status).toBe("migrated");
+      const before = await rowCounts();
+      expect(before.rules).toBe(LEGACY_RULES.length);
+
+      const second = await migrate();
+      expect(second.status).toBe("refused");
+      expect(await rowCounts()).toEqual(before);
+    });
+
+    it("refuses when only a rule is in the database", async () => {
+      const category = await insertRootCategory(db, { name: "Kategoria X", kind: "expense" });
+      await db.insert(classificationRules).values({
+        kind: "description_pattern",
+        pattern: "sklep",
+        categoryId: category,
+        origin: "manual",
+      });
+
+      const outcome = await migrate();
+      expect(outcome.status).toBe("refused");
+      expect(await rowCounts()).toMatchObject({ rules: 1, transactions: 0, history_entries: 0 });
+    });
+
+    it("writes nothing, accounts and transactions included, when a rule or a merchant breaks a rule", async () => {
+      const broken = (id: string, set: string) =>
+        legacyPool.query(`UPDATE classification_rules SET ${set} WHERE id = $1`, [id]);
+      await broken(RULE_LABELED, "target_label = NULL");
+      await broken(RULE_MERCHANT_1, "pattern = '(', type = 'regex'");
+      await broken(RULE_MERCHANT_2, "reporting_scope = 'business'");
+      await broken(RULE_DISABLED, "currency = 'PLN', match_merchant_name = true");
+      await broken(RULE_GATHERED, "target_category_id = '" + ROOT_A + "'");
+      await legacyPool.query("UPDATE merchants SET name = '  ' WHERE id = $1", [MERCHANT_1]);
+
+      const outcome = await migrate();
+      expect(outcome.status).toBe("invalid");
+      if (outcome.status === "invalid") {
+        expect(outcome.problems).toEqual([
+          expect.stringContaining(`Transaction (old ID ${TX_BANK_APPROVED}), field "merchant_id"`),
+          expect.stringMatching(
+            new RegExp(`rule \\(old ID ${RULE_LABELED}\\), field "target_label".*"Kategoria C"`),
+          ),
+          expect.stringContaining(`rule (old ID ${RULE_MERCHANT_1}), field "pattern"`),
+          expect.stringContaining(`rule (old ID ${RULE_MERCHANT_2}), field "reporting_scope"`),
+          expect.stringContaining(`rule (old ID ${RULE_DISABLED}), field "currency"`),
+          expect.stringContaining(`rule (old ID ${RULE_DISABLED}), field "match_merchant_name"`),
+          expect.stringContaining(`rule (old ID ${RULE_GATHERED}), field "target_category_id"`),
+        ]);
+        // By old ID and field, never by a pattern or a name.
+        expect(outcome.problems.join("\n")).not.toMatch(/sprzedawca|opis|zwrot/);
       }
       expect(await rowCounts()).toEqual(NO_ROWS);
     });

@@ -4,7 +4,8 @@
 // (`containsPattern`, `equalsPattern`), and the list reads such a pattern back
 // in those words (`describePattern`), so only a pattern written by hand shows
 // as an expression. One place checks that a pattern is safe to run on every
-// description (`checkPattern`), by the rules of the old version.
+// description (`checkPattern`), by the rules of the old version and stricter
+// ones against long backtracking.
 //
 // Imports only relative `.ts` paths, so the browser, plain `node` scripts and
 // the database tests can all load it.
@@ -25,35 +26,68 @@ export type PatternCheck = { ok: true } | { ok: false; reason: PatternProblem };
 /** The characters of the syntax `escapePattern` escapes, and `/`. */
 const SYNTAX_CHARACTERS = new Set([..."^$\\.*+?()[]{}|/"]);
 
+/** A quantifier of a pattern: its length with a lazy `?`, and how far it repeats. */
+type Quantifier = {
+  length: number;
+  /** Whether it can match its item more than once (all but `?`, `{0,1}`, `{1}`). */
+  repeats: boolean;
+  /** Whether it has no small bound (`*`, `+`, `{n,}` or `{n,m}` above `BOUNDED_REPEAT_MAX`). */
+  unbounded: boolean;
+};
+
+/** The largest upper bound of `{n,m}` that does not count as unbounded. */
+const BOUNDED_REPEAT_MAX = 10;
+
+/** The most unbounded quantifiers one pattern may have. */
+const UNBOUNDED_QUANTIFIERS_MAX = 2;
+
 /**
- * The length of the quantifier at `index` of `pattern` (`*`, `+`, `?` or
- * `{n}`, `{n,}`, `{n,m}`), with its lazy `?`, or 0 when there is none.
+ * The quantifier at `index` of `pattern` (`*`, `+`, `?` or `{n}`, `{n,}`,
+ * `{n,m}`), with its lazy `?`, or null when there is none.
  */
-function quantifierLength(pattern: string, index: number): number {
+function quantifierAt(pattern: string, index: number): Quantifier | null {
   const char = pattern[index];
-  let length = 0;
-  if (char === "*" || char === "+" || char === "?") {
-    length = 1;
+  let quantifier: Quantifier | null = null;
+  if (char === "*" || char === "+") {
+    quantifier = { length: 1, repeats: true, unbounded: true };
+  } else if (char === "?") {
+    quantifier = { length: 1, repeats: false, unbounded: false };
   } else if (char === "{") {
-    length = /^\{\d+(?:,\d*)?\}/.exec(pattern.slice(index))?.[0].length ?? 0;
+    const match = /^\{(\d+)(,(\d*))?\}/.exec(pattern.slice(index));
+    if (match !== null) {
+      const min = Number(match[1]);
+      const max = match[2] === undefined ? min : match[3] === "" ? Infinity : Number(match[3]);
+      quantifier = {
+        length: match[0].length,
+        repeats: max > 1,
+        unbounded: max > BOUNDED_REPEAT_MAX,
+      };
+    }
   }
-  if (length > 0 && pattern[index + length] === "?") {
-    length += 1;
+  if (quantifier !== null && pattern[index + quantifier.length] === "?") {
+    quantifier.length += 1;
   }
-  return length;
+  return quantifier;
 }
 
 /**
- * Whether a pattern that compiles could take very long on a long description:
- * a back-reference (`\1`…`\9`, `\k<name>`), a lookbehind, an atomic group, a
- * group with a quantifier inside followed by a quantifier (`(a+)+`), or more
- * than one `.*` or `.+`.
+ * Whether a pattern that compiles could take very long on a long description
+ * (the regular expressions of JavaScript backtrack): a back-reference
+ * (`\1`…`\9`, `\k<name>`), a lookbehind, an atomic group, a group with a
+ * quantifier inside followed by a quantifier (`(a+)+`), a group with an
+ * alternative inside repeated by a quantifier (`(\w|\d)+`, `((a|b)c)*`),
+ * more than one `.*` or `.+`, or more than `UNBOUNDED_QUANTIFIERS_MAX`
+ * unbounded quantifiers (`\w*\w*\w*`). The two shapes of a repeated group
+ * take time exponential in the length of the description, the quantifiers a
+ * power of it; two unbounded quantifiers stay at most about a second on a
+ * description of the longest normalised length.
  */
 function isUnsafe(pattern: string): boolean {
-  const groups: { quantified: boolean }[] = [];
+  const groups: { quantified: boolean; alternation: boolean }[] = [];
   let inClass = false;
   let previousWasDot = false;
   let wildcards = 0;
+  let unbounded = 0;
   let index = 0;
   while (index < pattern.length) {
     const char = pattern[index];
@@ -83,6 +117,14 @@ function isUnsafe(pattern: string): boolean {
       previousWasDot = false;
       continue;
     }
+    if (char === "|") {
+      for (const open of groups) {
+        open.alternation = true;
+      }
+      index += 1;
+      previousWasDot = false;
+      continue;
+    }
     if (char === "(") {
       if (
         pattern.startsWith("(?<=", index) ||
@@ -91,7 +133,7 @@ function isUnsafe(pattern: string): boolean {
       ) {
         return true;
       }
-      groups.push({ quantified: false });
+      groups.push({ quantified: false, alternation: false });
       if (pattern[index + 1] !== "?") {
         index += 1;
       } else if (pattern[index + 2] === "<") {
@@ -106,31 +148,43 @@ function isUnsafe(pattern: string): boolean {
     if (char === ")") {
       const group = groups.pop();
       index += 1;
-      const quantifier = quantifierLength(pattern, index);
-      if (quantifier > 0) {
-        if (group?.quantified === true) {
+      const quantifier = quantifierAt(pattern, index);
+      if (quantifier !== null) {
+        if (group?.quantified === true || (group?.alternation === true && quantifier.repeats)) {
           return true;
+        }
+        if (quantifier.unbounded) {
+          unbounded += 1;
+          if (unbounded > UNBOUNDED_QUANTIFIERS_MAX) {
+            return true;
+          }
         }
         for (const open of groups) {
           open.quantified = true;
         }
-        index += quantifier;
+        index += quantifier.length;
       }
       previousWasDot = false;
       continue;
     }
-    const quantifier = quantifierLength(pattern, index);
-    if (quantifier > 0) {
+    const quantifier = quantifierAt(pattern, index);
+    if (quantifier !== null) {
       if (previousWasDot && (char === "*" || char === "+")) {
         wildcards += 1;
         if (wildcards > 1) {
           return true;
         }
       }
+      if (quantifier.unbounded) {
+        unbounded += 1;
+        if (unbounded > UNBOUNDED_QUANTIFIERS_MAX) {
+          return true;
+        }
+      }
       for (const open of groups) {
         open.quantified = true;
       }
-      index += quantifier;
+      index += quantifier.length;
       previousWasDot = false;
       continue;
     }

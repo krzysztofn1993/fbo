@@ -158,6 +158,10 @@ describe.each([
     expect(decide(row.current, NONE)).toEqual(row.none);
   });
 
+  it.runIf(row.current.source === "model")("refreshes a stale one it cannot judge", () => {
+    expect(decide({ ...row.current, fresh: false }, NONE)).toEqual(REFRESH);
+  });
+
   it.runIf(row.weaker !== null)("handles a weaker candidate", () => {
     expect(decide(row.current, target(SOURCES[rank + 1], TARGET_B))).toEqual(row.weaker);
   });
@@ -213,6 +217,9 @@ describe("decideSuggestion with rejected suggestions", () => {
 describe("decideSuggestion and the sources of the run", () => {
   it("keeps a suggestion of a source the run did not evaluate", () => {
     expect(decide(pending("exact_history"), NONE, [], ["description_rule"])).toEqual(KEEP);
+    expect(
+      decide({ ...pending("exact_history"), fresh: false }, NONE, [], ["description_rule"]),
+    ).toEqual(REFRESH);
     expect(decide(pending("description_rule"), NONE, [], ["description_rule"])).toEqual(WITHDRAW);
   });
 });

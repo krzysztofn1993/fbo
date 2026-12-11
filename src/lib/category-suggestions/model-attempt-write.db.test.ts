@@ -2,7 +2,8 @@
 // model with its confidence and reason, an answer without one, a transaction
 // that changed since the question (nothing recorded), one answered about
 // already, a suggestion of the rules that the model does not replace, and a
-// run of the rules and the history that keeps the suggestion of the model.
+// run of the rules and the history that keeps the suggestion of the model,
+// refreshed at a new version of its transaction while its category fits it.
 // Nothing writes a part, moves a version or appends a history entry.
 
 import { asc, eq, sql } from "drizzle-orm";
@@ -21,7 +22,7 @@ import {
   transactions,
 } from "@/lib/db/schema";
 import { testDatabaseUrl, truncateTables } from "@/lib/db/test-database";
-import { insertAccount, insertRootCategory } from "@/lib/db/test-rows";
+import { insertAccount, insertRootCategory, insertSubcategory } from "@/lib/db/test-rows";
 import type { AccountId, CategoryId, TransactionId } from "@/lib/ids";
 import { containsPattern } from "@/lib/rules/pattern";
 import { createRule } from "@/lib/rules/rule-write";
@@ -209,5 +210,41 @@ describe("recordModelSuggestion", () => {
     expect(await suggestionsOf(modelled.id)).toMatchObject([
       { status: "pending", source: "model", categoryId: categoryA },
     ]);
+  });
+  it("refreshes a suggestion of the model when its transaction changes, and withdraws it once its category no longer fits", async () => {
+    const modelled = await insertTransaction("Usługa 1");
+    await recordModelSuggestion(db, {
+      transactionId: modelled.id,
+      version: modelled.version,
+      outcome: "suggested",
+      candidate: modelCandidate(categoryA),
+    });
+    // The bank fills in the other party: a new version of the transaction.
+    await db
+      .update(transactions)
+      .set({ counterpartyName: "Kontrahent 1", updatedAt: sql`${transactions.updatedAt} + interval '1 second'` })
+      .where(eq(transactions.id, modelled.id));
+    const changed = await versionOf(modelled.id);
+    expect(changed).not.toBe(modelled.version);
+
+    expect(await applyCategorySuggestions(db, { scope: "all", trigger: "manual" })).toMatchObject({
+      refreshed: 1,
+    });
+    const refreshed = await db
+      .select({ status: categorySuggestions.status, version: categorySuggestions.transactionVersion })
+      .from(categorySuggestions)
+      .where(eq(categorySuggestions.transactionId, modelled.id));
+    expect(refreshed).toEqual([{ status: "pending", version: changed }]);
+
+    // A first subcategory makes the root unselectable: the target no longer fits.
+    await insertSubcategory(db, categoryA, { name: "Podkategoria 1", kind: "expense" });
+    await db
+      .update(transactions)
+      .set({ updatedAt: sql`${transactions.updatedAt} + interval '1 second'` })
+      .where(eq(transactions.id, modelled.id));
+    expect(await applyCategorySuggestions(db, { scope: "all", trigger: "manual" })).toMatchObject({
+      withdrawn: 1,
+    });
+    expect(await suggestionsOf(modelled.id)).toMatchObject([{ status: "withdrawn", source: "model" }]);
   });
 });

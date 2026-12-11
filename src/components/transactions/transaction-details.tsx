@@ -1,6 +1,7 @@
-// The details of one transaction: a summary card with its person and comment
-// and the source trace of a migrated transaction, or of one downloaded from a
-// bank, folded under "Szczegóły techniczne", its parts (a table on wide screens, labelled rows on a phone),
+// The details of one transaction: a summary card with its person, the name of
+// the other party when there is one, its comment and the source trace of a
+// migrated transaction, or of one downloaded from a bank, folded under
+// "Szczegóły techniczne", its parts (a table on wide screens, labelled rows on a phone),
 // the occurrence of a fixed item it paid (a slot filled by the page with the
 // card "Stała pozycja"), its settings (a slot filled by the page with the
 // form) and the transactions it may duplicate.
@@ -63,6 +64,7 @@ import {
   BANK_SOURCE_DELETED_PREFIX,
   BANK_SOURCE_NAME,
   bankConnectionStatusNames,
+  COUNTERPARTY_FIELD_NAME,
   bankProviderName,
   bankSourceTraceFieldNames,
   LEGACY_TRACE_EMPTY,
@@ -320,6 +322,11 @@ function Summary({
             </span>
           </Field>
           <Field name="Źródło">{sourceName(transaction)}</Field>
+          {nonBlank(transaction.counterpartyName) !== null && (
+            <Field name={COUNTERPARTY_FIELD_NAME}>
+              <span className="break-words">{transaction.counterpartyName}</span>
+            </Field>
+          )}
           {transaction.comment !== null && (
             <Field name="Komentarz" className="col-span-full">
               <span className="break-words whitespace-pre-line">{transaction.comment}</span>

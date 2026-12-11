@@ -254,6 +254,14 @@ export function describeRule(rule: {
 export const PATTERN_MODES = ["contains", "equals", "regex"] as const;
 export type PatternMode = (typeof PATTERN_MODES)[number];
 
+/**
+ * How the form of a rule says what it matches: one of the modes of a pattern
+ * of the description, or "kontrahent jest równy" (`counterparty`), a rule
+ * `counterparty_exact` on the name of the other party.
+ */
+export const RULE_MODES = [...PATTERN_MODES, "counterparty"] as const;
+export type RuleMode = (typeof RULE_MODES)[number];
+
 /** The pattern the form writes for `text` in the mode `mode`; an expression stays as it was typed. */
 export function patternFor(mode: PatternMode, text: string): string {
   switch (mode) {

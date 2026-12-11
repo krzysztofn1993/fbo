@@ -93,6 +93,7 @@ export type ApplySuggestionsSummary = {
 
 /** The sources a run evaluates: the layers of the rules it knows and of the history. */
 const EVALUATED_SOURCES: readonly SuggestionSource[] = [
+  "counterparty_rule",
   "description_rule",
   "exact_history",
   "similar_history",
@@ -105,6 +106,7 @@ async function readRules(db: NodePgDatabase): Promise<CascadeRule[]> {
       id: classificationRules.id,
       kind: classificationRules.kind,
       pattern: classificationRules.pattern,
+      counterpartyName: classificationRules.counterpartyName,
       categoryId: classificationRules.categoryId,
       label: classificationRules.label,
       reportingClass: classificationRules.reportingClass,
@@ -123,6 +125,7 @@ async function readRules(db: NodePgDatabase): Promise<CascadeRule[]> {
     id: row.id,
     kind: row.kind,
     pattern: compiled(row.pattern),
+    counterpartyName: row.counterpartyName,
     target: { categoryId: row.categoryId, label: row.label, reportingClass: row.reportingClass },
     priority: row.priority,
     direction: row.direction,

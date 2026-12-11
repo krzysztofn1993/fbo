@@ -559,6 +559,24 @@ describe("listTransactions with filters", () => {
     expect(items[0]).not.toHaveProperty("comment");
   });
 
+  it("finds the name of the other party like the description, without diacritics", async () => {
+    const account = await insertAccount(db);
+    const category = await insertRoot();
+    const named = await insertOn(account, category, "2026-03-03", {
+      description: "opis 1",
+      counterpartyName: "Sklep Łąka 1",
+    });
+    const described = await insertOn(account, category, "2026-03-02", {
+      description: "zakupy laka",
+    });
+    await insertOn(account, category, "2026-03-01", { description: "opis 2" });
+
+    expect(await listed({ q: "laka 1" })).toEqual([named]);
+    expect(await listed({ q: "SKLEP ŁĄKA" })).toEqual([named]);
+    expect(await listed({ q: "laka" })).toEqual([named, described]);
+    expect(await listed({ q: "sklep 2" })).toEqual([]);
+  });
+
   it("searches for %, _ and the backslash literally, also in fullwidth form", async () => {
     const account = await insertAccount(db);
     const category = await insertRoot();
@@ -858,6 +876,7 @@ describe("getTransaction", () => {
         description: "opis 1",
         reportingScopeOverride: "personal",
         comment: "notatka 1",
+        counterpartyName: "sklep 1",
       },
       [
         { amountMinor: -2000n, reportingClass: "business_expense", approved: true },
@@ -876,6 +895,7 @@ describe("getTransaction", () => {
       reportingScopeOverride: "personal",
       personOverrideId: null,
       comment: "notatka 1",
+      counterpartyName: "sklep 1",
       accountId: account,
       accountName: "konto 1",
       currency: "PLN",

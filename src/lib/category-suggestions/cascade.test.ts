@@ -44,6 +44,7 @@ function rule(n: number, overrides: Partial<CascadeRule> & { text?: string } = {
     id: ruleId(n),
     kind: "description_pattern",
     pattern: compilePattern(containsPattern(text)),
+    counterpartyName: null,
     target: TARGET_A,
     priority: 100,
     direction: null,
@@ -52,6 +53,15 @@ function rule(n: number, overrides: Partial<CascadeRule> & { text?: string } = {
     problem: null,
     ...rest,
   };
+}
+
+/** A rule `counterparty_exact` on the normalised name `name`. */
+function counterpartyRule(
+  n: number,
+  name: string,
+  overrides: Partial<CascadeRule> = {},
+): CascadeRule {
+  return rule(n, { kind: "counterparty_exact", pattern: null, counterpartyName: name, ...overrides });
 }
 
 describe("evaluateRules", () => {
@@ -143,14 +153,74 @@ describe("evaluateRules", () => {
     ).toEqual({ kind: "none" });
   });
 
-  it("does not suggest from a rule on the other party yet", () => {
+  it("matches a rule on the other party by the normalised name of the other party", () => {
+    const named = { ...TRANSACTION, counterpartyName: "  sklep   żabka 1 " };
+    expect(evaluateRules(named, [counterpartyRule(1, "SKLEP ŻABKA 1")], [])).toEqual({
+      kind: "target",
+      source: "counterparty_rule",
+      ruleIds: [ruleId(1)],
+      target: TARGET_A,
+      confidenceBps: null,
+      reason: null,
+    });
+    // Another name, a part of it, or no name at all does not match.
+    expect(evaluateRules(named, [counterpartyRule(1, "SKLEP ŻABKA")], [])).toEqual({
+      kind: "none",
+    });
+    expect(evaluateRules(TRANSACTION, [counterpartyRule(1, "SKLEP 1")], [])).toEqual({
+      kind: "none",
+    });
+    // The description is not compared with the name of a rule on the other party.
+    expect(
+      evaluateRules({ ...TRANSACTION, description: "SKLEP 1" }, [counterpartyRule(1, "SKLEP 1")], []),
+    ).toEqual({ kind: "none" });
+  });
+
+  it("narrows a rule on the other party and leaves it out like any rule", () => {
+    const named = { ...TRANSACTION, counterpartyName: "Sklep 1" };
+    expect(
+      evaluateRules(named, [counterpartyRule(1, "SKLEP 1", { direction: "income" })], []),
+    ).toEqual({ kind: "none" });
+    expect(
+      evaluateRules(named, [counterpartyRule(1, "SKLEP 1", { accountId: ACCOUNT_2 })], []),
+    ).toEqual({ kind: "none" });
+    expect(evaluateRules(named, [counterpartyRule(1, "SKLEP 1", { deleted: true })], [])).toEqual({
+      kind: "none",
+    });
+    expect(
+      evaluateRules(named, [counterpartyRule(1, "SKLEP 1", { problem: "label-missing" })], []),
+    ).toEqual({ kind: "none" });
+  });
+
+  it("tries the rules on the other party before those on the description, whatever their priority", () => {
+    const named = { ...TRANSACTION, counterpartyName: "Sklep 1" };
+    const rules = [
+      rule(1, { priority: 0 }),
+      counterpartyRule(2, "SKLEP 1", { priority: 10000, target: TARGET_B }),
+    ];
+    expect(evaluateRules(named, rules, [])).toMatchObject({
+      kind: "target",
+      source: "counterparty_rule",
+      ruleIds: [ruleId(2)],
+      target: TARGET_B,
+    });
+    // A conflict on the other party ends the rules too.
     expect(
       evaluateRules(
-        { ...TRANSACTION, counterpartyName: "SKLEP 1" },
-        [rule(1, { kind: "counterparty_exact", pattern: null })],
+        named,
+        [...rules, counterpartyRule(3, "SKLEP 1", { priority: 10000 })],
         [],
       ),
-    ).toEqual({ kind: "none" });
+    ).toEqual({ kind: "conflict", source: "counterparty_rule", ruleIds: [ruleId(2), ruleId(3)] });
+    // Rejected on the other party, the description layer suggests.
+    const rejected = [
+      { source: "counterparty_rule" as const, target: TARGET_B, ruleIds: [ruleId(2)] },
+    ];
+    expect(evaluateRules(named, rules, rejected)).toMatchObject({
+      kind: "target",
+      source: "description_rule",
+      ruleIds: [ruleId(1)],
+    });
   });
 
   it("gives nothing for a candidate the user rejected, also with its label in another case", () => {

@@ -25,3 +25,30 @@ export function normalizeText(text: string): string {
 export function normalizeCounterparty(name: string): string {
   return normalizeText(name).toLocaleUpperCase("pl");
 }
+
+/**
+ * The longest name of the other party of a rule, in code points, as
+ * `classification_rules_counterparty_name_check` counts them.
+ */
+export const COUNTERPARTY_NAME_MAX_LENGTH = 200;
+
+/** Why the name of the other party of a rule is refused. */
+export type CounterpartyNameProblem = "empty" | "counterparty-too-long";
+
+/**
+ * The name of the other party as a rule `counterparty_exact` stores it
+ * (`normalizeCounterparty`), or why it cannot be one: blank once normalised,
+ * or longer than `COUNTERPARTY_NAME_MAX_LENGTH`.
+ */
+export function checkCounterpartyName(
+  name: string,
+): { ok: true; name: string } | { ok: false; reason: CounterpartyNameProblem } {
+  const normalized = normalizeCounterparty(name);
+  if (normalized === "") {
+    return { ok: false, reason: "empty" };
+  }
+  if (Array.from(normalized).length > COUNTERPARTY_NAME_MAX_LENGTH) {
+    return { ok: false, reason: "counterparty-too-long" };
+  }
+  return { ok: true, name: normalized };
+}

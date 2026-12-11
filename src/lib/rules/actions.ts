@@ -39,12 +39,8 @@ import {
   type TransactionId,
   TransactionIdSchema,
 } from "@/lib/ids";
-import {
-  checkPattern,
-  PATTERN_MAX_LENGTH,
-  PATTERN_MODES,
-  patternFor,
-} from "@/lib/rules/pattern";
+import { checkCounterpartyName } from "@/lib/rules/normalize";
+import { checkPattern, PATTERN_MAX_LENGTH, patternFor, RULE_MODES } from "@/lib/rules/pattern";
 import { previewRule } from "@/lib/rules/preview";
 import { isRulePriority } from "@/lib/rules/priority";
 import {
@@ -55,7 +51,7 @@ import {
   ruleErrorState,
   type RuleFormValues,
 } from "@/lib/rules/rule-action-state";
-import { createRule, deleteRule } from "@/lib/rules/rule-write";
+import { createRule, deleteRule, type RuleMatchInput } from "@/lib/rules/rule-write";
 import { LABEL_MAX_LENGTH } from "@/lib/transactions/classification-approval";
 import { tryWrite } from "@/lib/write-attempt";
 
@@ -66,7 +62,7 @@ function text(max: number) {
 
 /** The fields of the form; a list sent with a value it does not offer takes its first one. */
 const RuleFormSchema = z.object({
-  mode: z.enum(PATTERN_MODES).catch("contains"),
+  mode: z.enum(RULE_MODES).catch("contains"),
   text: text(PATTERN_MAX_LENGTH),
   categoryId: text(64),
   label: text(LABEL_MAX_LENGTH),
@@ -102,10 +98,14 @@ function readForm(formData: FormData) {
   if (accountId === undefined) {
     problems.push("account-not-found");
   }
+  const match: RuleMatchInput =
+    values.mode === "counterparty"
+      ? { kind: "counterparty_exact", counterpartyName: values.text }
+      : { pattern: patternFor(values.mode, values.text) };
   return {
     values,
     problems,
-    pattern: patternFor(values.mode, values.text),
+    match,
     categoryId: categoryId.success ? categoryId.data : null,
     label: values.label.trim() === "" ? null : values.label,
     priority,
@@ -153,7 +153,7 @@ export async function previewRuleAction(
   const result = await tryWrite(
     () =>
       previewRule(db.db, {
-        pattern: form.pattern,
+        ...form.match,
         target:
           form.categoryId === null
             ? null
@@ -179,7 +179,8 @@ export async function previewRuleAction(
 
 /**
  * Adds the rule of the form and goes to the list of rules. Fields: `mode`
- * (`contains`, `equals` or `regex`), `text`, `categoryId`, `label` (for a
+ * (`contains`, `equals`, `regex` or `counterparty`, the name of the other
+ * party), `text`, `categoryId`, `label` (for a
  * labeled category), `reportingClass`, `priority` (0–10000), `direction`
  * (`any`, `income` or `expense`), `accountId` (empty for any account) and
  * `from`, the transaction the rule is made from: with it the form stays and
@@ -193,9 +194,12 @@ export async function createRuleAction(
 
   const form = readForm(formData);
   const problems = [...form.problems];
-  const pattern = checkPattern(form.pattern);
-  if (!pattern.ok) {
-    problems.push(pattern.reason);
+  const match =
+    form.match.kind === "counterparty_exact"
+      ? checkCounterpartyName(form.match.counterpartyName)
+      : checkPattern(form.match.pattern);
+  if (!match.ok) {
+    problems.push(match.reason);
   }
   if (form.categoryId === null) {
     problems.push("category-required");
@@ -214,7 +218,7 @@ export async function createRuleAction(
   const result = await tryWrite(
     () =>
       createRule(db.db, {
-        pattern: form.pattern,
+        ...form.match,
         categoryId,
         label: form.label,
         reportingClass: form.values.reportingClass,

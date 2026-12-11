@@ -16,7 +16,7 @@ import {
 } from "../transactions/approval-action-state.ts";
 import type { TransactionId } from "../ids.ts";
 import type { ReportingClass } from "../transactions/filters.ts";
-import type { PatternMode } from "./pattern.ts";
+import type { RuleMode } from "./pattern.ts";
 import type { RuleFromTransaction, RulePreview } from "./preview.ts";
 import type { CreateRuleProblem } from "./rule-write.ts";
 
@@ -25,7 +25,7 @@ export type RuleFormField = "text" | "categoryId" | "label" | "priority" | "acco
 
 /** The fields of the form as they were sent, so the form shows them again. */
 export type RuleFormValues = {
-  mode: PatternMode;
+  mode: RuleMode;
   text: string;
   categoryId: string;
   label: string;
@@ -50,15 +50,17 @@ export const EMPTY_RULE_FORM_VALUES: RuleFormValues = {
 };
 
 /**
- * The form filled from an approved transaction: "opis jest równy" its
- * normalised description, the target of its one part, the direction of its
- * amount, any account and the usual priority.
+ * The form filled from an approved transaction: "kontrahent jest równy" the
+ * normalised name of its other party when it has one, else "opis jest równy"
+ * its normalised description, the target of its one part, the direction of
+ * its amount, any account and the usual priority.
  */
 export function ruleFormValuesFrom(rule: RuleFromTransaction): RuleFormValues {
   return {
     ...EMPTY_RULE_FORM_VALUES,
-    mode: "equals",
-    text: rule.text,
+    ...(rule.counterpartyName === null
+      ? { mode: "equals", text: rule.text }
+      : { mode: "counterparty", text: rule.counterpartyName }),
     categoryId: rule.target.categoryId,
     label: rule.target.label ?? "",
     reportingClass: rule.target.reportingClass,
@@ -110,6 +112,8 @@ function describeProblem(problem: RuleActionProblem): {
       return { field: "text", message: ruleFormErrors.textEmpty };
     case "too-long":
       return { field: "text", message: ruleFormErrors.textTooLong };
+    case "counterparty-too-long":
+      return { field: "text", message: ruleFormErrors.counterpartyTooLong };
     case "invalid":
       return { field: "text", message: ruleFormErrors.invalid };
     case "unsafe":

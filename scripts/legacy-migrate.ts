@@ -12,9 +12,11 @@
 // balances of the accounts as counts and months only (with the merged accounts
 // whose balance in a month was skipped because only some of their old accounts
 // had one, by name and months, never an amount), the budgets as counts only (no
-// labels, notes or amounts), the number of labels given one spelling in their
-// category, and a last line saying that the migration's entry was recorded in
-// the history of decisions.
+// labels, notes or amounts), the fixed items and their occurrences as counts
+// only, the classification rules and the transactions given the name of their
+// other party as counts only (no patterns or names), the number of labels given
+// one spelling in their category, and a last line saying that the migration's
+// entry was recorded in the history of decisions.
 //
 // Needs DATABASE_URL (the new database), LEGACY_DATABASE_URL (a separate
 // database restored from the old version's dump) and
@@ -103,6 +105,16 @@ function formatFixedItems(report: MigrationReport["fixedItems"]): string[] {
   ];
 }
 
+function formatRules(report: MigrationReport["rules"]): string[] {
+  return [
+    `Classification rules: ${report.rules} migrated (${report.active} active, ` +
+      `${report.deleted} deleted as not active or not approved), ` +
+      `${report.counterpartyRules} on the other party, ${report.labeled} with a label, ` +
+      `${report.labelsDropped} labels dropped outside labeled categories`,
+    `Transactions given the name of their old merchant as the other party: ${report.counterparties}`,
+  ];
+}
+
 function formatPeople(report: MigrationReport["people"]): string[] {
   return [
     ...list("People created", report.created),
@@ -127,7 +139,8 @@ function peopleWarnings(report: MigrationReport["people"]): string[] {
 
 function formatReport(report: MigrationReport): string {
   const lines = [
-    "Accounts, categories, transactions, opening balances, budgets and fixed items migrated.",
+    "Accounts, categories, transactions, opening balances, budgets, fixed items and " +
+      "classification rules migrated.",
     `Accounts: ${report.accountsMigrated} migrated, ${report.accountsSkipped} inactive skipped`,
     `Categories: ${report.rootCategories} root, ${report.subcategories} subcategories`,
     `Legacy map rows: ${report.accountMapRows} accounts, ${report.categoryMapRows} categories`,
@@ -174,6 +187,7 @@ function formatReport(report: MigrationReport): string {
     ...formatBalances(report.balances),
     ...formatBudgets(report.budgets),
     ...formatFixedItems(report.fixedItems),
+    ...formatRules(report.rules),
     `Labels given one spelling in their category: ${report.labelSpellingsUnified}`,
     "The migration was recorded as one entry in the history of decisions (/history).",
   ];

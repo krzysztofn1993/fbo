@@ -6,10 +6,11 @@
 // A rule takes part when it is not deleted, its target still fits its
 // category (`ruleProblem` is null), its pattern compiles, and the direction
 // and the account it is narrowed to are those of the transaction. The rules
-// are tried in layers, the first layer with a match ending the cascade: today
-// the one layer of the patterns of the description (`description_pattern`);
-// a rule on the other party (`counterparty_exact`) does not suggest yet.
-// Within a layer the lowest priority wins; several rules of that priority
+// are tried in layers, the first layer with a match ending the cascade: the
+// rules on the other party (`counterparty_exact`: the name of the other party
+// of the transaction, once normalised by `normalizeCounterparty`, equal to the
+// name of the rule), then the patterns of the description
+// (`description_pattern`), whatever the priorities of the two. Within a layer the lowest priority wins; several rules of that priority
 // with the same target (`sameTarget`) give one candidate with all their IDs,
 // and different targets give a conflict, which ends the cascade too. A
 // candidate the user already rejected (the same source, target and set of
@@ -22,6 +23,7 @@
 // database tests can load it.
 
 import type { AccountId, ClassificationRuleId } from "../ids.ts";
+import { normalizeCounterparty } from "../rules/normalize.ts";
 import { matchesDescription } from "../rules/pattern.ts";
 import type { RuleProblem } from "../rules/rule-problem.ts";
 import type { RuleDirection } from "../rules/rule-write.ts";
@@ -44,6 +46,8 @@ export type CascadeRule = {
   kind: "description_pattern" | "counterparty_exact";
   /** The compiled pattern of a `description_pattern` rule; null for another kind or a pattern that does not compile. */
   pattern: RegExp | null;
+  /** The normalised name of the other party of a `counterparty_exact` rule; null for another kind. */
+  counterpartyName: string | null;
   target: Target;
   priority: number;
   /** Null for both directions. */
@@ -99,16 +103,42 @@ export function isRejected(candidate: Candidate, rejected: readonly RejectedSugg
   );
 }
 
-/** Whether the rule takes part for this transaction and matches it. */
+/** Whether the rule takes part for this transaction: not deleted, not to fix, of its direction and account. */
+function takesPart(rule: CascadeRule, transaction: CascadeTransaction): boolean {
+  return (
+    !rule.deleted &&
+    rule.problem === null &&
+    (rule.direction === null || rule.direction === transaction.direction) &&
+    (rule.accountId === null || rule.accountId === transaction.accountId)
+  );
+}
+
+/** Whether the rule on the description takes part for this transaction and matches it. */
 function matchesDescriptionRule(rule: CascadeRule, transaction: CascadeTransaction): boolean {
   return (
     rule.kind === "description_pattern" &&
     rule.pattern !== null &&
-    !rule.deleted &&
-    rule.problem === null &&
-    (rule.direction === null || rule.direction === transaction.direction) &&
-    (rule.accountId === null || rule.accountId === transaction.accountId) &&
+    takesPart(rule, transaction) &&
     matchesDescription(rule.pattern, transaction.description)
+  );
+}
+
+/**
+ * Whether the rule on the other party takes part for this transaction and
+ * matches it: the name of the other party, once normalised, is the name of
+ * the rule. A transaction without a name never matches.
+ */
+function matchesCounterpartyRule(
+  rule: CascadeRule,
+  transaction: CascadeTransaction,
+  counterpartyName: string | null,
+): boolean {
+  return (
+    rule.kind === "counterparty_exact" &&
+    rule.counterpartyName !== null &&
+    counterpartyName !== null &&
+    takesPart(rule, transaction) &&
+    rule.counterpartyName === counterpartyName
   );
 }
 
@@ -141,7 +171,13 @@ export function evaluateRules(
   rules: readonly CascadeRule[],
   rejected: readonly RejectedSuggestion[],
 ): Candidate {
+  const counterpartyName =
+    transaction.counterpartyName === null ? null : normalizeCounterparty(transaction.counterpartyName);
   const layers: { source: SuggestionSource; matches: (rule: CascadeRule) => boolean }[] = [
+    {
+      source: "counterparty_rule",
+      matches: (rule) => matchesCounterpartyRule(rule, transaction, counterpartyName),
+    },
     {
       source: "description_rule",
       matches: (rule) => matchesDescriptionRule(rule, transaction),

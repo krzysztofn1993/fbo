@@ -464,8 +464,8 @@ names the variable, never its value).
 ## Moving data from the old version
 
 `npm run legacy:migrate` moves the accounts, categories, transactions, the
-balances of the accounts, the budgets and the recurring series of the old
-version into the new database, once. It copies the active accounts with their type,
+balances of the accounts, the budgets, the recurring series and the
+classification rules of the old version into the new database, once. It copies the active accounts with their type,
 currency and reporting scope and skips the inactive ones. It copies every
 category with its kind (income, expense or transfer; an old category of the
 kind "mixed" stops the run), merges categories of one parent, and root categories
@@ -479,8 +479,9 @@ gather chosen old subcategories into it as labels. A root category of the
 layout file with its name (the one the layout file gives it, if any), in any
 case, stops the run until the file gives the root another name.
 Transactions are described [below](#transactions), balances
-[after them](#opening-balances), then [budgets](#budgets) and
-[fixed items](#fixed-items).
+[after them](#opening-balances), then [budgets](#budgets),
+[fixed items](#fixed-items) and
+[classification rules](#classification-rules).
 
 1. Restore the dump of the old database into a database of its own, for
    example `fbo_legacy` on the local server. The command only reads it.
@@ -775,6 +776,41 @@ fixed item of the plan, after the budgets, and its old ID maps to the item.
   migrated month may exceed what the old version planned by the amounts of
   the matched occurrences.
 
+### Classification rules
+
+The old version had classification rules on the merchant of a transaction or
+on a regular expression over its description, and a list of merchants. Each
+rule moves as a rule of the new version, after the fixed items, in the order
+of its creation, and its old ID maps to the rule. A transaction with a
+merchant gets the name of that merchant, trimmed and cut at 200 characters,
+as the name of its other party, as a bank would give it; the field
+"Kontrahent" of its details shows it, and the search of the transactions
+finds it.
+
+- A rule on a merchant becomes a rule "kontrahent jest równy" with the name
+  of its merchant, compared without regard to case and spacing. A rule on an
+  expression keeps it as it is; an expression the new version refuses (too
+  long, with a syntax error, or one that could take very long) stops the run.
+- Its category maps as for a part and must take parts and not be a transfer.
+  In a category that takes labels it needs a label, which gets a capital
+  first letter and the spelling its category uses; a rule without one stops
+  the run with its old ID and the name of the category. A label anywhere else
+  is dropped and counted. A rule of an old subcategory gathered into the
+  refunds takes the label the layout file gives that subcategory.
+- Its account, if any, must be migrated; its direction, reporting class,
+  priority, number of uses and last use move as they are. A rule narrowed to
+  a reporting scope or a currency, or one that matches an expression on the
+  name of the merchant, stops the run: the new rules have no such narrowing.
+- A rule that was not active or not approved moves as deleted, at the time of
+  its last change, so it suggests nothing and shows among the deleted rules.
+- A merchant the old database lacks, or one with a blank name, stops the run,
+  for a rule and for a transaction alike. The suggestions the old version
+  waited on are not moved: their parts stay to review with their old
+  classification results.
+
+A problem names the rule, merchant or transaction by its old ID and the
+field, never by its expression or a name.
+
 Besides the accounts and categories, with the built-in categories, their
 positions among the migrated roots and any new name, the summary counts the
 old subcategories gathered into the refunds, the labels they became, their
@@ -791,8 +827,11 @@ whose balance of a month was skipped, with those months. For the budgets it
 gives their number, the number of items, the items of gathered subcategories,
 the labels dropped and the planned refunds with the number of budgets that
 have them; for the fixed items, their number, the labels dropped and the
-old occurrences skipped. It prints counts
-only, no descriptions, notes or amounts, and its last line says that the migration was recorded as one entry in the
+old occurrences skipped; for the classification rules, their number, the
+active and the deleted ones, those on the other party, those with a label and
+the labels dropped, and the number of transactions given the name of their
+other party. It prints counts
+only, no descriptions, notes, amounts, expressions or names, and its last line says that the migration was recorded as one entry in the
 history of decisions.
 
 ## Scripts
@@ -810,7 +849,7 @@ history of decisions.
 | `npm run db:migrate`           | Apply pending migrations to `DATABASE_URL`                            |
 | `npm run db:generate`          | Write a migration for changes in the schema                           |
 | `npm run db:chat-role`         | Create or update the read-only role of the chat after `db:migrate`    |
-| `npm run legacy:migrate`       | Move the data of the old version, budgets and fixed items included    |
+| `npm run legacy:migrate`       | Move the data of the old version, budgets, fixed items and rules too  |
 | `npm run report:months`        | Print the month totals of `DATABASE_URL` as CSV                       |
 | `npm run catalog:unify-labels` | Give each label of a category one spelling, once after an update      |
 | `npm run bank:scheduler`       | Download from the banks at 8:00, 15:30 and 23:00 until stopped        |

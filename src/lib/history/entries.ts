@@ -122,6 +122,14 @@ export const LegacyDataMigratedDetailsSchema = z.strictObject({
   pastOccurrencesMatched: z.int().nonnegative().optional(),
   /** The other occurrences of those items before the month of the migration, stored as skipped (optional, as `people`). */
   pastOccurrencesSkipped: z.int().nonnegative().optional(),
+  /** The classification rules moved over, those deleted among them (optional, as `people`). */
+  rules: z.int().nonnegative().optional(),
+  /** Rules moved over as deleted: not active or not approved in the old version (optional, as `people`). */
+  rulesDeleted: z.int().nonnegative().optional(),
+  /** Labels of rules dropped outside a labeled category (optional, as `people`). */
+  ruleLabelsDropped: z.int().nonnegative().optional(),
+  /** Transactions given the name of their old merchant as the name of their other party (optional, as `people`). */
+  counterparties: z.int().nonnegative().optional(),
 });
 export type LegacyDataMigratedDetails = z.output<typeof LegacyDataMigratedDetailsSchema>;
 

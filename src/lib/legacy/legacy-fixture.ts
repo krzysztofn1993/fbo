@@ -44,6 +44,7 @@ import type { LegacyBalanceSnapshotRow } from "./balances.ts";
 import type { LegacyBudgetAllocationRow, LegacyBudgetRow } from "./budgets.ts";
 import type { LegacyPlannedTransactionRow, LegacyRecurringExpenseRow } from "./fixed-plan.ts";
 import { ACCOUNT_REFERENCE_TABLES } from "./read.ts";
+import type { LegacyClassificationRuleRow, LegacyMerchantRow } from "./rules.ts";
 
 /** A pool, a client or a pool client. */
 type Queryable = {
@@ -56,7 +57,8 @@ const ACCOUNT_STUB_TABLES = ACCOUNT_REFERENCE_TABLES.filter(
     table !== "transactions" &&
     table !== "account_balance_snapshots" &&
     table !== "recurring_expenses" &&
-    table !== "planned_transactions",
+    table !== "planned_transactions" &&
+    table !== "classification_rules",
 );
 
 /** Drops and recreates the old tables; the old enums are PostgreSQL enums too. */
@@ -66,12 +68,13 @@ export async function createLegacySchema(client: Queryable): Promise<void> {
   ).join("\n");
   await client.query(`
     DROP TABLE IF EXISTS planned_transactions, recurring_expenses, budget_allocations, budgets,
-      classification_results,
+      classification_results, classification_rules, merchants,
       transaction_splits, transactions, account_balance_snapshots, bank_sync_runs, bank_connections, import_runs, source_files,
       ${ACCOUNT_STUB_TABLES.join(", ")}, categories, accounts CASCADE;
     DROP TYPE IF EXISTS account_type, reporting_scope, category_kind, transaction_source_kind,
       reporting_class, classification_result_classifier_type, classification_result_status,
-      budget_planning_method, recurring_frequency, planned_transaction_status;
+      budget_planning_method, recurring_frequency, planned_transaction_status,
+      classification_rule_type;
     CREATE TYPE account_type AS ENUM ('bank', 'cash', 'investment', 'liability', 'other');
     CREATE TYPE reporting_scope AS ENUM ('personal', 'business', 'excluded');
     CREATE TYPE category_kind AS ENUM ('income', 'expense', 'transfer', 'mixed');
@@ -86,6 +89,7 @@ export async function createLegacySchema(client: Queryable): Promise<void> {
       ('manual', 'historical_average', 'historical_median');
     CREATE TYPE recurring_frequency AS ENUM ('weekly', 'monthly', 'yearly');
     CREATE TYPE planned_transaction_status AS ENUM ('planned', 'completed', 'cancelled');
+    CREATE TYPE classification_rule_type AS ENUM ('merchant_exact', 'regex');
     CREATE TABLE accounts (
       id uuid PRIMARY KEY,
       name text NOT NULL,
@@ -131,10 +135,38 @@ export async function createLegacySchema(client: Queryable): Promise<void> {
       bank_connection_id uuid NOT NULL REFERENCES bank_connections (id),
       started_at timestamptz NOT NULL
     );
+    CREATE TABLE merchants (
+      id uuid PRIMARY KEY,
+      name text NOT NULL,
+      normalized_name text NOT NULL,
+      is_active boolean NOT NULL DEFAULT true
+    );
+    CREATE TABLE classification_rules (
+      id uuid PRIMARY KEY,
+      type classification_rule_type NOT NULL,
+      priority integer NOT NULL DEFAULT 100,
+      merchant_id uuid REFERENCES merchants (id),
+      pattern text,
+      target_category_id uuid NOT NULL REFERENCES categories (id),
+      target_label text,
+      reporting_class reporting_class NOT NULL DEFAULT 'standard',
+      account_id uuid REFERENCES accounts (id),
+      reporting_scope reporting_scope,
+      is_active boolean NOT NULL DEFAULT true,
+      is_approved boolean NOT NULL DEFAULT false,
+      usage_count integer NOT NULL DEFAULT 0,
+      last_used_at timestamptz,
+      created_at timestamptz NOT NULL,
+      updated_at timestamptz NOT NULL,
+      match_merchant_name boolean NOT NULL DEFAULT false,
+      historical_proposal_id uuid,
+      currency varchar(3),
+      direction varchar(7)
+    );
     CREATE TABLE transactions (
       id uuid PRIMARY KEY,
       account_id uuid REFERENCES accounts (id),
-      merchant_id uuid,
+      merchant_id uuid REFERENCES merchants (id),
       booking_date date NOT NULL,
       operation_date date,
       amount_minor bigint NOT NULL,
@@ -435,7 +467,7 @@ export const TX_SHEET_CASH = transactionId(1);
 export const TX_SHEET_UNCLASSIFIED = transactionId(2);
 /** Spreadsheet, split into two parts. */
 export const TX_SHEET_SPLIT = transactionId(9);
-/** Bank, approved part and an approved classification result, with a merchant. */
+/** Bank, approved part and an approved classification result, with the merchant "sprzedawca 1". */
 export const TX_BANK_APPROVED = transactionId(3);
 /** Bank, a part that is not approved and a suggested result. */
 export const TX_BANK_REVIEW = transactionId(8);
@@ -926,10 +958,28 @@ export async function insertLegacyBalanceSnapshots(
   }
 }
 
+/** The merchant of `TX_BANK_APPROVED`, whose name becomes the name of its other party. */
+export const LEGACY_MERCHANTS: LegacyMerchantRow[] = [
+  { id: MERCHANT_1, name: " sprzedawca 1 ", normalizedName: "SPRZEDAWCA 1", isActive: true },
+];
+
+export async function insertLegacyMerchants(
+  client: Queryable,
+  rows: readonly LegacyMerchantRow[],
+): Promise<void> {
+  for (const row of rows) {
+    await client.query(
+      "INSERT INTO merchants (id, name, normalized_name, is_active) VALUES ($1, $2, $3, $4)",
+      [row.id, row.name, row.normalizedName, row.isActive],
+    );
+  }
+}
+
 /** Fills the empty old tables with the made-up rows; only active accounts are referenced. */
 export async function seedLegacyDatabase(client: Queryable): Promise<void> {
   await insertLegacyAccounts(client, LEGACY_ACCOUNTS);
   await insertLegacyCategories(client, LEGACY_CATEGORIES);
+  await insertLegacyMerchants(client, LEGACY_MERCHANTS);
   await client.query("INSERT INTO account_live_balances (account_id) VALUES ($1)", [
     ACCOUNT_BANK_1,
   ]);
@@ -1555,4 +1605,166 @@ export async function seedLegacySeriesPayments(client: Queryable): Promise<void>
 export async function seedLegacyFixedItems(client: Queryable): Promise<void> {
   await insertLegacyRecurringExpenses(client, LEGACY_RECURRING_EXPENSES);
   await insertLegacyPlannedTransactions(client, LEGACY_PLANNED_TRANSACTIONS);
+}
+
+// Classification rules: a separate set, added on top of the rows above and the
+// refunds; run the migration with `REFUNDS_LAYOUT`. A rule on the merchant of
+// `TX_BANK_APPROVED` narrowed to "bank 1", a rule on a second merchant with
+// spaces in its name and a class, a pattern in the labeled "Kategoria C" with
+// its label in other letters than its parts, a disabled pattern with a label
+// the standard subcategory drops, and a pattern not approved on a subcategory
+// gathered into the refunds. The rules are created in another order than their
+// old IDs. A bank transaction without parts has the second merchant, so the
+// suggestions find the rule on it after the migration. Names, patterns and
+// amounts are made up.
+
+export const MERCHANT_2 = LegacyMerchantIdSchema.parse("f5000000-0000-4000-8000-000000000002");
+
+export const LEGACY_RULE_MERCHANTS: LegacyMerchantRow[] = [
+  { id: MERCHANT_2, name: "  sprzedawca   2 ", normalizedName: "SPRZEDAWCA 2", isActive: false },
+];
+
+export const RULE_MERCHANT_1 = RULE_1;
+export const RULE_MERCHANT_2 = LegacyClassificationRuleIdSchema.parse(
+  "f6000000-0000-4000-8000-000000000003",
+);
+export const RULE_LABELED = RULE_2;
+export const RULE_DISABLED = LegacyClassificationRuleIdSchema.parse(
+  "f6000000-0000-4000-8000-000000000004",
+);
+export const RULE_GATHERED = LegacyClassificationRuleIdSchema.parse(
+  "f6000000-0000-4000-8000-000000000005",
+);
+
+function legacyRule(
+  id: LegacyClassificationRuleId,
+  createdDay: number,
+  values: Partial<LegacyClassificationRuleRow>,
+): LegacyClassificationRuleRow {
+  return {
+    id,
+    type: "regex",
+    priority: 100,
+    merchantId: null,
+    pattern: null,
+    targetCategoryId: SUB_A1,
+    targetLabel: null,
+    reportingClass: "standard",
+    accountId: null,
+    reportingScope: null,
+    isActive: true,
+    isApproved: true,
+    usageCount: 0,
+    lastUsedAt: null,
+    createdAt: at(createdDay),
+    updatedAt: at(createdDay + 1),
+    matchMerchantName: false,
+    historicalProposalId: null,
+    currency: null,
+    direction: null,
+    ...values,
+  };
+}
+
+/** In the order of their creation, the order the migration keeps. */
+export const LEGACY_RULES: LegacyClassificationRuleRow[] = [
+  legacyRule(RULE_LABELED, 10, {
+    pattern: "^opis \\d+$",
+    targetCategoryId: ROOT_C,
+    targetLabel: "ETYKIETA 1",
+    usageCount: 4,
+    lastUsedAt: at(25),
+    historicalProposalId: PROPOSAL_1,
+  }),
+  legacyRule(RULE_MERCHANT_1, 11, {
+    type: "merchant_exact",
+    merchantId: MERCHANT_1,
+    priority: 50,
+    targetCategoryId: SUB_A2,
+    accountId: ACCOUNT_BANK_1,
+    direction: "expense",
+    usageCount: 12,
+    lastUsedAt: at(26),
+  }),
+  legacyRule(RULE_MERCHANT_2, 12, {
+    type: "merchant_exact",
+    merchantId: MERCHANT_2,
+    targetCategoryId: SUB_A1,
+    reportingClass: "business_expense",
+  }),
+  legacyRule(RULE_DISABLED, 13, {
+    pattern: "opis",
+    targetCategoryId: SUB_A1,
+    targetLabel: "etykieta 3",
+    isActive: false,
+    updatedAt: at(28),
+  }),
+  legacyRule(RULE_GATHERED, 14, {
+    pattern: "zwrot",
+    targetCategoryId: SUB_B_REFUND_1,
+    targetLabel: "etykieta 2",
+    isApproved: false,
+    updatedAt: at(29),
+  }),
+];
+
+/** Bank, without parts, with the second merchant. */
+export const TX_BANK_MERCHANT_2 = transactionId(401);
+
+export const LEGACY_RULE_TRANSACTIONS: LegacyTransactionSeed[] = [
+  bankRow(TX_BANK_MERCHANT_2, {
+    bookingDate: "2024-04-20",
+    operationDate: "2024-04-19",
+    amountMinor: -4321n,
+    merchantId: MERCHANT_2,
+  }),
+];
+
+export async function insertLegacyRules(
+  client: Queryable,
+  rows: readonly LegacyClassificationRuleRow[],
+): Promise<void> {
+  for (const row of rows) {
+    await client.query(
+      "INSERT INTO classification_rules (id, type, priority, merchant_id, pattern," +
+        " target_category_id, target_label, reporting_class, account_id, reporting_scope," +
+        " is_active, is_approved, usage_count, last_used_at, created_at, updated_at," +
+        " match_merchant_name, historical_proposal_id, currency, direction)" +
+        " VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17," +
+        " $18, $19, $20)",
+      [
+        row.id,
+        row.type,
+        row.priority,
+        row.merchantId,
+        row.pattern,
+        row.targetCategoryId,
+        row.targetLabel,
+        row.reportingClass,
+        row.accountId,
+        row.reportingScope,
+        row.isActive,
+        row.isApproved,
+        row.usageCount,
+        row.lastUsedAt,
+        row.createdAt,
+        row.updatedAt,
+        row.matchMerchantName,
+        row.historicalProposalId,
+        row.currency,
+        row.direction,
+      ],
+    );
+  }
+}
+
+/**
+ * Adds the rules and their second merchant to a database filled by
+ * `seedLegacyDatabase` and `seedLegacyRefunds`; run the migration with
+ * `REFUNDS_LAYOUT`.
+ */
+export async function seedLegacyRules(client: Queryable): Promise<void> {
+  await insertLegacyMerchants(client, LEGACY_RULE_MERCHANTS);
+  await insertLegacyTransactions(client, LEGACY_RULE_TRANSACTIONS);
+  await insertLegacyRules(client, LEGACY_RULES);
 }

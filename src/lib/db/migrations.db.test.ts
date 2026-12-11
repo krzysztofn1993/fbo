@@ -755,3 +755,54 @@ describe("the migration of the suggestions of categories", () => {
     await insert({ status: "conflict" }, false);
   });
 });
+
+/** The last migration before the map of the old classification rules. */
+const BEFORE_LEGACY_RULE_MAP = "0045_category_suggestions";
+
+describe("the migration of the map of the old classification rules", () => {
+  it("applies on a database with rules, maps one old rule to one rule and goes with its rule", async () => {
+    await prepareTestDatabase(url, { untilMigration: BEFORE_LEGACY_RULE_MAP });
+    const db = connect();
+    await db.query(
+      "INSERT INTO categories (name, kind, type, position)" +
+        " SELECT 'Kategoria A', 'expense', 'standard', coalesce(max(position) + 1, 0)" +
+        " FROM categories WHERE parent_id IS NULL",
+    );
+    await db.query(
+      "INSERT INTO classification_rules (category_id, origin, kind, pattern)" +
+        " SELECT id, 'legacy', 'description_pattern', 'sklep' FROM categories WHERE name = 'Kategoria A'",
+    );
+    const snapshot = async () =>
+      (await connect().query("SELECT to_jsonb(r) AS row FROM classification_rules r")).rows;
+    const before = await snapshot();
+    await pool?.end();
+    pool = undefined;
+
+    await applyMigrations(url);
+
+    expect(await snapshot()).toEqual(before);
+    const legacyId = "f6000000-0000-4000-8000-000000000001";
+    const map = (id: string) =>
+      connect().query(
+        "INSERT INTO legacy_classification_rule_map (legacy_id, rule_id)" +
+          " SELECT $1, id FROM classification_rules",
+        [id],
+      );
+    await map(legacyId);
+    const stored = await connect().query<{ legacy_id: string; migrated: boolean }>(
+      "SELECT legacy_id::text, migrated_at IS NOT NULL AS migrated FROM legacy_classification_rule_map",
+    );
+    expect(stored.rows).toEqual([{ legacy_id: legacyId, migrated: true }]);
+    // One rule per old rule and one old rule per rule.
+    await expect(map(legacyId)).rejects.toThrow(/legacy_classification_rule_map_pkey/);
+    await expect(map("f6000000-0000-4000-8000-000000000002")).rejects.toThrow(
+      /legacy_classification_rule_map_rule_id_key/,
+    );
+    // A rule deleted for good takes its row of the map along.
+    await connect().query("DELETE FROM classification_rules");
+    const left = await connect().query<{ rows: number }>(
+      "SELECT count(*)::int AS rows FROM legacy_classification_rule_map",
+    );
+    expect(left.rows[0].rows).toBe(0);
+  });
+});

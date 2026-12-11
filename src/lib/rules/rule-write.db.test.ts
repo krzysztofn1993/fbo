@@ -78,8 +78,14 @@ function expenseCategory(name: string, type: "standard" | "labeled" = "standard"
   return insertRootCategory(db, { name, kind: "expense", type });
 }
 
+/** A new rule on a pattern of the description. */
+type PatternRuleInput = Extract<CreateRuleInput, { pattern: string }>;
+
 /** A rule "opis zawiera „sklep”" into `categoryId`, narrowed to nothing, unless `input` says otherwise. */
-function ruleInput(categoryId: CategoryId, input: Partial<CreateRuleInput> = {}): CreateRuleInput {
+function ruleInput(
+  categoryId: CategoryId,
+  input: Partial<PatternRuleInput> = {},
+): PatternRuleInput {
   return {
     pattern: containsPattern("sklep"),
     categoryId,
@@ -194,6 +200,58 @@ describe("createRule", () => {
     );
   });
 
+  it("adds a rule on the other party with its name normalised, recorded with its kind", async () => {
+    const category = await expenseCategory("Kategoria A");
+    const result = await createRule(db, {
+      kind: "counterparty_exact",
+      counterpartyName: "  sklep   żabka 1 ",
+      categoryId: category,
+      label: null,
+      reportingClass: "standard",
+      priority: 100,
+      direction: null,
+      accountId: null,
+    });
+    expect(result).toEqual({ ok: true, id: expect.any(String) });
+
+    expect(await db.select().from(classificationRules)).toMatchObject([
+      {
+        kind: "counterparty_exact",
+        pattern: null,
+        counterpartyName: "SKLEP ŻABKA 1",
+        categoryId: category,
+        origin: "manual",
+      },
+    ]);
+    // The entry names the kind, never the name of the other party.
+    const [entry] = await historyOf();
+    expect(entry).toMatchObject({ kind: "rule_created", details: { kind: "counterparty_exact" } });
+    expect(JSON.stringify(entry.details)).not.toContain("SKLEP");
+  });
+
+  it("refuses a blank or too long name of the other party, and writes nothing", async () => {
+    const category = await expenseCategory("Kategoria A");
+    const base = {
+      kind: "counterparty_exact" as const,
+      categoryId: category,
+      label: null,
+      reportingClass: "standard" as const,
+      priority: 100,
+      direction: null,
+      accountId: null,
+    };
+    expect(await createRule(db, { ...base, counterpartyName: "   " })).toEqual({
+      ok: false,
+      reason: "empty",
+    });
+    expect(await createRule(db, { ...base, counterpartyName: "s".repeat(201) })).toEqual({
+      ok: false,
+      reason: "counterparty-too-long",
+    });
+    expect(await db.select().from(classificationRules)).toEqual([]);
+    expect(await historyOf()).toEqual([]);
+  });
+
   it("gives a new label a capital first letter and drops a label of a standard category", async () => {
     const labeled = await expenseCategory("Kategoria A", "labeled");
     const standard = await expenseCategory("Kategoria B");
@@ -251,7 +309,7 @@ describe("createRule", () => {
     const root = await expenseCategory("Kategoria C");
     await insertSubcategory(db, root, { name: "Podkategoria 1", kind: "expense" });
 
-    const refusals: [Partial<CreateRuleInput> & { categoryId: CategoryId }, string][] = [
+    const refusals: [Partial<PatternRuleInput> & { categoryId: CategoryId }, string][] = [
       [{ categoryId: standard, pattern: "" }, "empty"],
       [{ categoryId: standard, pattern: "a".repeat(257) }, "too-long"],
       [{ categoryId: standard, pattern: "(" }, "invalid"],
@@ -330,7 +388,7 @@ describe("listRules", () => {
     );
     const hidden = await addRule(ruleInput(child, { pattern: "^kawiarnia \\d+" }));
     await deleteRule(db, { id: hidden });
-    // A rule of the other party, which a later phase writes, goes first.
+    // A rule of the other party goes first, whatever its priority.
     const [counterparty] = await db
       .insert(classificationRules)
       .values({

@@ -172,7 +172,10 @@ export type TransactionDetails = Omit<
   TransactionListItem,
   "parts" | "hasComment" | "categorySuggestion"
 > &
-  Pick<Transaction, "accountId" | "operationDate" | "personOverrideId" | "comment" | "origin"> & {
+  Pick<
+    Transaction,
+    "accountId" | "operationDate" | "personOverrideId" | "comment" | "origin" | "counterpartyName"
+  > & {
     accountReportingScope: Account["reportingScope"];
     /** The person of the transaction: `personOverrideId` when set, else the person of its account. */
     personId: PersonId;
@@ -346,15 +349,16 @@ const hasIncomeInExpense: SQL = exists(
 function filterConditions(filters: TransactionFilters): SQL | undefined {
   const conditions: SQL[] = [];
   if (filters.q !== undefined) {
-    // The description or the comment; both sides without diacritics, and ILIKE
-    // ignores case. A missing description or comment never matches. `\`, `%`
-    // and `_` are made literal after unaccent(), which turns their fullwidth
-    // forms (such as "％") into the ASCII pattern characters.
+    // The description, the comment or the name of the other party; both sides
+    // without diacritics, and ILIKE ignores case. A missing one never matches.
+    // `\`, `%` and `_` are made literal after unaccent(), which turns their
+    // fullwidth forms (such as "％") into the ASCII pattern characters.
     const pattern = sql`('%' || replace(replace(replace(unaccent(${filters.q}::text),
           '\\', '\\\\'), '%', '\\%'), '_', '\\_') || '%')`;
     conditions.push(
       sql`(unaccent(${transactions.description}) ILIKE ${pattern} ESCAPE '\\'
-        OR unaccent(${transactions.comment}) ILIKE ${pattern} ESCAPE '\\')`,
+        OR unaccent(${transactions.comment}) ILIKE ${pattern} ESCAPE '\\'
+        OR unaccent(${transactions.counterpartyName}) ILIKE ${pattern} ESCAPE '\\')`,
     );
   }
   if (filters.from !== undefined) {
@@ -561,6 +565,7 @@ export async function getTransaction(
       personOverrideId: transactions.personOverrideId,
       comment: transactions.comment,
       origin: transactions.origin,
+      counterpartyName: transactions.counterpartyName,
       accountId: transactions.accountId,
       accountName: accounts.name,
       currency: accounts.currency,

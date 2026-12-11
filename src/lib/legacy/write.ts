@@ -33,6 +33,15 @@
 // version stored are not written: the occurrences of a fixed item are worked
 // out from it, so only their number goes to the entry of the migration.
 //
+// The classification rules go in after the fixed items, in the order of the
+// plan (of their creation), with their counters and dates, those that were not
+// active or approved as deleted, the label of a rule spelled as its category
+// spells it, and the map of their old IDs. A transaction gets the name of its
+// other party, the name of its old merchant, in its own insert. No entry per
+// rule: their numbers go to the entry of the migration. The suggestions of
+// categories are locked and checked with the rest, so the first run of the
+// suggestions after the migration starts from none.
+//
 // The history of decisions starts with the migration: its entry, with the
 // counts of the accounts, categories, transactions and opening balances
 // moved, is the last insert of the same transaction, so it never exists
@@ -77,6 +86,9 @@ import {
   budgetItems,
   budgets,
   categories,
+  categorySuggestionRules,
+  categorySuggestions,
+  classificationRules,
   fixedPlanItems,
   fixedPlanDismissedCandidates,
   fixedPlanItemTerms,
@@ -89,6 +101,7 @@ import {
   legacyBudgetMap,
   legacyCategoryMap,
   legacyClassificationResults,
+  legacyClassificationRuleMap,
   legacyFixedPlanItemMap,
   legacyOpeningBalanceSources,
   legacyTransactionMap,
@@ -108,9 +121,11 @@ import type {
   AccountId,
   BudgetItemId,
   CategoryId,
+  ClassificationRuleId,
   FixedPlanItemId,
   LegacyAccountId,
   LegacyCategoryId,
+  LegacyClassificationRuleId,
   LegacyRecurringExpenseId,
   LegacyTransactionId,
   PersonId,
@@ -122,14 +137,16 @@ import type { NewBudget, NewBudgetItemSource } from "./budgets.ts";
 import { type PeopleReport, resolveLayoutPeople } from "./category-layout.ts";
 import type { NewDuplicatePair } from "./duplicates.ts";
 import type { NewFixedItem, PastOccurrences } from "./fixed-plan.ts";
+import type { NewClassificationRule } from "./rules.ts";
 import type { NewTransaction } from "./transactions.ts";
 
 /**
  * The accounts and categories of the old version with the transactions on
  * them, the pairs of possible duplicates among those transactions, the
- * opening balances of the accounts, the budgets with their items, and the
+ * opening balances of the accounts, the budgets with their items, the
  * recurring series as fixed items with the number of their old occurrences
- * checked and left out.
+ * checked and left out, and the classification rules with the names of the
+ * other party of the transactions.
  */
 export type MigrationWritePlan = MigrationPlan & {
   transactions: readonly NewTransaction[];
@@ -140,6 +157,12 @@ export type MigrationWritePlan = MigrationPlan & {
   skippedOccurrences: number;
   /** The occurrences of the fixed items before the month of the migration, matched or skipped. */
   pastOccurrences: Omit<PastOccurrences, "report">;
+  /** In the order of their creation. */
+  rules: readonly NewClassificationRule[];
+  /** Labels of rules dropped outside a `labeled` category, for the entry. */
+  ruleLabelsDropped: number;
+  /** Old transaction ID → the name of its other party, from its old merchant. */
+  counterparties: ReadonlyMap<LegacyTransactionId, string>;
 };
 
 /**
@@ -248,6 +271,10 @@ export async function writeMigrationPlan(
       fixedPlanMatches,
       fixedPlanDismissedCandidates,
       legacyFixedPlanItemMap,
+      classificationRules,
+      legacyClassificationRuleMap,
+      categorySuggestions,
+      categorySuggestionRules,
       historyEntries,
       historyEntrySubjects,
     ];
@@ -462,6 +489,7 @@ export async function writeMigrationPlan(
           description: transaction.description,
           reportingScopeOverride: transaction.reportingScopeOverride,
           comment: transaction.comment,
+          counterpartyName: plan.counterparties.get(transaction.legacyId) ?? null,
           origin: "legacy_migration",
           createdAt: transaction.createdAt,
           updatedAt: transaction.updatedAt,
@@ -702,6 +730,37 @@ export async function writeMigrationPlan(
       await tx.insert(fixedPlanMatches).values(batch);
     }
 
+    // The classification rules, after the fixed items, one at a time so the
+    // IDs grow in the order of the plan.
+    const ruleMap: { legacyId: LegacyClassificationRuleId; ruleId: ClassificationRuleId }[] = [];
+    for (const rule of plan.rules) {
+      const categoryId = lookup(categoryIds, rule.categoryKey, "category");
+      const [ruleRow] = await tx
+        .insert(classificationRules)
+        .values({
+          kind: rule.kind,
+          pattern: rule.pattern,
+          counterpartyName: rule.counterpartyName,
+          categoryId,
+          label: rule.label === null ? null : await spelled(categoryId, rule.label),
+          reportingClass: rule.reportingClass,
+          priority: rule.priority,
+          direction: rule.direction,
+          accountId: rule.accountKey === null ? null : lookup(accountIds, rule.accountKey, "account"),
+          origin: "legacy",
+          usageCount: rule.usageCount,
+          lastUsedAt: rule.lastUsedAt,
+          deletedAt: rule.deletedAt,
+          createdAt: rule.createdAt,
+          updatedAt: rule.updatedAt,
+        })
+        .returning({ id: classificationRules.id });
+      ruleMap.push({ legacyId: rule.legacyId, ruleId: ruleRow.id });
+    }
+    for (const batch of batches(ruleMap)) {
+      await tx.insert(legacyClassificationRuleMap).values(batch);
+    }
+
     // The same counts as the report: categories are the roots and the subcategories.
     await appendHistoryEntry(tx, {
       kind: "legacy_data_migrated",
@@ -722,6 +781,10 @@ export async function writeMigrationPlan(
         skippedOccurrences: plan.skippedOccurrences,
         pastOccurrencesMatched: matches.length,
         pastOccurrencesSkipped: skipped.length,
+        rules: plan.rules.length,
+        rulesDeleted: plan.rules.filter((rule) => rule.deletedAt !== null).length,
+        ruleLabelsDropped: plan.ruleLabelsDropped,
+        counterparties: plan.counterparties.size,
       },
     });
     return {

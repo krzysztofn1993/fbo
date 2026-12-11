@@ -46,6 +46,8 @@ const NO_TRANSACTIONS = {
   budgetAllocations: [],
   recurringExpenses: [],
   plannedTransactions: [],
+  classificationRules: [],
+  merchants: [],
 };
 
 describe("parseLegacyRecords", () => {
@@ -101,6 +103,8 @@ describe("parseLegacyRecords", () => {
         budgetAllocations: [],
         recurringExpenses: [],
         plannedTransactions: [],
+        classificationRules: [],
+        merchants: [],
       },
     });
   });
@@ -228,7 +232,9 @@ function records(
       | "budgets"
       | "budgetAllocations"
       | "recurringExpenses"
-      | "plannedTransactions",
+      | "plannedTransactions"
+      | "classificationRules"
+      | "merchants",
       unknown[]
     >
   >,
@@ -245,6 +251,8 @@ function records(
     budgetAllocations: [],
     recurringExpenses: [],
     plannedTransactions: [],
+    classificationRules: [],
+    merchants: [],
     ...overrides,
   };
 }
@@ -750,6 +758,116 @@ describe("parseLegacyRecords for recurring series", () => {
       expect(result.problems[index]).toContain(column);
     });
     for (const value of ["co miesiąc", "zdarzenie-1", "29.02.2024"]) {
+      expect(result.problems.join("\n")).not.toContain(value);
+    }
+  });
+});
+
+const MERCHANT_ID = "f5000000-0000-4000-8000-000000000001";
+const PROPOSAL_ID = "f7000000-0000-4000-8000-000000000001";
+const USED = new Date("2024-01-03T12:00:00Z");
+
+/** A row as `pg` returns it for the classification rules query. */
+function ruleRecord(overrides: Record<string, unknown> = {}) {
+  return {
+    id: RULE_ID,
+    type: "merchant_exact",
+    priority: 100,
+    merchant_id: MERCHANT_ID,
+    pattern: null,
+    target_category_id: CHILD_ID,
+    target_label: "etykieta 1",
+    reporting_class: "standard",
+    account_id: ACCOUNT_ID,
+    reporting_scope: null,
+    is_active: true,
+    is_approved: false,
+    usage_count: 3,
+    last_used_at: USED,
+    created_at: CREATED,
+    updated_at: UPDATED,
+    match_merchant_name: false,
+    historical_proposal_id: PROPOSAL_ID,
+    currency: null,
+    direction: "expense",
+    ...overrides,
+  };
+}
+
+/** A row as `pg` returns it for the merchants query. */
+function merchantRecord(overrides: Record<string, unknown> = {}) {
+  return {
+    id: MERCHANT_ID,
+    name: "sprzedawca 1",
+    normalized_name: "SPRZEDAWCA 1",
+    is_active: true,
+    ...overrides,
+  };
+}
+
+describe("parseLegacyRecords for classification rules and merchants", () => {
+  it("keeps enum values as text and the dates as they come, and brands the old IDs", () => {
+    const result = parseLegacyRecords(
+      records({ classificationRules: [ruleRecord()], merchants: [merchantRecord()] }),
+    );
+    expect(result.ok).toBe(true);
+    if (!result.ok) {
+      return;
+    }
+    expect(result.snapshot.classificationRules).toEqual([
+      {
+        id: RULE_ID,
+        type: "merchant_exact",
+        priority: 100,
+        merchantId: MERCHANT_ID,
+        pattern: null,
+        targetCategoryId: CHILD_ID,
+        targetLabel: "etykieta 1",
+        reportingClass: "standard",
+        accountId: ACCOUNT_ID,
+        reportingScope: null,
+        isActive: true,
+        isApproved: false,
+        usageCount: 3,
+        lastUsedAt: USED,
+        createdAt: CREATED,
+        updatedAt: UPDATED,
+        matchMerchantName: false,
+        historicalProposalId: PROPOSAL_ID,
+        currency: null,
+        direction: "expense",
+      },
+    ]);
+    expect(result.snapshot.merchants).toEqual([
+      { id: MERCHANT_ID, name: "sprzedawca 1", normalizedName: "SPRZEDAWCA 1", isActive: true },
+    ]);
+  });
+
+  it("reports a row of an unexpected shape by query, row and column, never the value", () => {
+    const result = parseLegacyRecords(
+      records({
+        classificationRules: [
+          ruleRecord(),
+          ruleRecord({ target_category_id: null, usage_count: "trzy" }),
+        ],
+        merchants: [merchantRecord({ id: "sprzedawca-1" })],
+      }),
+    );
+
+    expect(result.ok).toBe(false);
+    if (result.ok) {
+      return;
+    }
+    expect(result.problems).toHaveLength(3);
+    const columns = [
+      'classification rules row 2, column "target_category_id"',
+      'classification rules row 2, column "usage_count"',
+      'merchants row 1, column "id"',
+    ];
+    columns.forEach((column, index) => {
+      expect(result.problems[index]).toContain(column);
+    });
+    for (const value of ["trzy", "sprzedawca-1"]) {
       expect(result.problems.join("\n")).not.toContain(value);
     }
   });

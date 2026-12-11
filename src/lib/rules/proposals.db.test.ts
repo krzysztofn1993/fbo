@@ -274,6 +274,17 @@ describe("acceptRuleProposal", () => {
     expect(await db.select().from(historyEntries)).toHaveLength(1);
   });
 
+  it("adds one rule when the same proposal is accepted twice at once", async () => {
+    await insertTransaction("Sklep 1");
+    await insertTransaction("Sklep 1");
+
+    const results = await Promise.all([acceptRuleProposal(db, KEY), acceptRuleProposal(db, KEY)]);
+    expect(results.filter((result) => result.ok)).toHaveLength(1);
+    expect(results.filter((result) => !result.ok)).toEqual([{ ok: false, reason: "not-found" }]);
+    expect(await db.select().from(classificationRules)).toHaveLength(1);
+    expect(await db.select().from(historyEntries)).toHaveLength(1);
+  });
+
   it("refuses a key with no proposal, and writes nothing", async () => {
     await insertTransaction("Sklep 1");
 

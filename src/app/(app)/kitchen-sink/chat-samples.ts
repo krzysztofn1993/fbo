@@ -1,5 +1,5 @@
 // Made-up turns of the chat for the kitchen sink: a question waiting in the
-// queue, one in progress with its first query and part of its answer, an
+// queue, one waiting for the model busy in the background, one in progress with its first query and part of its answer, an
 // answer with a query table and the month totals, an answer whose table was
 // cut, and one whose first query failed and was corrected; then a question
 // ended by each problem, and one after an expired session. Amounts, names and
@@ -108,6 +108,19 @@ export const sampleChatQueued: ChatTurn[] = [
     question: QUESTION,
     status: "pending",
     progress: { kind: "queued", position: 2 },
+    answer: "",
+    evidence: [],
+    proposals: [],
+  },
+];
+
+/** A question whose turn has come while the model works for the bank scheduler. */
+export const sampleChatBusy: ChatTurn[] = [
+  {
+    id: 1,
+    question: QUESTION,
+    status: "pending",
+    progress: { kind: "busy" },
     answer: "",
     evidence: [],
     proposals: [],

@@ -1,6 +1,6 @@
 // Made-up suggestions of categories for the kitchen sink: a suggestion of one
 // rule, of a rule deleted since, of two rules with one target, of the same
-// and of a similar description in the history, and a conflict of two rules
+// and of a similar description in the history, of the local model, and a conflict of two rules
 // of one priority; the rows of the list with a suggestion and a
 // conflict; the answers of "Zastosuj reguły"; and the targets of a
 // decision about many suggestions with its refusals. Descriptions, names and
@@ -112,6 +112,18 @@ export const sampleSimilarHistorySuggestion: CategorySuggestionDetails = {
   target: TARGET,
   confidenceBps: 8823,
   reason: null,
+  historyShare: null,
+  rules: [],
+};
+
+/** A suggestion of the local model, sure at 82 %, with its reason. */
+export const sampleModelSuggestion: CategorySuggestionDetails = {
+  id: suggestionId(7),
+  status: "pending",
+  source: "model",
+  target: { ...TARGET, categoryPath: "Kategoria A" },
+  confidenceBps: 8240,
+  reason: "Opis wskazuje na opłatę za usługę testową",
   historyShare: null,
   rules: [],
 };

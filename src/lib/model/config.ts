@@ -32,6 +32,13 @@ export type ModelConfigResult =
   | ({ ok: true } & ModelConfig)
   | {
       ok: false;
+      /**
+       * True when the model is turned off: `MODEL_BASE_URL` and `MODEL_NAME`
+       * are both unset or blank. False when it is set up wrong. The chat
+       * treats both alike; the bank scheduler runs no model pass when it is
+       * off, and names the variables when it is set up wrong.
+       */
+      disabled: boolean;
       /** Every problem, each naming its variable, in the order of `MODEL_VARIABLES`. */
       problem: string;
       /** The variables with a problem. */
@@ -73,6 +80,8 @@ const TimeoutSchema = z
  * The model setting from `MODEL_BASE_URL` (an http or https URL),
  * `MODEL_NAME`, the optional `MODEL_API_KEY` and the optional
  * `MODEL_TIMEOUT_MS` (from 1 000 to 600 000, 120 000 when unset or blank).
+ * Without both `MODEL_BASE_URL` and `MODEL_NAME` the model is off
+ * (`disabled`), which is its default.
  */
 export function readModelConfig(env: Env = process.env): ModelConfigResult {
   const problems: { variable: ModelVariable; message: string }[] = [];
@@ -100,6 +109,7 @@ export function readModelConfig(env: Env = process.env): ModelConfigResult {
   if (!baseUrl.success || !name.success || problems.length > 0) {
     return {
       ok: false,
+      disabled: isBlank(env.MODEL_BASE_URL) && isBlank(env.MODEL_NAME),
       problem: problems.map(({ variable, message }) => `${variable} ${message}`).join(" "),
       variables: problems.map(({ variable }) => variable),
     };

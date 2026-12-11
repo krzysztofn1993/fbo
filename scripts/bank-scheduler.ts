@@ -4,22 +4,30 @@
 // connection in turn (`runScheduledSync`: trigger `scheduled`, no headers
 // about the user present, no retry after a 429), runs the suggestions of
 // categories from the rules and the history for every transaction once
-// (`runScheduledHour`) and waits again. An hour it missed (the process was
+// (`runScheduledHour`), then, when the model is set up, asks the model about
+// the transactions nothing else caught (`runScheduledModelPass`: one question
+// at a time under the advisory lock of the model shared with the chat, with a
+// pause between two), and waits again. An hour it missed (the process was
 // down or a run took long) is not made up for. `--once` downloads once at
 // once and ends.
 //
 // Needs DATABASE_URL and the ENABLE_BANKING_* variables of the app (the key
 // file stays outside the repository). A missing or invalid variable ends the
 // process with a non-zero code and a message on stderr that names the
-// variable, never its value, before it connects to the database.
+// variable, never its value, before it connects to the database. The model
+// setting (MODEL_*) is optional: without MODEL_BASE_URL and MODEL_NAME the
+// model is off (`model: off`), and a setting with a problem names its
+// variables in the log while the downloads go on.
 //
 // Logs on stdout only times, the number of connections, the numbers of each
-// download, the numbers of the suggestions and codes of errors: never a
-// description, an amount, a name of a bank, an ID or a message of the bank or
-// the database. SIGTERM or SIGINT (Ctrl+C) ends the process after the current
-// run and closes the pool; a second one ends it at once. With `--once` the
-// exit code is non-zero when a download ended in an error of the app or the
-// database; a failure of the suggestions only logs its code.
+// download, the numbers of the suggestions and of the model pass and codes of
+// errors: never a description, an amount, a name of a bank, an ID, the
+// address of the model or a message of the bank, the model or the database.
+// SIGTERM or SIGINT (Ctrl+C) ends the process after the current run, ends the
+// model pass at once by its signal, and closes the pool; a second one ends it
+// at once. With `--once` the exit code is non-zero when a download ended in
+// an error of the app or the database; a failure of the suggestions or of the
+// model only logs its code.
 //
 // Run by plain `node` (type stripping): erasable syntax and relative imports
 // with the `.ts` extension only.
@@ -35,11 +43,19 @@ import {
   type ScheduledSyncItem,
 } from "../src/lib/banking/scheduled-sync.ts";
 import {
+  runScheduledModelPass,
+  type ScheduledModelPass,
+} from "../src/lib/category-suggestions/model-pass.ts";
+import {
   type SuggestionRunResult,
   suggestionsFailed,
 } from "../src/lib/category-suggestions/new-transactions.ts";
 import { readDatabaseUrl } from "../src/lib/db/config.ts";
 import { loggableErrorCode } from "../src/lib/error-code.ts";
+import { createModelClient } from "../src/lib/model/client.ts";
+import { readModelConfig } from "../src/lib/model/config.ts";
+import { createGpuGate } from "../src/lib/model/gpu-lock.ts";
+import { modelQueue } from "../src/lib/model/queue.ts";
 
 /** The longest single wait: the clock is read again after it, so a suspended machine catches up. */
 const MAX_WAIT_MS = 60_000;
@@ -93,6 +109,26 @@ function describeSuggestions(result: SuggestionRunResult): string {
   ].join(" ");
 }
 
+/** The numbers of the model pass, `key=value…`, or why it did not run. */
+function describeModelPass(pass: ScheduledModelPass): string {
+  if (pass.state === "off") {
+    return "off";
+  }
+  if (pass.state === "misconfigured") {
+    return `not configured variables=${pass.variables.join(",")}`;
+  }
+  const { result } = pass;
+  return [
+    `candidates=${result.candidates}`,
+    `asked=${result.asked}`,
+    `suggested=${result.suggested}`,
+    `no_suggestion=${result.noSuggestion}`,
+    `invalid_answer=${result.invalidAnswer}`,
+    `skipped_changed=${result.skippedChanged}`,
+    ...(result.stopped === null ? [] : [`stopped code=${result.stopped}`]),
+  ].join(" ");
+}
+
 function parseArguments(args: readonly string[]): { once: boolean } {
   const unknown = args.filter((arg) => arg !== "--once");
   if (unknown.length > 0) {
@@ -117,13 +153,20 @@ async function main(): Promise<void> {
   }
   const { provider } = bank;
 
-  const pool = new pg.Pool({ connectionString: database.url, max: 2 });
+  // The model is optional; its setting is read once, like the others.
+  const modelConfig = readModelConfig();
+
+  // One connection more than the downloads need: the advisory lock of the
+  // model holds one for as long as one question to the model takes.
+  const pool = new pg.Pool({ connectionString: database.url, max: 3 });
   // An idle connection that breaks must not end a process that runs for days.
   pool.on("error", (error) => logError(`database connection failed: ${loggableErrorCode(error)}`));
   const db = drizzle({ client: pool });
 
   let stopping = false;
   let wake: (() => void) | null = null;
+  // Ends a model pass that runs when the process is asked to stop.
+  const stopModel = new AbortController();
   const onSignal = (signal: NodeJS.Signals): void => {
     if (stopping) {
       logError(`${signal} again: stopping now`);
@@ -131,14 +174,16 @@ async function main(): Promise<void> {
     }
     stopping = true;
     log(`${signal}: stopping after the current run`);
+    stopModel.abort();
     wake?.();
   };
   process.on("SIGTERM", onSignal);
   process.on("SIGINT", onSignal);
 
   /**
-   * Downloads every active connection once, then runs the suggestions; false
-   * when the run or a download failed unexpectedly (the suggestions do not count).
+   * Downloads every active connection once, then runs the suggestions and the
+   * model pass; false when the run or a download failed unexpectedly (the
+   * suggestions and the model do not count).
    */
   const runOnce = async (): Promise<boolean> => {
     log(`run started for ${new Date().toISOString()}`);
@@ -155,6 +200,19 @@ async function main(): Promise<void> {
       log(`connection ${index + 1}/${items.length}: ${describeItem(item)}`);
     });
     log(`suggestions: ${describeSuggestions(hour.suggestions)}`);
+    if (!stopping) {
+      try {
+        const model = await runScheduledModelPass(db, modelConfig, {
+          queue: modelQueue,
+          gate: createGpuGate(pool),
+          signal: stopModel.signal,
+          createClient: createModelClient,
+        });
+        log(`model: ${describeModelPass(model)}`);
+      } catch (error) {
+        logError(`model: failed code=${loggableErrorCode(error)}`);
+      }
+    }
     return items.every((item) => item.error === undefined);
   };
 

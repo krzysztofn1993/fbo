@@ -1914,6 +1914,8 @@ export function chatProgressText(progress: ChatProgress): string {
       return "Pytanie przyjęte";
     case "queued":
       return `Czekam w kolejce (${progress.position})`;
+    case "busy":
+      return "Model zajęty w tle — czekam, aż skończy";
     case "model":
       return "Model pisze zapytanie";
     case "query":
@@ -2376,6 +2378,8 @@ export const categorySuggestionTexts = {
     total === 1
       ? "Jedna zatwierdzona transakcja o tym samym opisie ma ten cel."
       : `Ten cel ma ${agreeing} z ${total} zatwierdzonych transakcji o tym samym opisie.`,
+  fromModel: (bps: number, reason: string | null) =>
+    `Podpowiedź z modelu (ocena ${Math.floor(bps / 100)}\u00a0%)${reason === null ? "" : `: ${reason}`}`,
   fromSimilarHistory: (bps: number) =>
     `Podpowiedź z historii: podobny opis (ocena dopasowania ${Math.floor(bps / 100)}\u00a0%)`,
   similarHistoryNote:
@@ -2405,6 +2409,23 @@ export const categorySuggestionErrors = {
   notPending: "Ta podpowiedź jest już rozstrzygnięta. Odśwież stronę.",
   categoryChanged:
     "Kategoria podpowiedzi zmieniła się i nie przyjmuje już jej celu. Wybierz kategorię ręcznie.",
+} as const;
+
+/**
+ * The line about the local model on the rules page: off, set up wrong (the
+ * variables only, never the address), or when it last answered and how many
+ * transactions wait for it.
+ */
+export const modelStatusTexts = {
+  name: "Model lokalny",
+  off: "Model: wyłączony",
+  misconfigured: (variables: readonly string[]) =>
+    `Model: źle ustawiony, sprawdź zmienne ${variables.join(", ")}`,
+  lastAnswer: "Ostatnia odpowiedź modelu:",
+  neverAnswered: "Model jeszcze nie odpowiadał",
+  waiting: (count: number) =>
+    `czeka ${pluralForm(count, "transakcja", "transakcje", "transakcji")}`,
+  note: "Model podpowiada przy automatycznym pobieraniu z banków, gdy reguły i historia nic nie znalazły.",
 } as const;
 
 /** The button "Zastosuj reguły" of the rules page and what a run did, in words. */

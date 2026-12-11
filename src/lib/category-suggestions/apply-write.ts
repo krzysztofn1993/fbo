@@ -22,7 +22,9 @@
 // current or rejected suggestion since; and it checks the category (`FOR KEY
 // SHARE`) and the rules (`FOR UPDATE`, ascending ID) of a new suggestion under
 // their locks. So the order of locks is that of every write of transactions:
-// transactions → categories → rules → suggestions.
+// transactions → categories → rules → suggestions. The write of one
+// candidate under these locks (`writeSuggestionCandidate`) is also the write
+// of a suggestion of the model (`recordModelSuggestion`).
 //
 // Takes the database handle as a parameter and is loaded by the database
 // tests, so it imports only packages and relative `.ts` paths.
@@ -250,7 +252,8 @@ type Plan = {
   decision: SuggestionDecision | { action: "override" };
 };
 
-type Outcome = keyof ApplySuggestionsSummary;
+/** What the write of one transaction did, as the count of the summary it adds to. */
+export type SuggestionWriteOutcome = keyof ApplySuggestionsSummary;
 
 /** The parts of the transaction of the enclosing query. */
 const hasPartsSql = exists(
@@ -378,37 +381,11 @@ export async function applyCategorySuggestions(
 }
 
 /** Writes what the run decided for one transaction, after checking that nothing changed. */
-async function writePlan(db: NodePgDatabase, plan: Plan): Promise<Outcome> {
-  return db.transaction(async (tx): Promise<Outcome> => {
-    // The transaction, locked; read again in statements of their own, which
-    // see what was committed while the lock was awaited.
-    const [locked] = await tx
-      .select({ id: transactions.id })
-      .from(transactions)
-      .where(eq(transactions.id, plan.transactionId))
-      .for("no key update");
-    if (locked === undefined) {
-      return "skippedChanged";
-    }
-    const [state] = await tx
-      .select({ version: transactionVersion, hasParts: sql<boolean>`${hasPartsSql}` })
-      .from(transactions)
-      .where(eq(transactions.id, plan.transactionId));
-    if (
-      plan.hasParts ? !state.hasParts : state.hasParts || state.version !== plan.version
-    ) {
-      return "skippedChanged";
-    }
-    const stored =
-      (await readSuggestions(tx, eq(categorySuggestions.transactionId, plan.transactionId))).get(
-        plan.transactionId,
-      ) ?? [];
-    if (suggestionsKey(stored) !== plan.key) {
-      return "skippedChanged";
-    }
-    const current = currentOf(stored, plan.version);
-
+async function writePlan(db: NodePgDatabase, plan: Plan): Promise<SuggestionWriteOutcome> {
+  return db.transaction(async (tx): Promise<SuggestionWriteOutcome> => {
     if (plan.decision.action === "override") {
+      const stored = await lockedSuggestions(tx, plan, true);
+      const current = stored === null ? null : currentOf(stored, plan.version);
       if (current === null) {
         return "skippedChanged";
       }
@@ -416,58 +393,150 @@ async function writePlan(db: NodePgDatabase, plan: Plan): Promise<Outcome> {
       await endSuggestion(tx, current.stored.id, "overridden");
       return "overridden";
     }
-
-    // The same decision on the state read under the lock.
-    const decision = decideSuggestion(
-      current?.current ?? null,
-      plan.candidate,
-      rejectedOf(stored),
-      EVALUATED_SOURCES,
-    );
-    if (decision.action !== plan.decision.action) {
-      return "skippedChanged";
-    }
-
-    const creates = decision.action === "create" || decision.action === "replace";
-    if (creates && !(await candidateHolds(tx, plan.candidate))) {
-      return "skippedChanged";
-    }
-    if (current !== null) {
-      await lockSuggestion(tx, current.stored.id);
-    }
-
-    switch (decision.action) {
-      case "none":
-      case "keep":
-        return "unchanged";
-      case "refresh":
-        if (current === null) {
-          return "skippedChanged";
-        }
-        await tx
-          .update(categorySuggestions)
-          .set({ transactionVersion: plan.version })
-          .where(eq(categorySuggestions.id, current.stored.id));
-        return "refreshed";
-      case "withdraw":
-        if (current === null) {
-          return "skippedChanged";
-        }
-        await endSuggestion(tx, current.stored.id, "withdrawn");
-        return "withdrawn";
-      case "create":
-      case "replace": {
-        if (decision.action === "replace" && current !== null) {
-          await endSuggestion(tx, current.stored.id, decision.oldStatus);
-        }
-        await insertSuggestion(tx, plan.transactionId, plan.version, plan.candidate);
-        if (plan.candidate.kind === "conflict") {
-          return "conflicts";
-        }
-        return decision.action === "create" ? "created" : "replaced";
-      }
-    }
+    return writeSuggestionCandidate(tx, {
+      transactionId: plan.transactionId,
+      version: plan.version,
+      candidate: plan.candidate,
+      evaluatedSources: EVALUATED_SOURCES,
+      expected: { key: plan.key, action: plan.decision.action },
+    });
   });
+}
+
+/**
+ * Locks the transaction `FOR NO KEY UPDATE` and gives its current and
+ * rejected suggestions, read again under the lock; null when it is gone, has
+ * another version, or has parts where it had none (or none where it had
+ * some, for `hasParts`), and when `key` is given and its suggestions differ
+ * from those the run read.
+ */
+async function lockedSuggestions(
+  tx: DbTransaction,
+  target: { transactionId: TransactionId; version: string; key?: string },
+  hasParts: boolean,
+): Promise<StoredSuggestion[] | null> {
+  // The transaction, locked; read again in statements of their own, which
+  // see what was committed while the lock was awaited.
+  const [locked] = await tx
+    .select({ id: transactions.id })
+    .from(transactions)
+    .where(eq(transactions.id, target.transactionId))
+    .for("no key update");
+  if (locked === undefined) {
+    return null;
+  }
+  const [state] = await tx
+    .select({ version: transactionVersion, hasParts: sql<boolean>`${hasPartsSql}` })
+    .from(transactions)
+    .where(eq(transactions.id, target.transactionId));
+  if (hasParts ? !state.hasParts : state.hasParts || state.version !== target.version) {
+    return null;
+  }
+  const stored =
+    (await readSuggestions(tx, eq(categorySuggestions.transactionId, target.transactionId))).get(
+      target.transactionId,
+    ) ?? [];
+  if (target.key !== undefined && suggestionsKey(stored) !== target.key) {
+    return null;
+  }
+  return stored;
+}
+
+/** One candidate for one transaction without parts, to write under the locks. */
+export type SuggestionCandidateWrite = {
+  transactionId: TransactionId;
+  /** The version of the transaction the candidate was found at. */
+  version: string;
+  candidate: Candidate;
+  /** The sources the run that found the candidate evaluated (`decideSuggestion`). */
+  evaluatedSources: readonly SuggestionSource[];
+  /**
+   * For a run that decided on what it read before: the suggestions it read
+   * (`suggestionsKey`) and the action it decided, so a transaction whose
+   * suggestions or decision changed since is left for the next run.
+   */
+  expected?: { key: string; action: SuggestionDecision["action"] };
+};
+
+/**
+ * Writes `candidate` as the suggestion of a transaction without parts, the
+ * one write of a suggestion of every run (the rules and the history here,
+ * the model in `model-attempt-write.ts`), inside the database transaction
+ * `tx`: locks the transaction, decides again on the suggestions read under
+ * the lock (`decideSuggestion`), checks that a new candidate still holds
+ * under the locks of its category and its rules, then locks the current
+ * suggestion last and writes. Gives what it did; `skippedChanged` when the
+ * transaction got parts, another version or, with `expected`, other
+ * suggestions or another decision since.
+ */
+export async function writeSuggestionCandidate(
+  tx: DbTransaction,
+  input: SuggestionCandidateWrite,
+): Promise<SuggestionWriteOutcome> {
+  const stored = await lockedSuggestions(
+    tx,
+    {
+      transactionId: input.transactionId,
+      version: input.version,
+      ...(input.expected === undefined ? {} : { key: input.expected.key }),
+    },
+    false,
+  );
+  if (stored === null) {
+    return "skippedChanged";
+  }
+  const current = currentOf(stored, input.version);
+
+  // The decision on the state read under the lock.
+  const decision = decideSuggestion(
+    current?.current ?? null,
+    input.candidate,
+    rejectedOf(stored),
+    input.evaluatedSources,
+  );
+  if (input.expected !== undefined && decision.action !== input.expected.action) {
+    return "skippedChanged";
+  }
+
+  const creates = decision.action === "create" || decision.action === "replace";
+  if (creates && !(await candidateHolds(tx, input.candidate))) {
+    return "skippedChanged";
+  }
+  if (current !== null) {
+    await lockSuggestion(tx, current.stored.id);
+  }
+
+  switch (decision.action) {
+    case "none":
+    case "keep":
+      return "unchanged";
+    case "refresh":
+      if (current === null) {
+        return "skippedChanged";
+      }
+      await tx
+        .update(categorySuggestions)
+        .set({ transactionVersion: input.version })
+        .where(eq(categorySuggestions.id, current.stored.id));
+      return "refreshed";
+    case "withdraw":
+      if (current === null) {
+        return "skippedChanged";
+      }
+      await endSuggestion(tx, current.stored.id, "withdrawn");
+      return "withdrawn";
+    case "create":
+    case "replace": {
+      if (decision.action === "replace" && current !== null) {
+        await endSuggestion(tx, current.stored.id, decision.oldStatus);
+      }
+      await insertSuggestion(tx, input.transactionId, input.version, input.candidate);
+      if (input.candidate.kind === "conflict") {
+        return "conflicts";
+      }
+      return decision.action === "create" ? "created" : "replaced";
+    }
+  }
 }
 
 /**

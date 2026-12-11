@@ -159,6 +159,10 @@ test("a rule is added after its preview, refused when unsafe, and deleted", asyn
   await test.step("the page leads to the form of a new rule", async () => {
     await page.goto("/rules");
     await expect(page.getByRole("heading", { level: 1, name: "Reguły" })).toBeVisible();
+    // The fake model is set up and has never answered; its address is not shown.
+    const model = page.getByRole("region", { name: "Model lokalny" });
+    await expect(model).toContainText("Model jeszcze nie odpowiadał; czeka");
+    await expect(model).not.toContainText("127.0.0.1");
     await page.getByRole("link", { name: "Dodaj regułę" }).first().click();
     await expect(page).toHaveURL("/rules/new");
   });

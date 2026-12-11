@@ -420,7 +420,11 @@ one checked. The app refuses a redirect from the model server. When the computer
 model is off, the chat says that the model is not available. One model turn may
 take `MODEL_TIMEOUT_MS`, and a whole answer three minutes once its turn has
 come: the app asks the model one question at a time and tells the others
-their place in the line.
+their place in the line. The bank scheduler asks the same model for
+suggestions of categories (see [Scripts](#scripts)); the two processes share
+one lock in the database (a PostgreSQL advisory lock), so the model never
+gets two questions at once, and a question of the chat that waits for the
+scheduler says that the model is busy in the background.
 
 Then sign in with the administrator account of the instance (see
 [Configuration](#configuration), with the hash from
@@ -907,8 +911,29 @@ missing or invalid variable stops it at once, before it connects to the
 database, with a message that names the variable. On stdout it logs only
 times, the number of connections, the numbers of each download, the numbers
 of the suggestions (`suggestions: created=… replaced=… …`, or `failed` with a
-code) and codes of errors, never descriptions, amounts, names of banks or IDs. `SIGTERM` or
-Ctrl+C ends it after the current run (a second one ends it at once).
+code), the numbers of the model pass (below) and codes of errors, never descriptions, amounts, names of banks or IDs. `SIGTERM` or
+Ctrl+C ends it after the current run and stops a model pass at once (a second one ends it at once).
+
+With `MODEL_BASE_URL` and `MODEL_NAME` (see
+[Model on a home computer](#model-on-a-home-computer)) in its environment,
+the scheduler then asks the local model about the transactions that neither
+a rule nor the history caught, the newest first, at most 50 an hour, one
+question at a time with a pause of 5 seconds between two, each under the lock
+it shares with the chat (it waits at most 10 minutes for a question of the
+chat). The model gets only the description with every run of 8 or more
+digits and every IBAN masked, the name of the other party, the direction,
+the currency and the categories it may choose; never an account number, an
+amount, an ID or a comment. Its answer becomes a suggestion only when it
+names a category of that list and is at least 70 % sure, and the model is
+asked about a transaction once: an answer, with or without a suggestion, is
+kept and not asked again. When the model is off, cannot be reached or stays
+busy, the pass ends without an error of the downloads and the transactions
+wait for the next hour. The log line is `model: candidates=… asked=…
+suggested=… no_suggestion=… invalid_answer=… skipped_changed=…`, with
+`stopped code=…` when the pass ended early; `model: off` without the
+setting, and `model: not configured variables=…` when it has a problem. The
+rules page shows when the model last answered and how many transactions wait
+for it.
 `npm run bank:scheduler -- --once` downloads once at once and ends, with a
 non-zero exit code when a download ended in an error of the app or the
 database (a failure of the suggestions does not change it).

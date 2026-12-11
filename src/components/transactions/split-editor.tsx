@@ -453,6 +453,8 @@ export function SplitEditor({
                     <CategoryCombobox
                       name={`parts.${index}.categoryId`}
                       label="Kategoria"
+                      // Muted, as the other labels of a part.
+                      labelTone="muted"
                       options={options}
                       defaultValue={row.categoryId ?? undefined}
                       emptyLabel="Wybierz kategorię"

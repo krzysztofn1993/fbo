@@ -189,8 +189,8 @@ describe("translateRules", () => {
           legacyId: ruleId(2),
           kind: "counterparty_exact",
           pattern: null,
-          // Normalised as a rule on the other party compares it.
-          counterpartyName: "SPRZEDAWCA 1",
+          // Normalised as a rule on the other party stores it, in the case of the merchant's name.
+          counterpartyName: "sprzedawca 1",
           categoryKey: SUB,
           label: null,
           reportingClass: "business_expense",
@@ -260,7 +260,7 @@ describe("translateRules", () => {
     const result = translate([
       rule(1, { type: "merchant_exact", merchantId: MERCHANT_LONG, pattern: null }),
     ]);
-    expect(result.ok && result.rules[0].counterpartyName).toBe("S".repeat(200));
+    expect(result.ok && result.rules[0].counterpartyName).toBe("s".repeat(200));
   });
 
   it("collects every problem, naming the rule, the field and the category, never a pattern or a name", () => {

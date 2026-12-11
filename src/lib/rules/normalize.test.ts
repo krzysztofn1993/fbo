@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   NORMALIZED_TEXT_MAX_LENGTH,
+  counterpartyKey,
   normalizeCounterparty,
   normalizeText,
 } from "@/lib/rules/normalize";
@@ -29,7 +30,14 @@ describe("normalizeText", () => {
 });
 
 describe("normalizeCounterparty", () => {
-  it("is the normalised name in capitals, by Polish rules", () => {
-    expect(normalizeCounterparty("  sklep   żabka 1 ")).toBe("SKLEP ŻABKA 1");
+  it("is the normalised name in the case it was written in", () => {
+    expect(normalizeCounterparty("  sklep   Żabka 1 ")).toBe("sklep Żabka 1");
+  });
+});
+
+describe("counterpartyKey", () => {
+  it("is the normalised name in capitals, by Polish rules, so case does not matter", () => {
+    expect(counterpartyKey("  sklep   żabka 1 ")).toBe("SKLEP ŻABKA 1");
+    expect(counterpartyKey("Sklep Żabka 1")).toBe(counterpartyKey("SKLEP ŻABKA 1"));
   });
 });

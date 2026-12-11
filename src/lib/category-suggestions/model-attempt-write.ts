@@ -1,7 +1,10 @@
 // The answer of the model about one transaction, written by the model pass of
 // the bank scheduler (`model-pass.ts`, which itself writes nothing): the row
-// of `model_suggestion_attempts`, so the transaction is never asked about
-// again, and the suggestion of the model when it gave one, through the one
+// of `model_suggestion_attempts` with the key of the categories it was offered,
+// so the transaction is not asked again while that answer holds (always for a
+// suggestion; for an answer without one, until the categories the model would
+// be offered change, when the new answer replaces the row), and the suggestion
+// of the model when it gave one, through the one
 // write of a candidate of every run (`writeSuggestionCandidate`: the same
 // locks, transaction → category → suggestion, and the same decision, with
 // the model as the only source evaluated, so it never replaces a suggestion
@@ -9,8 +12,8 @@
 // nothing is appended to the history.
 //
 // A transaction that changed since the model was asked (parts, another
-// version, an answer recorded by another run, a category that no longer takes
-// the suggestion) gets neither row: it is left for the next pass, which asks
+// version, an answer that holds recorded by another run, a category that no
+// longer takes the suggestion) gets neither row: it is left for the next pass, which asks
 // again on what it is now. One that got a suggestion of the rules or the
 // history meanwhile keeps it, and the answer is still recorded.
 //
@@ -18,7 +21,7 @@
 // (the scheduler) and the database tests, so it imports only packages and
 // relative `.ts` paths.
 
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 
 import { modelSuggestionAttempts, modelSuggestionOutcome, transactions } from "../db/schema.ts";
@@ -39,6 +42,8 @@ export type ModelAnswer = {
   outcome: ModelSuggestionOutcome;
   /** The candidate of the model for `suggested`; none otherwise. */
   candidate: Candidate;
+  /** The key of the categories the model was offered (`offeredCategoriesKey`). */
+  offeredCategoriesKey: string;
 };
 
 /**
@@ -63,11 +68,19 @@ export async function recordModelSuggestion(
     if (locked === undefined) {
       return "skippedChanged";
     }
+    // An answer that holds was recorded since: a suggestion, or an answer
+    // about the same categories. One about other categories is replaced.
     const [asked] = await tx
-      .select({ transactionId: modelSuggestionAttempts.transactionId })
+      .select({
+        outcome: modelSuggestionAttempts.outcome,
+        offeredCategoriesKey: modelSuggestionAttempts.offeredCategoriesKey,
+      })
       .from(modelSuggestionAttempts)
       .where(eq(modelSuggestionAttempts.transactionId, answer.transactionId));
-    if (asked !== undefined) {
+    if (
+      asked !== undefined &&
+      (asked.outcome === "suggested" || asked.offeredCategoriesKey === answer.offeredCategoriesKey)
+    ) {
       return "skippedChanged";
     }
     const written = await writeSuggestionCandidate(tx, {
@@ -79,9 +92,17 @@ export async function recordModelSuggestion(
     if (written === "skippedChanged") {
       return written;
     }
+    const row = {
+      outcome: answer.outcome,
+      offeredCategoriesKey: answer.offeredCategoriesKey,
+    };
     await tx
       .insert(modelSuggestionAttempts)
-      .values({ transactionId: answer.transactionId, outcome: answer.outcome });
+      .values({ transactionId: answer.transactionId, ...row })
+      .onConflictDoUpdate({
+        target: modelSuggestionAttempts.transactionId,
+        set: { ...row, attemptedAt: sql`now()` },
+      });
     return written;
   });
 }

@@ -6,14 +6,17 @@
 // - Before the first question the model must be in the home network
 //   (`assertLocalModel`).
 // - The candidates are read once (`readModelPassCandidates`: without parts,
-//   without a current suggestion, never answered about, with an amount some
-//   category could be offered for, the newest first),
-//   at most `limit`.
+//   without a current suggestion, without an answer that holds, with an
+//   amount some category could be offered for, the newest first), at most
+//   `limit`.
 // - Each transaction is one job of the model queue with the gate across
 //   processes (one question, so the chat waits for one question at most),
 //   with a pause of `pauseMs` between two questions.
-// - An answer (a suggestion, none, or an invalid one) is recorded and never
-//   asked again. A model that cannot be reached or times out, a gate busy
+// - An answer (a suggestion, none, or an invalid one) is recorded with the
+//   key of the categories offered. A suggestion is never asked for again; a
+//   transaction answered without one is asked again once the categories it
+//   would be offered change (a category added, say), and that pass records
+//   the new answer in place of the old one. A model that cannot be reached or times out, a gate busy
 //   past its limit of waiting, or a failed request ends the pass without a
 //   record, so the transactions wait for the next pass; a refused key, no
 //   credits or a model outside the home network end it too, with their code.
@@ -155,6 +158,7 @@ export async function runModelSuggestionPass(
         version: candidate.version,
         outcome: answer.outcome,
         candidate: answer.candidate,
+        offeredCategoriesKey: built.offeredKey,
       });
       if (written === "skippedChanged") {
         result.skippedChanged += 1;

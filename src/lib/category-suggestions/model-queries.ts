@@ -1,6 +1,6 @@
 // The reads of the model pass of the suggestions: the transactions the model
 // is asked about (without parts, without a current suggestion or a conflict,
-// never answered about by the model before, with an amount some category
+// with no answer of the model that still holds, with an amount some category
 // could be offered for, the newest first), the
 // categories it may be offered, and the state of the model for the rules
 // page (when it last answered and how many transactions wait for it).
@@ -24,11 +24,38 @@ import {
 import type { TransactionId } from "../ids.ts";
 import { categoryHasChildren, transactionVersion } from "../transactions/approval-sql.ts";
 import { isSelectableCategory } from "../transactions/classification-approval.ts";
-import { askableAmounts, type ModelCategoryOption, type ModelQuestionTransaction } from "./model.ts";
+import {
+  askableAmounts,
+  type ModelCategoryOption,
+  type ModelQuestionTransaction,
+  type OfferedCategoriesKeys,
+  offeredCategoriesKeys,
+} from "./model.ts";
 import { CURRENT_STATUSES } from "./suggestion-sql.ts";
 
-/** Whether the transaction of the enclosing query is one the model is asked about. */
-const awaitsModel = and(
+/**
+ * Whether an answer of the model holds for the transaction of the enclosing
+ * query: a suggestion always, an answer without one only while the model would
+ * be offered the same categories for it (the key of the list it was offered is
+ * the key for its kind of amount now, `offeredCategoriesKeys`).
+ */
+function answerHolds(keys: OfferedCategoriesKeys): SQL {
+  return or(
+    eq(modelSuggestionAttempts.outcome, "suggested"),
+    eq(
+      modelSuggestionAttempts.offeredCategoriesKey,
+      sql`CASE WHEN ${transactions.amountMinor} > 0 THEN ${keys.income}
+        WHEN ${transactions.amountMinor} < 0 THEN ${keys.expense}
+        ELSE ${keys.zero} END`,
+    ),
+  ) ?? sql`false`;
+}
+
+/**
+ * Whether the transaction of the enclosing query is one the model is asked
+ * about, with the categories `keys` stand for.
+ */
+const awaitsModel = (keys: OfferedCategoriesKeys) => and(
   not(
     exists(
       new QueryBuilder()
@@ -55,7 +82,7 @@ const awaitsModel = and(
       new QueryBuilder()
         .select({ one: sql`1` })
         .from(modelSuggestionAttempts)
-        .where(eq(modelSuggestionAttempts.transactionId, transactions.id)),
+        .where(and(eq(modelSuggestionAttempts.transactionId, transactions.id), answerHolds(keys))),
     ),
   ),
 );
@@ -101,7 +128,7 @@ export async function readModelPassCandidates(
     })
     .from(transactions)
     .innerJoin(accounts, eq(accounts.id, transactions.accountId))
-    .where(and(awaitsModel, askable(categories)))
+    .where(and(awaitsModel(offeredCategoriesKeys(categories)), askable(categories)))
     .orderBy(desc(transactions.bookingDate), desc(transactions.id))
     .limit(limit);
 }
@@ -140,7 +167,10 @@ export async function readModelCategories(db: NodePgDatabase): Promise<ModelCate
 export type ModelPassStatus = {
   /** When the model last answered about a transaction; null when it never did. */
   lastAnswerAt: Date | null;
-  /** How many transactions the next passes may ask about (some category could be offered for each). */
+  /**
+   * How many transactions the next passes may ask about (some category could
+   * be offered for each, and no answer of the model holds for it).
+   */
   waiting: number;
 };
 
@@ -148,7 +178,10 @@ export async function readModelPassStatus(db: NodePgDatabase): Promise<ModelPass
   const categories = await readModelCategories(db);
   const [[last], [waiting]] = await Promise.all([
     db.select({ at: max(modelSuggestionAttempts.attemptedAt) }).from(modelSuggestionAttempts),
-    db.select({ count: count() }).from(transactions).where(and(awaitsModel, askable(categories))),
+    db
+      .select({ count: count() })
+      .from(transactions)
+      .where(and(awaitsModel(offeredCategoriesKeys(categories)), askable(categories))),
   ]);
   return { lastAnswerAt: last?.at ?? null, waiting: waiting?.count ?? 0 };
 }

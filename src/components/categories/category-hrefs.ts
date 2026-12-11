@@ -35,3 +35,26 @@ export function categoryMergeHref(id: CategoryId, targetId?: CategoryId): string
   const base = `/categories/${id}/merge`;
   return targetId === undefined ? base : `${base}?${new URLSearchParams({ target: targetId })}`;
 }
+
+/**
+ * What the run of the suggestions after a change of the tree did, as the tree
+ * shows it: the new suggestions and conflicts, or that the run failed.
+ */
+export type CategorySuggestionsNotice =
+  | { status: "counted"; created: number; conflicts: number }
+  | { status: "failed" };
+
+/**
+ * The address of the tree, with what the run of the suggestions after a change
+ * of the tree did (`?suggestions=N&conflicts=M`, or `?suggestions=failed`).
+ */
+export function categoriesHref(notice?: CategorySuggestionsNotice): string {
+  if (notice === undefined) {
+    return "/categories";
+  }
+  const query: Record<string, string> =
+    notice.status === "failed"
+      ? { suggestions: "failed" }
+      : { suggestions: String(notice.created), conflicts: String(notice.conflicts) };
+  return `/categories?${new URLSearchParams(query)}`;
+}

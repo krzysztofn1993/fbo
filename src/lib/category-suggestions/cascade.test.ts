@@ -163,6 +163,11 @@ describe("evaluateRules", () => {
       confidenceBps: null,
       reason: null,
     });
+    // The name of the rule is kept as written; the case does not matter.
+    expect(evaluateRules(named, [counterpartyRule(1, "Sklep Żabka 1")], [])).toMatchObject({
+      kind: "target",
+      ruleIds: [ruleId(1)],
+    });
     // Another name, a part of it, or no name at all does not match.
     expect(evaluateRules(named, [counterpartyRule(1, "SKLEP ŻABKA")], [])).toEqual({
       kind: "none",

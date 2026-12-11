@@ -1,6 +1,6 @@
 "use client";
 
-import { SearchCombobox } from "@/components/search-combobox";
+import { type LabelTone, SearchCombobox } from "@/components/search-combobox";
 import type { CategoryOption } from "@/lib/catalog/category-options";
 import type { CategoryId } from "@/lib/ids";
 
@@ -9,6 +9,8 @@ type CategoryComboboxProps<Option extends CategoryOption> = {
   name: string;
   /** The visible label of the field. */
   label: string;
+  /** Muted in a bar of filters, as its other labels; as every form label otherwise. */
+  labelTone?: LabelTone;
   /** In the order of the tree, subcategories as "Root / Subcategory". */
   options: readonly Option[];
   defaultValue?: CategoryId;

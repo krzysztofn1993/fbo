@@ -1,8 +1,8 @@
 // The preview of a rule before it is saved: which transactions its pattern
 // matches, by the same functions the suggestions will use (`compilePattern`,
 // `matchesDescription` on the normalised description), or, for a rule on the
-// other party, whose name of the other party is its name once normalised
-// (`normalizeCounterparty`), narrowed to its direction and account, how many
+// other party, whose name of the other party is its name regardless of case
+// (`counterpartyKey`), narrowed to its direction and account, how many
 // of them are unclassified, to review, or approved with the target of the
 // rule or with another, and the newest of them. A rule made from an approved
 // transaction ("Zapamiętaj jako regułę", `ruleFromTransaction`) starts as
@@ -30,6 +30,7 @@ import { canRememberAsRule } from "../transactions/queries.ts";
 import {
   checkCounterpartyName,
   type CounterpartyNameProblem,
+  counterpartyKey,
   normalizeCounterparty,
   normalizeText,
 } from "./normalize.ts";
@@ -122,7 +123,8 @@ function draftMatcher(
     return {
       ok: true,
       matches: (row) =>
-        row.counterpartyName !== null && normalizeCounterparty(row.counterpartyName) === checked.name,
+        row.counterpartyName !== null &&
+        counterpartyKey(row.counterpartyName) === counterpartyKey(checked.name),
     };
   }
   const checked = checkPattern(draft.pattern);

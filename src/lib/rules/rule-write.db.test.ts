@@ -200,7 +200,7 @@ describe("createRule", () => {
     );
   });
 
-  it("adds a rule on the other party with its name normalised, recorded with its kind", async () => {
+  it("adds a rule on the other party with its name normalised in its own case, recorded with its kind", async () => {
     const category = await expenseCategory("Kategoria A");
     const result = await createRule(db, {
       kind: "counterparty_exact",
@@ -218,7 +218,7 @@ describe("createRule", () => {
       {
         kind: "counterparty_exact",
         pattern: null,
-        counterpartyName: "SKLEP ŻABKA 1",
+        counterpartyName: "sklep żabka 1",
         categoryId: category,
         origin: "manual",
       },
@@ -226,7 +226,7 @@ describe("createRule", () => {
     // The entry names the kind, never the name of the other party.
     const [entry] = await historyOf();
     expect(entry).toMatchObject({ kind: "rule_created", details: { kind: "counterparty_exact" } });
-    expect(JSON.stringify(entry.details)).not.toContain("SKLEP");
+    expect(JSON.stringify(entry.details).toLocaleUpperCase("pl")).not.toContain("SKLEP");
   });
 
   it("refuses a blank or too long name of the other party, and writes nothing", async () => {

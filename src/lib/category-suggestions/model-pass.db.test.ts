@@ -1,7 +1,8 @@
 // The model pass on made-up data with a fake model client (no model is ever
 // called): one question per transaction, the newest first and at most the
 // limit, with a pause between two questions; an answer recorded once and
-// never asked again, an invalid one too; a model that cannot be reached, a
+// not asked again while the categories offered stay the same, an invalid one
+// too, and both asked again once a category is added; a model that cannot be reached, a
 // gate busy past its limit or a model outside the home network ends the pass
 // without a record; an abort ends it; and a model that is off or set up wrong
 // runs no pass.
@@ -19,6 +20,7 @@ import {
   runModelSuggestionPass,
   runScheduledModelPass,
 } from "@/lib/category-suggestions/model-pass";
+import { createCategory } from "@/lib/catalog/category-write";
 import { categorySuggestions, modelSuggestionAttempts, transactionParts, transactions } from "@/lib/db/schema";
 import { testDatabaseUrl, truncateTables } from "@/lib/db/test-database";
 import { insertAccount, insertRootCategory } from "@/lib/db/test-rows";
@@ -62,11 +64,17 @@ type Answer = { category: string | null; confidenceBps: number; reason: string }
 /** A model that answers each question in turn and remembers what it was asked. */
 class FakeClient implements ModelClient {
   readonly asked: string[] = [];
+  /** The names of the categories offered with each question. */
+  readonly offered: string[][] = [];
   constructor(private readonly answers: Answer[]) {}
 
   async *streamTurn(request: ModelTurnRequest): AsyncGenerator<ModelTurnEvent> {
-    const content = request.messages[0].content;
-    this.asked.push(JSON.parse(content as string).description);
+    const content = JSON.parse(request.messages[0].content as string) as {
+      description: string;
+      categories: { name: string }[];
+    };
+    this.asked.push(content.description);
+    this.offered.push(content.categories.map((category) => category.name));
     const answer = this.answers.shift() ?? "fail";
     if (answer === "fail") {
       throw new APIConnectionError({ message: "Made-up refused connection." });
@@ -264,6 +272,72 @@ describe("runModelSuggestionPass", () => {
     );
     expect(result).toMatchObject({ asked: 1, suggested: 1, stopped: "aborted" });
     expect(client.asked).toEqual(["Usługa 2"]);
+  });
+
+  it("asks again about a transaction answered without a suggestion once a category is added", async () => {
+    const service = await insertTransaction("Usługa testowa 42", "2026-03-03");
+    const invalid = await insertTransaction("Usługa testowa 43", "2026-03-02");
+    const suggested = await insertTransaction("Usługa 1", "2026-03-01");
+    const first = new FakeClient([
+      { category: null, confidenceBps: 0, reason: "Brak" },
+      { category: "k9", confidenceBps: 9000, reason: "Tak" },
+      SURE,
+    ]);
+    expect(await runModelSuggestionPass(db, options(first))).toMatchObject({
+      asked: 3,
+      noSuggestion: 1,
+      invalidAnswer: 1,
+      suggested: 1,
+    });
+    expect(await runModelSuggestionPass(db, options(new FakeClient([])))).toMatchObject({ asked: 0 });
+
+    // A category of income changes nothing an expense is offered.
+    await createCategory(db, { parentId: null, name: "Przychód 1", kind: "income", labeled: false });
+    expect(await readModelPassStatus(db)).toMatchObject({ waiting: 0 });
+
+    // A category of expense: the two answers without a suggestion no longer
+    // hold; the one with a suggestion does.
+    const added = await createCategory(db, {
+      parentId: null,
+      name: "Usługi",
+      kind: "expense",
+      labeled: false,
+    });
+    expect(added.ok).toBe(true);
+    expect(await readModelPassStatus(db)).toMatchObject({ waiting: 2 });
+    const second = new FakeClient([
+      { category: "k2", confidenceBps: 9000, reason: "Usługa" },
+      { category: null, confidenceBps: 0, reason: "Brak" },
+    ]);
+    expect(await runModelSuggestionPass(db, options(second))).toMatchObject({
+      candidates: 2,
+      asked: 2,
+      suggested: 1,
+      noSuggestion: 1,
+      stopped: null,
+    });
+    expect(second.asked).toEqual(["Usługa testowa 42", "Usługa testowa 43"]);
+    expect(second.offered[0]).toEqual(["Kategoria A", "Usługi"]);
+    // The new answers replaced the old ones.
+    expect(await attempts()).toEqual(
+      [
+        { transactionId: service, outcome: "suggested" },
+        { transactionId: invalid, outcome: "no_suggestion" },
+        { transactionId: suggested, outcome: "suggested" },
+      ].sort((a, b) => a.transactionId.localeCompare(b.transactionId)),
+    );
+    expect(
+      (await modelSuggestions()).find((suggestion) => suggestion.transactionId === service),
+    ).toEqual({ transactionId: service, categoryId: added.ok ? added.id : null });
+    expect(await runModelSuggestionPass(db, options(new FakeClient([])))).toMatchObject({ asked: 0 });
+  });
+
+  it("asks again about an answer recorded before the key of the categories was kept", async () => {
+    const id = await insertTransaction("Usługa 1", "2026-03-01");
+    await db.insert(modelSuggestionAttempts).values({ transactionId: id, outcome: "no_suggestion" });
+    expect(await readModelPassStatus(db)).toMatchObject({ waiting: 1 });
+    const client = new FakeClient([SURE]);
+    expect(await runModelSuggestionPass(db, options(client))).toMatchObject({ asked: 1, suggested: 1 });
   });
 
   it("gives way to a stronger suggestion of a later run of the rules", async () => {

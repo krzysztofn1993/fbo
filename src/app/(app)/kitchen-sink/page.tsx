@@ -65,6 +65,7 @@ import {
 } from "@/components/categories/category-merge";
 import { CategoryMoveFormPreview, CategoryNotMovable } from "@/components/categories/category-move";
 import { CategoryOrderButtonsPreview } from "@/components/categories/category-row-actions";
+import { CategorySuggestionsNoticeView } from "@/components/categories/category-suggestions-notice";
 import { ChatNotConfigured, ChatProblem } from "@/components/chat/chat-states";
 import { ChatViewPreview } from "@/components/chat/chat-view";
 import { ProposalDecisionPreview } from "@/components/proposals/proposal-decision";
@@ -2484,6 +2485,22 @@ export default function KitchenSinkPage() {
 
       <Section title="Drzewo kategorii">
         <CategoryTree tree={sampleTree} preview />
+      </Section>
+
+      <Section title="Drzewo kategorii — podpowiedzi po zmianie kategorii">
+        <CategorySuggestionsNoticeView
+          notice={{ status: "counted", created: 2, conflicts: 1 }}
+          modelWaiting={3}
+        />
+        <CategorySuggestionsNoticeView
+          notice={{ status: "counted", created: 0, conflicts: 0 }}
+          modelWaiting={1}
+        />
+        <CategorySuggestionsNoticeView
+          notice={{ status: "counted", created: 0, conflicts: 0 }}
+          modelWaiting={null}
+        />
+        <CategorySuggestionsNoticeView notice={{ status: "failed" }} modelWaiting={null} />
       </Section>
 
       <Section title="Brak kategorii">

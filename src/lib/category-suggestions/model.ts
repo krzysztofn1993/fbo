@@ -11,6 +11,12 @@
 // record, the trace of a source, a raw row, an amount or a comment.
 // `buildModelRequest` builds exactly these fields, whatever it is given.
 //
+// An answer without a suggestion holds only for the categories offered: the
+// question carries the key of that list (`offeredCategoriesKey`), stored with
+// the answer, and the transaction is asked again once the list the model would
+// be offered for it is another (a category added, moved, renamed, of another
+// kind, without labels any more, or deleted).
+//
 // The answer is a call of the tool `suggest_category`, checked like any input
 // (`readModelAnswer`): no call, no category or a confidence below 70 % is no
 // suggestion, and an answer of another shape or with a key that was not
@@ -20,6 +26,8 @@
 //
 // Imports only packages and relative `.ts` paths, so plain `node` (the
 // scheduler) and the tests load it.
+
+import { createHash } from "node:crypto";
 
 import { z } from "zod";
 
@@ -94,6 +102,8 @@ export type ModelRequest = {
 export type BuiltModelRequest = {
   request: ModelRequest;
   categoryIds: ReadonlyMap<string, CategoryId>;
+  /** The key of the categories offered (`offeredCategoriesKey`), kept with the answer. */
+  offeredKey: string;
 };
 
 function directionOf(amountMinor: bigint): RuleDirection | null {
@@ -135,6 +145,36 @@ export function askableAmounts(categories: readonly ModelCategoryOption[]): Aska
 }
 
 /**
+ * The key of the list of categories the model is offered for a transaction of
+ * `direction` (null for an amount of zero): the SHA-256, in hexadecimal, of
+ * the ID and the name of each, in the order of IDs. Equal exactly when the
+ * model would be offered the same categories under the same names, whatever
+ * else changed in the tree.
+ */
+export function offeredCategoriesKey(
+  categories: readonly ModelCategoryOption[],
+  direction: RuleDirection | null,
+): string {
+  const offered = offeredCategories(categories, direction)
+    .map((category) => [category.id, category.path])
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  return createHash("sha256").update(JSON.stringify(offered)).digest("hex");
+}
+
+/** The key of the offered categories for each kind of amount (`offeredCategoriesKey`). */
+export type OfferedCategoriesKeys = { income: string; expense: string; zero: string };
+
+export function offeredCategoriesKeys(
+  categories: readonly ModelCategoryOption[],
+): OfferedCategoriesKeys {
+  return {
+    income: offeredCategoriesKey(categories, "income"),
+    expense: offeredCategoriesKey(categories, "expense"),
+    zero: offeredCategoriesKey(categories, null),
+  };
+}
+
+/**
  * The question about `transaction` with the categories of `categories` it may
  * get, or null when none fits (nothing to ask). Only the fields of
  * `ModelRequest` are built, whatever else the objects given hold.
@@ -163,6 +203,7 @@ export function buildModelRequest(
       categories: list,
     },
     categoryIds,
+    offeredKey: offeredCategoriesKey(categories, direction),
   };
 }
 

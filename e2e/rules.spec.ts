@@ -17,7 +17,8 @@ import { password, username } from "./fixtures/test-account";
 import { e2eDatabaseUrl } from "./global-setup";
 
 // The rules page: a rule "opis zawiera" added after a preview of what it
-// matches, an unsafe expression refused, and the rule deleted, which leaves
+// matches, a save refused by the keyboard with the focus on the refused
+// field, an unsafe expression refused, and the rule deleted, which leaves
 // the list and shows in the history of the rule; and a rule made from an
 // approved transaction ("Zapamiętaj jako regułę"), whose form starts filled
 // from it with a preview of the other transactions and, saved, gives the
@@ -161,10 +162,21 @@ test("a rule is added after its preview, refused when unsafe, and deleted", asyn
     await expect(page.getByRole("heading", { level: 1, name: "Reguły" })).toBeVisible();
     // The fake model is set up and has never answered; its address is not shown.
     const model = page.getByRole("region", { name: "Model lokalny" });
-    await expect(model).toContainText("Model jeszcze nie odpowiadał; czeka");
+    await expect(model).toContainText(/Model jeszcze nie odpowiadał; czekają? \d+ transakcj/);
     await expect(model).not.toContainText("127.0.0.1");
     await page.getByRole("link", { name: "Dodaj regułę" }).first().click();
     await expect(page).toHaveURL("/rules/new");
+  });
+
+  await test.step("a save refused by the keyboard puts the focus on the first refused field", async () => {
+    // Enter on the focused button with an empty text: the refusal arrives
+    // from the server, and the focus goes to "Tekst", not to the page.
+    await form(page).getByRole("button", { name: "Zapisz regułę" }).focus();
+    await page.keyboard.press("Enter");
+    await expect(form(page).getByRole("status")).toContainText("Popraw zaznaczone pola.");
+    const text = form(page).getByLabel("Tekst", { exact: true });
+    await expect(text).toHaveAttribute("aria-invalid", "true");
+    await expect(text).toBeFocused();
   });
 
   await test.step("an unsafe expression is refused at its field", async () => {

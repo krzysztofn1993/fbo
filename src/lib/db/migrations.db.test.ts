@@ -906,3 +906,52 @@ describe("the migration of the questions to the model", () => {
     expect(left.rows[0].rows).toBe(0);
   });
 });
+
+/** The last migration before the key of the categories offered to the model. */
+const BEFORE_OFFERED_CATEGORIES_KEY = "0048_model_suggestion_attempts";
+
+describe("the migration of the key of the categories offered to the model", () => {
+  it("keeps the answers without a key, and takes only a SHA-256 in hexadecimal", async () => {
+    await prepareTestDatabase(url, { untilMigration: BEFORE_OFFERED_CATEGORIES_KEY });
+    const db = connect();
+    await db.query(
+      "INSERT INTO accounts (name, type, currency, reporting_scope, person_id)" +
+        " SELECT 'bank 1', 'bank', 'PLN', 'personal', id FROM persons LIMIT 1",
+    );
+    await db.query(
+      "INSERT INTO transactions (account_id, booking_date, amount_minor, description, origin)" +
+        " SELECT id, '2026-03-02', -1250, 'Sklep 1', 'manual' FROM accounts",
+    );
+    await db.query(
+      "INSERT INTO model_suggestion_attempts (transaction_id, outcome)" +
+        " SELECT id, 'no_suggestion' FROM transactions",
+    );
+    const snapshot = async () =>
+      (
+        await connect().query(
+          "SELECT transaction_id, attempted_at, outcome::text FROM model_suggestion_attempts",
+        )
+      ).rows;
+    const before = await snapshot();
+    await pool?.end();
+    pool = undefined;
+
+    await applyMigrations(url);
+
+    // The answer from before stays, without a key, so it holds for no list.
+    expect(await snapshot()).toEqual(before);
+    const keys = await connect().query<{ key: string | null }>(
+      "SELECT offered_categories_key AS key FROM model_suggestion_attempts",
+    );
+    expect(keys.rows).toEqual([{ key: null }]);
+    const setKey = (key: string) =>
+      connect().query("UPDATE model_suggestion_attempts SET offered_categories_key = $1", [key]);
+    await setKey("a".repeat(64));
+    await expect(setKey("A".repeat(64))).rejects.toThrow(
+      /model_suggestion_attempts_offered_categories_key_check/,
+    );
+    await expect(setKey("a".repeat(63))).rejects.toThrow(
+      /model_suggestion_attempts_offered_categories_key_check/,
+    );
+  });
+});

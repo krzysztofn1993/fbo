@@ -21,9 +21,21 @@ export function normalizeText(text: string): string {
     : codePoints.slice(0, NORMALIZED_TEXT_MAX_LENGTH).join("");
 }
 
-/** The name of the other party as a rule `counterparty_exact` compares it: normalised, in capitals. */
+/**
+ * The name of the other party as a rule `counterparty_exact` stores and shows
+ * it: normalised (`normalizeText`), in the case it was written in, so a rule
+ * made from a transaction reads as the transaction does.
+ */
 export function normalizeCounterparty(name: string): string {
-  return normalizeText(name).toLocaleUpperCase("pl");
+  return normalizeText(name);
+}
+
+/**
+ * The name of the other party as a rule `counterparty_exact` compares it:
+ * normalised and in capitals, so "sklep 1" and "SKLEP 1" are the same party.
+ */
+export function counterpartyKey(name: string): string {
+  return normalizeCounterparty(name).toLocaleUpperCase("pl");
 }
 
 /**

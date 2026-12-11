@@ -8,8 +8,8 @@
 // The rules:
 // - A rule on a merchant (`merchant_exact`) becomes a rule on the other party
 //   (`counterparty_exact`) with the name of its merchant, trimmed, cut at 200
-//   characters and normalised as such a rule compares it
-//   (`normalizeCounterparty`); a rule without a merchant, or with one the old
+//   characters and normalised as such a rule stores it, in the case of the
+//   name (`normalizeCounterparty`; the rule compares it regardless of case); a rule without a merchant, or with one the old
 //   database lacks or with a blank name, is a problem. A rule on a pattern
 //   (`regex`) keeps its pattern as it is, which must pass `checkPattern`.
 // - Its category is one the plan migrates, that a part could be put in (a

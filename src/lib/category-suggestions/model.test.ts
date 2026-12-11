@@ -7,6 +7,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  askableAmounts,
   askModel,
   buildModelRequest,
   maskForModel,
@@ -55,6 +56,31 @@ describe("maskForModel", () => {
   it("gives null for no text or a blank one", () => {
     expect(maskForModel(null)).toBeNull();
     expect(maskForModel("  ")).toBeNull();
+  });
+});
+
+describe("askableAmounts", () => {
+  it("says for which amounts buildModelRequest offers any category", () => {
+    const amounts = { income: 5000n, expense: -5000n, zero: 0n } as const;
+    for (const categories of [
+      CATEGORIES,
+      CATEGORIES.filter((option) => option.kind !== "income"),
+      CATEGORIES.filter((option) => option.kind !== "income" && option.kind !== "transfer"),
+      CATEGORIES.filter((option) => option.type === "labeled"),
+      [],
+    ]) {
+      const askable = askableAmounts(categories);
+      for (const [key, amountMinor] of Object.entries(amounts)) {
+        expect(askable[key as keyof typeof amounts]).toBe(
+          buildModelRequest({ ...TRANSACTION, amountMinor }, categories) !== null,
+        );
+      }
+    }
+    expect(askableAmounts(CATEGORIES.filter((option) => option.kind === "expense"))).toEqual({
+      income: false,
+      expense: true,
+      zero: true,
+    });
   });
 });
 

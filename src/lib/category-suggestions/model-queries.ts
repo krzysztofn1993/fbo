@@ -1,6 +1,7 @@
 // The reads of the model pass of the suggestions: the transactions the model
 // is asked about (without parts, without a current suggestion or a conflict,
-// never answered about by the model before, the newest first), the
+// never answered about by the model before, with an amount some category
+// could be offered for, the newest first), the
 // categories it may be offered, and the state of the model for the rules
 // page (when it last answered and how many transactions wait for it).
 //
@@ -8,7 +9,7 @@
 // (the scheduler) and the database tests, so it imports only packages and
 // relative `.ts` paths.
 
-import { and, asc, count, desc, eq, inArray, max, not, exists, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, gt, inArray, lt, max, not, or, exists, type SQL, sql } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { alias, QueryBuilder } from "drizzle-orm/pg-core";
 
@@ -23,7 +24,7 @@ import {
 import type { TransactionId } from "../ids.ts";
 import { categoryHasChildren, transactionVersion } from "../transactions/approval-sql.ts";
 import { isSelectableCategory } from "../transactions/classification-approval.ts";
-import type { ModelCategoryOption, ModelQuestionTransaction } from "./model.ts";
+import { askableAmounts, type ModelCategoryOption, type ModelQuestionTransaction } from "./model.ts";
 import { CURRENT_STATUSES } from "./suggestion-sql.ts";
 
 /** Whether the transaction of the enclosing query is one the model is asked about. */
@@ -65,10 +66,29 @@ export type ModelPassCandidate = ModelQuestionTransaction & {
   version: string;
 };
 
-/** The transactions the model is asked about, the newest first (by booking date, then ID), at most `limit`. */
+/**
+ * Whether the amount of the transaction of the enclosing query is one some
+ * of `categories` could be offered for (`askableAmounts`); false for none.
+ */
+function askable(categories: readonly ModelCategoryOption[]): SQL {
+  const amounts = askableAmounts(categories);
+  const conditions = [
+    amounts.income ? gt(transactions.amountMinor, 0n) : undefined,
+    amounts.expense ? lt(transactions.amountMinor, 0n) : undefined,
+    amounts.zero ? eq(transactions.amountMinor, 0n) : undefined,
+  ].filter((condition) => condition !== undefined);
+  return conditions.length === 0 ? sql`false` : (or(...conditions) ?? sql`false`);
+}
+
+/**
+ * The transactions the model is asked about with `categories` (from
+ * `readModelCategories`), the newest first (by booking date, then ID), at
+ * most `limit`.
+ */
 export async function readModelPassCandidates(
   db: NodePgDatabase,
   limit: number,
+  categories: readonly ModelCategoryOption[],
 ): Promise<ModelPassCandidate[]> {
   return db
     .select({
@@ -81,7 +101,7 @@ export async function readModelPassCandidates(
     })
     .from(transactions)
     .innerJoin(accounts, eq(accounts.id, transactions.accountId))
-    .where(awaitsModel)
+    .where(and(awaitsModel, askable(categories)))
     .orderBy(desc(transactions.bookingDate), desc(transactions.id))
     .limit(limit);
 }
@@ -120,14 +140,15 @@ export async function readModelCategories(db: NodePgDatabase): Promise<ModelCate
 export type ModelPassStatus = {
   /** When the model last answered about a transaction; null when it never did. */
   lastAnswerAt: Date | null;
-  /** How many transactions the next pass may ask about. */
+  /** How many transactions the next passes may ask about (some category could be offered for each). */
   waiting: number;
 };
 
 export async function readModelPassStatus(db: NodePgDatabase): Promise<ModelPassStatus> {
+  const categories = await readModelCategories(db);
   const [[last], [waiting]] = await Promise.all([
     db.select({ at: max(modelSuggestionAttempts.attemptedAt) }).from(modelSuggestionAttempts),
-    db.select({ count: count() }).from(transactions).where(awaitsModel),
+    db.select({ count: count() }).from(transactions).where(and(awaitsModel, askable(categories))),
   ]);
   return { lastAnswerAt: last?.at ?? null, waiting: waiting?.count ?? 0 };
 }

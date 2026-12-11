@@ -12,6 +12,8 @@ import {
   buildModelRequest,
   maskForModel,
   type ModelCategoryOption,
+  offeredCategoriesKey,
+  offeredCategoriesKeys,
   type ModelQuestionTransaction,
   readModelAnswer,
 } from "@/lib/category-suggestions/model";
@@ -80,6 +82,55 @@ describe("askableAmounts", () => {
       income: false,
       expense: true,
       zero: true,
+    });
+  });
+});
+
+describe("offeredCategoriesKey", () => {
+  const key = (categories: readonly ModelCategoryOption[], direction: "income" | "expense" | null) =>
+    offeredCategoriesKey(categories, direction);
+
+  it("is a SHA-256 in hexadecimal, the same for the same list in any order", () => {
+    expect(key(CATEGORIES, "expense")).toMatch(/^[0-9a-f]{64}$/);
+    expect(key([...CATEGORIES].reverse(), "expense")).toBe(key(CATEGORIES, "expense"));
+    // The one buildModelRequest keeps with the question.
+    expect(buildModelRequest(TRANSACTION, CATEGORIES)?.offeredKey).toBe(key(CATEGORIES, "expense"));
+  });
+
+  it("changes with the categories offered for the direction, and only with them", () => {
+    const expense = key(CATEGORIES, "expense");
+    const added: ModelCategoryOption = {
+      id: category(7),
+      path: "Usługi",
+      kind: "expense",
+      type: "standard",
+      selectable: true,
+    };
+    // A category added, renamed, made selectable, without labels, or of another kind.
+    expect(key([...CATEGORIES, added], "expense")).not.toBe(expense);
+    expect(
+      key(CATEGORIES.map((c) => (c.id === category(1) ? { ...c, path: "Kategoria A2" } : c)), "expense"),
+    ).not.toBe(expense);
+    expect(
+      key(CATEGORIES.map((c) => (c.id === category(2) ? { ...c, selectable: true } : c)), "expense"),
+    ).not.toBe(expense);
+    expect(
+      key(CATEGORIES.map((c) => (c.id === category(4) ? { ...c, type: "standard" } : c)), "expense"),
+    ).not.toBe(expense);
+    expect(
+      key(CATEGORIES.map((c) => (c.id === category(5) ? { ...c, kind: "expense" } : c)), "expense"),
+    ).not.toBe(expense);
+    // A labeled category or one of income does not change what an expense is offered.
+    expect(
+      key([...CATEGORIES, { ...added, type: "labeled" }, { ...added, id: category(8), kind: "income" }], "expense"),
+    ).toBe(expense);
+  });
+
+  it("gives one key per kind of amount", () => {
+    expect(offeredCategoriesKeys(CATEGORIES)).toEqual({
+      income: key(CATEGORIES, "income"),
+      expense: key(CATEGORIES, "expense"),
+      zero: key(CATEGORIES, null),
     });
   });
 });

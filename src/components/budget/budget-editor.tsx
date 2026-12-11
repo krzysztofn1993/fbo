@@ -475,6 +475,8 @@ function RowEditor({
             <CategoryCombobox
               name={`${id}-category`}
               label={budgetEditorTexts.category}
+              // Muted, as the other labels of a row of the editor.
+              labelTone="muted"
               options={options}
               defaultValue={row.categoryId ?? undefined}
               emptyLabel={budgetEditorTexts.chooseCategory}

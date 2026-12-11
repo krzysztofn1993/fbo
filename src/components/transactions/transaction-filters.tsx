@@ -140,6 +140,7 @@ function FilterFields({
             <CategoryCombobox
               name="category"
               label="Kategoria"
+              labelTone="muted"
               options={categoryFilterOptions(categories)}
               defaultValue={filters.category}
               emptyLabel="Wszystkie kategorie"

@@ -1581,7 +1581,7 @@ export const classificationRules = pgTable(
     kind: classificationRuleKind("kind").notNull(),
     /** The regular expression of a `description_pattern` rule, flags `iu`. */
     pattern: text("pattern"),
-    /** The normalised name of the other party of a `counterparty_exact` rule. */
+    /** The normalised name of the other party of a `counterparty_exact` rule, in the case it was written in; compared regardless of case. */
     counterpartyName: text("counterparty_name"),
     categoryId: uuid("category_id")
       .$type<CategoryId>()
@@ -1828,17 +1828,34 @@ export const modelSuggestionOutcome = pgEnum("model_suggestion_outcome", [
 ]);
 
 /**
- * The one question to the model about a transaction that it answered: the
- * model pass asks about a transaction at most once, so a transaction with a
- * row is not asked again. A model that could not be reached, refused or was
- * busy leaves no row, and the transaction waits for the next pass. The row
- * goes with its transaction.
+ * The last question to the model about a transaction that it answered. A
+ * suggestion is never asked for again. An answer without one (none, or an
+ * invalid one) holds only for the categories it was offered: the key of that
+ * list (`offeredCategoriesKey` in
+ * `src/lib/category-suggestions/model.ts`), so after a change of the
+ * categories the model may be offered for the transaction (one added, moved,
+ * renamed, of another kind, without labels any more, or deleted) the
+ * transaction is asked again, and the new answer replaces the row. A row
+ * without a key (written before the key was kept) holds for no list. A model
+ * that could not be reached, refused or was busy leaves no row, and the
+ * transaction waits for the next pass. The row goes with its transaction.
  */
-export const modelSuggestionAttempts = pgTable("model_suggestion_attempts", {
-  transactionId: uuid("transaction_id")
-    .$type<TransactionId>()
-    .primaryKey()
-    .references(() => transactions.id, { onDelete: "cascade" }),
-  attemptedAt: timestamp("attempted_at", { withTimezone: true }).notNull().defaultNow(),
-  outcome: modelSuggestionOutcome("outcome").notNull(),
-});
+export const modelSuggestionAttempts = pgTable(
+  "model_suggestion_attempts",
+  {
+    transactionId: uuid("transaction_id")
+      .$type<TransactionId>()
+      .primaryKey()
+      .references(() => transactions.id, { onDelete: "cascade" }),
+    attemptedAt: timestamp("attempted_at", { withTimezone: true }).notNull().defaultNow(),
+    outcome: modelSuggestionOutcome("outcome").notNull(),
+    /** The SHA-256 of the list of categories offered, in hexadecimal; null for a row from before. */
+    offeredCategoriesKey: text("offered_categories_key"),
+  },
+  (t) => [
+    check(
+      "model_suggestion_attempts_offered_categories_key_check",
+      sql`${t.offeredCategoriesKey} IS NULL OR ${t.offeredCategoriesKey} ~ '^[0-9a-f]{64}$'`,
+    ),
+  ],
+);

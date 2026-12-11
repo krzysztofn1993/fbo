@@ -2112,7 +2112,7 @@ export const rulePatternModeNames: Record<RuleMode, string> = {
 
 /**
  * What a rule matches, in words: "opis zawiera „Sklep 1”", "opis jest równy
- * „Sklep 1”", "wyrażenie ^sklep \d+", "kontrahent jest równy „SKLEP 1”".
+ * „Sklep 1”", "wyrażenie ^sklep \d+", "kontrahent jest równy „Sklep 1”".
  */
 export function ruleMatchText(match: RuleMatch): string {
   switch (match.mode) {
@@ -2423,9 +2423,30 @@ export const modelStatusTexts = {
     `Model: źle ustawiony, sprawdź zmienne ${variables.join(", ")}`,
   lastAnswer: "Ostatnia odpowiedź modelu:",
   neverAnswered: "Model jeszcze nie odpowiadał",
+  // The verb agrees with the number: "czeka 1 transakcja", "czekają 3
+  // transakcje", "czeka 5 transakcji".
   waiting: (count: number) =>
-    `czeka ${pluralForm(count, "transakcja", "transakcje", "transakcji")}`,
+    polishPlural.select(count) === "few"
+      ? `czekają ${pluralForm(count, "transakcja", "transakcje", "transakcji")}`
+      : `czeka ${pluralForm(count, "transakcja", "transakcje", "transakcji")}`,
   note: "Model podpowiada przy automatycznym pobieraniu z banków, gdy reguły i historia nic nie znalazły.",
+} as const;
+
+/**
+ * What the category tree says after a change of the categories (one added,
+ * edited, moved to another place, merged or deleted), which counts the
+ * suggestions of the rules and the history again and lets the local model be
+ * asked again about the transactions it found no category for.
+ */
+export const categorySuggestionsTexts = {
+  counted: (created: number, conflicts: number) =>
+    `Podpowiedzi policzone od nowa po zmianie kategorii: nowe ${created}${conflicts > 0 ? `, sprzeczne reguły: ${conflicts}` : ""}.`,
+  model: (waiting: number) =>
+    `Na model lokalny ${modelStatusTexts.waiting(waiting)} — zapyta przy najbliższym automatycznym pobieraniu z banków.`,
+  failed:
+    "Kategorie zapisane, ale podpowiedzi nie udało się policzyć. Użyj „Zastosuj reguły” na stronie reguł.",
+  showSuggestions: "Pokaż transakcje z podpowiedzią",
+  rules: "Przejdź do reguł",
 } as const;
 
 /** The button "Zastosuj reguły" of the rules page and what a run did, in words. */

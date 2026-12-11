@@ -325,6 +325,7 @@ function FilterFields({ filters }: { filters: HistoryFilters }) {
             <SearchCombobox
               name="kind"
               label="Operacja"
+              labelTone="muted"
               groups={operationGroups()}
               defaultValue={operation === "" ? undefined : operation}
               {...operationTexts}

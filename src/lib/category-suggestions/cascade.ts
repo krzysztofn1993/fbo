@@ -8,8 +8,8 @@
 // and the account it is narrowed to are those of the transaction. The rules
 // are tried in layers, the first layer with a match ending the cascade: the
 // rules on the other party (`counterparty_exact`: the name of the other party
-// of the transaction, once normalised by `normalizeCounterparty`, equal to the
-// name of the rule), then the patterns of the description
+// of the transaction equal to the name of the rule regardless of case, both
+// compared as `counterpartyKey`), then the patterns of the description
 // (`description_pattern`), whatever the priorities of the two. Within a layer the lowest priority wins; several rules of that priority
 // with the same target (`sameTarget`) give one candidate with all their IDs,
 // and different targets give a conflict, which ends the cascade too. A
@@ -23,7 +23,7 @@
 // database tests can load it.
 
 import type { AccountId, ClassificationRuleId } from "../ids.ts";
-import { normalizeCounterparty } from "../rules/normalize.ts";
+import { counterpartyKey } from "../rules/normalize.ts";
 import { matchesDescription } from "../rules/pattern.ts";
 import type { RuleProblem } from "../rules/rule-problem.ts";
 import type { RuleDirection } from "../rules/rule-write.ts";
@@ -52,7 +52,7 @@ export type CascadeRule = {
   kind: "description_pattern" | "counterparty_exact";
   /** The compiled pattern of a `description_pattern` rule; null for another kind or a pattern that does not compile. */
   pattern: RegExp | null;
-  /** The normalised name of the other party of a `counterparty_exact` rule; null for another kind. */
+  /** The name of the other party of a `counterparty_exact` rule, as stored; null for another kind. */
   counterpartyName: string | null;
   target: Target;
   priority: number;
@@ -132,8 +132,9 @@ function matchesDescriptionRule(rule: CascadeRule, transaction: CascadeTransacti
 
 /**
  * Whether the rule on the other party takes part for this transaction and
- * matches it: the name of the other party, once normalised, is the name of
- * the rule. A transaction without a name never matches.
+ * matches it: the name of the other party is the name of the rule,
+ * regardless of case (`counterpartyKey`). A transaction without a name never
+ * matches.
  */
 function matchesCounterpartyRule(
   rule: CascadeRule,
@@ -145,7 +146,7 @@ function matchesCounterpartyRule(
     rule.counterpartyName !== null &&
     counterpartyName !== null &&
     takesPart(rule, transaction) &&
-    rule.counterpartyName === counterpartyName
+    counterpartyKey(rule.counterpartyName) === counterpartyName
   );
 }
 
@@ -179,7 +180,7 @@ export function evaluateRules(
   rejected: readonly RejectedSuggestion[],
 ): Candidate {
   const counterpartyName =
-    transaction.counterpartyName === null ? null : normalizeCounterparty(transaction.counterpartyName);
+    transaction.counterpartyName === null ? null : counterpartyKey(transaction.counterpartyName);
   const layers: { source: SuggestionSource; matches: (rule: CascadeRule) => boolean }[] = [
     {
       source: "counterparty_rule",

@@ -50,7 +50,11 @@ export type RuleMatchInput =
     }
   | {
       kind: "counterparty_exact";
-      /** The name of the other party as typed; the rule stores it normalised (`normalizeCounterparty`). */
+      /**
+       * The name of the other party as typed; the rule stores it normalised in
+       * the case it was typed in (`normalizeCounterparty`) and compares it
+       * regardless of case (`counterpartyKey`).
+       */
       counterpartyName: string;
     };
 

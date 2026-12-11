@@ -58,7 +58,7 @@ export const sampleRules: RuleRow[] = [
     ...BASE,
     id: ruleId(7),
     kind: "counterparty_exact",
-    match: { mode: "counterparty", text: "SKLEP 1" },
+    match: { mode: "counterparty", text: "sklep 1" },
     categoryId: categoryId(3),
     categoryPath: "Kategoria B / Podkategoria 2",
     origin: "legacy",
@@ -291,7 +291,7 @@ export function sampleCounterpartyRuleSource(categoryIdOfLabeled: string): RuleF
     values: {
       ...EMPTY_RULE_FORM_VALUES,
       mode: "counterparty",
-      text: "SKLEP 1",
+      text: "sklep 1",
       categoryId: categoryIdOfLabeled,
       label: "Etykieta 1",
       direction: "expense",

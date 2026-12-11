@@ -1,7 +1,8 @@
 // The record of an answer of the model on made-up data: a suggestion of the
 // model with its confidence and reason, an answer without one, a transaction
 // that changed since the question (nothing recorded), one answered about
-// already, a suggestion of the rules that the model does not replace, and a
+// already, an answer without a suggestion replaced once the categories offered
+// changed, a suggestion of the rules that the model does not replace, and a
 // run of the rules and the history that keeps the suggestion of the model,
 // refreshed at a new version of its transaction while its category fits it.
 // Nothing writes a part, moves a version or appends a history entry.
@@ -30,6 +31,10 @@ import { transactionVersion } from "@/lib/transactions/approval-sql";
 
 const pool = new pg.Pool({ connectionString: testDatabaseUrl(), max: 4 });
 const db = drizzle({ client: pool });
+
+/** Made-up keys of two lists of categories offered to the model. */
+const KEY_1 = "1".repeat(64);
+const KEY_2 = "2".repeat(64);
 
 let accountId: AccountId;
 let categoryA: CategoryId;
@@ -110,6 +115,7 @@ describe("recordModelSuggestion", () => {
         version,
         outcome: "suggested",
         candidate: modelCandidate(categoryA),
+        offeredCategoriesKey: KEY_1,
       }),
     ).toBe("created");
     expect(await suggestionsOf(id)).toEqual([
@@ -139,6 +145,7 @@ describe("recordModelSuggestion", () => {
           outcome,
           // A candidate given with another outcome is never written.
           candidate: modelCandidate(categoryA),
+          offeredCategoriesKey: KEY_1,
         }),
       ).toBe("unchanged");
       expect(await suggestionsOf(id)).toEqual([]);
@@ -152,7 +159,11 @@ describe("recordModelSuggestion", () => {
       .update(transactions)
       .set({ updatedAt: sql`${transactions.updatedAt} + interval '1 second'` })
       .where(eq(transactions.id, changed.id));
-    const answer = { outcome: "suggested" as const, candidate: modelCandidate(categoryA) };
+    const answer = {
+      outcome: "suggested" as const,
+      candidate: modelCandidate(categoryA),
+      offeredCategoriesKey: KEY_1,
+    };
     expect(
       await recordModelSuggestion(db, { transactionId: changed.id, version: changed.version, ...answer }),
     ).toBe("skippedChanged");
@@ -165,12 +176,53 @@ describe("recordModelSuggestion", () => {
       version: answered.version,
       outcome: "no_suggestion",
       candidate: { kind: "none" },
+      offeredCategoriesKey: KEY_1,
     });
     expect(
       await recordModelSuggestion(db, { transactionId: answered.id, version: answered.version, ...answer }),
     ).toBe("skippedChanged");
     expect(await suggestionsOf(answered.id)).toEqual([]);
     expect(await attemptsOf(answered.id)).toEqual([{ outcome: "no_suggestion" }]);
+  });
+
+  it("replaces an answer without a suggestion about other categories, and keeps one about the same", async () => {
+    const { id, version } = await insertTransaction("Usługa 1");
+    const record = (outcome: "suggested" | "no_suggestion", offeredCategoriesKey: string) =>
+      recordModelSuggestion(db, {
+        transactionId: id,
+        version,
+        outcome,
+        candidate: outcome === "suggested" ? modelCandidate(categoryA) : { kind: "none" },
+        offeredCategoriesKey,
+      });
+    const stored = () =>
+      db
+        .select({
+          outcome: modelSuggestionAttempts.outcome,
+          key: modelSuggestionAttempts.offeredCategoriesKey,
+          at: modelSuggestionAttempts.attemptedAt,
+        })
+        .from(modelSuggestionAttempts)
+        .where(eq(modelSuggestionAttempts.transactionId, id));
+
+    expect(await record("no_suggestion", KEY_1)).toBe("unchanged");
+    const [first] = await stored();
+    expect(first).toMatchObject({ outcome: "no_suggestion", key: KEY_1 });
+    // Another pass about the same categories: the answer holds, nothing is written.
+    expect(await record("suggested", KEY_1)).toBe("skippedChanged");
+    expect(await suggestionsOf(id)).toEqual([]);
+
+    // The categories changed (one was added): the new answer replaces the old one.
+    expect(await record("suggested", KEY_2)).toBe("created");
+    const [second] = await stored();
+    expect(second).toMatchObject({ outcome: "suggested", key: KEY_2 });
+    expect(second.at.getTime()).toBeGreaterThanOrEqual(first.at.getTime());
+    expect(await suggestionsOf(id)).toMatchObject([{ status: "pending", source: "model" }]);
+
+    // A suggestion holds whatever the categories.
+    expect(await record("no_suggestion", KEY_1)).toBe("skippedChanged");
+    expect(await stored()).toMatchObject([{ outcome: "suggested", key: KEY_2 }]);
+    await writesNothingElse(id, version);
   });
 
   it("never replaces a suggestion of the rules, and a run of the rules keeps that of the model", async () => {
@@ -192,6 +244,7 @@ describe("recordModelSuggestion", () => {
         version: ruled.version,
         outcome: "suggested",
         candidate: modelCandidate(categoryA),
+        offeredCategoriesKey: KEY_1,
       }),
     ).toBe("unchanged");
     expect(await suggestionsOf(ruled.id)).toMatchObject([
@@ -205,6 +258,7 @@ describe("recordModelSuggestion", () => {
       version: modelled.version,
       outcome: "suggested",
       candidate: modelCandidate(categoryA),
+      offeredCategoriesKey: KEY_1,
     });
     await applyCategorySuggestions(db, { scope: "all", trigger: "manual" });
     expect(await suggestionsOf(modelled.id)).toMatchObject([
@@ -218,6 +272,7 @@ describe("recordModelSuggestion", () => {
       version: modelled.version,
       outcome: "suggested",
       candidate: modelCandidate(categoryA),
+      offeredCategoriesKey: KEY_1,
     });
     // The bank fills in the other party: a new version of the transaction.
     await db

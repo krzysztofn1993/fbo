@@ -681,6 +681,8 @@ function CategoryForm({
           <CategoryCombobox
             name="categoryId"
             label="Kategoria"
+            // Muted, as the labels "Etykieta" and "Klasa" next to it.
+            labelTone="muted"
             options={options}
             defaultValue={preset?.id}
             emptyLabel="Wybierz kategorię"

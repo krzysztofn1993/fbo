@@ -164,7 +164,8 @@ describe("ruleFromTransaction", () => {
 
     expect(await ruleFromTransaction(db, source)).toMatchObject({
       text: "Płatność kartą 1",
-      counterpartyName: "SKLEP 1",
+      // As the transaction writes it, only normalised.
+      counterpartyName: "sklep 1",
       preview: { matched: 2, unclassified: 1, others: { matched: 1, unclassified: 1 } },
     });
   });

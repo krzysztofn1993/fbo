@@ -8,8 +8,10 @@ import {
   accountScopeImpactText,
   accountsWithoutBalanceText,
   categoryKindMixedSplitsText,
+  categorySuggestionsTexts,
   computedFromMonthText,
   historyEntryCountName,
+  modelStatusTexts,
   personInUseText,
   personOverrideCountName,
   subcategoryCountName,
@@ -125,6 +127,40 @@ describe("transactionCountName", () => {
     [22, "22 transakcje"],
   ])("names %i transactions %j", (count, name) => {
     expect(transactionCountName(count)).toBe(name);
+  });
+});
+
+describe("modelStatusTexts.waiting", () => {
+  it.each([
+    [0, "czeka 0 transakcji"],
+    [1, "czeka 1 transakcja"],
+    [2, "czekają 2 transakcje"],
+    [3, "czekają 3 transakcje"],
+    [4, "czekają 4 transakcje"],
+    [5, "czeka 5 transakcji"],
+    [12, "czeka 12 transakcji"],
+    [22, "czekają 22 transakcje"],
+    [25, "czeka 25 transakcji"],
+  ])("says how %i transactions wait: %j", (count, text) => {
+    expect(modelStatusTexts.waiting(count)).toBe(text);
+  });
+});
+
+describe("categorySuggestionsTexts", () => {
+  it("counts the new suggestions, and the conflicts only when there are some", () => {
+    expect(categorySuggestionsTexts.counted(0, 0)).toBe(
+      "Podpowiedzi policzone od nowa po zmianie kategorii: nowe 0.",
+    );
+    expect(categorySuggestionsTexts.counted(2, 1)).toBe(
+      "Podpowiedzi policzone od nowa po zmianie kategorii: nowe 2, sprzeczne reguły: 1.",
+    );
+  });
+
+  it("says how many transactions wait for the model, with the verb agreeing", () => {
+    expect(categorySuggestionsTexts.model(3)).toBe(
+      "Na model lokalny czekają 3 transakcje — zapyta przy najbliższym automatycznym pobieraniu z banków.",
+    );
+    expect(categorySuggestionsTexts.model(1)).toMatch(/^Na model lokalny czeka 1 transakcja —/);
   });
 });
 

@@ -14,7 +14,9 @@
 // the transaction.
 //
 // The form is sent without being reset, so a refused one keeps what was typed
-// and marks the refused fields. The view takes its state as props, so the
+// and marks the refused fields, and the focus goes to the first of them (or
+// stays on the button pressed, which is never disabled, only marked busy, so
+// the browser does not drop the focus to the page while the action runs). The view takes its state as props, so the
 // kitchen sink shows the states with made-up data and a form that never
 // submits.
 
@@ -24,7 +26,9 @@ import {
   type FormEvent,
   startTransition,
   useActionState,
+  useEffect,
   useId,
+  useRef,
   useState,
 } from "react";
 
@@ -179,10 +183,22 @@ function RuleFormFields({
     shown.status === "error" ? (shown.fields[field] ?? null) : null;
   const categoryError = error("categoryId");
   const labelError = error("label");
+  const form = useRef<HTMLFormElement>(null);
+
+  // A refusal that arrives moves the focus to the first refused field, as the
+  // browser does for a field it checks itself; a form that never submits (the
+  // kitchen sink) leaves the focus where it is.
+  useEffect(() => {
+    if (send === null || shown.status !== "error") {
+      return;
+    }
+    form.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
+  }, [send, shown]);
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (send === null) {
+    // One action at a time: the buttons stay focusable while it runs.
+    if (send === null || pending !== null) {
       return;
     }
     const submitter = (event.nativeEvent as SubmitEvent).submitter;
@@ -199,6 +215,7 @@ function RuleFormFields({
       <Card>
         <CardContent>
           <form
+            ref={form}
             onSubmit={submit}
             aria-label={ruleFormTexts.title}
             aria-busy={pending !== null}
@@ -402,7 +419,7 @@ function RuleFormFields({
                 name="intent"
                 value="preview"
                 variant="outline"
-                disabled={pending !== null}
+                aria-disabled={pending !== null || undefined}
                 className="w-full sm:w-auto"
               >
                 {pending === "preview" ? (
@@ -416,7 +433,7 @@ function RuleFormFields({
                 type="submit"
                 name="intent"
                 value="save"
-                disabled={pending !== null}
+                aria-disabled={pending !== null || undefined}
                 className="w-full sm:w-auto"
               >
                 {pending === "save" ? <Spinner /> : <Save aria-hidden="true" data-icon="inline-start" />}

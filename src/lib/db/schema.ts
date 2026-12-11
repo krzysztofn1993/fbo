@@ -1814,3 +1814,31 @@ export const ruleProposalDismissals = pgTable(
     ),
   ],
 );
+
+/**
+ * What the model answered when the model pass of the bank scheduler asked it
+ * about a transaction: a suggestion, none (no category, too unsure, or no
+ * answer through its tool), or an answer that broke its rules (not the shape
+ * asked for, or a category that was not offered).
+ */
+export const modelSuggestionOutcome = pgEnum("model_suggestion_outcome", [
+  "suggested",
+  "no_suggestion",
+  "invalid_answer",
+]);
+
+/**
+ * The one question to the model about a transaction that it answered: the
+ * model pass asks about a transaction at most once, so a transaction with a
+ * row is not asked again. A model that could not be reached, refused or was
+ * busy leaves no row, and the transaction waits for the next pass. The row
+ * goes with its transaction.
+ */
+export const modelSuggestionAttempts = pgTable("model_suggestion_attempts", {
+  transactionId: uuid("transaction_id")
+    .$type<TransactionId>()
+    .primaryKey()
+    .references(() => transactions.id, { onDelete: "cascade" }),
+  attemptedAt: timestamp("attempted_at", { withTimezone: true }).notNull().defaultNow(),
+  outcome: modelSuggestionOutcome("outcome").notNull(),
+});

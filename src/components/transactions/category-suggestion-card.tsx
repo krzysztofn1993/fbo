@@ -5,7 +5,7 @@
 // rule with what it matches in words and its priority, with a link to the
 // rules; the same description in the history with how many approved
 // transactions agree; a similar one with its score, which is no
-// probability), its target, and "Zatwierdź podpowiedź" and "Odrzuć". A conflict of
+// probability; the local model with its confidence and its reason), its target, and "Zatwierdź podpowiedź" and "Odrzuć". A conflict of
 // rules shows a warning with the rules and their targets instead, and no
 // buttons: the form below picks a category by hand. Always mounted by the
 // page, so the message of a decision stays after the page refreshes and the
@@ -103,6 +103,13 @@ function SourceText({ suggestion }: { suggestion: CategorySuggestionDetails }) {
           {categorySuggestionTexts.exactHistoryNote(agreeing, total)}
         </p>
       </div>
+    );
+  }
+  if (suggestion.source === "model" && suggestion.confidenceBps !== null) {
+    return (
+      <p className="fbo-label">
+        {categorySuggestionTexts.fromModel(suggestion.confidenceBps, suggestion.reason)}
+      </p>
     );
   }
   if (suggestion.source === "similar_history" && suggestion.confidenceBps !== null) {

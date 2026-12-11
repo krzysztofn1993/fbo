@@ -59,6 +59,7 @@ const SUGGESTION_APPLY_WRITE = "src/lib/category-suggestions/apply-write.ts";
 const SUGGESTION_WRITE = "src/lib/category-suggestions/suggestion-write.ts";
 const SUGGESTION_SETTLE_WRITE = "src/lib/category-suggestions/settle-write.ts";
 const SUGGESTION_BULK_WRITE = "src/lib/category-suggestions/bulk-write.ts";
+const MODEL_ATTEMPT_WRITE = "src/lib/category-suggestions/model-attempt-write.ts";
 
 export const historyCoverage: readonly HistoryCoverage[] = [
   {
@@ -361,6 +362,9 @@ export const historyExempt: readonly HistoryExemption[] = [
   // suggestions, and a rejection ends one; none writes a part or moves the
   // version of a transaction.
   { module: SUGGESTION_APPLY_WRITE, fn: "applyCategorySuggestions", reason: SUGGESTION_NOT_A_DECISION },
+  { module: SUGGESTION_APPLY_WRITE, fn: "writeSuggestionCandidate", reason: SUGGESTION_NOT_A_DECISION },
+  // The answer of the model about a transaction, with the suggestion it gave.
+  { module: MODEL_ATTEMPT_WRITE, fn: "recordModelSuggestion", reason: SUGGESTION_NOT_A_DECISION },
   { module: SUGGESTION_WRITE, fn: "rejectCategorySuggestion", reason: SUGGESTION_NOT_A_DECISION },
   { module: SUGGESTION_BULK_WRITE, fn: "rejectCategorySuggestions", reason: SUGGESTION_NOT_A_DECISION },
   // A proposal of a rule out of the history turned down: only its key is

@@ -2,7 +2,12 @@
 // limits of `limits.ts`, as a stream of events for the page (`events.ts`).
 //
 // - The question waits its turn in the model queue (one model job per
-//   process) and hears its place in the line.
+//   process) and hears its place in the line; with a gate across processes
+//   (`gpu-lock.ts`) it then waits for the model to be free of the other
+//   process too, and hears once that the model is busy in the background
+//   (`busy`). The whole answer, all its turns, is one job of the queue, so the
+//   bank scheduler waits for a whole answer and the chat for one question of
+//   the scheduler.
 // - The model gets the system prompt (`prompt.ts`), the earlier questions and
 //   answers of the conversation as text only (tool calls of earlier answers
 //   are not sent again), and the question.
@@ -36,7 +41,12 @@ import type {
   ModelTurnMessage,
 } from "../model/client.ts";
 import { classifyModelError } from "../model/errors.ts";
-import { modelQueue, type ModelQueue } from "../model/queue.ts";
+import {
+  type ModelGate,
+  ModelGateTimeoutError,
+  modelQueue,
+  type ModelQueue,
+} from "../model/queue.ts";
 import { listReportingCurrencies } from "../reporting/month-totals.ts";
 import {
   type ChatErrorCode,
@@ -67,6 +77,8 @@ export type AnswerQuestionOptions = {
   signal?: AbortSignal;
   /** The model queue; the one of the process unless a test gives its own. */
   queue?: ModelQueue;
+  /** The gate across processes the answer passes once its turn has come; none in tests without a database. */
+  gate?: ModelGate;
   /** The moment the question is asked, for today's date in the prompt. */
   now?: Date;
   /** The time limit of the question once it has the model. */
@@ -79,7 +91,7 @@ export type ToolRunner = (name: string, input: unknown, signal: AbortSignal) => 
 /** The loop without the database: the system prompt and the tools are given. */
 export type AnswerLoopOptions = Pick<
   AnswerQuestionOptions,
-  "client" | "history" | "question" | "signal" | "queue" | "timeLimitMs"
+  "client" | "history" | "question" | "signal" | "queue" | "gate" | "timeLimitMs"
 > & {
   /** The system prompt, made once the question has the model. */
   systemPrompt: () => Promise<string>;
@@ -282,6 +294,10 @@ async function answer(
 
 /** The code of a failure, from the model client or anything else. */
 function failureCode(error: unknown): ChatErrorCode {
+  // The model stayed busy with the other process past the limit of waiting.
+  if (error instanceof ModelGateTimeoutError) {
+    return "model-unavailable";
+  }
   if (!(error instanceof ModelTurnError)) {
     return "failed";
   }
@@ -313,7 +329,12 @@ async function run(
         deadline = AbortSignal.timeout(options.timeLimitMs ?? CHAT_QUESTION_TIMEOUT_MS);
         return answer({ ...options, ...request.data }, AbortSignal.any([signal, deadline]), emit);
       },
-      { signal, onWaiting: (position) => emit({ type: "queued", position }) },
+      {
+        signal,
+        onWaiting: (position) => emit({ type: "queued", position }),
+        gate: options.gate,
+        onGateBusy: () => emit({ type: "busy" }),
+      },
     );
   } catch (error) {
     if (signal.aborted) {
@@ -327,7 +348,8 @@ async function run(
 
 /**
  * The events of the answer to `question`, with the system prompt and the
- * tools given: `queued` while it waits for the model, then `step`, `text`,
+ * tools given: `queued` while it waits for the model in this process and
+ * `busy` while another process holds it, then `step`, `text`,
  * `query` and `totals` events, and `done` or one `error` at the end. Nothing
  * follows an abort of `signal`, and stopping to read the events aborts the
  * answer.

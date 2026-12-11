@@ -79,6 +79,12 @@ export const ChatEventSchema = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("accepted") }),
   /** The question waits for the model; `position` 1 means it is next. */
   z.strictObject({ type: z.literal("queued"), position: z.number().int().positive() }),
+  /**
+   * Its turn has come, but the model works for another process (the
+   * suggestions of the bank scheduler), whose place in its line cannot be
+   * known; the question waits until the model is free.
+   */
+  z.strictObject({ type: z.literal("busy") }),
   z.strictObject({ type: z.literal("step"), kind: z.enum(CHAT_STEP_KINDS) }),
   /** A query of the model and its result for the user, or the error it gave. */
   z.strictObject({

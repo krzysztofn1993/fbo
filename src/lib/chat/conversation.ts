@@ -33,12 +33,14 @@ export type ChatProposalSummary = Omit<Extract<ChatEvent, { type: "proposal" }>,
 
 /**
  * Where a question is while it waits for its answer: sent and not confirmed
- * yet, confirmed, waiting in the queue at `position`, or at a step.
+ * yet, confirmed, waiting in the queue at `position`, waiting for the model
+ * busy with another process, or at a step.
  */
 export type ChatProgress =
   | { kind: "sending" }
   | { kind: "accepted" }
   | { kind: "queued"; position: number }
+  | { kind: "busy" }
   | { kind: ChatStepKind };
 
 /**
@@ -85,6 +87,8 @@ export function applyChatEvent(turn: ChatTurn, event: ChatEvent): ChatTurn {
       return { ...turn, progress: { kind: "accepted" } };
     case "queued":
       return { ...turn, progress: { kind: "queued", position: event.position } };
+    case "busy":
+      return { ...turn, progress: { kind: "busy" } };
     case "step":
       return { ...turn, progress: { kind: event.kind } };
     case "query": {

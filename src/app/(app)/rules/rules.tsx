@@ -1,6 +1,7 @@
 // The page "Reguły": "Zastosuj reguły", which runs the suggestions of
 // categories (with the warning of `?suggestions=failed` after a rule whose
-// suggestions were not counted), the link to the proposals of rules out of
+// suggestions were not counted), the line about the local model (off, set up
+// wrong, or its last answer and the transactions waiting for it), the link to the proposals of rules out of
 // the history with their number, and the rules not deleted in the order they
 // are tried, each with what it matches, its target and whether it is to fix,
 // narrowed by the address to the rules of one category (`?category=`) or to
@@ -12,13 +13,16 @@
 
 import { DatabaseNotConfigured } from "@/components/database-not-configured";
 import { ApplyRulesForm } from "@/components/rules/apply-rules-form";
+import { type ModelStatus, ModelStatusLine } from "@/components/rules/model-status";
 import { RuleList, type RuleListFilter } from "@/components/rules/rule-list";
 import { verifySession } from "@/lib/auth/dal";
 import { categoryFilterOptions } from "@/lib/catalog/category-options";
 import { listCategoryTree } from "@/lib/catalog/queries";
+import { readModelPassStatus } from "@/lib/category-suggestions/model-queries";
 import { dayInWarsaw } from "@/lib/dates/day";
 import { getDb } from "@/lib/db/client";
 import { CategoryIdSchema } from "@/lib/ids";
+import { readModelConfig } from "@/lib/model/config";
 import { listRuleProposals } from "@/lib/rules/proposals";
 import { countRuleProblems, listRules } from "@/lib/rules/queries";
 
@@ -49,12 +53,24 @@ async function RulesContent({ searchParams }: { searchParams: SearchParams }) {
   const categoryId = CategoryParamSchema.parse(params.category);
   const problemOnly = params.problem === "1";
 
-  const [rules, problems, proposals, tree] = await Promise.all([
+  const modelConfig = readModelConfig();
+  const [rules, problems, proposals, tree, modelPass] = await Promise.all([
     listRules(db, { deleted: false, categoryId, problemOnly }),
     countRuleProblems(db),
     listRuleProposals(db),
     categoryId === undefined ? null : listCategoryTree(db),
+    modelConfig.ok ? readModelPassStatus(db) : null,
   ]);
+  const modelStatus: ModelStatus =
+    modelPass !== null
+      ? {
+          state: "on",
+          lastAnswerOn: modelPass.lastAnswerAt === null ? null : dayInWarsaw(modelPass.lastAnswerAt),
+          waiting: modelPass.waiting,
+        }
+      : !modelConfig.ok && !modelConfig.disabled
+        ? { state: "misconfigured", variables: modelConfig.variables }
+        : { state: "off" };
   const filter: RuleListFilter = { problemOnly };
   if (categoryId !== undefined && tree !== null) {
     filter.category =
@@ -64,6 +80,7 @@ async function RulesContent({ searchParams }: { searchParams: SearchParams }) {
   return (
     <div className="flex flex-col gap-6">
       <ApplyRulesForm failedAfterRule={params.suggestions === "failed"} />
+      <ModelStatusLine status={modelStatus} />
       <RuleList
         rules={rules.map((rule) => ({
           id: rule.id,

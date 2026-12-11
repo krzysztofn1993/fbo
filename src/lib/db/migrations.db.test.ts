@@ -858,3 +858,51 @@ describe("the migration of the dismissed proposals of rules", () => {
     );
   });
 });
+
+/** The last migration before the questions to the model. */
+const BEFORE_MODEL_SUGGESTION_ATTEMPTS = "0047_rule_proposal_dismissals";
+
+describe("the migration of the questions to the model", () => {
+  it("applies on a database with transactions, keeps them and stores one answer per transaction", async () => {
+    await prepareTestDatabase(url, { untilMigration: BEFORE_MODEL_SUGGESTION_ATTEMPTS });
+    const db = connect();
+    await db.query(
+      "INSERT INTO accounts (name, type, currency, reporting_scope, person_id)" +
+        " SELECT 'bank 1', 'bank', 'PLN', 'personal', id FROM persons LIMIT 1",
+    );
+    await db.query(
+      "INSERT INTO transactions (account_id, booking_date, amount_minor, description, origin)" +
+        " SELECT id, '2026-03-02', -1250, 'Sklep 1', 'manual' FROM accounts",
+    );
+    const snapshot = async () =>
+      (await connect().query("SELECT to_jsonb(t) AS row FROM transactions t")).rows;
+    const before = await snapshot();
+    await pool?.end();
+    pool = undefined;
+
+    await applyMigrations(url);
+
+    expect(await snapshot()).toEqual(before);
+    const attempt = (outcome: string) =>
+      connect().query(
+        "INSERT INTO model_suggestion_attempts (transaction_id, outcome) SELECT id, $1 FROM transactions",
+        [outcome],
+      );
+    await attempt("no_suggestion");
+    const stored = await connect().query<{ outcome: string; dated: boolean }>(
+      "SELECT outcome::text, attempted_at IS NOT NULL AS dated FROM model_suggestion_attempts",
+    );
+    expect(stored.rows).toEqual([{ outcome: "no_suggestion", dated: true }]);
+    // One answer per transaction, of a known outcome.
+    await expect(attempt("suggested")).rejects.toThrow(/model_suggestion_attempts_pkey/);
+    await connect().query("DELETE FROM model_suggestion_attempts");
+    await expect(attempt("maybe")).rejects.toThrow(/model_suggestion_outcome/);
+    // The answer goes with its transaction.
+    await attempt("invalid_answer");
+    await connect().query("DELETE FROM transactions");
+    const left = await connect().query<{ rows: number }>(
+      "SELECT count(*)::int AS rows FROM model_suggestion_attempts",
+    );
+    expect(left.rows[0].rows).toBe(0);
+  });
+});

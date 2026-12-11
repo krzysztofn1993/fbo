@@ -15,9 +15,13 @@
 //   the rights of the chat role (`chat-role-unsafe`, or `chat-role-missing`
 //   when it cannot sign in or read the views of `chat`) and the place of the model (`model-not-local`,
 //   `model-cloud-tag`). The answer loop emits the rest.
+// - The answer waits for the model of this process (`modelQueue`) and then
+//   for the advisory lock of the model (`createGpuGate` on the pool of the
+//   owner, not of the chat role), which the bank scheduler takes for each of
+//   its questions to the model; meanwhile the page hears `busy`.
 // - When the page stops reading (a new conversation, "Przerwij", a closed
-//   tab), the stream's `cancel` aborts the answer, its model request and its
-//   query.
+//   tab), the stream's `cancel` aborts the answer, its wait for the lock, its
+//   model request and its query.
 //
 // Nothing of the question, the queries or the answer is logged; a failure
 // only by its code.
@@ -43,6 +47,7 @@ import { getDb } from "@/lib/db/client";
 import { createModelClient } from "@/lib/model/client";
 import { readModelConfig } from "@/lib/model/config";
 import { classifyModelError } from "@/lib/model/errors";
+import { createGpuGate } from "@/lib/model/gpu-lock";
 import { assertLocalModel, ModelLocationError } from "@/lib/model/private-network";
 
 /** Why the chat role could not be checked: it cannot sign in, or something else failed. */
@@ -113,6 +118,7 @@ async function* answerEvents(
     chatPool: chat.pool,
     ownerDb: db.db,
     modelName: config.model,
+    gate: createGpuGate(db.db.$client),
     history: request.history,
     question: request.question,
     signal,

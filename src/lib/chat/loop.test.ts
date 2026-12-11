@@ -17,7 +17,7 @@ import type {
   ModelTurnEvent,
   ModelTurnRequest,
 } from "@/lib/model/client";
-import { ModelQueue } from "@/lib/model/queue";
+import { type ModelGate, ModelGateTimeoutError, ModelQueue } from "@/lib/model/queue";
 
 type ScriptedTurn =
   | { text?: string[]; tools?: { name: string; input: unknown }[] }
@@ -453,6 +453,50 @@ describe("runAnswerLoop", () => {
       runAnswerLoop(options(client, vi.fn<ToolRunner>(), { question: "x".repeat(2_001) })),
     );
     expect(events).toEqual([{ type: "error", code: "failed" }]);
+    expect(client.requests).toEqual([]);
+    log.mockRestore();
+  });
+});
+
+describe("runAnswerLoop with a gate across processes", () => {
+  it("says the model is busy in the background, then answers once the gate lets it", async () => {
+    let openGate = () => {};
+    let freed = 0;
+    const gate: ModelGate = {
+      async acquire(_signal, onBusy) {
+        onBusy?.();
+        await new Promise<void>((resolve) => {
+          openGate = resolve;
+        });
+        return async () => {
+          freed += 1;
+        };
+      },
+    };
+    const client = new ScriptedClient([{ text: ["Odpowiedź"] }]);
+    const events: ChatEvent[] = [];
+    for await (const event of runAnswerLoop(options(client, vi.fn<ToolRunner>(), { gate }))) {
+      events.push(event);
+      if (event.type === "busy") {
+        expect(client.requests).toEqual([]);
+        openGate();
+      }
+    }
+    expect(kinds(events)).toEqual(["busy", "step:model", "step:answer", "text", "done"]);
+    expect(freed).toBe(1);
+  });
+
+  it("ends with the model unavailable when the other process holds it too long", async () => {
+    const gate: ModelGate = {
+      async acquire(_signal, onBusy) {
+        onBusy?.();
+        throw new ModelGateTimeoutError();
+      },
+    };
+    const client = new ScriptedClient([]);
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const events = await collect(runAnswerLoop(options(client, vi.fn<ToolRunner>(), { gate })));
+    expect(events).toEqual([{ type: "busy" }, { type: "error", code: "model-unavailable" }]);
     expect(client.requests).toEqual([]);
     log.mockRestore();
   });

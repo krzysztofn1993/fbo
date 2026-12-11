@@ -35,6 +35,7 @@ describe("applyChatEvent", () => {
     const steps: [ChatEvent, ChatTurn["progress"]][] = [
       [{ type: "accepted" }, { kind: "accepted" }],
       [{ type: "queued", position: 2 }, { kind: "queued", position: 2 }],
+      [{ type: "busy" }, { kind: "busy" }],
       [{ type: "step", kind: "model" }, { kind: "model" }],
       [{ type: "step", kind: "query" }, { kind: "query" }],
     ];

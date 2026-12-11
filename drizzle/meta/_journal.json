@@ -337,6 +337,13 @@
       "when": 1796956105048,
       "tag": "0047_rule_proposal_dismissals",
       "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "7",
+      "when": 1796961212681,
+      "tag": "0048_model_suggestion_attempts",
+      "breakpoints": true
     }
   ]
 }

@@ -74,6 +74,7 @@ import {
 } from "@/components/proposals/proposal-details";
 import { ProposalListSkeleton, ProposalListView } from "@/components/proposals/proposal-list";
 import { ApplyRulesFormPreview } from "@/components/rules/apply-rules-form";
+import { ModelStatusLine } from "@/components/rules/model-status";
 import { RuleFormSkeleton, RuleFormView } from "@/components/rules/rule-form";
 import { RuleList, RulesSkeleton } from "@/components/rules/rule-list";
 import { RuleProposalList, RuleProposalsSkeleton } from "@/components/rules/rule-proposals";
@@ -265,6 +266,7 @@ import {
 import { sampleMatrices, sampleRefund } from "./annual-matrix-samples";
 import {
   sampleChatAnswered,
+  sampleChatBusy,
   sampleChatCorrected,
   sampleChatFailed,
   sampleChatInProgress,
@@ -307,6 +309,7 @@ import {
   sampleConflictSuggestion,
   sampleDeletedRuleSuggestion,
   sampleExactHistorySuggestion,
+  sampleModelSuggestion,
   sampleRuleSuggestion,
   sampleSimilarHistorySuggestion,
   sampleStaleSuggestionState,
@@ -3562,6 +3565,9 @@ export default function KitchenSinkPage() {
         <State title="Czeka w kolejce">
           <ChatViewPreview turns={sampleChatQueued} />
         </State>
+        <State title="Model zajęty w tle">
+          <ChatViewPreview turns={sampleChatBusy} />
+        </State>
         <State title="W toku — zapytanie wykonane, odpowiedź się pisze">
           <ChatViewPreview turns={sampleChatInProgress} />
         </State>
@@ -3725,6 +3731,14 @@ export default function KitchenSinkPage() {
         </State>
         <State title="Lista — filtr bez reguł">
           <RuleList rules={[]} filter={{ category: null, problemOnly: false }} problems={0} />
+        </State>
+        <State title="Stan modelu — wyłączony, źle ustawiony, bez odpowiedzi, ostatnia odpowiedź">
+          <div className="flex flex-col gap-4">
+            <ModelStatusLine status={{ state: "off" }} />
+            <ModelStatusLine status={{ state: "misconfigured", variables: ["MODEL_NAME"] }} />
+            <ModelStatusLine status={{ state: "on", lastAnswerOn: null, waiting: 1 }} />
+            <ModelStatusLine status={{ state: "on", lastAnswerOn: "2026-03-15", waiting: 12 }} />
+          </div>
         </State>
         <State title="Lista — ładowanie">
           <RulesSkeleton />
@@ -3935,6 +3949,12 @@ export default function KitchenSinkPage() {
         <State title="Karta — podpowiedź z historii, podobny opis">
           <CategorySuggestionCardPreview
             suggestion={sampleSimilarHistorySuggestion}
+            version={sampleSuggestedTransactionDetails.version}
+          />
+        </State>
+        <State title="Karta — podpowiedź z modelu z oceną i powodem">
+          <CategorySuggestionCardPreview
+            suggestion={sampleModelSuggestion}
             version={sampleSuggestedTransactionDetails.version}
           />
         </State>

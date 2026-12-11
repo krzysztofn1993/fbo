@@ -130,6 +130,44 @@ async function deleteBalance(page: Page, account: string, question: string): Pro
   await expect(row.getByRole("status")).toHaveText("Usunięto wpisane saldo otwarcia.");
 }
 
+/** The links of the month overview that lead to the "Pula" card of the budget. */
+const POOL_LINKS = [
+  { overview: "/?month=2026-03&currency=PLN&scope=all", name: "Edytuj salda w budżecie" },
+  { overview: "/?month=2024-06&currency=PLN&scope=all", name: "Wpisz w budżecie" },
+  { overview: "/?month=2026-06&currency=PLN&scope=all", name: "Rozstrzygnij w budżecie: bank 1" },
+] as const;
+
+/** How far below the top of the viewport the card may start: its scroll margin and a little. */
+const NEAR_TOP = 48;
+
+for (const viewport of [
+  { width: 390, height: 844 },
+  { width: 1280, height: 720 },
+]) {
+  test(`each link to the pool ends with the card at the top, at ${viewport.width} px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize(viewport);
+    await signIn(page);
+    for (const link of POOL_LINKS) {
+      await test.step(link.name, async () => {
+        await page.goto(link.overview);
+        const month = new URL(link.overview, "http://x").searchParams.get("month");
+        await page.getByRole("link", { name: link.name, exact: true }).click();
+        await expect(page).toHaveURL(`/budget?month=${month}&currency=PLN#pula`);
+        await expect(pool(page)).toBeInViewport();
+        // Polled until a smooth scroll ends; the browser alone stops at the end of the skeleton.
+        await expect
+          .poll(async () => (await pool(page).boundingBox())?.y ?? -1)
+          .toBeGreaterThanOrEqual(0);
+        await expect
+          .poll(async () => (await pool(page).boundingBox())?.y ?? -1)
+          .toBeLessThanOrEqual(NEAR_TOP);
+      });
+    }
+  });
+}
+
 test("balances entered in the pool of a month without any are counted in what is left to share out", async ({
   page,
 }) => {

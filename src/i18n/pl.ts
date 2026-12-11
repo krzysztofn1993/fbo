@@ -2374,3 +2374,76 @@ export const applyRulesTexts = {
       : `Reguły zastosowane. ${parts.join(", ").replace(/^./, (first) => first.toUpperCase())}.`;
   },
 } as const;
+
+/** "1 podpowiedź", "3 podpowiedzi", "5 podpowiedzi": the count with its noun, as an object. */
+export function suggestionCountName(count: number): string {
+  return `${count} ${polishPlural.select(count) === "one" ? "podpowiedź" : "podpowiedzi"}`;
+}
+
+/**
+ * The decision about the suggestions of many transactions at once: the
+ * buttons of the bar of the list, the confirmation page, its refusals and the
+ * notice of the list after it.
+ */
+export const bulkSuggestionTexts = {
+  approveLink: "Zatwierdź podpowiedzi",
+  rejectLink: "Odrzuć podpowiedzi",
+  title: {
+    approve: "Zatwierdzenie podpowiedzi",
+    reject: "Odrzucenie podpowiedzi",
+  },
+  fallbackTitle: "Podpowiedzi do decyzji",
+  description: {
+    approve: "Sprawdź cele podpowiedzi i potwierdź. Każda transakcja dostanie zatwierdzoną kategorię na całą kwotę.",
+    reject: "Sprawdź podpowiedzi i potwierdź. Odrzucone podpowiedzi nie wrócą, a transakcje zostaną bez kategorii.",
+  },
+  back: "← Transakcje",
+  chosen: (count: number) => `Wybrano ${transactionCountName(count)} z podpowiedzią`,
+  effect: {
+    approve:
+      "Zatwierdzone transakcje wejdą do sum miesięcy. Historia zmian zapisze każdą z nich, razem jako jedną partię.",
+    reject:
+      "Sumy miesięcy się nie zmienią. Te same podpowiedzi nie wrócą przy następnym „Zastosuj reguły”.",
+  },
+  targets: "Cele podpowiedzi",
+  formName: {
+    approve: "Zatwierdzenie podpowiedzi",
+    reject: "Odrzucenie podpowiedzi",
+  },
+  submit: {
+    approve: (count: number) => `Zatwierdź ${suggestionCountName(count)}`,
+    reject: (count: number) => `Odrzuć ${suggestionCountName(count)}`,
+  },
+  pending: {
+    approve: "Zatwierdzanie…",
+    reject: "Odrzucanie…",
+  },
+  cancel: "Anuluj",
+  nothingTitle: "Nie ma podpowiedzi do decyzji",
+  nothingDescription:
+    "Żadna z wybranych transakcji nie ma już podpowiedzi czekającej na decyzję. Zaznacz transakcje na liście z filtrem „Podpowiedź” i wróć tu przyciskiem „Zatwierdź podpowiedzi” albo „Odrzuć podpowiedzi”.",
+  nothingBack: "Wróć do listy",
+  loading: "Ładowanie podpowiedzi",
+  notice: {
+    approve: (count: number) => `Zatwierdzono ${suggestionCountName(count)}.`,
+    reject: (count: number) => `Odrzucono ${suggestionCountName(count)}. Te same podpowiedzi nie wrócą.`,
+  },
+} as const;
+
+/** Why a decision about the suggestions of many transactions wrote nothing. */
+export const bulkSuggestionErrors = {
+  countChanged:
+    "Liczba transakcji z podpowiedzią zmieniła się od otwarcia tej strony. Sprawdź nową liczbę i potwierdź jeszcze raz.",
+  nothingSelected: "Nie ma podpowiedzi do decyzji.",
+  tooMany: "Wybrano więcej transakcji, niż mieści strona listy. Użyj „Wszystkie z filtra”.",
+  categoryChanged: (count: number) =>
+    `Nic nie zatwierdzono: kategoria nie przyjmuje już celu podpowiedzi (${count}). Odrzuć je albo wybierz kategorię ręcznie w szczegółach transakcji.`,
+} as const;
+
+/** The items of "Wymaga uwagi" of the month overview about the suggestions and the rules. */
+export const suggestionAttentionTexts = {
+  pending: "Podpowiedzi do decyzji",
+  pendingLink: "Pokaż podpowiedzi",
+  ruleProblems: "Reguły do poprawy",
+  ruleProblemsLink: "Pokaż reguły do poprawy",
+} as const;

@@ -130,6 +130,12 @@ import {
   NothingToMove,
 } from "@/components/transactions/move-confirmation";
 import {
+  NothingToDecide,
+  SuggestionConfirmationSkeleton,
+  SuggestionDecisionFormPreview,
+  SuggestionsDecidedNotice,
+} from "@/components/transactions/suggestion-confirm";
+import {
   MovedNotice,
   NoMatchingTransactions,
   NoTransactions,
@@ -293,11 +299,14 @@ import {
   sampleApplyRulesFailed,
   sampleApplyRulesNothing,
   sampleApplyRulesSummary,
+  sampleBulkCategoryChangedState,
+  sampleBulkCountChangedState,
   sampleConflictSuggestion,
   sampleDeletedRuleSuggestion,
   sampleRuleSuggestion,
   sampleStaleSuggestionState,
   sampleSuggestedTransactionDetails,
+  sampleSuggestionGroups,
   sampleSuggestionItems,
   sampleTwoRulesSuggestion,
 } from "./suggestion-samples";
@@ -1284,6 +1293,8 @@ export default function KitchenSinkPage() {
           refundCandidates={3}
           openingBalances={sampleOpeningBalances}
           bank={NO_BANK_ATTENTION}
+          pendingSuggestions={0}
+          ruleProblems={0}
           plan={sampleMonthPlan}
           balancePreviews={sampleBalancePreviews}
         />
@@ -1304,6 +1315,8 @@ export default function KitchenSinkPage() {
           refundCandidates={0}
           openingBalances={emptyOpeningBalances}
           bank={NO_BANK_ATTENTION}
+          pendingSuggestions={0}
+          ruleProblems={0}
           plan={sampleNoMonthPlan}
           balancePreviews={{}}
         />
@@ -3016,6 +3029,8 @@ export default function KitchenSinkPage() {
           refundCandidates={0}
           openingBalances={emptyOpeningBalances}
           bank={{ heldRecords: 3, expiringConsents: 0, reconnectRequired: 0 }}
+          pendingSuggestions={0}
+          ruleProblems={0}
           plan={sampleQuietMonthPlan}
           balancePreviews={{}}
         />
@@ -3157,6 +3172,8 @@ export default function KitchenSinkPage() {
           refundCandidates={0}
           openingBalances={emptyOpeningBalances}
           bank={{ heldRecords: 2, expiringConsents: 1, reconnectRequired: 1 }}
+          pendingSuggestions={0}
+          ruleProblems={0}
           plan={sampleQuietMonthPlan}
           balancePreviews={{}}
         />
@@ -3900,6 +3917,77 @@ export default function KitchenSinkPage() {
               filters={{ suggestion: "pending" }}
             />
           </FilteredList>
+        </State>
+        <State title="Lista — pasek z akcjami podpowiedzi, wszystkie z filtra, po zatwierdzeniu">
+          <div className="flex flex-col gap-4">
+            <SuggestionsDecidedNotice decision="approve" count={12} />
+            <TransactionList
+              items={sampleSuggestionItems}
+              total={16}
+              page={1}
+              pageCount={1}
+              filters={{ suggestion: "pending" }}
+              selection="filter"
+            />
+          </div>
+        </State>
+        <State title="Lista — pasek z akcjami podpowiedzi, nic nie zaznaczone, po odrzuceniu">
+          <div className="flex flex-col gap-4">
+            <SuggestionsDecidedNotice decision="reject" count={1} />
+            <TransactionList
+              items={sampleSuggestionItems.slice(0, 1)}
+              total={1}
+              page={1}
+              pageCount={1}
+              filters={{ suggestion: "pending" }}
+            />
+          </div>
+        </State>
+        <State title="Potwierdzenie — zatwierdzenie podpowiedzi">
+          <SuggestionDecisionFormPreview decision="approve" groups={sampleSuggestionGroups} />
+        </State>
+        <State title="Potwierdzenie — odrzucenie podpowiedzi">
+          <SuggestionDecisionFormPreview
+            decision="reject"
+            groups={sampleSuggestionGroups.slice(1, 2)}
+          />
+        </State>
+        <State title="Potwierdzenie — liczba się zmieniła">
+          <SuggestionDecisionFormPreview
+            decision="approve"
+            groups={sampleSuggestionGroups.slice(0, 1)}
+            state={sampleBulkCountChangedState}
+          />
+        </State>
+        <State title="Potwierdzenie — kategoria nie przyjmuje już celu">
+          <SuggestionDecisionFormPreview
+            decision="approve"
+            groups={sampleSuggestionGroups.slice(1)}
+            state={sampleBulkCategoryChangedState}
+          />
+        </State>
+        <State title="Potwierdzenie — brak podpowiedzi do decyzji">
+          <NothingToDecide backHref="/transactions" />
+        </State>
+        <State title="Potwierdzenie — ładowanie">
+          <SuggestionConfirmationSkeleton />
+        </State>
+        <State title="Pulpit miesiąca — podpowiedzi do decyzji i reguły do poprawy">
+          <MonthOverviewView
+            month="2026-04"
+            currency="PLN"
+            view="all"
+            currencies={sampleCurrencies}
+            totals={emptyMonthTotals("all", "2026-04", "PLN")}
+            duplicateTransactions={0}
+            refundCandidates={0}
+            openingBalances={emptyOpeningBalances}
+            bank={NO_BANK_ATTENTION}
+            pendingSuggestions={4}
+            ruleProblems={2}
+            plan={sampleQuietMonthPlan}
+            balancePreviews={{}}
+          />
         </State>
         <State title="Zastosuj reguły — przed uruchomieniem">
           <ApplyRulesFormPreview />

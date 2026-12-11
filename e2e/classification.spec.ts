@@ -172,15 +172,17 @@ async function expectOverview(
       await expect(overview(page).getByText(`${item}:`)).toHaveCount(0);
     }
   }
-  // The month has no budget, so "Wymaga uwagi" always says so; once the
-  // transactions are decided, that is all it says.
+  // The month has no budget, so "Wymaga uwagi" always says so, as it counts
+  // the rule to fix of the fixtures (`e2e/fixtures/rules.ts`) in every month;
+  // once the transactions are decided, that is all it says.
   const attentionItems = overview(page)
     .locator('[data-slot="card"]')
     .filter({ has: page.getByRole("heading", { name: "Wymaga uwagi" }) })
     .getByRole("listitem");
   if (expected.needsReview === 0 && expected.unclassified === 0) {
-    await expect(attentionItems).toHaveCount(1);
-    await expect(attentionItems).toContainText("Brak budżetu na ten miesiąc");
+    await expect(attentionItems).toHaveCount(2);
+    await expect(attentionItems.filter({ hasText: "Brak budżetu na ten miesiąc" })).toHaveCount(1);
+    await expect(attentionItems.filter({ hasText: "Reguły do poprawy: 1" })).toHaveCount(1);
   } else {
     await expect(overviewText(page, "Brak budżetu na ten miesiąc")).toBeVisible();
   }

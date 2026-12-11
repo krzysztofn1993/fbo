@@ -10,14 +10,29 @@
 // `suggestion-action-state.ts`. A write, and a refusal that means the page is
 // out of date, refresh every page: the states, the totals and the marks of
 // the list change.
+//
+// The same two decisions about the suggestions of many transactions, for the
+// confirmation page the bar of the list leads to: the form sends the query
+// string of the page (the filters and the selection) and the count it showed,
+// the write of `bulk-write.ts` refuses a set that changed since, and a
+// decision that went through goes back to the list it came from, saying how
+// many were decided.
 
 import "server-only";
 
 import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
 import { z } from "zod";
 
 import { verifySession } from "@/lib/auth/dal";
 import {
+  approveCategorySuggestions,
+  rejectCategorySuggestions,
+} from "@/lib/category-suggestions/bulk-write";
+import {
+  type BulkSuggestionActionProblem,
+  type BulkSuggestionActionState,
+  bulkSuggestionErrorState,
   type SuggestionActionProblem,
   type SuggestionActionState,
   SUGGESTION_APPROVED_STATE,
@@ -30,6 +45,13 @@ import {
 } from "@/lib/category-suggestions/suggestion-write";
 import { getDb } from "@/lib/db/client";
 import { CategorySuggestionIdSchema } from "@/lib/ids";
+import { parseTransactionFilters } from "@/lib/transactions/filters";
+import {
+  parseMoveSelection,
+  searchParamValues,
+  type SuggestionDecision,
+  transactionsSuggestionsDecidedHref,
+} from "@/lib/transactions/move-selection";
 import { tryWrite } from "@/lib/write-attempt";
 
 // The version is digits (`transactionVersion`); anything else is a stale page.
@@ -124,4 +146,101 @@ export async function rejectCategorySuggestionAction(
   }
   refreshPages();
   return SUGGESTION_REJECTED_STATE;
+}
+
+// A missing field, a file in place of a text field, or a malformed value is
+// null, and the action answers with its message.
+const BulkFormSchema = z.object({
+  /**
+   * The query string of the confirmation page: the filters of the list it came
+   * from and the selection, read as the page read them.
+   */
+  query: z.string().catch(""),
+  /** The number of transactions with a pending suggestion the page showed. */
+  expectedCount: z
+    .string()
+    .regex(/^\d{1,9}$/)
+    .transform(Number)
+    .nullable()
+    .catch(null),
+});
+
+/**
+ * Approves or rejects the pending suggestions of the transactions of the
+ * confirmation page and goes back to the list, with its filters, saying how
+ * many were decided. Fields: `query` (the query string of the page: the
+ * filters, and `all=1` or the `id` of each chosen transaction) and
+ * `expectedCount`. A set that changed since the page was shown is refused,
+ * and the page is refreshed to show the new count.
+ */
+async function decideSuggestions(
+  decision: SuggestionDecision,
+  formData: FormData,
+): Promise<BulkSuggestionActionState> {
+  await verifySession();
+
+  const form = BulkFormSchema.parse({
+    query: formData.get("query"),
+    expectedCount: formData.get("expectedCount"),
+  });
+  const params = searchParamValues(new URLSearchParams(form.query));
+  const filters = parseTransactionFilters(params);
+  const selection = parseMoveSelection(params);
+  if (selection === null) {
+    return bulkSuggestionErrorState("nothing-selected");
+  }
+  const db = getDb();
+  if (!db.ok) {
+    return bulkSuggestionErrorState("database-not-configured");
+  }
+  if (form.expectedCount === null) {
+    return bulkSuggestionErrorState("count-changed");
+  }
+
+  const input = { selection, expectedCount: form.expectedCount };
+  const result = await tryWrite(
+    async (): Promise<{ ok: true; count: number } | { ok: false; problem: BulkSuggestionActionProblem }> => {
+      if (decision === "approve") {
+        const approved = await approveCategorySuggestions(db.db, input);
+        if (approved.ok) {
+          return { ok: true, count: approved.approved };
+        }
+        return {
+          ok: false,
+          problem: approved.reason === "category-changed" ? approved : approved.reason,
+        };
+      }
+      const rejected = await rejectCategorySuggestions(db.db, input);
+      return rejected.ok
+        ? { ok: true, count: rejected.rejected }
+        : { ok: false, problem: rejected.reason };
+    },
+    decision === "approve" ? "Approving suggestions failed:" : "Rejecting suggestions failed:",
+  );
+  if (result === null) {
+    return bulkSuggestionErrorState("write-failed");
+  }
+  if (!result.ok) {
+    // The page counts again, so the form shows the set as it is now.
+    refreshPages();
+    return bulkSuggestionErrorState(result.problem);
+  }
+  refreshPages();
+  redirect(transactionsSuggestionsDecidedHref(filters, { decision, count: result.count }));
+}
+
+/** Approves the pending suggestions of the confirmation page, all or none. */
+export async function approveCategorySuggestionsAction(
+  _prev: BulkSuggestionActionState,
+  formData: FormData,
+): Promise<BulkSuggestionActionState> {
+  return decideSuggestions("approve", formData);
+}
+
+/** Rejects the pending suggestions of the confirmation page, all or none. */
+export async function rejectCategorySuggestionsAction(
+  _prev: BulkSuggestionActionState,
+  formData: FormData,
+): Promise<BulkSuggestionActionState> {
+  return decideSuggestions("reject", formData);
 }

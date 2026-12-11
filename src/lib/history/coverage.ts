@@ -57,6 +57,7 @@ const RULE_WRITE = "src/lib/rules/rule-write.ts";
 const SUGGESTION_APPLY_WRITE = "src/lib/category-suggestions/apply-write.ts";
 const SUGGESTION_WRITE = "src/lib/category-suggestions/suggestion-write.ts";
 const SUGGESTION_SETTLE_WRITE = "src/lib/category-suggestions/settle-write.ts";
+const SUGGESTION_BULK_WRITE = "src/lib/category-suggestions/bulk-write.ts";
 
 export const historyCoverage: readonly HistoryCoverage[] = [
   {
@@ -242,6 +243,13 @@ export const historyCoverage: readonly HistoryCoverage[] = [
     fn: "approveCategorySuggestion",
     kinds: ["classification_assigned"],
   },
+  // The same approval of many suggestions at once from the list, one entry
+  // per transaction, all with one batch when two or more are approved.
+  {
+    module: SUGGESTION_BULK_WRITE,
+    fn: "approveCategorySuggestions",
+    kinds: ["classification_assigned"],
+  },
   {
     module: "src/lib/legacy/write.ts",
     fn: "writeMigrationPlan",
@@ -351,6 +359,7 @@ export const historyExempt: readonly HistoryExemption[] = [
   // version of a transaction.
   { module: SUGGESTION_APPLY_WRITE, fn: "applyCategorySuggestions", reason: SUGGESTION_NOT_A_DECISION },
   { module: SUGGESTION_WRITE, fn: "rejectCategorySuggestion", reason: SUGGESTION_NOT_A_DECISION },
+  { module: SUGGESTION_BULK_WRITE, fn: "rejectCategorySuggestions", reason: SUGGESTION_NOT_A_DECISION },
   // The current suggestion ended by an approval or a split, which append
   // their own entry.
   { module: SUGGESTION_SETTLE_WRITE, fn: "settleCategorySuggestion", reason: PART_OF_A_WRITE },

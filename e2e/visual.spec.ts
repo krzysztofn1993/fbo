@@ -3,11 +3,18 @@ import { basename, dirname } from "node:path";
 
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
-import { and, eq, isNotNull } from "drizzle-orm";
+import { and, eq, isNotNull, like } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import pg from "pg";
 
-import { accounts, categories, transactionParts, transactions } from "../src/lib/db/schema.ts";
+import { applyCategorySuggestions } from "../src/lib/category-suggestions/apply-write.ts";
+import {
+  accounts,
+  categories,
+  classificationRules,
+  transactionParts,
+  transactions,
+} from "../src/lib/db/schema.ts";
 import type { TransactionId } from "../src/lib/ids.ts";
 import { password, username } from "./fixtures/test-account";
 import { e2eDatabaseUrl } from "./global-setup";
@@ -17,7 +24,9 @@ import { e2eDatabaseUrl } from "./global-setup";
 // the proposals also on their own), the chat with an empty conversation, the
 // proposals with none open (no spec leaves one open, so no count is in the
 // menu of any capture), the transaction list (also
-// filtered), the history (also of one transaction and of one batch), the month overview (with the plan of its month), the
+// filtered, and the confirmation of an approval of suggestions on two
+// transactions and a rule the test writes in a month no other spec opens and
+// deletes after), the history (also of one transaction and of one batch), the month overview (with the plan of its month), the
 // budget of a month (also with the editor of its plan open), the fixed items (their list with the occurrences of a month, the page of one, and the details of a transaction that paid one), the annual report (with its category matrices unfolded), the accounts (also the forms of a new and of an edited account, and the preview of a merge), the 404 of a transaction, an account, a category, a person and a fixed item, the people and the category tree (also the forms of a new and of an edited category, the labels of one with the preview of a rename, and the previews of a move and of a merge of a category) with the E2E data, on a desktop and on a phone, plus hover and keyboard focus (on the
 // category tree with a folded group), and at the narrowest tablet width (next
 // to the sidebar) the month overview and the parts table of the details; also
@@ -126,6 +135,45 @@ async function insertManualTransaction(pool: pg.Pool): Promise<TransactionId> {
     approved: true,
   });
   return row.id;
+}
+
+/** The description, and the pattern of the rule, of the transactions with a suggestion. */
+const SUGGESTED = "Kawiarnia zrzutu ekranu";
+
+/**
+ * Writes two expenses without parts on "bank 1", in a month no other spec
+ * opens, and a rule that suggests "Kategoria B / Podkategoria 1" for their
+ * description only, and runs the suggestions for these two alone.
+ */
+async function insertSuggestedTransactions(pool: pg.Pool): Promise<void> {
+  const db = drizzle({ client: pool });
+  const [account] = await db
+    .select({ id: accounts.id })
+    .from(accounts)
+    .where(eq(accounts.name, "bank 1"));
+  const [category] = await db
+    .select({ id: categories.id })
+    .from(categories)
+    .where(and(eq(categories.name, "Podkategoria 1"), isNotNull(categories.parentId)));
+  await db.insert(classificationRules).values({
+    kind: "description_pattern",
+    origin: "manual",
+    pattern: SUGGESTED,
+    categoryId: category.id,
+  });
+  const rows = await db
+    .insert(transactions)
+    .values(
+      [-1890n, -2340n].map((amountMinor, index) => ({
+        accountId: account.id,
+        bookingDate: `2024-11-1${index}`,
+        amountMinor,
+        description: `${SUGGESTED} ${index + 1}`,
+        origin: "manual" as const,
+      })),
+    )
+    .returning({ id: transactions.id });
+  await applyCategorySuggestions(db, { scope: rows.map((row) => row.id), trigger: "manual" });
 }
 
 /** Opens the details of a transaction on the first page of the list. */
@@ -337,6 +385,28 @@ for (const [name, viewport] of [
         .selectOption({ label: "Cyfrowe konto — Wyłączone, osoba A" });
       await expect(page.getByText("Do przeniesienia", { exact: true })).toBeVisible();
       await expect(page).toHaveScreenshot(`transaction-move-${name}.png`, { fullPage: true });
+    });
+
+    // Every pending suggestion of a filter, with its target, count and sum.
+    test("the confirmation of an approval of suggestions", async ({ page }) => {
+      const pool = new pg.Pool({ connectionString: e2eDatabaseUrl(), max: 1 });
+      try {
+        await insertSuggestedTransactions(pool);
+        await signIn(page);
+        await page.goto(
+          "/transactions/suggestions?from=2024-11-01&to=2024-11-30&suggestion=pending&all=1&action=approve",
+        );
+        await settled(page, "Zatwierdzenie podpowiedzi", "Transakcje");
+        await expect(page.getByText("Wybrano 2 transakcje z podpowiedzią")).toBeVisible();
+        await expect(page).toHaveScreenshot(`transaction-suggestions-${name}.png`, {
+          fullPage: true,
+        });
+      } finally {
+        const db = drizzle({ client: pool });
+        await db.delete(transactions).where(like(transactions.description, `${SUGGESTED}%`));
+        await db.delete(classificationRules).where(eq(classificationRules.pattern, SUGGESTED));
+        await pool.end();
+      }
     });
 
     // A chosen state and a filter behind "more filters", which therefore starts open.

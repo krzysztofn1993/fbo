@@ -1,7 +1,12 @@
 import { expect, test } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
+import { inArray } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/node-postgres";
+import pg from "pg";
 
+import { openingBalances } from "../src/lib/db/schema.ts";
 import { password, username } from "./fixtures/test-account";
+import { e2eDatabaseUrl } from "./global-setup";
 
 // The opening balances edited in the "Pula" card of the budget page, reached
 // from the items of "Wymaga uwagi" of the month overview where they lead
@@ -13,8 +18,27 @@ import { password, username } from "./fixtures/test-account";
 // that runs, in name order, after the specs that count the entries of those
 // accounts (history-batches.spec.ts) and after the read tests of the month
 // overview; no spec after it reads these months. The balances entered are
-// deleted again. Only correct sign-ins here: the sign-in throttle is shared by
-// the server.
+// deleted again, and after each test, failed or not, the balances of the
+// months without any in the fixtures are deleted in the database, so a test
+// that fails midway leaves no balance that turns the later months of 2024
+// into computed ones for the screenshots. Only correct sign-ins here: the
+// sign-in throttle is shared by the server.
+
+/** The months the tests enter balances in; the fixtures have none there. */
+const ENTERED_MONTHS = ["2024-03-01", "2024-06-01"];
+
+let databasePool: pg.Pool | undefined;
+
+test.afterEach(async () => {
+  databasePool ??= new pg.Pool({ connectionString: e2eDatabaseUrl(), max: 1 });
+  await drizzle(databasePool)
+    .delete(openingBalances)
+    .where(inArray(openingBalances.monthStart, ENTERED_MONTHS));
+});
+
+test.afterAll(async () => {
+  await databasePool?.end();
+});
 
 // Polish amounts group digits and separate the currency with a no-break space.
 const NBSP = "\u00a0";
@@ -120,6 +144,7 @@ test("balances entered in the pool of a month without any are counted in what is
     await expect(link).toHaveAttribute("href", "/budget?month=2024-06&currency=PLN#pula");
     await link.click();
     await expect(page).toHaveURL("/budget?month=2024-06&currency=PLN#pula");
+    await expect(pool(page)).toBeInViewport();
   });
 
   const bank = poolAccount(page, "bank 1");
@@ -151,6 +176,14 @@ test("balances entered in the pool of a month without any are counted in what is
     await expect(
       pool(page).getByText("Brak salda na 1. dzień: konto Dom", { exact: true }),
     ).toBeVisible();
+  });
+
+  await test.step("the next month is computed from it", async () => {
+    await page.goto("/budget?month=2024-07&currency=PLN");
+    await expect(bank.getByText("wyliczone z czerwca 2024", { exact: true })).toBeVisible();
+    await expect(bank.getByText(zl("1 234,56"), { exact: true })).toBeVisible();
+    await page.goto("/budget?month=2024-06&currency=PLN");
+    await expect(bank.getByText("wpisane", { exact: true })).toBeVisible();
   });
 
   await test.step("with both, what is left is their sum, as the month has no plan", async () => {
@@ -186,6 +219,7 @@ test("\"Zostaw wpisane\" in the pool keeps the stored balance and its difference
     .getByRole("link", { name: "Rozstrzygnij w budżecie: bank 1", exact: true })
     .click();
   await expect(page).toHaveURL("/budget?month=2026-06&currency=PLN#pula");
+  await expect(pool(page)).toBeInViewport();
 
   const bank = poolAccount(page, "bank 1");
   await expect(bank).toContainText(
@@ -204,6 +238,28 @@ test("\"Zostaw wpisane\" in the pool keeps the stored balance and its difference
   await expect(bank).toContainText("Różnica zostawiona.");
   await expect(bank.getByText(zl("16 000,00"), { exact: true })).toBeVisible();
   await expect(pool(page).getByText(/nierozstrzygniętą różnicę salda/)).toHaveCount(0);
+
+  // The overview no longer asks about it.
+  await page.goto("/?month=2026-06&currency=PLN&scope=all");
+  await expect(attention(page)).toBeVisible();
+  await expect(
+    attention(page).getByRole("link", { name: "Rozstrzygnij w budżecie: bank 1" }),
+  ).toHaveCount(0);
+});
+
+test("a balance moved over from the old version is corrected in the pool, never deleted", async ({
+  page,
+}) => {
+  await signIn(page);
+  await page.goto("/budget?month=2026-03&currency=PLN");
+
+  const bank = poolAccount(page, "bank 1");
+  await expect(bank.getByText("przeniesione", { exact: true })).toBeVisible();
+  await bank.getByRole("button", { name: "Popraw: bank 1" }).click();
+  await expect(balanceField(page, "bank 1")).toHaveValue("9750,00");
+  await expect(bank.getByRole("button", { name: "Usuń saldo" })).toHaveCount(0);
+  await bank.getByRole("button", { name: "Anuluj" }).click();
+  await expect(balanceField(page, "bank 1")).toHaveCount(0);
 });
 
 test("\"Przyjmij wyliczone\" in the pool takes the computed balance as the stored one", async ({

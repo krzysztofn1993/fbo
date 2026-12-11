@@ -312,6 +312,18 @@ how many transactions of the period are not approved yet. It does not know
 opening balances and is told to say so. The conversation lives only in the browser tab: a reload starts a new
 one, and neither the questions nor the answers are stored.
 
+Before an answer is shown, the server checks it: every amount it writes must be
+an amount of its query results or month totals in the same currency (zł only
+for PLN, € for EUR, the code for any other), an amount from the question or
+the earlier conversation, or the difference of two of these. When one is not,
+the model gets the answer back with the wrong amounts named and writes it
+again, at most twice; meanwhile the page shows "Sprawdzam kwoty i waluty
+odpowiedzi". So the answer is not written out word by word: it appears whole,
+at once, after the check. The wrong drafts are never shown. When the last
+rewrite is still wrong, it is shown with a warning that names the amounts not
+in the results. A table of "Jak policzono" wider than a phone screen scrolls
+sideways, with a hint above it that says so.
+
 Asked to classify transactions, the chat stores a proposal: one category, a
 label in a labeled category and a reporting class for each transaction. It
 changes nothing else. The page "Propozycje" (`/proposals`) lists the
@@ -467,7 +479,8 @@ An answer passes when every expected amount appears in it in the digits the
 app shows (with or without spaces between thousands, `,00` optional) and no
 amounts of different currencies are added up. Every answer fails when it
 writes an amount that is not in its results, as the chat page warns about
-such a number; only those amounts are printed. The other questions pass as
+such a number; only those amounts are printed. The answer checked is the
+final one the page would show, after the rewrites of the check above. The other questions pass as
 described above, the proposal when its stored transactions and classes are
 the expected ones. It prints pass or fail and the time of each answer, with
 the reasons and the answer of each failure, then the score, and exits with 1

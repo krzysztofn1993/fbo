@@ -46,6 +46,15 @@ describe("buildSystemPrompt", () => {
     expect(prompt).toContain("rangeTotals of month_totals");
   });
 
+  it("names the unit of each currency in tool results and forbids zł for another currency", () => {
+    expect(prompt).toContain("expense_minor becomes expense");
+    expect(prompt).toContain("zł is the Polish złoty (PLN)");
+    expect(prompt).toContain("€ is the euro (EUR)");
+    expect(prompt).toContain("written with its code after the number, for example 10,00 USD");
+    expect(prompt).toContain("42,00 € stays 42,00 €");
+    expect(prompt).toContain("Never write zł for an amount of another currency");
+  });
+
   it("forbids predictions, other scripts and English identifiers in the answer", () => {
     expect(prompt).toContain("Never predict or guess anything about the future");
     expect(prompt).toContain("Write only Polish with Latin letters");

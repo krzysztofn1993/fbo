@@ -6,8 +6,9 @@
 // SQL path run without a model.
 //
 // What it answers is scripted by a keyword of the question (the last user
-// message with text) and by how many tool results the conversation already
-// has after it:
+// message with text that is not the hidden note of the check of an answer,
+// `answerCheckNote` of `loop.ts`), by how many tool results the conversation
+// already has after it, and by how many such notes came after it:
 // - "wydaliśmy": waits a moment (so the page shows its step), calls
 //   `run_sql` with a fixed query of `chat.category_month_totals` for
 //   2026-03, then answers with text;
@@ -15,8 +16,13 @@
 //   corrected query, then answers;
 // - "sumy": calls `month_totals` for 2026-03, then answers;
 // - "rozbieżność": calls `run_sql` with the query of "wydaliśmy", then
-//   answers with a made-up amount that is not in its result, so the page
-//   warns about it;
+//   answers with a made-up amount that is not in its result, the same in
+//   every rewrite the check asks for, so the page gets it after the last one
+//   and warns about it;
+// - "popraw": calls `run_sql` with the query of "wydaliśmy", answers with a
+//   made-up amount that is not in its result, and after the note of the
+//   check waits a moment (so the page shows the step `check`) and answers
+//   without it;
 // - "środki": answers 402 with a `billing_error`, as a provider out of
 //   credits does;
 // - "zaproponuj": calls `propose_classification` with the category whose ID
@@ -76,6 +82,7 @@ export const FAKE_ANSWERS = {
   corrected: "Po poprawie zapytania: wydatki w marcu 2026 są w tabeli pod odpowiedzią.",
   totals: "Sumy marca 2026 w PLN są pod odpowiedzią.",
   mismatch: "Wydatki w marcu 2026 w ujęciu Łącznie wyniosły 987 654,32 zł.",
+  rewritten: "Wydatki w marcu 2026 w ujęciu Łącznie są w tabeli pod odpowiedzią.",
   other: "Na to pytanie fałszywy model nie ma odpowiedzi.",
   proposal: "Zapisałem propozycję. Zatwierdź ją albo odrzuć na stronie Propozycje.",
   proposalRefused: "Nie udało się zapisać propozycji.",
@@ -83,6 +90,9 @@ export const FAKE_ANSWERS = {
 
 /** The first step of the script "wydaliśmy" waits this long, so the page shows its step. */
 const FIRST_STEP_DELAY_MS = 1_000;
+
+/** The start of the hidden note of the check of an answer (`answerCheckNote` of `loop.ts`). */
+const CHECK_NOTE_START = "Check of your answer:";
 
 const ContentBlockSchema = z.looseObject({ type: z.string(), text: z.string().optional() });
 
@@ -105,10 +115,15 @@ type Turn =
   | { kind: "tool"; call: ToolCall; delayMs?: number }
   | { kind: "status"; status: number; body: unknown };
 
-/** The question and the number of tool results that came after it. */
-function readConversation(request: FakeRequest): { question: string; toolResults: number } {
+/** The question, the number of tool results and of check notes that came after it. */
+function readConversation(request: FakeRequest): {
+  question: string;
+  toolResults: number;
+  checkNotes: number;
+} {
   let question = "";
   let toolResults = 0;
+  let checkNotes = 0;
   for (const message of request.messages) {
     if (message.role !== "user") {
       continue;
@@ -122,18 +137,24 @@ function readConversation(request: FakeRequest): { question: string; toolResults
       .filter((block) => block.type === "text")
       .map((block) => block.text ?? "")
       .join("\n");
-    if (results === 0 && text !== "") {
+    if (results === 0 && text.startsWith(CHECK_NOTE_START)) {
+      checkNotes += 1;
+    } else if (results === 0 && text !== "") {
       question = text;
       toolResults = 0;
+      checkNotes = 0;
     } else {
       toolResults += results;
     }
   }
-  return { question: question.toLowerCase(), toolResults };
+  return { question: question.toLowerCase(), toolResults, checkNotes };
 }
 
-/** The turn the script of the question plays after `toolResults` tool results. */
-function scriptedTurn(question: string, toolResults: number): Turn {
+/**
+ * The turn the script of the question plays after `toolResults` tool results
+ * and `checkNotes` notes of the check.
+ */
+function scriptedTurn(question: string, toolResults: number, checkNotes: number): Turn {
   if (question.includes("środki")) {
     return {
       kind: "status",
@@ -153,6 +174,16 @@ function scriptedTurn(question: string, toolResults: number): Turn {
     return steps[Math.min(toolResults, steps.length - 1)];
   }
   if (question.includes("rozbieżność")) {
+    const steps: Turn[] = [
+      { kind: "tool", call: { name: "run_sql", input: { query: MARCH_EXPENSE_QUERY } } },
+      { kind: "text", text: FAKE_ANSWERS.mismatch },
+    ];
+    return steps[Math.min(toolResults, steps.length - 1)];
+  }
+  if (question.includes("popraw")) {
+    if (checkNotes > 0) {
+      return { kind: "text", text: FAKE_ANSWERS.rewritten, delayMs: FIRST_STEP_DELAY_MS };
+    }
     const steps: Turn[] = [
       { kind: "tool", call: { name: "run_sql", input: { query: MARCH_EXPENSE_QUERY } } },
       { kind: "text", text: FAKE_ANSWERS.mismatch },
@@ -316,8 +347,8 @@ export function startFakeModelServer(options: { port: number }): Promise<FakeMod
           });
           return;
         }
-        const { question, toolResults } = readConversation(parsed.data);
-        const turn = scriptedTurn(question, toolResults);
+        const { question, toolResults, checkNotes } = readConversation(parsed.data);
+        const turn = scriptedTurn(question, toolResults, checkNotes);
         if (turn.kind === "status") {
           sendJson(response, turn.status, turn.body);
           return;

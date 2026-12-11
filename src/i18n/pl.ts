@@ -1857,6 +1857,8 @@ export const chatTexts = {
   totalsRangeRow: "Razem",
   showSql: "Pokaż SQL",
   hideSql: "Ukryj SQL",
+  /** Above a table of "Jak policzono" wider than its box. */
+  tableScrolls: "Tabela jest szersza niż ekran — przesuń ją w bok, by zobaczyć resztę kolumn.",
   /** The warning under an answer whose amounts are not in its results. */
   amountMismatch: "Liczby w odpowiedzi różnią się od wyników:",
   amountMismatchHint: "sprawdź „Jak policzono”.",
@@ -1948,6 +1950,8 @@ export function chatProgressText(progress: ChatProgress): string {
       return "Liczę";
     case "answer":
       return "Model pisze odpowiedź";
+    case "check":
+      return "Sprawdzam kwoty i waluty odpowiedzi";
   }
 }
 

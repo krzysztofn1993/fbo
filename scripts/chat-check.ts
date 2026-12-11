@@ -26,7 +26,8 @@
 //   expected. Every answer also fails when it writes an amount that is not
 //   in its results (`amountMismatches` of the turn, as the chat page reads
 //   it from the same events with `applyChatEvent`); only those amounts are
-//   printed.
+//   printed. The answer checked is the one the page gets: the final text of
+//   the loop, after the rewrites its validation stage asked for.
 // - Prints pass or fail and the time of each answer on stdout, with the
 //   reasons and the answer of a failed one (all of it made-up data), then the
 //   score. Exits with 1 when a question failed, and with 1 and a message on

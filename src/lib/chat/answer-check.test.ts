@@ -147,6 +147,48 @@ describe("answerAmountMismatches", () => {
     ]);
   });
 
+  describe("a digit that ends a name, glued to the amount after it", () => {
+    const categories: ChatEvidence[] = [
+      query(
+        ["category_path", "currency", "expense_minor"],
+        [
+          ["Kategoria B / Podkategoria 1", "PLN", "98400"],
+          ["Kategoria B / Podkategoria 2", "PLN", "44800"],
+          ["Kategoria A", "PLN", "266656"],
+          ["Kategoria C", "EUR", "4200"],
+        ],
+      ),
+    ];
+
+    it("passes the amount read without its leading group", () => {
+      expect(
+        answerAmountMismatches(
+          "Kategoria B / Podkategoria 1 984,00 zł, Kategoria B / Podkategoria 2 448,00 zł.",
+          categories,
+        ),
+      ).toEqual([]);
+    });
+
+    it("never reads a rest that starts with a zero", () => {
+      const small: ChatEvidence[] = [query(["currency", "expense_minor"], [["PLN", "8400"]])];
+      expect(answerAmountMismatches("Podkategoria 1 084,00 zł", small)).toEqual([
+        { text: "1 084,00 zł", amountMinor: 108400n, currency: "PLN" },
+      ]);
+    });
+
+    it("still flags zł for an amount of EUR", () => {
+      expect(answerAmountMismatches("Kategoria C: 42,00 zł.", categories)).toEqual([
+        { text: "42,00 zł", amountMinor: 4200n, currency: "PLN" },
+      ]);
+    });
+
+    it("still flags an amount 100 times a result", () => {
+      expect(answerAmountMismatches("Kategoria A: 266 656,00 zł.", categories)).toEqual([
+        { text: "266 656,00 zł", amountMinor: 26665600n, currency: "PLN" },
+      ]);
+    });
+  });
+
   it("allows nothing from a query that failed", () => {
     const failed: ChatEvidence[] = [
       { ...query(["currency", "expense_minor"], [["PLN", "4200"]]), error: "made-up error" },

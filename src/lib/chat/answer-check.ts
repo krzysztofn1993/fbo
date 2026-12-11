@@ -16,6 +16,9 @@
 //   (the question, or an earlier answer that passed this check), or the
 //   difference of two of these. A sum is never allowed: it comes from SQL or
 //   from the range total.
+// - An amount in space-separated groups also passes when it is allowed
+//   without its leading groups, since a digit that ends a name ("Podkategoria
+//   1 984,00 zł") is read as its first group.
 //
 // Read in the browser and by plain `node` scripts, so it imports only
 // packages and relative `.ts` paths.
@@ -190,6 +193,46 @@ export function textAmounts(text: string, currencies: Iterable<string> = []): An
   return answerAmounts(text, new Set([...KNOWN_CURRENCIES, ...currencies]));
 }
 
+/** Whether `amountMinor` is an allowed value of `set`, or the difference of two. */
+function isAllowed(set: ReadonlySet<string>, amountMinor: bigint): boolean {
+  if (set.has(amountMinor.toString())) {
+    return true;
+  }
+  for (const value of set) {
+    if (set.has((BigInt(value) + amountMinor).toString())) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/** A whole part written in space-separated groups of three. */
+const SPACED_WHOLE = new RegExp(`\\d{1,3}(?:${SPACE}\\d{3})+`);
+
+/**
+ * The ways to read an amount written as `text`: its value, and when its
+ * whole part is written in space-separated groups, the values without one or
+ * more of its leading groups, as long as the rest does not start with a
+ * zero. A digit that ends a name is then read as the first group of the
+ * amount after it: "Podkategoria 1 984,00 zł" is 1 984,00 zł or 984,00 zł.
+ */
+function readings({ text, amountMinor, currency }: AnswerAmount): bigint[] {
+  const result = [amountMinor];
+  const spaced = SPACED_WHOLE.exec(text);
+  if (spaced === null) {
+    return result;
+  }
+  const groups = spaced[0].split(new RegExp(SPACE));
+  const digits = BigInt(currencyFractionDigits(currency));
+  for (let kept = groups.length - 1; kept >= 1; kept -= 1) {
+    if (groups[groups.length - kept].startsWith("0")) {
+      continue;
+    }
+    result.push(amountMinor % 10n ** (3n * BigInt(kept) + digits));
+  }
+  return result;
+}
+
 /**
  * The amounts of `answer` that equal no allowed value of `evidence` and
  * `known` in their currency: no amount of a result, of a range total, no
@@ -197,6 +240,14 @@ export function textAmounts(text: string, currencies: Iterable<string> = []): An
  * difference of two such amounts. The differences are never listed: `x` is a
  * difference when some allowed `a` has `a + x` allowed too, one pass per
  * amount of the answer.
+ *
+ * An amount whose whole part is written in space-separated groups also
+ * passes when it is allowed without one or more of its leading groups
+ * (`readings`), because a name that ends in a digit, such as "Podkategoria 1",
+ * glues that digit to the amount after it. The accepted limit: a wrong amount
+ * that is an allowed one with extra groups in front ("1 984,00 zł" when only
+ * 984,00 zł is in the results) passes too. A wrong number of digits in the
+ * groups themselves (266 656,00 zł for 2 666,56 zł) is still flagged.
  */
 export function answerAmountMismatches(
   answer: string,
@@ -205,19 +256,8 @@ export function answerAmountMismatches(
 ): AnswerAmount[] {
   const allowed = allowedAmounts(evidence, known);
   const amounts = answerAmounts(answer, new Set([...KNOWN_CURRENCIES, ...allowed.keys()]));
-  return amounts.filter(({ amountMinor, currency }) => {
-    const set = allowed.get(currency);
-    if (set === undefined) {
-      return true;
-    }
-    if (set.has(amountMinor.toString())) {
-      return false;
-    }
-    for (const value of set) {
-      if (set.has((BigInt(value) + amountMinor).toString())) {
-        return false;
-      }
-    }
-    return true;
+  return amounts.filter((amount) => {
+    const set = allowed.get(amount.currency);
+    return set === undefined || !readings(amount).some((minor) => isAllowed(set, minor));
   });
 }

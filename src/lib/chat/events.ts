@@ -44,8 +44,12 @@ export const CHAT_ERROR_CODES = [
 ] as const;
 export type ChatErrorCode = (typeof CHAT_ERROR_CODES)[number];
 
-/** What the chat is doing: the model writes, a query or the totals run, the answer streams. */
-export const CHAT_STEP_KINDS = ["model", "query", "totals", "answer"] as const;
+/**
+ * What the chat is doing: the model thinks, a query or the totals run, the
+ * model writes the answer, or it rewrites an answer whose amounts or
+ * currencies the check found wrong (`check`).
+ */
+export const CHAT_STEP_KINDS = ["model", "query", "totals", "answer", "check"] as const;
 export type ChatStepKind = (typeof CHAT_STEP_KINDS)[number];
 
 const DigitsSchema = z.string().regex(/^-?\d+$/);

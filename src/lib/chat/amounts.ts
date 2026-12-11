@@ -3,7 +3,8 @@
 // - which cells of a query result are amounts (`chatCell` of `evidence.ts`);
 // - how an amount is written for the model: in the main unit of its currency,
 //   with the currency, as the page shows it, so the model copies the digits
-//   and never converts minor units itself;
+//   and never converts minor units itself, under a column name without
+//   `_minor`, since the cell no longer holds minor units;
 // - which `_minor` columns break the amount rule;
 // - the totals of a range of months per view and currency.
 //
@@ -38,6 +39,22 @@ export function modelResultRows(
       return cell.kind === "amount" ? modelAmountText(cell.amountMinor, cell.currency) : value;
     }),
   );
+}
+
+/**
+ * The column names of a query result as the model reads them: an amount
+ * column loses its suffix `_minor` (`expense_minor` → `expense`), because its
+ * cells are written in the main unit (`modelResultRows`), unless the result
+ * has a column of that name already. The page keeps the names of the query.
+ */
+export function modelResultColumns(columns: readonly string[]): string[] {
+  return columns.map((name) => {
+    if (!name.endsWith("_minor")) {
+      return name;
+    }
+    const bare = name.slice(0, -"_minor".length);
+    return bare === "" || columns.includes(bare) ? name : bare;
+  });
 }
 
 /**

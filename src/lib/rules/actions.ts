@@ -247,7 +247,6 @@ export async function createRuleAction(
     return {
       status: "saved",
       transactionId: form.sourceTransactionId,
-      text: form.values.text,
       created: applied?.created ?? null,
       conflicts: applied?.conflicts ?? 0,
     };

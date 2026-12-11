@@ -304,7 +304,6 @@ export function sampleCounterpartyRuleSource(categoryIdOfLabeled: string): RuleF
 export const sampleRuleSaved: RuleActionState = {
   status: "saved",
   transactionId: transactionId(6),
-  text: "Sklep 1 zakupy",
   created: 1,
   conflicts: 0,
 };

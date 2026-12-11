@@ -502,8 +502,22 @@ export async function writeSuggestionCandidate(
   if (creates && !(await candidateHolds(tx, input.candidate))) {
     return "skippedChanged";
   }
+  // A suggestion of a source this run does not judge (the model) is
+  // refreshed only while its target still fits its category.
+  const refreshUnjudged =
+    decision.action === "refresh" &&
+    current !== null &&
+    !input.evaluatedSources.includes(current.current.source);
+  const unjudgedHolds =
+    !refreshUnjudged || current?.current.target == null
+      ? true
+      : await targetHolds(tx, current.current.target);
   if (current !== null) {
     await lockSuggestion(tx, current.stored.id);
+  }
+  if (!unjudgedHolds && current !== null) {
+    await endSuggestion(tx, current.stored.id, "withdrawn");
+    return "withdrawn";
   }
 
   switch (decision.action) {
@@ -540,6 +554,23 @@ export async function writeSuggestionCandidate(
 }
 
 /**
+ * Whether the target still fits its category (selectable, a label only in a
+ * labeled one), with the category locked `FOR KEY SHARE`.
+ */
+async function targetHolds(tx: DbTransaction, target: Target): Promise<boolean> {
+  await lockPartCategories(tx, [target.categoryId]);
+  const [category] = await tx
+    .select({
+      parentId: categories.parentId,
+      type: categories.type,
+      hasChildren: categoryHasChildren,
+    })
+    .from(categories)
+    .where(eq(categories.id, target.categoryId));
+  return category !== undefined && ruleProblem(target, category) === null;
+}
+
+/**
  * Whether the candidate still holds under the locks of its category and its
  * rules: the category still takes its target, and every rule is still there,
  * not deleted, with the same target. Locks the category `FOR KEY SHARE` and
@@ -549,20 +580,8 @@ async function candidateHolds(tx: DbTransaction, candidate: Candidate): Promise<
   if (candidate.kind === "none") {
     return false;
   }
-  if (candidate.kind === "target") {
-    const { categoryId } = candidate.target;
-    await lockPartCategories(tx, [categoryId]);
-    const [category] = await tx
-      .select({
-        parentId: categories.parentId,
-        type: categories.type,
-        hasChildren: categoryHasChildren,
-      })
-      .from(categories)
-      .where(eq(categories.id, categoryId));
-    if (category === undefined || ruleProblem(candidate.target, category) !== null) {
-      return false;
-    }
+  if (candidate.kind === "target" && !(await targetHolds(tx, candidate.target))) {
+    return false;
   }
   if (candidate.ruleIds.length === 0) {
     return true;

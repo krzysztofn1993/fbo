@@ -13,7 +13,8 @@
 //   longer gives it, when that source was evaluated in this run: it is
 //   withdrawn, and the weaker candidate, if any, takes its place. A source not
 //   evaluated in this run (the model, say) cannot be checked, so its
-//   suggestion stays.
+//   suggestion stays, refreshed at another version of the transaction (the
+//   write withdraws it when its target no longer fits its category).
 //
 // Imports only relative `.ts` paths, so plain `node` scripts and the
 // database tests can load it.
@@ -84,7 +85,9 @@ export function decideSuggestion(
     return { action: "replace", oldStatus: "superseded" };
   }
   if (!evaluatedSources.includes(current.source)) {
-    return { action: "keep" };
+    // Not judged by this run: it stays, at the version the transaction has
+    // now, so a change of the transaction does not hide it for good.
+    return current.fresh ? { action: "keep" } : { action: "refresh" };
   }
   return offered.kind === "none"
     ? { action: "withdraw" }

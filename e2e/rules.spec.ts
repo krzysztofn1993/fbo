@@ -314,7 +314,7 @@ test("a rule made from an approved transaction gives the other one a suggestion"
 
   await test.step("the other transaction has the suggestion", async () => {
     await page.getByRole("link", { name: "Pokaż transakcje z podpowiedzią" }).click();
-    await expect(page).toHaveURL(/\/transactions\?q=.*&suggestion=pending$/);
+    await expect(page).toHaveURL(/\/transactions\?suggestion=pending$/);
     const rows = page.getByRole("table").filter({ visible: true }).locator("tbody tr");
     await expect(rows).toHaveCount(1);
     await expect(rows).toContainText(FROM_TEXT);

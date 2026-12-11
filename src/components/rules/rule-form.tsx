@@ -104,7 +104,7 @@ function RuleSavedView({ saved }: { saved: Extract<RuleActionState, { status: "s
         </div>
         <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
           <Button asChild className="w-full sm:w-auto">
-            <Link href={transactionsHref({ suggestion: "pending", q: saved.text })}>
+            <Link href={transactionsHref({ suggestion: "pending" })}>
               {texts.showSuggestions}
             </Link>
           </Button>

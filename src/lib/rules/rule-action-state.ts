@@ -75,8 +75,6 @@ export type RuleActionState =
       /** A rule made from a transaction was saved; the form shows the result in its place. */
       status: "saved";
       transactionId: TransactionId;
-      /** The text of the rule, which the link to the transactions with a suggestion searches. */
-      text: string;
       /** The suggestions the run after the save created; null when the run failed. */
       created: number | null;
       conflicts: number;

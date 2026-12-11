@@ -1,10 +1,12 @@
 // A run of the suggestions of categories: the one write of suggestions for
 // every trigger (the button "Zastosuj reguły", a rule added or deleted). It
-// reads the rules and the transactions once, finds the candidate of each
-// transaction without parts (`evaluateRules`), decides what becomes of its
-// current suggestion (`decideSuggestion`), and writes each transaction that
-// changes in a short database transaction of its own, so a long run never
-// holds the locks of many transactions.
+// reads the rules, the references of the history and the transactions once,
+// finds the candidate of each transaction without parts (`evaluateCascade`:
+// the rules, then the same and a similar description in the approved
+// history), decides what becomes of its current suggestion
+// (`decideSuggestion`), and writes each transaction that changes in a short
+// database transaction of its own, so a long run never holds the locks of many
+// transactions.
 //
 // It never writes a part and never moves the version of a transaction, so
 // the transaction stays unclassified, the month totals do not count it, and a
@@ -28,6 +30,7 @@ import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { QueryBuilder } from "drizzle-orm/pg-core";
 
 import {
+  accounts,
   categories,
   categorySuggestionRules,
   categorySuggestions,
@@ -47,10 +50,11 @@ import { lockPartCategories } from "../transactions/part-category.ts";
 import {
   type Candidate,
   type CascadeRule,
-  evaluateRules,
+  evaluateCascade,
   type RejectedSuggestion,
 } from "./cascade.ts";
 import { type CurrentSuggestion, decideSuggestion, type SuggestionDecision } from "./decide.ts";
+import { historyReferencesFor, loadHistoryReferences } from "./history-references.ts";
 import { ruleIdSet, type SuggestionSource } from "./sources.ts";
 import { CURRENT_STATUSES } from "./suggestion-sql.ts";
 
@@ -87,8 +91,12 @@ export type ApplySuggestionsSummary = {
   skippedChanged: number;
 };
 
-/** The sources a run evaluates: the layers of the rules it knows. */
-const EVALUATED_SOURCES: readonly SuggestionSource[] = ["description_rule"];
+/** The sources a run evaluates: the layers of the rules it knows and of the history. */
+const EVALUATED_SOURCES: readonly SuggestionSource[] = [
+  "description_rule",
+  "exact_history",
+  "similar_history",
+];
 
 /** The rules not deleted, compiled once, with whether their target still fits their category. */
 async function readRules(db: NodePgDatabase): Promise<CascadeRule[]> {
@@ -311,9 +319,10 @@ export async function applyCategorySuggestions(
     return summary;
   }
 
-  // 1. The reads: the rules, the transactions without parts or with a
-  // current suggestion, and their suggestions.
+  // 1. The reads: the rules, the references of the history, the transactions
+  // without parts or with a current suggestion, and their suggestions.
   const rules = await readRules(db);
+  const references = await loadHistoryReferences(db);
   const hasCurrent = exists(
     new QueryBuilder()
       .select({ one: sql`1` })
@@ -332,10 +341,12 @@ export async function applyCategorySuggestions(
       counterpartyName: transactions.counterpartyName,
       amountMinor: transactions.amountMinor,
       accountId: transactions.accountId,
+      currency: accounts.currency,
       version: transactionVersion,
       hasParts: sql<boolean>`${hasPartsSql}`,
     })
     .from(transactions)
+    .innerJoin(accounts, eq(accounts.id, transactions.accountId))
     .where(
       and(
         input.scope === "all" ? undefined : inArray(transactions.id, [...input.scope]),
@@ -370,14 +381,16 @@ export async function applyCategorySuggestions(
       continue;
     }
     const rejected = rejectedOf(stored);
-    const candidate = evaluateRules(
+    const direction = directionOf(row.amountMinor);
+    const candidate = evaluateCascade(
       {
         description: row.description,
         counterpartyName: row.counterpartyName,
-        direction: directionOf(row.amountMinor),
+        direction,
         accountId: row.accountId,
       },
       rules,
+      historyReferencesFor(references, row.currency, direction),
       rejected,
     );
     const decision = decideSuggestion(

@@ -1700,7 +1700,11 @@ export const categorySuggestions = pgTable(
     reportingClass: reportingClass("reporting_class"),
     /** How sure the source is, in basis points (10000 = certain); null when it gives none. */
     confidenceBps: integer("confidence_bps"),
-    /** Why the source suggests it, in a few words; null when it gives none. */
+    /**
+     * Why the source suggests it, in a few words; null when it gives none. For
+     * the same description in the history, the share of the references that
+     * agree as "N/M" (`exactHistoryReason`).
+     */
     reason: text("reason"),
     createdAt: createdAt(),
     /** When it stopped being `pending` or `conflict`. */

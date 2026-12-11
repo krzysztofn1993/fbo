@@ -303,7 +303,9 @@ import {
   sampleBulkCountChangedState,
   sampleConflictSuggestion,
   sampleDeletedRuleSuggestion,
+  sampleExactHistorySuggestion,
   sampleRuleSuggestion,
+  sampleSimilarHistorySuggestion,
   sampleStaleSuggestionState,
   sampleSuggestedTransactionDetails,
   sampleSuggestionGroups,
@@ -3884,6 +3886,18 @@ export default function KitchenSinkPage() {
         <State title="Karta — dwie reguły z tym samym celem, etykieta i klasa">
           <CategorySuggestionCardPreview
             suggestion={sampleTwoRulesSuggestion}
+            version={sampleSuggestedTransactionDetails.version}
+          />
+        </State>
+        <State title="Karta — podpowiedź z historii, identyczny opis">
+          <CategorySuggestionCardPreview
+            suggestion={sampleExactHistorySuggestion}
+            version={sampleSuggestedTransactionDetails.version}
+          />
+        </State>
+        <State title="Karta — podpowiedź z historii, podobny opis">
+          <CategorySuggestionCardPreview
+            suggestion={sampleSimilarHistorySuggestion}
             version={sampleSuggestedTransactionDetails.version}
           />
         </State>

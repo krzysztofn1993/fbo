@@ -2320,6 +2320,16 @@ export const categorySuggestionTexts = {
     `Podpowiedź z reguły: ${match} (priorytet ${priority})`,
   fromRules: (count: number) => `Podpowiedź z reguł (${count}), z tym samym celem:`,
   fromSource: (source: string) => `Podpowiedź: ${source}`,
+  fromExactHistory: (agreeing: number, total: number) =>
+    `Podpowiedź z historii: identyczny opis (${agreeing} z ${total})`,
+  exactHistoryNote: (agreeing: number, total: number) =>
+    total === 1
+      ? "Jedna zatwierdzona transakcja o tym samym opisie ma ten cel."
+      : `Ten cel ma ${agreeing} z ${total} zatwierdzonych transakcji o tym samym opisie.`,
+  fromSimilarHistory: (bps: number) =>
+    `Podpowiedź z historii: podobny opis (ocena dopasowania ${Math.floor(bps / 100)}\u00a0%)`,
+  similarHistoryNote:
+    "Ocena mówi, jak bardzo słowa opisu pokrywają się ze słowami zatwierdzonej transakcji o tym celu. To nie jest prawdopodobieństwo trafności.",
   rule: (match: string, priority: number) => `${match} (priorytet ${priority})`,
   ruleDeleted: "reguła została usunięta",
   target: "Cel",

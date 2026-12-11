@@ -3,7 +3,9 @@
 // The current suggestion of a category on the details of a transaction,
 // above the approval form in the card of the parts: where it comes from (a
 // rule with what it matches in words and its priority, with a link to the
-// rules), its target, and "Zatwierdź podpowiedź" and "Odrzuć". A conflict of
+// rules; the same description in the history with how many approved
+// transactions agree; a similar one with its score, which is no
+// probability), its target, and "Zatwierdź podpowiedź" and "Odrzuć". A conflict of
 // rules shows a warning with the rules and their targets instead, and no
 // buttons: the form below picks a category by hand. Always mounted by the
 // page, so the message of a decision stays after the page refreshes and the
@@ -89,6 +91,25 @@ function SourceText({ suggestion }: { suggestion: CategorySuggestionDetails }) {
             <RuleLine key={rule.id} rule={rule} withTarget={false} />
           ))}
         </ul>
+      </div>
+    );
+  }
+  if (suggestion.source === "exact_history" && suggestion.historyShare !== null) {
+    const { agreeing, total } = suggestion.historyShare;
+    return (
+      <div className="flex flex-col gap-1">
+        <p>{categorySuggestionTexts.fromExactHistory(agreeing, total)}</p>
+        <p className="text-muted-foreground">
+          {categorySuggestionTexts.exactHistoryNote(agreeing, total)}
+        </p>
+      </div>
+    );
+  }
+  if (suggestion.source === "similar_history" && suggestion.confidenceBps !== null) {
+    return (
+      <div className="flex flex-col gap-1">
+        <p>{categorySuggestionTexts.fromSimilarHistory(suggestion.confidenceBps)}</p>
+        <p className="text-muted-foreground">{categorySuggestionTexts.similarHistoryNote}</p>
       </div>
     );
   }

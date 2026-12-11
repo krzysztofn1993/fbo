@@ -362,6 +362,7 @@ describe("the reads of the current suggestion", () => {
       target: { categoryId: categoryA, categoryPath: "Kategoria A", label: null, reportingClass: "standard" },
       confidenceBps: null,
       reason: null,
+      historyShare: null,
       rules: [
         {
           id: ruleId,

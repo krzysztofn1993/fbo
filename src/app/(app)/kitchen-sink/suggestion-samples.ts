@@ -1,6 +1,7 @@
 // Made-up suggestions of categories for the kitchen sink: a suggestion of one
-// rule, of a rule deleted since, of two rules with one target, and a conflict
-// of two rules of one priority; the rows of the list with a suggestion and a
+// rule, of a rule deleted since, of two rules with one target, of the same
+// and of a similar description in the history, and a conflict of two rules
+// of one priority; the rows of the list with a suggestion and a
 // conflict; the answers of "Zastosuj reguły"; and the targets of a
 // decision about many suggestions with its refusals. Descriptions, names and
 // amounts are made up.
@@ -57,6 +58,7 @@ export const sampleRuleSuggestion: CategorySuggestionDetails = {
   target: TARGET,
   confidenceBps: null,
   reason: null,
+  historyShare: null,
   rules: [RULE],
 };
 
@@ -90,6 +92,30 @@ export const sampleTwoRulesSuggestion: CategorySuggestionDetails = {
   ],
 };
 
+/** The same description in the history: three approved transactions, all with one target. */
+export const sampleExactHistorySuggestion: CategorySuggestionDetails = {
+  id: suggestionId(5),
+  status: "pending",
+  source: "exact_history",
+  target: { ...TARGET, categoryPath: "Kategoria C", label: "Etykieta 1" },
+  confidenceBps: 10000,
+  reason: "3/3",
+  historyShare: { agreeing: 3, total: 3 },
+  rules: [],
+};
+
+/** A similar description in the history, scored 88 %. */
+export const sampleSimilarHistorySuggestion: CategorySuggestionDetails = {
+  id: suggestionId(6),
+  status: "pending",
+  source: "similar_history",
+  target: TARGET,
+  confidenceBps: 8823,
+  reason: null,
+  historyShare: null,
+  rules: [],
+};
+
 /** Two rules of one priority with different targets. */
 export const sampleConflictSuggestion: CategorySuggestionDetails = {
   id: suggestionId(4),
@@ -98,6 +124,7 @@ export const sampleConflictSuggestion: CategorySuggestionDetails = {
   target: null,
   confidenceBps: null,
   reason: null,
+  historyShare: null,
   rules: [
     RULE,
     {

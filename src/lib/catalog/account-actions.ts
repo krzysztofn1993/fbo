@@ -7,7 +7,9 @@
 // `account-write.ts` and a Polish message. A write that changed something
 // refreshes every page, since an account shows on the month overview, the
 // transactions and the history; every outcome but a refusal goes back to the
-// list of accounts.
+// list of accounts. A merge moves the versions of the transactions of the
+// merged account, so it runs the suggestions of categories after its write
+// (`suggestForTransactions`), which never changes its outcome.
 //
 // The ID of the account is bound by the form (`action.bind(null, id)`); like
 // every other argument it comes from the browser and is parsed here. Nothing
@@ -24,6 +26,7 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 
 import { verifySession } from "@/lib/auth/dal";
+import { suggestForTransactions } from "@/lib/category-suggestions/new-transactions";
 import {
   type AccountActionState,
   type AccountTypedValues,
@@ -313,6 +316,9 @@ export async function mergeAccountsAction(
       refreshPages();
     }
     return mergeErrorState(result.reason);
+  }
+  if (result.transactions > 0) {
+    await suggestForTransactions(db.db, "all", "account_merge");
   }
   refreshPages();
   redirect("/accounts");

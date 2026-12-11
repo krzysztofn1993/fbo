@@ -25,6 +25,7 @@ import {
   bankSyncRateLimitedText,
   bankSyncResultText,
   bankSyncRunNumbersText,
+  bankSyncSuggestionsText,
 } from "@/i18n/pl";
 import { BankConnectionAccountIdSchema } from "@/lib/ids";
 
@@ -197,6 +198,37 @@ describe("the result of a download", () => {
     expect(
       bankSyncRunNumbersText({ inserted: 0, alreadyPresent: 0, held: 1, unreadable: 1, skipped: 0 }),
     ).toBe("0 nowych · 0 już było · 1 do decyzji · 1 z nieczytelną kwotą · 0 pominiętych");
+  });
+
+  it("carries the new suggestions of the run after the download, or that it failed", () => {
+    const summary = {
+      created: 2,
+      replaced: 1,
+      withdrawn: 0,
+      overridden: 0,
+      refreshed: 4,
+      unchanged: 7,
+      conflicts: 1,
+      skippedChanged: 0,
+    };
+    expect(
+      syncResultState({ outcome: "succeeded", counts }, { ...context, suggestions: summary }),
+    ).toEqual({
+      status: "succeeded",
+      counts: { ...counts, newSuggestions: 2 },
+      psuHeadersMissing: false,
+    });
+    expect(
+      syncResultState(
+        { outcome: "succeeded", counts },
+        { ...context, suggestions: { failed: true, code: "57P01" } },
+      ),
+    ).toEqual({
+      status: "succeeded",
+      counts: { ...counts, newSuggestions: null },
+      psuHeadersMissing: false,
+    });
+    expect(bankSyncSuggestionsText(2)).toBe("Nowe podpowiedzi: 2");
   });
 
   it("names the time of the next automatic download after a refusal for now", () => {

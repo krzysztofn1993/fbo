@@ -896,18 +896,22 @@ banks. Run it all the time next to the app, with `DATABASE_URL` and the
 `.env.local`): it waits for the next of 8:00, 15:30 and 23:00 in Poland
 (Europe/Warsaw, following the change of time), downloads every active
 connection in turn, as "Pobierz teraz" does but without the headers that say
-the user is present, and waits again. When a bank refuses more downloads for
+the user is present, then gives the transactions without a category their
+suggestions from the rules and the approved history once, and waits again.
+A failure of the suggestions leaves the downloads as they were; the next hour
+tries again. When a bank refuses more downloads for
 now (HTTP 429), that connection waits for the next hour and the others go on;
 an hour the process missed is not made up for. Each download that changed the
 data is one entry of the history of decisions with the source "Bank". A
 missing or invalid variable stops it at once, before it connects to the
 database, with a message that names the variable. On stdout it logs only
-times, the number of connections, the numbers of each download and codes of
-errors, never descriptions, amounts, names of banks or IDs. `SIGTERM` or
+times, the number of connections, the numbers of each download, the numbers
+of the suggestions (`suggestions: created=… replaced=… …`, or `failed` with a
+code) and codes of errors, never descriptions, amounts, names of banks or IDs. `SIGTERM` or
 Ctrl+C ends it after the current run (a second one ends it at once).
 `npm run bank:scheduler -- --once` downloads once at once and ends, with a
 non-zero exit code when a download ended in an error of the app or the
-database.
+database (a failure of the suggestions does not change it).
 
 ## Stack
 

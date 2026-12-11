@@ -48,7 +48,13 @@ import { NEXT_VERSION } from "./transaction-version-write.ts";
 export type MoveRefusal = "account-not-found" | "currency-mismatch";
 
 export type MoveLockedResult =
-  | { ok: true; moved: number; alreadyThere: number }
+  | {
+      ok: true;
+      moved: number;
+      alreadyThere: number;
+      /** The transactions moved, by ascending ID: their versions moved on. */
+      movedIds: TransactionId[];
+    }
   | { ok: false; reason: MoveRefusal };
 
 /** One of the transactions `ids`, in a single parameter however many there are. */
@@ -116,7 +122,12 @@ export async function moveLockedTransactions(
       ),
     );
   }
-  return { ok: true, moved: moving.length, alreadyThere: rows.length - moving.length };
+  return {
+    ok: true,
+    moved: moving.length,
+    alreadyThere: rows.length - moving.length,
+    movedIds: moving.map((row) => row.id),
+  };
 }
 
 export type MoveTransactionsInput = {
@@ -127,7 +138,7 @@ export type MoveTransactionsInput = {
 };
 
 export type MoveTransactionsResult =
-  | { ok: true; moved: number; alreadyThere: number }
+  | Extract<MoveLockedResult, { ok: true }>
   | {
       ok: false;
       reason: MoveRefusal | "count-changed" | "nothing-selected";

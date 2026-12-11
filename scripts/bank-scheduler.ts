@@ -2,9 +2,11 @@
 // runs all the time next to the app: it waits for the next hour of
 // `SYNC_SLOTS` (8:00, 15:30 and 23:00 in Poland), downloads every active
 // connection in turn (`runScheduledSync`: trigger `scheduled`, no headers
-// about the user present, no retry after a 429) and waits again. An hour it
-// missed (the process was down or a run took long) is not made up for.
-// `--once` downloads once at once and ends.
+// about the user present, no retry after a 429), runs the suggestions of
+// categories from the rules and the history for every transaction once
+// (`runScheduledHour`) and waits again. An hour it missed (the process was
+// down or a run took long) is not made up for. `--once` downloads once at
+// once and ends.
 //
 // Needs DATABASE_URL and the ENABLE_BANKING_* variables of the app (the key
 // file stays outside the repository). A missing or invalid variable ends the
@@ -12,11 +14,12 @@
 // variable, never its value, before it connects to the database.
 //
 // Logs on stdout only times, the number of connections, the numbers of each
-// download and codes of errors: never a description, an amount, a name of a
-// bank, an ID or a message of the bank or the database. SIGTERM or SIGINT
-// (Ctrl+C) ends the process after the current run and closes the pool; a
-// second one ends it at once. With `--once` the exit code is non-zero when a
-// download ended in an error of the app or the database.
+// download, the numbers of the suggestions and codes of errors: never a
+// description, an amount, a name of a bank, an ID or a message of the bank or
+// the database. SIGTERM or SIGINT (Ctrl+C) ends the process after the current
+// run and closes the pool; a second one ends it at once. With `--once` the
+// exit code is non-zero when a download ended in an error of the app or the
+// database; a failure of the suggestions only logs its code.
 //
 // Run by plain `node` (type stripping): erasable syntax and relative imports
 // with the `.ts` extension only.
@@ -26,8 +29,17 @@ import pg from "pg";
 
 import { configuredBankProvider } from "../src/lib/banking/configured-provider.ts";
 import { nextSyncSlot } from "../src/lib/banking/schedule.ts";
-import { runScheduledSync, type ScheduledSyncItem } from "../src/lib/banking/scheduled-sync.ts";
+import {
+  runScheduledHour,
+  type ScheduledHour,
+  type ScheduledSyncItem,
+} from "../src/lib/banking/scheduled-sync.ts";
+import {
+  type SuggestionRunResult,
+  suggestionsFailed,
+} from "../src/lib/category-suggestions/new-transactions.ts";
 import { readDatabaseUrl } from "../src/lib/db/config.ts";
+import { loggableErrorCode } from "../src/lib/error-code.ts";
 
 /** The longest single wait: the clock is read again after it, so a suspended machine catches up. */
 const MAX_WAIT_MS = 60_000;
@@ -45,26 +57,6 @@ function logError(message: string): void {
   process.stderr.write(`${new Date().toISOString()} ${message}\n`);
 }
 
-/**
- * A code of an unexpected error that is safe to log: the SQLSTATE of a
- * database error, else the name of the error. Never its message: Drizzle puts
- * the parameters of the failed query there, and they may hold descriptions.
- */
-function errorCode(error: unknown): string {
-  const withCode = (value: unknown): string | null =>
-    typeof value === "object" &&
-    value !== null &&
-    "code" in value &&
-    typeof value.code === "string" &&
-    /^[A-Za-z0-9_]{1,40}$/.test(value.code)
-      ? value.code
-      : null;
-  if (error instanceof Error) {
-    return withCode(error.cause) ?? withCode(error) ?? error.name;
-  }
-  return "unknown";
-}
-
 /** The numbers of one download, `outcome key=value…`. */
 function describeItem(item: ScheduledSyncItem): string {
   const { result } = item;
@@ -80,7 +72,24 @@ function describeItem(item: ScheduledSyncItem): string {
     `counterparties_filled=${counts.counterpartiesFilled}`,
     `skipped=${Object.values(counts.skipped).reduce((sum, count) => sum + count, 0)}`,
     ...(result.errorCode !== undefined ? [`code=${result.errorCode}`] : []),
-    ...(item.error !== undefined ? [`error=${errorCode(item.error)}`] : []),
+    ...(item.error !== undefined ? [`error=${loggableErrorCode(item.error)}`] : []),
+  ].join(" ");
+}
+
+/** The numbers of the run of the suggestions, `key=value…`, or its code when it failed. */
+function describeSuggestions(result: SuggestionRunResult): string {
+  if (suggestionsFailed(result)) {
+    return `failed code=${result.code}`;
+  }
+  return [
+    `created=${result.created}`,
+    `replaced=${result.replaced}`,
+    `withdrawn=${result.withdrawn}`,
+    `overridden=${result.overridden}`,
+    `refreshed=${result.refreshed}`,
+    `unchanged=${result.unchanged}`,
+    `conflicts=${result.conflicts}`,
+    `skipped_changed=${result.skippedChanged}`,
   ].join(" ");
 }
 
@@ -110,7 +119,7 @@ async function main(): Promise<void> {
 
   const pool = new pg.Pool({ connectionString: database.url, max: 2 });
   // An idle connection that breaks must not end a process that runs for days.
-  pool.on("error", (error) => logError(`database connection failed: ${errorCode(error)}`));
+  pool.on("error", (error) => logError(`database connection failed: ${loggableErrorCode(error)}`));
   const db = drizzle({ client: pool });
 
   let stopping = false;
@@ -127,20 +136,25 @@ async function main(): Promise<void> {
   process.on("SIGTERM", onSignal);
   process.on("SIGINT", onSignal);
 
-  /** Downloads every active connection once; false when the run or a download failed unexpectedly. */
+  /**
+   * Downloads every active connection once, then runs the suggestions; false
+   * when the run or a download failed unexpectedly (the suggestions do not count).
+   */
   const runOnce = async (): Promise<boolean> => {
     log(`run started for ${new Date().toISOString()}`);
-    let items: ScheduledSyncItem[];
+    let hour: ScheduledHour;
     try {
-      items = await runScheduledSync(db, provider);
+      hour = await runScheduledHour(db, provider);
     } catch (error) {
-      logError(`run failed: error=${errorCode(error)}`);
+      logError(`run failed: error=${loggableErrorCode(error)}`);
       return false;
     }
+    const { items } = hour;
     log(`run finished: ${items.length} connections`);
     items.forEach((item, index) => {
       log(`connection ${index + 1}/${items.length}: ${describeItem(item)}`);
     });
+    log(`suggestions: ${describeSuggestions(hour.suggestions)}`);
     return items.every((item) => item.error === undefined);
   };
 

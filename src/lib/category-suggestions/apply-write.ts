@@ -1,5 +1,7 @@
 // A run of the suggestions of categories: the one write of suggestions for
-// every trigger (the button "Zastosuj reguły", a rule added or deleted). It
+// every trigger (the button "Zastosuj reguły", a rule added or deleted, and
+// through `suggestForTransactions` a download from a bank or a write of
+// transactions without parts). It
 // reads the rules, the references of the history and the transactions once,
 // finds the candidate of each transaction without parts (`evaluateCascade`:
 // the rules, then the same and a similar description in the approved
@@ -54,10 +56,22 @@ import { ruleIdSet, type SuggestionSource } from "./sources.ts";
 import { CURRENT_STATUSES } from "./suggestion-sql.ts";
 
 /**
- * What started a run: the button "Zastosuj reguły", or a rule added or
- * deleted. Every trigger runs the same layers.
+ * What started a run: the button "Zastosuj reguły", a rule added or deleted,
+ * or a write that added or changed transactions without parts
+ * (`suggestForTransactions` in `new-transactions.ts`). Every trigger runs the
+ * same layers.
  */
-export type SuggestionTrigger = "manual" | "rule_created" | "rule_deleted";
+export type SuggestionTrigger =
+  | "manual"
+  | "rule_created"
+  | "rule_deleted"
+  | "bank_sync"
+  | "scheduled"
+  | "manual_entry"
+  | "held_record"
+  | "account_move"
+  | "settings"
+  | "account_merge";
 
 export type ApplySuggestionsInput = {
   /** Every transaction, or only these. */

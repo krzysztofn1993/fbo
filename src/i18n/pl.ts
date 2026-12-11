@@ -1696,6 +1696,15 @@ function unreadablePart(count: number): string[] {
 /** The summary that opens the list of skipped transactions by reason. */
 export const BANK_SYNC_SKIPPED_DETAILS = "Pominięte według powodu";
 
+/** The new suggestions of categories after "Pobierz teraz": "Nowe podpowiedzi: 2". */
+export function bankSyncSuggestionsText(count: number): string {
+  return `Nowe podpowiedzi: ${count}`;
+}
+
+/** After "Pobierz teraz", when the suggestions of categories could not be counted. */
+export const BANK_SYNC_SUGGESTIONS_FAILED =
+  "Podpowiedzi kategorii nie udało się policzyć. Policzy je następne pobranie albo „Zastosuj reguły” na stronie reguł.";
+
 /**
  * A refusal of the bank for now (429), with the time of the next automatic
  * try, "jutro" when it is on the next day.

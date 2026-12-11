@@ -29,7 +29,13 @@ import type { RuleProblem } from "../rules/rule-problem.ts";
 import type { RuleDirection } from "../rules/rule-write.ts";
 import { sameTarget, type Target } from "../rules/target.ts";
 import { exactHistoryCandidate, type HistoryReference, similarHistoryCandidate } from "./history.ts";
-import { isRuleSource, ruleIdSet, sameRuleIds, type SuggestionSource } from "./sources.ts";
+import {
+  isRuleSource,
+  ruleIdSet,
+  sameRejectionSource,
+  sameRuleIds,
+  type SuggestionSource,
+} from "./sources.ts";
 
 /** What the cascade reads of a transaction. */
 export type CascadeTransaction = {
@@ -88,8 +94,9 @@ export type RejectedSuggestion = {
 
 /**
  * Whether the user already rejected this candidate: a rejected suggestion of
- * the same source and target, for rules also with the same set of rules. A
- * conflict is never rejected.
+ * the same source and target, for rules also with the same set of rules; a
+ * rejection from the history stands for both of its layers. A conflict is
+ * never rejected.
  */
 export function isRejected(candidate: Candidate, rejected: readonly RejectedSuggestion[]): boolean {
   if (candidate.kind !== "target") {
@@ -97,7 +104,7 @@ export function isRejected(candidate: Candidate, rejected: readonly RejectedSugg
   }
   return rejected.some(
     (item) =>
-      item.source === candidate.source &&
+      sameRejectionSource(item.source, candidate.source) &&
       sameTarget(item.target, candidate.target) &&
       (!isRuleSource(candidate.source) || sameRuleIds(item.ruleIds, candidate.ruleIds)),
   );

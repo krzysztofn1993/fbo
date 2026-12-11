@@ -16,6 +16,7 @@ import {
   DATABASE_NOT_CONFIGURED_MESSAGE,
   WRITE_FAILED_MESSAGE,
 } from "../catalog/person-action-state.ts";
+import type { SuggestionRunResult } from "../category-suggestions/new-transactions.ts";
 import type { BankHeldDecision } from "../history/entries.ts";
 import { dayInWarsaw } from "../dates/day.ts";
 import type { BankConnectionAccountId } from "../ids.ts";
@@ -37,6 +38,11 @@ export type BankSyncResultCounts = {
   /** Whose amount could not be read; absent in the made-up results of the kitchen sink. */
   unreadable?: number;
   skipped: Record<SkipReason, number>;
+  /**
+   * The new suggestions of categories of the run after the download (its
+   * `created`); null when that run failed, absent when there was none.
+   */
+  newSuggestions?: number | null;
 };
 
 // The start of a connection, and of a new sign-in for an existing one
@@ -268,7 +274,8 @@ export type SyncOutcomeForState = {
  * the refusal; `conflictAccountName` the
  * name of the account of the app that holds one entry twice, when the outcome
  * is that conflict; `psuHeadersMissing` says that the bank requires headers
- * about the user present that could not all be sent.
+ * about the user present that could not all be sent; `suggestions` is the
+ * run of the suggestions of categories after a download that succeeded.
  */
 export function syncResultState(
   result: SyncOutcomeForState,
@@ -277,6 +284,7 @@ export function syncResultState(
     now: Date;
     conflictAccountName: string | null;
     psuHeadersMissing: boolean;
+    suggestions?: SuggestionRunResult;
   },
 ): SyncActionState {
   switch (result.outcome) {
@@ -290,6 +298,12 @@ export function syncResultState(
           held: result.counts.held,
           unreadable: result.counts.unreadable,
           skipped: { ...result.counts.skipped },
+          ...(context.suggestions === undefined
+            ? {}
+            : {
+                newSuggestions:
+                  "failed" in context.suggestions ? null : context.suggestions.created,
+              }),
         },
         psuHeadersMissing: context.psuHeadersMissing,
         ...(result.balanceWarnings !== undefined && result.balanceWarnings.length > 0

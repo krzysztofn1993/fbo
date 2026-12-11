@@ -9,7 +9,9 @@
 // the database, the form parsed with Zod, the function of `authorization.ts`,
 // the write of `account-mapping-write.ts` or `held-record-write.ts`, the
 // download of `sync.ts` or the removal of a connection of `disconnect.ts`, and
-// a state from `action-state.ts`.
+// a state from `action-state.ts`. A download that went through and a decision
+// that added or changed a transaction run the suggestions of categories after
+// their write (`suggestForTransactions`), which never changes its outcome.
 //
 // The ID of the connection is bound by the form (`action.bind(null, id)`);
 // like every other argument it comes from the browser and is parsed here.
@@ -32,7 +34,8 @@ import {
   BankConnectionIdSchema,
   BankHeldRecordIdSchema,
 } from "@/lib/ids";
-import { BANK_HELD_DECISIONS } from "@/lib/history/entries";
+import { suggestForTransactions } from "@/lib/category-suggestions/new-transactions";
+import { BANK_HELD_DECISIONS, type BankHeldDecision } from "@/lib/history/entries";
 import { tryWrite } from "@/lib/write-attempt";
 import { assignBankAccounts, type BankAccountChoice } from "@/lib/banking/account-mapping-write";
 import {
@@ -322,6 +325,12 @@ export async function syncBankConnectionNow(connectionId: string): Promise<SyncA
   if (!done.found) {
     return syncErrorState("not-found");
   }
+  // Every transaction: the new ones, those given the name of the other party,
+  // and those whose suggestion is out of date.
+  const suggestions =
+    done.result.outcome === "succeeded"
+      ? await suggestForTransactions(db.db, "all", "bank_sync")
+      : undefined;
   if (done.result.runId !== undefined) {
     revalidatePath("/", "layout");
   }
@@ -337,11 +346,19 @@ export async function syncBankConnectionNow(connectionId: string): Promise<SyncA
     now: done.now,
     conflictAccountName: done.conflictAccountName,
     psuHeadersMissing: done.psuHeadersMissing,
+    ...(suggestions === undefined ? {} : { suggestions }),
   });
 }
 
 /** The decision a button sends. */
 const HeldDecisionSchema = z.enum(BANK_HELD_DECISIONS);
+
+/** The decisions that add a transaction or change one; the others leave it as it was. */
+const SUGGESTING_DECISIONS: ReadonlySet<BankHeldDecision> = new Set([
+  "add",
+  "apply",
+  "replace",
+]);
 
 /** The version of a transaction as the page shows it: microseconds as digits. */
 const VersionSchema = z.string().regex(/^\d{1,20}$/);
@@ -388,6 +405,10 @@ export async function decideBankHeldRecord(
       revalidatePath("/", "layout");
     }
     return heldDecisionErrorState(result.reason);
+  }
+  // A transaction added, or changed by the bank, gets its suggestion at once.
+  if (result.transactionId !== undefined && SUGGESTING_DECISIONS.has(decision.data)) {
+    await suggestForTransactions(db.db, [result.transactionId], "held_record");
   }
   revalidatePath("/", "layout");
   return heldDecidedState(decision.data, result);

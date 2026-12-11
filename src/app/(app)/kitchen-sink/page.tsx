@@ -2948,6 +2948,14 @@ export default function KitchenSinkPage() {
           <SyncNowFormPreview
             bankName="bank 1"
             state={{
+              status: "succeeded",
+              counts: { ...SAMPLE_SYNC_COUNTS, newSuggestions: null },
+              psuHeadersMissing: false,
+            }}
+          />
+          <SyncNowFormPreview
+            bankName="bank 1"
+            state={{
               status: "rate_limited",
               nextAttemptAt: "2026-03-15T14:30:00.000Z",
               nextAttemptTomorrow: false,
@@ -4353,6 +4361,7 @@ const SAMPLE_SYNC_COUNTS: BankSyncResultCounts = {
     zero_amount: 0,
     before_start: 5,
   },
+  newSuggestions: 2,
 };
 
 const sampleSyncRunId = (n: number) =>

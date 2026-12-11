@@ -6,7 +6,7 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import pg from "pg";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 
-import { CHAT_QUERY_MAX_LENGTH } from "@/lib/chat/limits";
+import { CHAT_QUERY_MAX_LENGTH, CHAT_QUERY_TIMEOUT_MS } from "@/lib/chat/limits";
 import {
   type ChatQueryOutcome,
   type ChatQueryResult,
@@ -145,16 +145,54 @@ describe("runChatQuery", () => {
     );
   });
 
-  it("cancels a query that turns its own timeout off, within the outer timer", async () => {
+  it("keeps the statement timeout of its transaction when the query turns it off", async () => {
+    // PostgreSQL arms the timeout when the statement starts, so `set_config`
+    // inside the same statement changes nothing: the 5 s limit stops it.
     const started = Date.now();
     const error = expectError(
       await run("SELECT set_config('statement_timeout', '0', false), pg_sleep(20)"),
     );
-    expect(error).toMatch(/cancel/i);
-    expect(Date.now() - started).toBeLessThan(9_500);
+    const elapsed = Date.now() - started;
+    expect(error).toBe("canceling statement due to statement timeout");
+    expect(elapsed).toBeGreaterThanOrEqual(4_900);
+    expect(elapsed).toBeLessThan(CHAT_QUERY_TIMEOUT_MS);
     // The setting did not outlive the query.
     const timeout = expectResult(await run("SELECT current_setting('statement_timeout') AS t"));
     expect(timeout.rows).toEqual([["5s"]]);
+  }, 15_000);
+
+  it("cancels a query the statement timeout does not stop at the outer timer", async () => {
+    // A pool of the chat role whose connections turn the statement timeout
+    // of the runner's transaction off, so only the owner's cancel after
+    // `CHAT_QUERY_TIMEOUT_MS` can stop the query. Its own pool: the patched
+    // connection is closed after the cancel, never reused.
+    const timeoutOff = new pg.Pool({ connectionString: testChatDatabaseUrl(), max: 1 });
+    timeoutOff.on("connect", (client) => {
+      const query = client.query.bind(client) as (...args: unknown[]) => unknown;
+      client.query = ((...args: unknown[]) =>
+        typeof args[0] === "string" && args[0].startsWith("SET LOCAL statement_timeout")
+          ? query("SET LOCAL statement_timeout = 0")
+          : query(...args)) as typeof client.query;
+    });
+    try {
+      const started = Date.now();
+      const error = expectError(
+        await runChatQuery(timeoutOff, ownerPool, "SELECT pg_sleep(20)"),
+      );
+      const elapsed = Date.now() - started;
+      expect(error).toBe(
+        `The query was cancelled after ${CHAT_QUERY_TIMEOUT_MS / 1000} seconds; make it simpler.`,
+      );
+      expect(elapsed).toBeGreaterThanOrEqual(CHAT_QUERY_TIMEOUT_MS);
+      expect(elapsed).toBeLessThan(CHAT_QUERY_TIMEOUT_MS + 1_500);
+      const sleeping = await ownerPool.query(
+        "SELECT 1 FROM pg_stat_activity WHERE query LIKE '%pg_sleep(20)%' AND pid <> pg_backend_pid()" +
+          " AND state = 'active'",
+      );
+      expect(sleeping.rowCount).toBe(0);
+    } finally {
+      await timeoutOff.end();
+    }
   }, 15_000);
 
   it("cancels the backend when the signal aborts", async () => {

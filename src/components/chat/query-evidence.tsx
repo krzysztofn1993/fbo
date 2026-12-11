@@ -6,12 +6,14 @@
 // SQL folded behind "Pokaż SQL"; and the rows of the month totals it asked
 // for, with a "Razem" row per view and currency for a range of months
 // (`totalsRangeSums`). All of it is folded until opened. Amounts of the views
-// go through <Amount> and dates through <DateText>; the tables scroll sideways
-// on a phone. Amounts keep the colour of the text, because the sign of a
-// column of the views does not always mean money in or out (an expense is
-// positive).
+// go through <Amount> and dates through <DateText>, right-aligned under a
+// right-aligned heading; a table wider than its box scrolls sideways (on a
+// phone) with a hint above it that says so. Amounts keep the colour of the
+// text, because the sign of a column of the views does not always mean money
+// in or out (an expense is positive).
 
-import { ChevronDown, ChevronUp } from "lucide-react";
+import { ChevronDown, ChevronUp, MoveHorizontal } from "lucide-react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 
 import { Amount } from "@/components/amount";
 import { DateText } from "@/components/date-text";
@@ -34,6 +36,7 @@ import type {
   ChatTotalsEvidence,
 } from "@/lib/chat/conversation";
 import { type ChatCellValue, chatCell } from "@/lib/chat/evidence";
+import { cn } from "@/lib/utils";
 
 function Cell({
   columns,
@@ -65,12 +68,51 @@ function Cell({
   }
 }
 
-/** The heading of a result column: its Polish name, or the alias as written. */
-function ColumnHead({ column }: { column: string }) {
+/**
+ * The heading of a result column: its Polish name, or the alias as written;
+ * right-aligned over a column of amounts, like its cells.
+ */
+function ColumnHead({ column, amounts }: { column: string; amounts: boolean }) {
   return Object.hasOwn(chatColumnNames, column) ? (
-    <TableHead>{chatColumnNames[column]}</TableHead>
+    <TableHead className={cn(amounts && "text-right")}>{chatColumnNames[column]}</TableHead>
   ) : (
-    <TableHead className="font-mono text-xs">{column}</TableHead>
+    <TableHead className={cn("font-mono text-xs", amounts && "text-right")}>{column}</TableHead>
+  );
+}
+
+/**
+ * A table with a hint above it while it is wider than its box, so a phone
+ * user knows the columns off screen are there. Measured in the browser: the
+ * hint appears after the first layout and follows every change of size.
+ */
+function ScrollingTable({ children }: { children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [overflows, setOverflows] = useState(false);
+  useEffect(() => {
+    const container = ref.current?.querySelector<HTMLElement>('[data-slot="table-container"]');
+    if (container === null || container === undefined) {
+      return;
+    }
+    // Called once at the start of observing, then on every change of size.
+    const observer = new ResizeObserver(() =>
+      setOverflows(container.scrollWidth > container.clientWidth),
+    );
+    observer.observe(container);
+    if (container.firstElementChild !== null) {
+      observer.observe(container.firstElementChild);
+    }
+    return () => observer.disconnect();
+  }, []);
+  return (
+    <div ref={ref} className="flex min-w-0 flex-col gap-1">
+      {overflows && (
+        <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+          <MoveHorizontal aria-hidden="true" className="size-4 shrink-0" />
+          {chatTexts.tableScrolls}
+        </p>
+      )}
+      {children}
+    </div>
   );
 }
 
@@ -124,24 +166,32 @@ function QueryBlock({
         <p className="text-sm text-muted-foreground">{chatTexts.noRows}</p>
       ) : (
         <>
-          <Table>
-            <TableHeader>
-              <TableRow>
-                {query.columns.map((column, index) => (
-                  <ColumnHead key={index} column={column} />
-                ))}
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {query.rows.map((row, rowIndex) => (
-                <TableRow key={rowIndex}>
-                  {query.columns.map((_, column) => (
-                    <Cell key={column} columns={query.columns} row={row} column={column} />
+          <ScrollingTable>
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  {query.columns.map((column, index) => (
+                    <ColumnHead
+                      key={index}
+                      column={column}
+                      amounts={query.rows.some(
+                        (row) => chatCell(query.columns, row, index).kind === "amount",
+                      )}
+                    />
                   ))}
                 </TableRow>
-              ))}
-            </TableBody>
-          </Table>
+              </TableHeader>
+              <TableBody>
+                {query.rows.map((row, rowIndex) => (
+                  <TableRow key={rowIndex}>
+                    {query.columns.map((_, column) => (
+                      <Cell key={column} columns={query.columns} row={row} column={column} />
+                    ))}
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </ScrollingTable>
           {query.truncated && (
             <p className="text-sm text-muted-foreground">{chatTexts.truncated(query.rowCount)}</p>
           )}
@@ -162,63 +212,65 @@ function TotalsBlock({ totals }: { totals: ChatTotalsEvidence }) {
       {totals.rows.length === 0 ? (
         <p className="text-sm text-muted-foreground">{chatTexts.noRows}</p>
       ) : (
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>{names.month}</TableHead>
-              <TableHead>{names.currency}</TableHead>
-              <TableHead>{names.view}</TableHead>
-              <TableHead className="text-right">{names.income}</TableHead>
-              <TableHead className="text-right">{names.expense}</TableHead>
-              <TableHead className="text-right">{names.net}</TableHead>
-              <TableHead className="text-right">{names.approved}</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {totals.rows.map((row) => (
-              <TableRow key={`${row.view}-${row.month}-${row.currency}`}>
-                <TableCell className="whitespace-nowrap">{row.month}</TableCell>
-                <TableCell>{row.currency}</TableCell>
-                <TableCell>{reportingViewNames[row.view]}</TableCell>
-                {[row.income, row.expense, row.net].map((amount, index) => (
-                  <TableCell key={index} className="text-right">
-                    <Amount
-                      amountMinor={BigInt(amount)}
-                      currency={row.currency}
-                      className="text-foreground"
-                    />
-                  </TableCell>
-                ))}
-                <TableCell className="text-right whitespace-nowrap">
-                  {chatTexts.approvedOf(row.approvedCount, row.transactionCount)}
-                </TableCell>
+        <ScrollingTable>
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>{names.month}</TableHead>
+                <TableHead>{names.currency}</TableHead>
+                <TableHead>{names.view}</TableHead>
+                <TableHead className="text-right">{names.income}</TableHead>
+                <TableHead className="text-right">{names.expense}</TableHead>
+                <TableHead className="text-right">{names.net}</TableHead>
+                <TableHead className="text-right">{names.approved}</TableHead>
               </TableRow>
-            ))}
-          </TableBody>
-          {sums.length > 0 && (
-            <TableFooter>
-              {sums.map((sum) => (
-                <TableRow key={`${sum.view}-${sum.currency}`}>
-                  <TableCell className="whitespace-nowrap">{chatTexts.totalsRangeRow}</TableCell>
-                  <TableCell>{sum.currency}</TableCell>
-                  <TableCell>{reportingViewNames[sum.view]}</TableCell>
-                  {[sum.income, sum.expense, sum.net].map((amount, index) => (
+            </TableHeader>
+            <TableBody>
+              {totals.rows.map((row) => (
+                <TableRow key={`${row.view}-${row.month}-${row.currency}`}>
+                  <TableCell className="whitespace-nowrap">{row.month}</TableCell>
+                  <TableCell>{row.currency}</TableCell>
+                  <TableCell>{reportingViewNames[row.view]}</TableCell>
+                  {[row.income, row.expense, row.net].map((amount, index) => (
                     <TableCell key={index} className="text-right">
                       <Amount
                         amountMinor={BigInt(amount)}
-                        currency={sum.currency}
+                        currency={row.currency}
                         className="text-foreground"
                       />
                     </TableCell>
                   ))}
                   <TableCell className="text-right whitespace-nowrap">
-                    {chatTexts.approvedOf(sum.approvedCount, sum.transactionCount)}
+                    {chatTexts.approvedOf(row.approvedCount, row.transactionCount)}
                   </TableCell>
                 </TableRow>
               ))}
-            </TableFooter>
-          )}
-        </Table>
+            </TableBody>
+            {sums.length > 0 && (
+              <TableFooter>
+                {sums.map((sum) => (
+                  <TableRow key={`${sum.view}-${sum.currency}`}>
+                    <TableCell className="whitespace-nowrap">{chatTexts.totalsRangeRow}</TableCell>
+                    <TableCell>{sum.currency}</TableCell>
+                    <TableCell>{reportingViewNames[sum.view]}</TableCell>
+                    {[sum.income, sum.expense, sum.net].map((amount, index) => (
+                      <TableCell key={index} className="text-right">
+                        <Amount
+                          amountMinor={BigInt(amount)}
+                          currency={sum.currency}
+                          className="text-foreground"
+                        />
+                      </TableCell>
+                    ))}
+                    <TableCell className="text-right whitespace-nowrap">
+                      {chatTexts.approvedOf(sum.approvedCount, sum.transactionCount)}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableFooter>
+            )}
+          </Table>
+        </ScrollingTable>
       )}
     </section>
   );

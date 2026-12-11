@@ -90,21 +90,19 @@ export function startTurn(id: number, question: string, earlier: readonly ChatTu
   };
 }
 
-/** The currencies of the results of `turns`. */
-function evidenceCurrencies(turns: readonly ChatTurn[]): Set<string> {
+/** The currencies of the results in `evidence`: of the totals rows and of the `currency` column of queries. */
+export function evidenceCurrencies(evidence: readonly ChatEvidence[]): Set<string> {
   const currencies = new Set<string>();
-  for (const turn of turns) {
-    for (const item of turn.evidence) {
-      if (item.kind === "totals") {
-        item.rows.forEach((row) => currencies.add(row.currency));
-      } else {
-        const column = item.columns.indexOf("currency");
-        if (column >= 0) {
-          for (const row of item.rows) {
-            const value = row[column];
-            if (typeof value === "string") {
-              currencies.add(value);
-            }
+  for (const item of evidence) {
+    if (item.kind === "totals") {
+      item.rows.forEach((row) => currencies.add(row.currency));
+    } else {
+      const column = item.columns.indexOf("currency");
+      if (column >= 0) {
+        for (const row of item.rows) {
+          const value = row[column];
+          if (typeof value === "string") {
+            currencies.add(value);
           }
         }
       }
@@ -120,7 +118,7 @@ function evidenceCurrencies(turns: readonly ChatTurn[]): Set<string> {
  */
 function knownAmounts(question: string, earlier: readonly ChatTurn[]): AnswerAmount[] {
   const turns = historyTurns(earlier);
-  const currencies = evidenceCurrencies(turns);
+  const currencies = evidenceCurrencies(turns.flatMap((turn) => turn.evidence));
   const known = textAmounts(question, currencies);
   for (const turn of turns) {
     const flagged = new Set(

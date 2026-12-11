@@ -11,10 +11,12 @@ import { password, username } from "./fixtures/test-account";
 // keyword of the question: "wydaliśmy" runs a query of the expense of March
 // 2026 by currency, "błędem" a query that fails and its correction, "sumy"
 // the month totals, "rozbieżność" the query of March with an amount that is
-// not in its result, "środki" a 402 of a provider out of credits. Only correct
-// sign-ins here: the sign-in throttle is shared by the server.
+// not in its result in every rewrite, "popraw" such an amount that the
+// rewrite after the check drops, "środki" a 402 of a provider out of credits.
+// Only correct sign-ins here: the sign-in throttle is shared by the server.
 
 const EXPENSE_QUESTION = "Ile wydaliśmy w marcu 2026?";
+const TABLE_SCROLLS_HINT = "Tabela jest szersza niż ekran — przesuń ją w bok, by zobaczyć resztę kolumn.";
 const MODEL_URL = `http://127.0.0.1:${fakeModelPort(e2ePort())}`;
 
 async function signIn(page: Page): Promise<void> {
@@ -88,8 +90,11 @@ test("a question shows its progress, then the answer with the query and a table 
   await answer.getByRole("button", { name: "Pokaż SQL" }).click();
   await expect(answer.locator("pre")).toHaveText(MARCH_EXPENSE_QUERY);
   await expect(answer.getByRole("button", { name: "Ukryj SQL" })).toBeVisible();
-  // The columns of the views get Polish headings.
+  // The columns of the views get Polish headings; an amount heading sits on
+  // the right, over its amounts.
   await expect(table.getByRole("columnheader")).toHaveText(["Waluta", "Wydatki"]);
+  await expect(table.getByRole("columnheader", { name: "Wydatki" })).toHaveCSS("text-align", "right");
+  await expect(table.getByRole("columnheader", { name: "Waluta" })).toHaveCSS("text-align", "left");
   // The answer names no amount, so it gets no warning.
   await expect(answer.getByText("Liczby w odpowiedzi różnią się od wyników:")).toHaveCount(0);
   const pln = table.getByRole("row").filter({ has: page.getByRole("cell", { name: "PLN", exact: true }) });
@@ -129,7 +134,24 @@ test("a corrected query and the month totals are shown under the answer", async 
   await expect(page.getByText("Zapytaj o swoje dane")).toBeVisible();
 });
 
-test("an amount of the answer that is not in its results gets a warning", async ({ page }) => {
+test("an answer with an amount not in its results is rewritten before the page shows it", async ({
+  page,
+}) => {
+  await signIn(page);
+  await openChat(page);
+  const question = "Popraw kwotę wydatków w marcu 2026";
+  await ask(page, question);
+  const answer = turn(page, question);
+  // The check sends the answer back; the page shows its step, never the wrong draft.
+  await expect(answer.getByRole("status")).toHaveText("Sprawdzam kwoty i waluty odpowiedzi");
+  await expect(answer.getByText(FAKE_ANSWERS.mismatch)).toHaveCount(0);
+  await expect(answer.getByText(FAKE_ANSWERS.rewritten, { exact: true })).toBeVisible();
+  await expect(answer.getByText("987 654,32 zł")).toHaveCount(0);
+  await expect(answer.getByText("Liczby w odpowiedzi różnią się od wyników:")).toHaveCount(0);
+  await expect(answer.getByRole("status", { includeHidden: true })).toBeEmpty();
+});
+
+test("an amount still wrong after the rewrites gets a warning", async ({ page }) => {
   await signIn(page);
   await openChat(page);
   const question = "Rozbieżność wydatków w marcu 2026";
@@ -198,6 +220,25 @@ test.describe("on a phone", () => {
     await answer.getByRole("button", { name: "Jak policzono" }).click();
     await expect(answer.getByRole("table")).toBeVisible();
     // Only the table scrolls sideways, never the page.
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+    ).toBe(true);
+    // A table that fits gets no hint.
+    await expect(answer.getByText(TABLE_SCROLLS_HINT)).toHaveCount(0);
+
+    // The month totals are wider than the screen: a hint says the table scrolls.
+    const totals = "Sumy marca 2026";
+    await ask(page, totals);
+    const second = turn(page, totals);
+    await expect(second.getByText(FAKE_ANSWERS.totals, { exact: true })).toBeVisible();
+    await second.getByRole("button", { name: "Jak policzono" }).click();
+    const region = second.getByRole("region", { name: "Sumy miesięcy" });
+    await expect(region.getByText(TABLE_SCROLLS_HINT)).toBeVisible();
+    // The amount headings sit over their amounts, on the right.
+    await expect(region.getByRole("columnheader", { name: "Wydatki" })).toHaveCSS(
+      "text-align",
+      "right",
+    );
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
     ).toBe(true);

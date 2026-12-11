@@ -246,8 +246,10 @@ describe("answerQuestion on the database", () => {
       is_error?: boolean;
     }[];
     expect(results[0].is_error).toBeUndefined();
+    // The amount column is named without _minor, as its cells are no longer
+    // in minor units; the page keeps the name of the query.
     expect(JSON.parse(results[0].content)).toEqual({
-      columns: ["currency", "expense_minor"],
+      columns: ["currency", "expense"],
       rows: [
         ["EUR", "70,00 €"],
         ["PLN", "500,00 zł"],

@@ -124,14 +124,32 @@ export const sampleChatQueued: ChatTurn[] = [
   },
 ];
 
-/** A question whose first query ran and whose answer is being written. */
+/**
+ * A question whose first query ran and whose answer is being written: the
+ * text is kept back until the check of its amounts passes.
+ */
 export const sampleChatInProgress: ChatTurn[] = [
   {
     id: 1,
     question: QUESTION,
     status: "pending",
     progress: { kind: "answer" },
-    answer: "W marcu 2026 (ujęcie łączne) wydatki wyniosły",
+    answer: "",
+    evidence: [categoryQuery],
+    proposals: [],
+    knownAmounts: [],
+    amountMismatches: [],
+  },
+];
+
+/** A question whose answer the check sent back: the model rewrites it. */
+export const sampleChatChecking: ChatTurn[] = [
+  {
+    id: 1,
+    question: QUESTION,
+    status: "pending",
+    progress: { kind: "check" },
+    answer: "",
     evidence: [categoryQuery],
     proposals: [],
     knownAmounts: [],
@@ -245,14 +263,14 @@ export const sampleChatRange: ChatTurn[] = [
   ),
 ];
 
-/** A question cut by the time limit after part of its answer. */
+/** A question cut by the time limit after its query, before its answer was checked. */
 export const sampleChatFailed: ChatTurn[] = [
   {
     id: 1,
     question: QUESTION,
     status: "failed",
     progress: { kind: "answer" },
-    answer: "W marcu 2026 (ujęcie łączne) wydatki",
+    answer: "",
     evidence: [categoryQuery],
     proposals: [],
     knownAmounts: [],

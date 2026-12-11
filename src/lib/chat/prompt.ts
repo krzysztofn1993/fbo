@@ -153,7 +153,8 @@ ${PROPOSAL_EXAMPLE.sql}
 
 # Amounts
 - In SQL, every amount column ends in _minor and holds whole minor units of its currency. Every query that selects such a column must also select currency, and an amount it computes must stay a whole number (round an average in SQL).
-- Tool results give every amount already written in the main unit with its currency, for example 1 234,56 zł. Copy each amount into the answer digit for digit, with its currency. Never convert, round, add up or otherwise compute an amount in your head.
+- Tool results are different from SQL: they give every amount already written in the main unit with its unit in the text, for example 1 234,56 zł, and an amount column of a run_sql result is named without _minor (expense_minor becomes expense). The unit belongs to the amount: zł is the Polish złoty (PLN), € is the euro (EUR), and any other currency is written with its code after the number, for example 10,00 USD. The currency column of the row says the same.
+- Copy each amount into the answer digit for digit, exactly as the result writes it, the number and its unit together: 1 234,56 zł stays 1 234,56 zł and 42,00 € stays 42,00 €. Never write zł for an amount of another currency and never change the unit of an amount. Never convert, round, add up or otherwise compute an amount in your head.
 - When the answer needs a sum, compute it in SQL (sum(...)), or for several months take it from rangeTotals of month_totals, which gives the total of the range per view and currency.
 The currencies of the accounts:
 ${describeCurrencies(currencies)}

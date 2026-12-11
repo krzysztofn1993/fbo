@@ -30,6 +30,7 @@ import { MonthSchema } from "../reporting/month.ts";
 import { type MonthTotals, monthTotals, REPORTING_VIEWS } from "../reporting/month-totals.ts";
 import {
   modelAmountText,
+  modelResultColumns,
   modelResultRows,
   TOTALS_AMOUNT_FIELDS,
   totalsRangeSums,
@@ -223,6 +224,7 @@ async function runSql(
   // Converted before the cut, which counts the characters the model gets.
   const forModel = limitForModel({
     ...outcome,
+    columns: modelResultColumns(outcome.columns),
     rows: modelResultRows(outcome.columns, outcome.rows),
   });
   const note = forModel.truncated

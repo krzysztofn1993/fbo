@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   modelAmountText,
+  modelResultColumns,
   modelResultRows,
   totalsRangeSums,
   unconvertibleAmountColumns,
@@ -36,6 +37,26 @@ describe("modelResultRows", () => {
       ["JPY", "1 500 JPY", "2026-03", 1, "a"],
       ["EUR", null, "2026-04", 0, "b"],
     ]);
+  });
+});
+
+describe("modelResultColumns", () => {
+  it("drops _minor from the amount columns the model reads in the main unit", () => {
+    expect(modelResultColumns(["currency", "expense_minor", "month", "income_minor"])).toEqual([
+      "currency",
+      "expense",
+      "month",
+      "income",
+    ]);
+  });
+
+  it("keeps _minor when the result has a column of the bare name already", () => {
+    expect(modelResultColumns(["expense", "expense_minor", "currency"])).toEqual([
+      "expense",
+      "expense_minor",
+      "currency",
+    ]);
+    expect(modelResultColumns(["_minor", "currency"])).toEqual(["_minor", "currency"]);
   });
 });
 

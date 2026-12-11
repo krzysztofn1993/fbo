@@ -61,6 +61,13 @@ describe("checkPattern", () => {
     "(?<!a)b",
     "a.*b.*c",
     "a.+b.*c",
+    "(\\w|\\d)+x",
+    "(a|a)*b",
+    "((a|b)c)+",
+    "(a|b){2,}",
+    "\\w*\\w*\\w*!",
+    "\\d+\\s*\\d+x",
+    "a{0,50}b{0,50}c{0,50}",
   ])("refuses %s as unsafe", (pattern) => {
     expect(checkPattern(pattern)).toEqual({ ok: false, reason: "unsafe" });
   });
@@ -69,6 +76,24 @@ describe("checkPattern", () => {
     expect(checkPattern("([+*])+")).toEqual({ ok: true });
     expect(checkPattern("a\\.*b\\.*c")).toEqual({ ok: true });
     expect(checkPattern("[.]*a.*b")).toEqual({ ok: true });
+  });
+
+  it("accepts an alternative not repeated, and at most two unbounded quantifiers", () => {
+    expect(checkPattern("(sklep|kiosk) \\d+")).toEqual({ ok: true });
+    expect(checkPattern("(a|b)?c")).toEqual({ ok: true });
+    expect(checkPattern("^opłata|prowizja$")).toEqual({ ok: true });
+    expect(checkPattern("\\d+ \\w+")).toEqual({ ok: true });
+    expect(checkPattern("\\d{2,4}-\\d{2}")).toEqual({ ok: true });
+  });
+
+  it("runs accepted patterns fast on a description of the longest normalised length", () => {
+    const text = "1".repeat(1000) + "a".repeat(1000);
+    for (const pattern of ["(sklep|kiosk) \\d+", "\\d+ \\w+", ".*x"]) {
+      expect(checkPattern(pattern)).toEqual({ ok: true });
+      const started = performance.now();
+      compilePattern(pattern).test(text);
+      expect(performance.now() - started).toBeLessThan(500);
+    }
   });
 });
 

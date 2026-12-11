@@ -46,7 +46,8 @@ import {
   unresolvedBalanceDifferenceNote,
   unresolvedBalanceDifferenceText,
 } from "@/i18n/pl";
-import { isUnresolved, type OpeningBalanceRow } from "@/lib/balances/opening-balances";
+import { isUnresolved } from "@/lib/balances/opening-balance-rules";
+import type { OpeningBalanceRow } from "@/lib/balances/opening-balances";
 import type { BudgetPool as Pool } from "@/lib/budget/pool";
 import { formatSignedAmountInput } from "@/lib/money/parse";
 import type { Month } from "@/lib/reporting/month";

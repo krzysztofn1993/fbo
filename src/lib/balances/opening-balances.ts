@@ -32,6 +32,7 @@ import type { ReportingView } from "../reporting/month-totals.ts";
 import { type Month, MonthSchema } from "../reporting/month.ts";
 import { hasPossibleDuplicate } from "../transactions/possible-duplicate-sql.ts";
 import { monthStartSql, openingBalanceChain } from "./opening-balance-chain-sql.ts";
+import { isUnresolved } from "./opening-balance-rules.ts";
 
 /** Where the balance of an account on the first day of the month comes from, or that it has none. */
 export type OpeningBalanceStatus = "migrated" | "manual" | "computed" | "missing";
@@ -167,10 +168,7 @@ export async function openingBalances(
   };
 }
 
-/** Whether the row has a difference that is not zero and not kept. */
-export function isUnresolved(row: OpeningBalanceRow): boolean {
-  return row.difference !== null && row.difference !== 0n && !row.differenceKept;
-}
+export { isUnresolved };
 
 /**
  * The computed balance of the account `accountId` on the first day of

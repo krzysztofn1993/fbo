@@ -32,8 +32,10 @@ import {
   type Ref,
   use,
   useActionState,
+  useCallback,
   useEffect,
   useId,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -268,8 +270,11 @@ function OpeningBalanceEditorView({
     saveShown.status === "error" && saveShown.field === "amount" ? saveShown.message : null;
   const typedAmount = saveShown.status === "error" ? saveShown.amount : undefined;
 
+  const decisionStatus = use(DecisionReport);
+
   function openForm() {
     flushSync(() => {
+      decisionStatus?.clear();
       setDismissed([save.state, remove.state]);
       onOpenChange(true);
     });
@@ -503,8 +508,15 @@ export type BalanceDecisionProps = {
   expectedComputedMinor: string;
 };
 
-/** Says in the status of the row of a decision what it decided. */
-const DecisionReport = createContext<((message: string) => void) | null>(null);
+/**
+ * The status of the row of a decision: `report` says there what a decision
+ * decided, and `clear` takes that message away once the balance form of the
+ * same row opens, so a later save never shows next to an old decision.
+ */
+const DecisionReport = createContext<{
+  report: (message: string) => void;
+  clear: () => void;
+} | null>(null);
 
 /**
  * A status region that takes the message of a decision about a difference
@@ -525,8 +537,11 @@ function useDecisionStatus() {
       report === null
         ? initialBalanceActionState
         : ({ status: "saved", message: report.message } as const),
-    setMessage: (message: string) =>
-      setReport((last) => ({ message, count: (last?.count ?? 0) + 1 })),
+    setMessage: useCallback(
+      (message: string) => setReport((last) => ({ message, count: (last?.count ?? 0) + 1 })),
+      [],
+    ),
+    clear: useCallback(() => setReport(null), []),
   };
 }
 
@@ -537,9 +552,10 @@ function useDecisionStatus() {
  * button had.
  */
 export function BalanceRowStatus({ children }: { children: ReactNode }) {
-  const { statusRef, state, setMessage } = useDecisionStatus();
+  const { statusRef, state, setMessage, clear } = useDecisionStatus();
+  const status = useMemo(() => ({ report: setMessage, clear }), [setMessage, clear]);
   return (
-    <DecisionReport value={setMessage}>
+    <DecisionReport value={status}>
       {children}
       <SavedMessage ref={statusRef} tabIndex={-1} state={state} />
     </DecisionReport>
@@ -553,13 +569,13 @@ export function BalanceRowStatus({ children }: { children: ReactNode }) {
  * row (`BalanceRowStatus`).
  */
 export function BalanceDecision(props: BalanceDecisionProps) {
-  const report = use(DecisionReport);
+  const status = use(DecisionReport);
   const decide =
     (action: typeof acceptComputedOpeningBalance) =>
     async (previous: BalanceActionState, formData: FormData) => {
       const next = await action(previous, formData);
-      if (next.status === "saved" && report !== null) {
-        report(next.message);
+      if (next.status === "saved") {
+        status?.report(next.message);
       }
       return next;
     };
@@ -576,7 +592,7 @@ export function BalanceDecision(props: BalanceDecisionProps) {
       {...props}
       accept={{ state: acceptState, pending: accepting, submit: { action: acceptAction } }}
       keep={{ state: keepState, pending: keeping, submit: { action: keepAction } }}
-      savedHere={report === null}
+      savedHere={false}
     />
   );
 }

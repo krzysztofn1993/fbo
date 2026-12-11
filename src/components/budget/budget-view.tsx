@@ -84,6 +84,9 @@ export type BudgetViewData = {
   /**
    * Made-up states of the balance forms of the pool, for the kitchen sink:
    * with them (even none) no form submits. The page never passes them.
+   * Every sample of the kitchen sink must pass them (`{}` without a state):
+   * without them the pool renders live forms bound to the real Server Actions
+   * and a second anchor `pula` on the page.
    */
   balancePreviews?: OpeningBalancePreviews;
 };

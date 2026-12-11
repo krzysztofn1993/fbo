@@ -1,7 +1,8 @@
 // The states the actions of a suggestion of a category (`actions.ts`) give
 // its card on the details of a transaction, the Polish message of each
-// refusal, and the state of the button "Zastosuj reguły" of the rules page
-// with what its run did in words. Apart from the actions because a "use
+// refusal, the state of the confirmation of a decision about the suggestions
+// of many transactions, and the state of the button "Zastosuj reguły" of the
+// rules page with what its run did in words. Apart from the actions because a "use
 // server" file may export async functions only, while a form needs the
 // initial state too; and so the messages can be tested without a request.
 //
@@ -9,13 +10,19 @@
 // paths and the Polish texts of `src/i18n/pl.ts`, and from the write modules
 // only types.
 
-import { applyRulesTexts, categorySuggestionErrors, categorySuggestionTexts } from "@/i18n/pl";
+import {
+  applyRulesTexts,
+  bulkSuggestionErrors,
+  categorySuggestionErrors,
+  categorySuggestionTexts,
+} from "@/i18n/pl";
 
 import {
   DATABASE_NOT_CONFIGURED_MESSAGE,
   WRITE_FAILED_MESSAGE,
 } from "../transactions/approval-action-state.ts";
 import type { ApplySuggestionsSummary } from "./apply-write.ts";
+import type { SuggestionSelectionRefusal } from "./bulk-write.ts";
 import type { ApproveSuggestionFailure, RejectSuggestionResult } from "./suggestion-write.ts";
 
 export type SuggestionActionState =
@@ -70,6 +77,47 @@ export const SUGGESTION_REJECTED_STATE: SuggestionActionState = {
   status: "saved",
   message: categorySuggestionTexts.rejected,
 };
+
+/**
+ * The state of the confirmation of a decision about many suggestions. A
+ * decision that went through leaves the page for the list, which says how
+ * many were decided, so there is no saved state.
+ */
+export type BulkSuggestionActionState = { status: "idle" } | { status: "error"; message: string };
+
+export const initialBulkSuggestionActionState: BulkSuggestionActionState = { status: "idle" };
+
+/** Why a decision about many suggestions changed nothing. */
+export type BulkSuggestionActionProblem =
+  | SuggestionSelectionRefusal
+  | { reason: "category-changed"; count: number }
+  | "database-not-configured"
+  | "write-failed";
+
+/** The message of each refusal, above the confirmation form. */
+export function bulkSuggestionErrorState(
+  problem: BulkSuggestionActionProblem,
+): BulkSuggestionActionState {
+  return { status: "error", message: bulkSuggestionProblemMessage(problem) };
+}
+
+function bulkSuggestionProblemMessage(problem: BulkSuggestionActionProblem): string {
+  if (typeof problem === "object") {
+    return bulkSuggestionErrors.categoryChanged(problem.count);
+  }
+  switch (problem) {
+    case "count-changed":
+      return bulkSuggestionErrors.countChanged;
+    case "nothing-selected":
+      return bulkSuggestionErrors.nothingSelected;
+    case "too-many":
+      return bulkSuggestionErrors.tooMany;
+    case "database-not-configured":
+      return DATABASE_NOT_CONFIGURED_MESSAGE;
+    case "write-failed":
+      return WRITE_FAILED_MESSAGE;
+  }
+}
 
 /** The state of the button "Zastosuj reguły": idle, what the run did, or why it failed. */
 export type ApplyRulesActionState =

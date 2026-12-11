@@ -1,14 +1,17 @@
 // Made-up suggestions of categories for the kitchen sink: a suggestion of one
 // rule, of a rule deleted since, of two rules with one target, and a conflict
 // of two rules of one priority; the rows of the list with a suggestion and a
-// conflict; and the answers of "Zastosuj reguły". Descriptions, names and
+// conflict; the answers of "Zastosuj reguły"; and the targets of a
+// decision about many suggestions with its refusals. Descriptions, names and
 // amounts are made up.
 
 import { categorySuggestionErrors } from "@/i18n/pl";
+import type { SuggestionGroup } from "@/lib/category-suggestions/bulk-queries";
 import type { CategorySuggestionDetails, SuggestionRule } from "@/lib/category-suggestions/queries";
 import {
   applyRulesErrorState,
   applyRulesSummaryState,
+  bulkSuggestionErrorState,
   type SuggestionActionState,
 } from "@/lib/category-suggestions/suggestion-action-state";
 import {
@@ -185,3 +188,46 @@ export const sampleApplyRulesNothing = applyRulesSummaryState({
 });
 
 export const sampleApplyRulesFailed = applyRulesErrorState("write-failed");
+
+/**
+ * The targets of a decision about many suggestions: one root with a label and
+ * another class, one subcategory in two currencies, one root in PLN.
+ */
+export const sampleSuggestionGroups: SuggestionGroup[] = [
+  {
+    categoryId: CATEGORY,
+    categoryPath: "Kategoria B / Podkategoria 1",
+    label: null,
+    reportingClass: "standard",
+    count: 12,
+    totals: [
+      { currency: "EUR", amountMinor: -4200n },
+      { currency: "PLN", amountMinor: -123456n },
+    ],
+  },
+  {
+    categoryId: CategoryIdSchema.parse("01900000-0000-7000-8000-0000000f4002"),
+    categoryPath: "Kategoria C",
+    label: "Etykieta 1",
+    reportingClass: "business_expense",
+    count: 3,
+    totals: [{ currency: "PLN", amountMinor: -9870n }],
+  },
+  {
+    categoryId: CategoryIdSchema.parse("01900000-0000-7000-8000-0000000f4003"),
+    categoryPath: "Zwroty",
+    label: null,
+    reportingClass: "standard",
+    count: 1,
+    totals: [{ currency: "PLN", amountMinor: 2500n }],
+  },
+];
+
+/** The refusal of a decision about a set that changed since its page was shown. */
+export const sampleBulkCountChangedState = bulkSuggestionErrorState("count-changed");
+
+/** The refusal of an approval of many whose targets no longer fit their categories. */
+export const sampleBulkCategoryChangedState = bulkSuggestionErrorState({
+  reason: "category-changed",
+  count: 2,
+});

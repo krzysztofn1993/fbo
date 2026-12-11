@@ -6,9 +6,13 @@ import {
   MOVE_SELECTION_LIMIT,
   parseMoveNotice,
   parseMoveSelection,
+  parseSuggestionDecision,
+  parseSuggestionsNotice,
   searchParamValues,
   transactionMoveHref,
   transactionsMovedHref,
+  transactionsSuggestionsDecidedHref,
+  transactionSuggestionsHref,
 } from "@/lib/transactions/move-selection";
 import { TRANSACTIONS_PAGE_SIZE } from "@/lib/transactions/queries";
 
@@ -99,5 +103,51 @@ describe("transactionsMovedHref", () => {
 describe("searchParamValues", () => {
   it("gives one value as text and a repeated key as a list", () => {
     expect(searchParamValues(new URLSearchParams("a=1&b=2&b=3"))).toEqual({ a: "1", b: ["2", "3"] });
+  });
+});
+
+describe("transactionSuggestionsHref", () => {
+  const PENDING: TransactionFilters = { from: "2026-03-01", to: "2026-03-31", suggestion: "pending" };
+
+  it("leads to the confirmation with the filters, the chosen IDs and the decision", () => {
+    const href = transactionSuggestionsHref(PENDING, { ids: [id(1), id(2)] }, "approve");
+    expect(href).toBe(
+      `/transactions/suggestions?from=2026-03-01&to=2026-03-31&suggestion=pending&id=${id(1)}&id=${id(2)}&action=approve`,
+    );
+    expect(parseTransactionFilters(paramsOf(href))).toEqual(PENDING);
+    expect(parseMoveSelection(paramsOf(href))).toEqual({ ids: [id(1), id(2)] });
+    expect(parseSuggestionDecision(paramsOf(href))).toBe("approve");
+  });
+
+  it("leads to the confirmation of every transaction of the filters", () => {
+    const href = transactionSuggestionsHref(PENDING, "filter", "reject");
+    expect(parseMoveSelection(paramsOf(href))).toEqual({ filters: PENDING });
+    expect(parseSuggestionDecision(paramsOf(href))).toBe("reject");
+  });
+
+  it("reads no decision for none, another value or a repeated one", () => {
+    expect(parseSuggestionDecision({})).toBeNull();
+    expect(parseSuggestionDecision({ action: "delete" })).toBeNull();
+    expect(parseSuggestionDecision({ action: ["approve", "approve"] })).toBeNull();
+  });
+});
+
+describe("transactionsSuggestionsDecidedHref", () => {
+  it("leads back to the list with its filters and the notice of the decision", () => {
+    const filters: TransactionFilters = { q: "zakupy", suggestion: "pending" };
+    const approved = transactionsSuggestionsDecidedHref(filters, { decision: "approve", count: 12 });
+    expect(approved).toBe("/transactions?q=zakupy&suggestion=pending&suggestionsApproved=12");
+    expect(parseTransactionFilters(paramsOf(approved))).toEqual(filters);
+    expect(parseSuggestionsNotice(paramsOf(approved))).toEqual({ decision: "approve", count: 12 });
+
+    const rejected = transactionsSuggestionsDecidedHref({}, { decision: "reject", count: 1 });
+    expect(rejected).toBe("/transactions?suggestionsRejected=1");
+    expect(parseSuggestionsNotice(paramsOf(rejected))).toEqual({ decision: "reject", count: 1 });
+  });
+
+  it("reads no notice for none or a malformed count", () => {
+    expect(parseSuggestionsNotice({})).toBeNull();
+    expect(parseSuggestionsNotice({ suggestionsApproved: "-1" })).toBeNull();
+    expect(parseSuggestionsNotice({ suggestionsRejected: ["1", "2"] })).toBeNull();
   });
 });

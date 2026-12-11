@@ -6,23 +6,31 @@
 // "Wszystkie z filtra (N)" chooses every transaction of the filters, on every
 // page. "Przenieś na konto…" leads to the confirmation page with the filters
 // and the selection in its address; nothing is written before it is
-// confirmed there. The selection lives in the browser only, so it starts
-// empty on every page of the list.
+// confirmed there. Under the filter of the pending suggestions
+// (`suggestion=pending`) the bar also has "Zatwierdź podpowiedzi" and "Odrzuć
+// podpowiedzi", which lead the same way to the confirmation of that decision.
+// The selection lives in the browser only, so it starts empty on every page of
+// the list.
 //
 // The checkboxes of the rows are in the table and in the cards of a phone
 // alike: both read the same selection. On a phone a card is one link to the
 // details, so the checkbox sits above that link, in its own 44 px target.
 
-import { ArrowRightLeft, Check } from "lucide-react";
+import { ArrowRightLeft, Check, X } from "lucide-react";
 import Link from "next/link";
 import { createContext, type ReactNode, useContext, useId, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
+import { bulkSuggestionTexts } from "@/i18n/pl";
 import type { TransactionId } from "@/lib/ids";
 import type { TransactionFilters } from "@/lib/transactions/filters";
-import { transactionMoveHref } from "@/lib/transactions/move-selection";
+import {
+  type SuggestionDecision,
+  transactionMoveHref,
+  transactionSuggestionsHref,
+} from "@/lib/transactions/move-selection";
 
 /** What is chosen: transactions of the page, or every transaction of the filters. */
 export type TransactionSelectionState = readonly TransactionId[] | "filter";
@@ -127,7 +135,39 @@ export function SelectTransaction({
   );
 }
 
-/** The bar above the list: the page checkbox, the count, every transaction of the filters and the move. */
+/** A link of the bar to a confirmation page, or a disabled button while nothing is chosen. */
+function BarLink({
+  href,
+  icon,
+  children,
+}: {
+  href: string | null;
+  icon: ReactNode;
+  children: ReactNode;
+}) {
+  if (href === null) {
+    return (
+      <Button variant="outline" disabled>
+        {icon}
+        {children}
+      </Button>
+    );
+  }
+  return (
+    <Button variant="outline" asChild>
+      <Link href={href}>
+        {icon}
+        {children}
+      </Link>
+    </Button>
+  );
+}
+
+/**
+ * The bar above the list: the page checkbox, the count, every transaction of
+ * the filters, the move, and under the filter of the pending suggestions the
+ * decisions about them.
+ */
 export function BulkMoveBar() {
   const selection = useSelection();
   const pageCheckbox = useId();
@@ -139,13 +179,10 @@ export function BulkMoveBar() {
         ? true
         : ("indeterminate" as const);
   const count = selection.all ? selection.total : selection.chosen.size;
-  const href =
-    count === 0
-      ? null
-      : transactionMoveHref(
-          selection.filters,
-          selection.all ? "filter" : { ids: [...selection.chosen] },
-        );
+  const chosen = selection.all ? ("filter" as const) : { ids: [...selection.chosen] };
+  const href = count === 0 ? null : transactionMoveHref(selection.filters, chosen);
+  const suggestionHref = (decision: SuggestionDecision) =>
+    count === 0 ? null : transactionSuggestionsHref(selection.filters, chosen, decision);
 
   return (
     <div
@@ -171,7 +208,7 @@ export function BulkMoveBar() {
             : `Zaznaczone: ${selection.chosen.size}`}
         </p>
       </div>
-      <div className="flex flex-col gap-3 sm:flex-row">
+      <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:justify-end">
         <Button
           variant={selection.all ? "secondary" : "outline"}
           aria-pressed={selection.all}
@@ -192,6 +229,22 @@ export function BulkMoveBar() {
               Przenieś na konto…
             </Link>
           </Button>
+        )}
+        {selection.filters.suggestion === "pending" && (
+          <>
+            <BarLink
+              href={suggestionHref("approve")}
+              icon={<Check aria-hidden="true" data-icon="inline-start" />}
+            >
+              {bulkSuggestionTexts.approveLink}
+            </BarLink>
+            <BarLink
+              href={suggestionHref("reject")}
+              icon={<X aria-hidden="true" data-icon="inline-start" />}
+            >
+              {bulkSuggestionTexts.rejectLink}
+            </BarLink>
+          </>
         )}
       </div>
     </div>

@@ -10,8 +10,12 @@
 // origin `transaction` and points at it; that transaction is locked
 // `FOR KEY SHARE` first, before the category, in the order of the writes
 // (transactions, categories, rules).
-// A deleted rule is hidden (`deleted_at`), never removed: the history and the
-// suggestions of the past keep pointing at it.
+// A deleted rule is hidden (`deleted_at`), not removed by this write: the
+// history and the suggestions of the past keep pointing at it. It is removed
+// only with the category or the account it points at, whose deletion it does
+// not block (`inUseWhen` of `references.ts`); its links to suggestions and
+// its row of the old-version map go with it, and its entries then name it as
+// a rule that is gone.
 //
 // Takes the database handle as a parameter and is loaded by the database
 // tests, so it imports only packages and relative `.ts` paths.

@@ -103,7 +103,7 @@ type ResolvedSubjectNames = {
  * What names a classification rule in the history: what it matches in words
  * and the category and label it suggests now, which the view names by the
  * path of the category. A deleted rule is hidden, not gone, so it keeps its
- * name; it is gone only with its category.
+ * name; it is gone only with its category or the account it is narrowed to.
  */
 export type RuleSubjectName = { match: RuleMatch; categoryId: CategoryId; label: string | null };
 

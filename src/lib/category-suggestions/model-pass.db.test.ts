@@ -45,10 +45,14 @@ afterAll(async () => {
   await pool.end();
 });
 
-async function insertTransaction(description: string, bookingDate: string): Promise<TransactionId> {
+async function insertTransaction(
+  description: string,
+  bookingDate: string,
+  amountMinor = -1250n,
+): Promise<TransactionId> {
   const [row] = await db
     .insert(transactions)
-    .values({ accountId, bookingDate, amountMinor: -1250n, description, origin: "manual" })
+    .values({ accountId, bookingDate, amountMinor, description, origin: "manual" })
     .returning({ id: transactions.id });
   return row.id;
 }
@@ -156,6 +160,28 @@ describe("runModelSuggestionPass", () => {
       noSuggestion: 1,
     });
     expect(client.asked).toEqual(["Usługa 2"]);
+  });
+
+  it("leaves out the transactions no category could be offered for, so they never fill the limit", async () => {
+    // The only income category of a fresh database, "Zwroty", has labels, which
+    // the model is never offered: an income has nothing to be asked about.
+    await insertTransaction("Wpływ 1", "2026-03-20", 50000n);
+    await insertTransaction("Wpływ 2", "2026-03-21", 50000n);
+    await insertTransaction("Usługa 1", "2026-03-01");
+    expect(await readModelPassStatus(db)).toEqual({ lastAnswerAt: null, waiting: 1 });
+
+    const client = new FakeClient([SURE]);
+    expect(await runModelSuggestionPass(db, options(client, { limit: 1 }))).toMatchObject({
+      candidates: 1,
+      asked: 1,
+      suggested: 1,
+    });
+    expect(client.asked).toEqual(["Usługa 1"]);
+    expect(await readModelPassStatus(db)).toMatchObject({ waiting: 0 });
+
+    // An income category without labels makes the incomes wait for the model.
+    await insertRootCategory(db, { name: "Kategoria W", kind: "income" });
+    expect(await readModelPassStatus(db)).toMatchObject({ waiting: 2 });
   });
 
   it("pauses between two questions and asks at most the limit", async () => {

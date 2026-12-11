@@ -6,7 +6,8 @@
 // - Before the first question the model must be in the home network
 //   (`assertLocalModel`).
 // - The candidates are read once (`readModelPassCandidates`: without parts,
-//   without a current suggestion, never answered about, the newest first),
+//   without a current suggestion, never answered about, with an amount some
+//   category could be offered for, the newest first),
 //   at most `limit`.
 // - Each transaction is one job of the model queue with the gate across
 //   processes (one question, so the chat waits for one question at most),
@@ -122,10 +123,8 @@ export async function runModelSuggestionPass(
   }
 
   try {
-    const [candidates, categories] = await Promise.all([
-      readModelPassCandidates(db, limit),
-      readModelCategories(db),
-    ]);
+    const categories = await readModelCategories(db);
+    const candidates = await readModelPassCandidates(db, limit, categories);
     result.candidates = candidates.length;
     let first = true;
     for (const candidate of candidates) {

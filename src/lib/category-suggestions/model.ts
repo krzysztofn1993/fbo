@@ -101,6 +101,40 @@ function directionOf(amountMinor: bigint): RuleDirection | null {
 }
 
 /**
+ * The categories the model may be offered for a transaction of `direction`
+ * (null for an amount of zero): selectable, without labels (the model does
+ * not make up labels), of that direction or transfers.
+ */
+function offeredCategories(
+  categories: readonly ModelCategoryOption[],
+  direction: RuleDirection | null,
+): ModelCategoryOption[] {
+  return categories.filter(
+    (category) =>
+      category.selectable &&
+      category.type === "standard" &&
+      (direction === null || category.kind === direction || category.kind === "transfer"),
+  );
+}
+
+/**
+ * For which amounts the model can be asked at all with `categories`: money in,
+ * money out and zero, each when at least one category could be offered for
+ * it (as `buildModelRequest` offers them). The reads of the model pass take
+ * only those transactions, so one it could never ask about does not hold a
+ * place in the limit of a pass or count as waiting.
+ */
+export type AskableAmounts = { income: boolean; expense: boolean; zero: boolean };
+
+export function askableAmounts(categories: readonly ModelCategoryOption[]): AskableAmounts {
+  return {
+    income: offeredCategories(categories, "income").length > 0,
+    expense: offeredCategories(categories, "expense").length > 0,
+    zero: offeredCategories(categories, null).length > 0,
+  };
+}
+
+/**
  * The question about `transaction` with the categories of `categories` it may
  * get, or null when none fits (nothing to ask). Only the fields of
  * `ModelRequest` are built, whatever else the objects given hold.
@@ -110,12 +144,7 @@ export function buildModelRequest(
   categories: readonly ModelCategoryOption[],
 ): BuiltModelRequest | null {
   const direction = directionOf(transaction.amountMinor);
-  const offered = categories.filter(
-    (category) =>
-      category.selectable &&
-      category.type === "standard" &&
-      (direction === null || category.kind === direction || category.kind === "transfer"),
-  );
+  const offered = offeredCategories(categories, direction);
   if (offered.length === 0) {
     return null;
   }

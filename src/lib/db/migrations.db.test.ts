@@ -806,3 +806,55 @@ describe("the migration of the map of the old classification rules", () => {
     expect(left.rows[0].rows).toBe(0);
   });
 });
+
+/** The last migration before the dismissed proposals of rules. */
+const BEFORE_RULE_PROPOSAL_DISMISSALS = "0046_legacy_classification_rule_map";
+
+describe("the migration of the dismissed proposals of rules", () => {
+  it("applies on a database with rules, keeps them and stores one dismissal per description and direction", async () => {
+    await prepareTestDatabase(url, { untilMigration: BEFORE_RULE_PROPOSAL_DISMISSALS });
+    const db = connect();
+    await db.query(
+      "INSERT INTO categories (name, kind, type, position)" +
+        " SELECT 'Kategoria A', 'expense', 'standard', coalesce(max(position) + 1, 0)" +
+        " FROM categories WHERE parent_id IS NULL",
+    );
+    await db.query(
+      "INSERT INTO classification_rules (category_id, origin, kind, pattern)" +
+        " SELECT id, 'history_proposal', 'description_pattern', '^sklep 1$' FROM categories WHERE name = 'Kategoria A'",
+    );
+    const snapshot = async () =>
+      (await connect().query("SELECT to_jsonb(r) AS row FROM classification_rules r")).rows;
+    const before = await snapshot();
+    await pool?.end();
+    pool = undefined;
+
+    await applyMigrations(url);
+
+    expect(await snapshot()).toEqual(before);
+    const dismiss = (description: string, direction: string) =>
+      connect().query(
+        "INSERT INTO rule_proposal_dismissals (normalized_description, direction) VALUES ($1, $2)",
+        [description, direction],
+      );
+    await dismiss("SKLEP 1", "expense");
+    await dismiss("SKLEP 1", "income");
+    const stored = await connect().query<{ normalized_description: string; direction: string; dated: boolean }>(
+      "SELECT normalized_description, direction::text, created_at IS NOT NULL AS dated" +
+        " FROM rule_proposal_dismissals ORDER BY direction",
+    );
+    expect(stored.rows).toEqual([
+      { normalized_description: "SKLEP 1", direction: "expense", dated: true },
+      { normalized_description: "SKLEP 1", direction: "income", dated: true },
+    ]);
+    await expect(dismiss("SKLEP 1", "expense")).rejects.toThrow(
+      /rule_proposal_dismissals_normalized_description_direction_pk/,
+    );
+    await expect(dismiss("  ", "expense")).rejects.toThrow(
+      /rule_proposal_dismissals_normalized_description_check/,
+    );
+    await expect(dismiss("x".repeat(2001), "expense")).rejects.toThrow(
+      /rule_proposal_dismissals_normalized_description_check/,
+    );
+  });
+});

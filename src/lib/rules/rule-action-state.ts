@@ -8,7 +8,7 @@
 // paths and the Polish texts of `src/i18n/pl.ts`, and from the other modules
 // of the rules only types.
 
-import { ruleFormErrors, rulesPageTexts } from "@/i18n/pl";
+import { ruleFormErrors, ruleProposalTexts, rulesPageTexts } from "@/i18n/pl";
 
 import {
   DATABASE_NOT_CONFIGURED_MESSAGE,
@@ -175,4 +175,33 @@ export function deleteRuleErrorState(
     message:
       problem === "not-found" ? rulesPageTexts.notFound : describeProblem(problem).message,
   };
+}
+
+/**
+ * The state of the decision about one proposal of a rule: idle or a message
+ * (an accepted proposal leaves for the page with its result, a dismissed one
+ * leaves the list).
+ */
+export type RuleProposalActionState = { status: "idle" } | { status: "error"; message: string };
+
+export const initialRuleProposalActionState: RuleProposalActionState = { status: "idle" };
+
+/** Why a decision about a proposal changed nothing. */
+export type RuleProposalActionProblem =
+  | "not-found"
+  | "target-changed"
+  | "database-not-configured"
+  | "write-failed";
+
+/** The message of a decision about a proposal that did not write. */
+export function ruleProposalErrorState(problem: RuleProposalActionProblem): RuleProposalActionState {
+  switch (problem) {
+    case "not-found":
+      return { status: "error", message: ruleProposalTexts.notFound };
+    case "target-changed":
+      return { status: "error", message: ruleProposalTexts.targetChanged };
+    case "database-not-configured":
+    case "write-failed":
+      return { status: "error", message: describeProblem(problem).message };
+  }
 }

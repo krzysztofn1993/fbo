@@ -293,6 +293,15 @@ for (const [name, viewport] of [
       await expect(page).toHaveScreenshot(`rules-problem-${name}.png`, { fullPage: true });
     });
 
+    // The proposals of rules out of the history of the fixtures.
+    test("the proposals of rules", async ({ page }) => {
+      await signIn(page);
+      await page.goto("/rules/proposals");
+      await settled(page, "Propozycje z historii", "Reguły");
+      await expect(page.getByRole("region", { name: "Propozycje reguł z historii" })).toBeVisible();
+      await expect(page).toHaveScreenshot(`rule-proposals-${name}.png`, { fullPage: true });
+    });
+
     test("the form of a new rule", async ({ page }) => {
       await signIn(page);
       await page.goto("/rules/new");

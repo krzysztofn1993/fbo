@@ -54,6 +54,7 @@ const HELD_RECORD_WRITE = "src/lib/banking/held-record-write.ts";
 const DISCONNECT_WRITE = "src/lib/banking/disconnect-write.ts";
 const PROPOSAL_WRITE = "src/lib/chat/proposal-write.ts";
 const RULE_WRITE = "src/lib/rules/rule-write.ts";
+const RULE_PROPOSAL_WRITE = "src/lib/rules/proposal-write.ts";
 const SUGGESTION_APPLY_WRITE = "src/lib/category-suggestions/apply-write.ts";
 const SUGGESTION_WRITE = "src/lib/category-suggestions/suggestion-write.ts";
 const SUGGESTION_SETTLE_WRITE = "src/lib/category-suggestions/settle-write.ts";
@@ -235,6 +236,8 @@ export const historyCoverage: readonly HistoryCoverage[] = [
   // rule deleted already writes nothing.
   { module: RULE_WRITE, fn: "createRule", kinds: ["rule_created"] },
   { module: RULE_WRITE, fn: "deleteRule", kinds: ["rule_deleted"] },
+  // A proposal of the history accepted adds its rule through `createRule`.
+  { module: RULE_PROPOSAL_WRITE, fn: "acceptRuleProposal", kinds: ["rule_created"] },
   // An approved suggestion is an approval of a category of a transaction
   // without parts, with the source `manual` and the source of the suggestion
   // in its details: always the first parts of the transaction.
@@ -360,6 +363,9 @@ export const historyExempt: readonly HistoryExemption[] = [
   { module: SUGGESTION_APPLY_WRITE, fn: "applyCategorySuggestions", reason: SUGGESTION_NOT_A_DECISION },
   { module: SUGGESTION_WRITE, fn: "rejectCategorySuggestion", reason: SUGGESTION_NOT_A_DECISION },
   { module: SUGGESTION_BULK_WRITE, fn: "rejectCategorySuggestions", reason: SUGGESTION_NOT_A_DECISION },
+  // A proposal of a rule out of the history turned down: only its key is
+  // stored, so it does not come back.
+  { module: RULE_PROPOSAL_WRITE, fn: "dismissRuleProposal", reason: SUGGESTION_NOT_A_DECISION },
   // The current suggestion ended by an approval or a split, which append
   // their own entry.
   { module: SUGGESTION_SETTLE_WRITE, fn: "settleCategorySuggestion", reason: PART_OF_A_WRITE },

@@ -2236,6 +2236,40 @@ export const ruleFromTransactionTexts = {
   rules: "Przejdź do reguł",
 } as const;
 
+/**
+ * The proposals of rules out of the approved history: the link on the rules
+ * page, their page with each proposal, its decisions and its empty state.
+ */
+export const ruleProposalTexts = {
+  title: "Propozycje z historii",
+  description:
+    "Opisy zatwierdzone co najmniej dwa razy z jednym celem i nigdy z innym. Przyjęta propozycja staje się regułą „opis jest równy” i od razu daje podpowiedzi.",
+  back: "Wróć do reguł",
+  link: (count: number) => `Propozycje z historii (${count})`,
+  listName: "Propozycje reguł",
+  columns: {
+    match: "Reguła",
+    target: "Cel",
+    history: "Z historii",
+    actions: "Działania",
+  },
+  approved: (count: number) => `zatwierdzony ${count} ${count === 1 ? "raz" : "razy"}`,
+  covers: (count: number) => `obejmie ${count} bez kategorii`,
+  accept: "Utwórz regułę",
+  acceptName: (match: string) => `Utwórz regułę: ${match}`,
+  dismiss: "Odrzuć",
+  dismissName: (match: string) => `Odrzuć propozycję: ${match}`,
+  emptyTitle: "Brak propozycji",
+  emptyDescription: "W historii nie ma opisów zatwierdzonych co najmniej dwa razy tak samo.",
+  accepted: (created: number, conflicts: number) =>
+    `Utworzono regułę, nowe podpowiedzi: ${created}${conflicts > 0 ? `, sprzeczne reguły: ${conflicts}` : ""}.`,
+  acceptedFailed:
+    "Utworzono regułę, ale podpowiedzi nie udało się policzyć. Użyj „Zastosuj reguły” na stronie reguł.",
+  rules: "Przejdź do reguł",
+  notFound: "Tej propozycji już nie ma. Odśwież stronę.",
+  targetChanged: "Cel propozycji nie nadaje się już na regułę. Odśwież stronę.",
+} as const;
+
 /** Why the form of a rule was refused, next to the field it concerns. */
 export const ruleFormErrors = {
   form: "Popraw zaznaczone pola.",

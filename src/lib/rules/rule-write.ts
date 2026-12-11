@@ -65,6 +65,12 @@ export type CreateRuleInput = RuleMatchInput & {
    * absent or null for a rule added on the rules page (origin `manual`).
    */
   sourceTransactionId?: TransactionId | null;
+  /**
+   * `history_proposal` for a rule made from a proposal out of the approved
+   * history (`acceptRuleProposal`); absent for the others, whose origin is
+   * `transaction` with a source transaction and `manual` without.
+   */
+  origin?: "history_proposal";
 };
 
 /** Why a rule was not added. */
@@ -107,9 +113,9 @@ function ruleMatchColumns(
 }
 
 /**
- * Adds a rule from the rules page, or from a transaction with
- * `sourceTransactionId`, with the entry `rule_created` of the source
- * `manual`. Refused for a priority out of range, a pattern `checkPattern`
+ * Adds a rule from the rules page, from a transaction with
+ * `sourceTransactionId`, or from a proposal of the history with `origin`,
+ * with the entry `rule_created` of the source `manual`. Refused for a priority out of range, a pattern `checkPattern`
  * refuses, a name of the other party `checkCounterpartyName` refuses (blank or
  * too long), a category a part cannot go into, a label that does
  * not fit the type of the category, or an account that is not there; a
@@ -129,7 +135,7 @@ export async function createRule(
     return match;
   }
   const sourceId = input.sourceTransactionId ?? null;
-  const origin = sourceId === null ? "manual" : "transaction";
+  const origin = sourceId !== null ? "transaction" : (input.origin ?? "manual");
   return db.transaction(async (tx): Promise<CreateRuleResult> => {
     let sourceTransactionId: TransactionId | null = null;
     if (sourceId !== null) {

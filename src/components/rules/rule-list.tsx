@@ -6,7 +6,8 @@
 // category, what it is narrowed to, its priority, its uses and its last use,
 // and "Usuń" with a confirmation in place (no dialog). A table on wide
 // screens, cards on a phone. Above it the card of a filter set from the
-// address (a category, or the rules to fix), and a real empty state for no
+// address (a category, or the rules to fix), or the links to the proposals
+// out of the history and to the rules to fix, and a real empty state for no
 // rules at all and for a filter that leaves none. Takes the rules as props and
 // reads nothing, so the kitchen sink can show it with made-up data.
 
@@ -44,6 +45,7 @@ import {
   ruleOriginNames,
   ruleProblemBadgeName,
   ruleProblemNames,
+  ruleProposalTexts,
   rulesPageTexts,
 } from "@/i18n/pl";
 import { deleteRuleAction } from "@/lib/rules/actions";
@@ -344,29 +346,40 @@ function NoRules({ filtered }: { filtered: boolean }) {
 
 /**
  * The rules of the page with the card of their filter. `problems` is the
- * number of the rules to fix, which a link without the filter leads to.
- * `confirmingId` opens the confirmation of a delete, for the kitchen sink.
+ * number of the rules to fix, which a link without the filter leads to, and
+ * `proposals` the number of the proposals out of the history, which a link
+ * without the filter leads to when given. `confirmingId` opens the
+ * confirmation of a delete, for the kitchen sink.
  */
 export function RuleList({
   rules,
   filter,
   problems,
+  proposals,
   confirmingId,
 }: {
   rules: readonly RuleRow[];
   filter: RuleListFilter;
   problems: number;
+  proposals?: number;
   confirmingId?: string;
 }) {
   const filtered = filter.category !== undefined || filter.problemOnly;
   return (
     <div className="flex flex-col gap-4">
       {filtered && <FilterCard filter={filter} />}
-      {!filtered && problems > 0 && (
-        <p className="text-sm">
-          <Link href="/rules?problem=1" className={TOUCH_LINK}>
-            {rulesPageTexts.problemFilter} ({problems})
-          </Link>
+      {!filtered && (proposals !== undefined || problems > 0) && (
+        <p className="flex flex-wrap gap-x-6 gap-y-2 text-sm">
+          {proposals !== undefined && (
+            <Link href="/rules/proposals" className={TOUCH_LINK}>
+              {ruleProposalTexts.link(proposals)}
+            </Link>
+          )}
+          {problems > 0 && (
+            <Link href="/rules?problem=1" className={TOUCH_LINK}>
+              {rulesPageTexts.problemFilter} ({problems})
+            </Link>
+          )}
         </p>
       )}
       {rules.length === 0 ? (

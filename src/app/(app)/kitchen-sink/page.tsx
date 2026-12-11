@@ -76,6 +76,7 @@ import { ProposalListSkeleton, ProposalListView } from "@/components/proposals/p
 import { ApplyRulesFormPreview } from "@/components/rules/apply-rules-form";
 import { RuleFormSkeleton, RuleFormView } from "@/components/rules/rule-form";
 import { RuleList, RulesSkeleton } from "@/components/rules/rule-list";
+import { RuleProposalList, RuleProposalsSkeleton } from "@/components/rules/rule-proposals";
 import { DatabaseNotConfigured } from "@/components/database-not-configured";
 import {
   HistoryFilterCards,
@@ -289,6 +290,7 @@ import {
   sampleRuleAccounts,
   sampleRuleLabelError,
   sampleRulePreview,
+  sampleRuleProposals,
   sampleRules,
   sampleRuleSaved,
   sampleRuleSavedFailed,
@@ -3699,8 +3701,8 @@ export default function KitchenSinkPage() {
         <State title="Lista — brak reguł">
           <RuleList rules={[]} filter={{ problemOnly: false }} problems={0} />
         </State>
-        <State title="Lista — reguła kontrahenta, z etykietą i zawężeniem, każdy sposób wzorca, odnośnik do reguł do poprawy">
-          <RuleList rules={sampleRules} filter={{ problemOnly: false }} problems={3} />
+        <State title="Lista — reguła kontrahenta, z etykietą i zawężeniem, każdy sposób wzorca, odnośniki do propozycji z historii i do reguł do poprawy">
+          <RuleList rules={sampleRules} filter={{ problemOnly: false }} problems={3} proposals={3} />
         </State>
         <State title="Lista — tylko do poprawy, każdy powód">
           <RuleList rules={sampleProblemRules} filter={{ problemOnly: true }} problems={3} />
@@ -3718,6 +3720,21 @@ export default function KitchenSinkPage() {
         </State>
         <State title="Lista — ładowanie">
           <RulesSkeleton />
+        </State>
+        <State title="Propozycje z historii — z etykietą i klasą, wpływ, długi opis">
+          <RuleProposalList proposals={sampleRuleProposals} />
+        </State>
+        <State title="Propozycje z historii — po przyjęciu propozycji, pusta lista">
+          <RuleProposalList
+            proposals={[]}
+            notice={{ status: "accepted", created: 1, conflicts: 0 }}
+          />
+        </State>
+        <State title="Propozycje z historii — podpowiedzi nie policzono">
+          <RuleProposalList proposals={sampleRuleProposals.slice(1, 2)} notice={{ status: "suggestions-failed" }} />
+        </State>
+        <State title="Propozycje z historii — ładowanie">
+          <RuleProposalsSkeleton />
         </State>
         <State title="Formularz — pusty">
           <RuleFormView

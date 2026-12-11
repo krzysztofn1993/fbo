@@ -7,12 +7,15 @@
 // missing label), and a rule made from a transaction: the form filled from it
 // with others approved with another target, the form filled from a
 // transaction with the name of its other party ("kontrahent jest równy"), and
-// its result after the save. Descriptions, names and amounts are made up.
+// its result after the save; and the proposals of rules out of the history,
+// one with a label and a class, one income, one with a long description.
+// Descriptions, names and amounts are made up.
 
 import type { RuleAccountOption, RuleFormSource } from "@/components/rules/rule-form";
 import type { RuleRow } from "@/components/rules/rule-list";
 import { AccountIdSchema, CategoryIdSchema, ClassificationRuleIdSchema, TransactionIdSchema } from "@/lib/ids";
 import type { RulePreview } from "@/lib/rules/preview";
+import type { RuleProposal } from "@/lib/rules/proposals";
 import {
   EMPTY_RULE_FORM_VALUES,
   type RuleActionState,
@@ -331,3 +334,36 @@ export function sampleRuleLabelError(categoryIdOfLabeled: string): RuleActionSta
     categoryId: categoryIdOfLabeled,
   });
 }
+
+/** The proposals of rules out of the history, the most approved first. */
+export const sampleRuleProposals: RuleProposal[] = [
+  {
+    key: { normalizedDescription: "SKLEP 4", direction: "expense" },
+    description: "Sklep 4",
+    target: { categoryId: categoryId(2), label: "Etykieta 1", reportingClass: "business_expense" },
+    categoryPath: "Kategoria A",
+    approved: 5,
+    unclassified: 2,
+  },
+  {
+    key: { normalizedDescription: "PRZELEW PRZYCHODZĄCY 1", direction: "income" },
+    description: "Przelew przychodzący 1",
+    target: { categoryId: categoryId(3), label: null, reportingClass: "standard" },
+    categoryPath: "Kategoria C / Podkategoria 3",
+    approved: 3,
+    unclassified: 0,
+  },
+  {
+    key: {
+      normalizedDescription:
+        "BARDZO DŁUGI OPIS PŁATNOŚCI KARTĄ W SKLEPIE, KTÓRY MUSI SIĘ ZAWINĄĆ W WĄSKIEJ KOLUMNIE",
+      direction: "expense",
+    },
+    description:
+      "Bardzo długi opis płatności kartą w sklepie, który musi się zawinąć w wąskiej kolumnie",
+    target: { categoryId: categoryId(1), label: null, reportingClass: "standard" },
+    categoryPath: "Kategoria B / Podkategoria 1",
+    approved: 2,
+    unclassified: 1,
+  },
+];

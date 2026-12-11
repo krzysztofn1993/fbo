@@ -8,6 +8,7 @@ import {
   accounts,
   categories,
   classificationRules,
+  ruleProposalDismissals,
   transactionParts,
   transactions,
 } from "../src/lib/db/schema.ts";
@@ -20,7 +21,8 @@ import { e2eDatabaseUrl } from "./global-setup";
 // the list and shows in the history of the rule; and a rule made from an
 // approved transaction ("Zapamiętaj jako regułę"), whose form starts filled
 // from it with a preview of the other transactions and, saved, gives the
-// other one a suggestion. Each test writes its own made-up transactions into
+// other one a suggestion; and the proposals out of the history, one accepted,
+// which gives the transaction without parts a suggestion, and one dismissed. Each test writes its own made-up transactions into
 // a month no other spec opens (the fixtures are booked in 2026-01…2026-04),
 // with descriptions no fixture has, so the preview counts exactly them, and
 // removes them and its rule afterwards: the other specs and the screenshots
@@ -30,6 +32,7 @@ import { e2eDatabaseUrl } from "./global-setup";
 
 const MONTH = "2024-05";
 const FROM_TRANSACTION_MONTH = "2024-07";
+const PROPOSAL_MONTH = "2024-03";
 
 /** Unique among the fixtures and the other specs; the rule matches the three of them. */
 const TEXT = "Zakup testowy reguły e2e";
@@ -38,6 +41,12 @@ const DESCRIPTIONS = [`${TEXT} 1`, `${TEXT.toUpperCase()} 2`, `Płatność ${TEX
 /** Unique too, and like no "Zakupy N" of the fixtures; the rule "opis jest równy" it. */
 const FROM_TEXT = "Sklep z transakcji reguły e2e";
 const FROM_PATTERN = `^${FROM_TEXT}$`;
+
+/** Unique too, and like no "Zakupy N"; approved twice, it becomes a proposal. */
+const PROPOSAL_TEXT = "Apteka propozycji reguły e2e";
+const PROPOSAL_PATTERN = `^${PROPOSAL_TEXT}$`;
+/** Approved twice too, and dismissed. */
+const DISMISSED_TEXT = "Kiosk odrzuconej propozycji e2e";
 
 let pool: pg.Pool;
 const addedTransactions: TransactionId[] = [];
@@ -63,7 +72,15 @@ test.afterEach(async () => {
   }
   await db
     .delete(classificationRules)
-    .where(inArray(classificationRules.pattern, [TEXT, FROM_PATTERN]));
+    .where(inArray(classificationRules.pattern, [TEXT, FROM_PATTERN, PROPOSAL_PATTERN]));
+  await db
+    .delete(ruleProposalDismissals)
+    .where(
+      inArray(ruleProposalDismissals.normalizedDescription, [
+        PROPOSAL_TEXT.toUpperCase(),
+        DISMISSED_TEXT.toUpperCase(),
+      ]),
+    );
 });
 
 /** "bank 1" and "Kategoria B / Podkategoria 1" of the fixtures. */
@@ -304,5 +321,122 @@ test("a rule made from an approved transaction gives the other one a suggestion"
       .getByRole("region", { name: "Części" })
       .getByRole("region", { name: "Podpowiedź", exact: true });
     await expect(suggestion).toContainText(`Podpowiedź z reguły: opis jest równy „${FROM_TEXT}” (priorytet 100)`);
+  });
+});
+
+/**
+ * On "bank 1": three expenses `PROPOSAL_TEXT`, the two older approved in
+ * "Kategoria B / Podkategoria 1" and the newest without parts, and two
+ * expenses `DISMISSED_TEXT`, both approved there. Returns the one without
+ * parts.
+ */
+async function insertProposalTransactions(): Promise<TransactionId> {
+  const db = database();
+  const { account, category } = await accountAndCategory();
+  const rows = [
+    { description: PROPOSAL_TEXT, approved: true },
+    { description: PROPOSAL_TEXT, approved: true },
+    { description: PROPOSAL_TEXT, approved: false },
+    { description: DISMISSED_TEXT, approved: true },
+    { description: DISMISSED_TEXT, approved: true },
+  ];
+  let unclassified: TransactionId | undefined;
+  for (const [index, { description, approved }] of rows.entries()) {
+    const amountMinor = -3456n - BigInt(index);
+    const [row] = await db
+      .insert(transactions)
+      .values({
+        accountId: account.id,
+        bookingDate: `${PROPOSAL_MONTH}-1${index}`,
+        amountMinor,
+        description,
+        origin: "legacy_migration",
+      })
+      .returning({ id: transactions.id });
+    addedTransactions.push(row.id);
+    if (approved) {
+      await db.insert(transactionParts).values({
+        transactionId: row.id,
+        categoryId: category.id,
+        amountMinor,
+        approved: true,
+      });
+    } else {
+      unclassified = row.id;
+    }
+  }
+  if (unclassified === undefined) {
+    throw new Error("The proposal of the test has no transaction without parts.");
+  }
+  return unclassified;
+}
+
+/** The proposal of `text` in the list of a wide screen. */
+function proposalRow(page: Page, text: string): Locator {
+  return page
+    .getByRole("table")
+    .filter({ visible: true })
+    .locator("tbody tr")
+    .filter({ hasText: `opis jest równy „${text}”` });
+}
+
+test("a proposal out of the history becomes a rule, and another one is dismissed", async ({
+  page,
+}) => {
+  const unclassified = await insertProposalTransactions();
+  await signIn(page);
+
+  await test.step("the rules page leads to the proposals", async () => {
+    await page.goto("/rules");
+    const link = page.getByRole("link", { name: /^Propozycje z historii \(\d+\)$/ });
+    await expect(link).toBeVisible();
+    await link.click();
+    await expect(page).toHaveURL("/rules/proposals");
+    await expect(page.getByRole("heading", { level: 1, name: "Propozycje z historii" })).toBeVisible();
+  });
+
+  await test.step("the proposal says how often it was approved and what it would cover", async () => {
+    const row = proposalRow(page, PROPOSAL_TEXT);
+    await expect(row).toHaveCount(1);
+    await expect(row).toContainText("Kategoria B / Podkategoria 1");
+    await expect(row).toContainText("kierunek: wydatek");
+    await expect(row).toContainText("zatwierdzony 2 razy");
+    await expect(row).toContainText("obejmie 1 bez kategorii");
+  });
+
+  await test.step("a dismissed proposal leaves the list for good", async () => {
+    await page
+      .getByRole("button", { name: `Odrzuć propozycję: opis jest równy „${DISMISSED_TEXT}”` })
+      .filter({ visible: true })
+      .click();
+    await expect(proposalRow(page, DISMISSED_TEXT)).toHaveCount(0);
+    await page.reload();
+    await expect(proposalRow(page, PROPOSAL_TEXT)).toHaveCount(1);
+    await expect(proposalRow(page, DISMISSED_TEXT)).toHaveCount(0);
+  });
+
+  await test.step("the accepted proposal becomes a rule and gives a suggestion", async () => {
+    await page
+      .getByRole("button", { name: `Utwórz regułę: opis jest równy „${PROPOSAL_TEXT}”` })
+      .filter({ visible: true })
+      .click();
+    await expect(page).toHaveURL("/rules/proposals?accepted=1&conflicts=0");
+    await expect(page.getByRole("status").filter({ hasText: "Utworzono regułę" })).toContainText(
+      "Utworzono regułę, nowe podpowiedzi: 1.",
+    );
+    await expect(proposalRow(page, PROPOSAL_TEXT)).toHaveCount(0);
+    const [rule] = await database()
+      .select({ origin: classificationRules.origin, direction: classificationRules.direction })
+      .from(classificationRules)
+      .where(eq(classificationRules.pattern, PROPOSAL_PATTERN));
+    expect(rule).toEqual({ origin: "history_proposal", direction: "expense" });
+
+    await page.goto(`/transactions/${unclassified}`);
+    const suggestion = page
+      .getByRole("region", { name: "Części" })
+      .getByRole("region", { name: "Podpowiedź", exact: true });
+    await expect(suggestion).toContainText(
+      `Podpowiedź z reguły: opis jest równy „${PROPOSAL_TEXT}” (priorytet 100)`,
+    );
   });
 });

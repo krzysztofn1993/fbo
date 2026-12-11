@@ -1791,3 +1791,26 @@ export const categorySuggestionRules = pgTable(
     index("category_suggestion_rules_rule_id_idx").on(t.ruleId),
   ],
 );
+
+/**
+ * A proposal of a rule out of the approved history that the user turned down:
+ * the description, normalised and in capitals as the history compares it, and
+ * the direction of the transactions. The proposals themselves are worked out
+ * on every read, so only the dismissal is stored, and a proposal with this key
+ * does not come back.
+ */
+export const ruleProposalDismissals = pgTable(
+  "rule_proposal_dismissals",
+  {
+    normalizedDescription: text("normalized_description").notNull(),
+    direction: fixedPlanDirection("direction").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.normalizedDescription, t.direction] }),
+    check(
+      "rule_proposal_dismissals_normalized_description_check",
+      sql`char_length(${t.normalizedDescription}) <= 2000 AND btrim(${t.normalizedDescription}) <> ''`,
+    ),
+  ],
+);

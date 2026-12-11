@@ -1,16 +1,18 @@
 "use server";
 
-// The classification rules as Server Actions, for the rules page and the form
-// of a new rule: preview what a rule would match, add it, delete (hide) it,
-// and run the suggestions of categories ("Zastosuj reguły"). Each starts with
+// The classification rules as Server Actions, for the rules page, the form
+// of a new rule and the proposals out of the history: preview what a rule
+// would match, add it, delete (hide) it, run the suggestions of categories
+// ("Zastosuj reguły"), and accept or dismiss a proposal of a rule. Each starts with
 // the session, parses its form and bound arguments with Zod, reads or writes
-// through the functions of `preview.ts`, `rule-write.ts` and
-// `applyCategorySuggestions`, and answers with a Polish message. A write that
+// through the functions of `preview.ts`, `rule-write.ts`, `proposal-write.ts`
+// and `applyCategorySuggestions`, and answers with a Polish message. A write that
 // changed something refreshes every page (the list, the history); a new rule
 // goes to the list, and one made from a transaction (the hidden field `from`)
-// shows its result in the form, with the number of new suggestions. A rule
-// added or deleted runs the suggestions after its write, in a write of its
-// own: when that run fails, the rule stays written and the list (or the
+// shows its result in the form, with the number of new suggestions; an
+// accepted proposal goes back to the proposals with that number. A rule
+// added (also from a proposal) or deleted runs the suggestions after its
+// write, in a write of its own: when that run fails, the rule stays written and the list (or the
 // result) says the suggestions were not counted (`?suggestions=failed`).
 // Nothing from the form is logged: a pattern and a label are data of the user.
 
@@ -39,9 +41,11 @@ import {
   type TransactionId,
   TransactionIdSchema,
 } from "@/lib/ids";
-import { checkCounterpartyName } from "@/lib/rules/normalize";
+import { checkCounterpartyName, NORMALIZED_TEXT_MAX_LENGTH } from "@/lib/rules/normalize";
 import { checkPattern, PATTERN_MAX_LENGTH, patternFor, RULE_MODES } from "@/lib/rules/pattern";
 import { previewRule } from "@/lib/rules/preview";
+import { acceptRuleProposal, dismissRuleProposal } from "@/lib/rules/proposal-write";
+import type { RuleProposalKey } from "@/lib/rules/proposals";
 import { isRulePriority } from "@/lib/rules/priority";
 import {
   type DeleteRuleActionState,
@@ -50,6 +54,8 @@ import {
   type RuleActionState,
   ruleErrorState,
   type RuleFormValues,
+  ruleProposalErrorState,
+  type RuleProposalActionState,
 } from "@/lib/rules/rule-action-state";
 import { createRule, deleteRule, type RuleMatchInput } from "@/lib/rules/rule-write";
 import { LABEL_MAX_LENGTH } from "@/lib/transactions/classification-approval";
@@ -296,4 +302,86 @@ export async function applyRulesAction(): Promise<ApplyRulesActionState> {
   }
   refreshPages();
   return applyRulesSummaryState(summary);
+}
+
+/** The key of a proposal bound to its buttons: its description as the history compares it, and its direction. */
+const RuleProposalKeySchema = z.object({
+  normalizedDescription: z.string().trim().min(1).max(NORMALIZED_TEXT_MAX_LENGTH * 4),
+  direction: z.enum(["income", "expense"]),
+});
+
+function parseProposalKey(normalizedDescription: unknown, direction: unknown): RuleProposalKey | null {
+  return RuleProposalKeySchema.safeParse({ normalizedDescription, direction }).data ?? null;
+}
+
+/**
+ * "Utwórz regułę" of a proposal out of the history: adds its rule, runs the
+ * suggestions and goes back to the proposals, which say how many the rule
+ * gave (`?accepted=N&conflicts=M`, or `?accepted=failed` when the run
+ * failed). Bound to the key of the proposal; the form has no fields.
+ */
+export async function acceptRuleProposalAction(
+  normalizedDescription: string,
+  direction: string,
+): Promise<RuleProposalActionState> {
+  await verifySession();
+
+  const key = parseProposalKey(normalizedDescription, direction);
+  if (key === null) {
+    return ruleProposalErrorState("not-found");
+  }
+  const db = getDb();
+  if (!db.ok) {
+    return ruleProposalErrorState("database-not-configured");
+  }
+  const result = await tryWrite(
+    () => acceptRuleProposal(db.db, key),
+    "Accepting a proposal of a rule failed:",
+  );
+  if (result === null) {
+    return ruleProposalErrorState("write-failed");
+  }
+  if (!result.ok) {
+    return ruleProposalErrorState(result.reason === "not-found" ? "not-found" : "target-changed");
+  }
+  const applied = await runSuggestions(db.db, "rule_created");
+  refreshPages();
+  redirect(
+    applied === null
+      ? "/rules/proposals?accepted=failed"
+      : `/rules/proposals?accepted=${applied.created}&conflicts=${applied.conflicts}`,
+  );
+}
+
+/**
+ * "Odrzuć" of a proposal out of the history: stores its dismissal, so it
+ * leaves the list for good. Bound to the key of the proposal; the form has
+ * no fields.
+ */
+export async function dismissRuleProposalAction(
+  normalizedDescription: string,
+  direction: string,
+): Promise<RuleProposalActionState> {
+  await verifySession();
+
+  const key = parseProposalKey(normalizedDescription, direction);
+  if (key === null) {
+    return ruleProposalErrorState("not-found");
+  }
+  const db = getDb();
+  if (!db.ok) {
+    return ruleProposalErrorState("database-not-configured");
+  }
+  const result = await tryWrite(
+    () => dismissRuleProposal(db.db, key),
+    "Dismissing a proposal of a rule failed:",
+  );
+  if (result === null) {
+    return ruleProposalErrorState("write-failed");
+  }
+  if (!result.ok) {
+    return ruleProposalErrorState("not-found");
+  }
+  refreshPages();
+  return { status: "idle" };
 }

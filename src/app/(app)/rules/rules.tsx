@@ -1,6 +1,7 @@
 // The page "Reguły": "Zastosuj reguły", which runs the suggestions of
 // categories (with the warning of `?suggestions=failed` after a rule whose
-// suggestions were not counted), and the rules not deleted in the order they
+// suggestions were not counted), the link to the proposals of rules out of
+// the history with their number, and the rules not deleted in the order they
 // are tried, each with what it matches, its target and whether it is to fix,
 // narrowed by the address to the rules of one category (`?category=`) or to
 // those to fix (`?problem=1`). This part reads the data; the view itself is in
@@ -18,6 +19,7 @@ import { listCategoryTree } from "@/lib/catalog/queries";
 import { dayInWarsaw } from "@/lib/dates/day";
 import { getDb } from "@/lib/db/client";
 import { CategoryIdSchema } from "@/lib/ids";
+import { listRuleProposals } from "@/lib/rules/proposals";
 import { countRuleProblems, listRules } from "@/lib/rules/queries";
 
 // Each parameter is one value; a repeated key (an array), an empty or a
@@ -47,9 +49,10 @@ async function RulesContent({ searchParams }: { searchParams: SearchParams }) {
   const categoryId = CategoryParamSchema.parse(params.category);
   const problemOnly = params.problem === "1";
 
-  const [rules, problems, tree] = await Promise.all([
+  const [rules, problems, proposals, tree] = await Promise.all([
     listRules(db, { deleted: false, categoryId, problemOnly }),
     countRuleProblems(db),
+    listRuleProposals(db),
     categoryId === undefined ? null : listCategoryTree(db),
   ]);
   const filter: RuleListFilter = { problemOnly };
@@ -81,6 +84,7 @@ async function RulesContent({ searchParams }: { searchParams: SearchParams }) {
         }))}
         filter={filter}
         problems={problems}
+        proposals={proposals.length}
       />
     </div>
   );

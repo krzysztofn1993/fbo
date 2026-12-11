@@ -335,9 +335,11 @@ export async function seedFixtureDatabase(url: string, chatUrl: string): Promise
       });
     }
 
-    // The rules of the fixtures match no transaction of the fixtures, so the
-    // specs and the screenshots see no suggestion they did not make. A run of
-    // the suggestions on the data must leave none.
+    // The rules of the fixtures match no transaction of the fixtures, and no
+    // transaction without parts has a description the same as or similar to
+    // that of an approved one, so the specs and the screenshots see no
+    // suggestion they did not make. A run of the suggestions on the data, the
+    // rules and the history, must leave none.
     const suggestions = await applyCategorySuggestions(db, { scope: "all", trigger: "manual" });
     if (suggestions.created > 0 || suggestions.conflicts > 0) {
       throw new Error(

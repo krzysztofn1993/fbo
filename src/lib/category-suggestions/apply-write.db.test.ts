@@ -3,7 +3,9 @@
 // withdrawn after its rule is deleted or marked "Do poprawy", superseded by a
 // stronger rule, a conflict and its withdrawal, a rejected suggestion that
 // does not come back, a transaction with parts that gets none, the counts of
-// use of the rules, and two runs at once or a run that a rejection overtakes.
+// use of the rules, and two runs at once or a run that a rejection overtakes;
+// and the suggestions of the approved history with the same or a similar
+// description, withdrawn when the history no longer agrees.
 // No run writes a part, moves a version or appends a history entry.
 
 import { asc, eq, sql } from "drizzle-orm";
@@ -12,6 +14,7 @@ import pg from "pg";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 
 import { applyCategorySuggestions } from "@/lib/category-suggestions/apply-write";
+import { getCurrentCategorySuggestion } from "@/lib/category-suggestions/queries";
 import { rejectCategorySuggestion } from "@/lib/category-suggestions/suggestion-write";
 import { updateCategory } from "@/lib/catalog/category-write";
 import {
@@ -402,6 +405,90 @@ describe("applyCategorySuggestions", () => {
 
     // The next run reads the rejection and gives the stronger rule's suggestion.
     expect(await run()).toEqual({ ...EMPTY, created: 1 });
+  });
+});
+
+/** Gives the transaction one approved part of its whole amount in `categoryId`, as an approval would. */
+async function approve(id: TransactionId, categoryId: CategoryId, amountMinor = -1250n): Promise<void> {
+  await db.insert(transactionParts).values({ transactionId: id, categoryId, amountMinor, approved: true });
+}
+
+describe("applyCategorySuggestions with the history", () => {
+  it("suggests the target of an approved transaction with the same description", async () => {
+    await approve(await insertTransaction("Piekarnia 1"), categoryA);
+    const id = await insertTransaction("piekarnia  1");
+    const entries = await entryCount();
+
+    expect(await run()).toEqual({ ...EMPTY, created: 1 });
+    expect(await suggestionsOf(id)).toMatchObject([
+      { status: "pending", source: "exact_history", categoryId: categoryA, ruleIds: [] },
+    ]);
+    const [row] = await db
+      .select({ confidence: categorySuggestions.confidenceBps, reason: categorySuggestions.reason })
+      .from(categorySuggestions)
+      .where(eq(categorySuggestions.transactionId, id));
+    expect(row).toEqual({ confidence: 7500, reason: "1/1" });
+    expect(await getCurrentCategorySuggestion(db, id)).toMatchObject({
+      source: "exact_history",
+      confidenceBps: 7500,
+      historyShare: { agreeing: 1, total: 1 },
+      rules: [],
+    });
+    expect(await entryCount()).toBe(entries);
+  });
+
+  it("suggests from a similar description, and nothing from another currency or direction", async () => {
+    await approve(await insertTransaction("Piekarnia 1 zakupy"), categoryA);
+    await approve(await insertTransaction("Piekarnia 7 zwrot", 1250n), categoryB, 1250n);
+    const similar = await insertTransaction("Piekarnia 2 zakupy");
+    const income = await insertTransaction("Piekarnia 3 zakupy", 900n);
+
+    expect(await run()).toEqual({ ...EMPTY, created: 1 });
+    expect(await suggestionsOf(similar)).toMatchObject([
+      { status: "pending", source: "similar_history", categoryId: categoryA },
+    ]);
+    expect(await suggestionsOf(income)).toEqual([]);
+  });
+
+  it("withdraws a suggestion of the history once the history no longer agrees", async () => {
+    await approve(await insertTransaction("Piekarnia 1"), categoryA);
+    const id = await insertTransaction("Piekarnia 1");
+    await run();
+    await approve(await insertTransaction("Piekarnia 1"), categoryB);
+
+    expect(await run()).toEqual({ ...EMPTY, withdrawn: 1 });
+    expect(await suggestionsOf(id)).toMatchObject([
+      { status: "withdrawn", source: "exact_history", decided: true },
+    ]);
+  });
+
+  it("lets a rule supersede a suggestion of the history", async () => {
+    await approve(await insertTransaction("Piekarnia 1"), categoryA);
+    const id = await insertTransaction("Piekarnia 1");
+    await run();
+    const rule = await addRule("piekarnia", categoryB);
+
+    expect(await run()).toEqual({ ...EMPTY, replaced: 1 });
+    expect(await suggestionsOf(id)).toMatchObject([
+      { status: "superseded", source: "exact_history" },
+      { status: "pending", source: "description_rule", categoryId: categoryB, ruleIds: [rule] },
+    ]);
+  });
+
+  it("does not bring a rejected suggestion of the history back", async () => {
+    await approve(await insertTransaction("Piekarnia 1"), categoryA);
+    await approve(await insertTransaction("Piekarnia 1"), categoryA);
+    const id = await insertTransaction("Piekarnia 1");
+    await run();
+    const [suggestion] = await suggestionsOf(id);
+    expect(await rejectCategorySuggestion(db, { suggestionId: suggestion.id })).toEqual({ ok: true });
+    // Its similar layer gives the same target from another source.
+    expect(await run()).toEqual({ ...EMPTY, created: 1 });
+    const [, similar] = await suggestionsOf(id);
+    expect(similar).toMatchObject({ status: "pending", source: "similar_history" });
+    expect(await rejectCategorySuggestion(db, { suggestionId: similar.id })).toEqual({ ok: true });
+
+    expect(await run()).toEqual(EMPTY);
   });
 });
 

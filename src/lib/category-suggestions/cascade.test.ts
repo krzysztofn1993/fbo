@@ -3,10 +3,21 @@ import { describe, expect, it } from "vitest";
 import {
   type CascadeRule,
   type CascadeTransaction,
+  evaluateCascade,
   evaluateRules,
   isRejected,
 } from "@/lib/category-suggestions/cascade";
-import { AccountIdSchema, CategoryIdSchema, ClassificationRuleIdSchema } from "@/lib/ids";
+import {
+  type HistoryReference,
+  historyText,
+  historyTokens,
+} from "@/lib/category-suggestions/history";
+import {
+  AccountIdSchema,
+  CategoryIdSchema,
+  ClassificationRuleIdSchema,
+  TransactionIdSchema,
+} from "@/lib/ids";
 import { compilePattern, containsPattern } from "@/lib/rules/pattern";
 import type { Target } from "@/lib/rules/target";
 
@@ -183,5 +194,83 @@ describe("isRejected", () => {
     };
     expect(isRejected(candidate, rejected)).toBe(true);
     expect(isRejected({ ...candidate, source: "similar_history" }, rejected)).toBe(false);
+  });
+});
+
+describe("evaluateCascade", () => {
+  const CATEGORY_C = CategoryIdSchema.parse("019a1b2c-3d4e-7f00-8a00-0000000000c3");
+  const TARGET_C: Target = { categoryId: CATEGORY_C, label: null, reportingClass: "standard" };
+
+  function reference(n: number, description: string, target: Target): HistoryReference {
+    const text = historyText(description) ?? "";
+    return {
+      transactionId: TransactionIdSchema.parse(`019a1b2c-3d4e-7f00-8a00-0000000003${String(n).padStart(2, "0")}`),
+      normalizedDescription: text,
+      tokens: historyTokens(text),
+      target,
+    };
+  }
+
+  const SAME = reference(1, TRANSACTION.description ?? "", TARGET_B);
+  // The same words with another number of one digit: as similar as can be, yet not the same.
+  const SIMILAR = reference(2, "Płatność kartą SKLEP 2 nr 123", TARGET_C);
+
+  it("takes the rules first, a conflict of the rules included", () => {
+    expect(evaluateCascade(TRANSACTION, [rule(1)], [SAME, SIMILAR], [])).toMatchObject({
+      source: "description_rule",
+      target: TARGET_A,
+    });
+    expect(
+      evaluateCascade(TRANSACTION, [rule(1), rule(2, { target: TARGET_B })], [SAME], []),
+    ).toMatchObject({ kind: "conflict", source: "description_rule" });
+  });
+
+  it("takes the same description, then a similar one, without a rule", () => {
+    expect(evaluateCascade(TRANSACTION, [], [SAME, SIMILAR], [])).toMatchObject({
+      source: "exact_history",
+      target: TARGET_B,
+      confidenceBps: 7500,
+      reason: "1/1",
+    });
+    expect(evaluateCascade(TRANSACTION, [], [SIMILAR], [])).toMatchObject({
+      source: "similar_history",
+      target: TARGET_C,
+      confidenceBps: 10000,
+    });
+    expect(evaluateCascade(TRANSACTION, [], [], [])).toEqual({ kind: "none" });
+  });
+
+  it("goes on past a rejected candidate to the next layer", () => {
+    const rejectedRule = [{ source: "description_rule" as const, target: TARGET_A, ruleIds: [ruleId(1)] }];
+    expect(evaluateCascade(TRANSACTION, [rule(1)], [SAME], rejectedRule)).toMatchObject({
+      source: "exact_history",
+    });
+    // A rejection is of its source (`isRejected`): the same description of
+    // one reference is also the most similar one, so its target comes back
+    // from the similar layer unless another target scores as high.
+    const rejectedExact = [{ source: "exact_history" as const, target: TARGET_B, ruleIds: [] }];
+    expect(evaluateCascade(TRANSACTION, [], [SAME], rejectedExact)).toMatchObject({
+      source: "similar_history",
+      target: TARGET_B,
+    });
+    expect(
+      evaluateCascade(
+        TRANSACTION,
+        [],
+        [SAME, reference(3, "Płatność kartą SKLEP 2 nr 123", TARGET_C)],
+        rejectedExact,
+      ),
+    ).toEqual({ kind: "none" });
+    const rejectedBoth = [
+      ...rejectedExact,
+      { source: "similar_history" as const, target: TARGET_B, ruleIds: [] },
+    ];
+    expect(evaluateCascade(TRANSACTION, [], [SAME], rejectedBoth)).toEqual({ kind: "none" });
+  });
+
+  it("goes on to a similar description when the same one does not agree", () => {
+    const disagreeing = [SAME, reference(4, TRANSACTION.description ?? "", TARGET_C)];
+    // Both targets score 10000 among the similar ones too: none.
+    expect(evaluateCascade(TRANSACTION, [], disagreeing, [])).toEqual({ kind: "none" });
   });
 });

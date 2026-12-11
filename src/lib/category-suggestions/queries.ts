@@ -2,7 +2,8 @@
 // suggestion of each transaction of a page of the list, and the current
 // suggestion of one transaction for its details, with where it comes from
 // (the rules, with what each matches in words, its priority, its target and
-// whether it is deleted). A suggestion that is stale or decided is never read
+// whether it is deleted; or the share of the history that agrees, or its
+// score). A suggestion that is stale or decided is never read
 // here (`isCurrentSuggestion`).
 //
 // Takes the database handle as a parameter and is loaded by the database
@@ -27,6 +28,7 @@ import type {
 } from "../ids.ts";
 import { describeRule, type RuleMatch } from "../rules/pattern.ts";
 import type { ReportingClass } from "../transactions/filters.ts";
+import { parseExactHistoryReason } from "./history.ts";
 import type { SuggestionSource } from "./sources.ts";
 import { isCurrentSuggestion } from "./suggestion-sql.ts";
 
@@ -110,8 +112,14 @@ export type CategorySuggestionDetails = {
     label: string | null;
     reportingClass: ReportingClass;
   } | null;
+  /** How well it fits, in basis points: a score, never a probability; null when the source gives none. */
   confidenceBps: number | null;
   reason: string | null;
+  /**
+   * For the same description in the history: how many of the approved
+   * transactions with that description have the target, of how many.
+   */
+  historyShare: { agreeing: number; total: number } | null;
   /**
    * The rules it came from, by priority; empty for a source that is not a
    * rule, and for rules deleted for good since (with their category).
@@ -180,6 +188,7 @@ export async function getCurrentCategorySuggestion(
           },
     confidenceBps: row.confidenceBps,
     reason: row.reason,
+    historyShare: row.source === "exact_history" ? parseExactHistoryReason(row.reason) : null,
     rules: rules.map((rule) => ({
       id: rule.id,
       match: describeRule(rule),

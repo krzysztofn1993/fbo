@@ -1,4 +1,7 @@
-// Which suggestion the rules give a transaction: one pure rule for every run.
+// Which suggestion a transaction gets: one pure rule for every run. The
+// cascade tries the rules, then the approved history with the same
+// description, then with a similar one (`history.ts`), and the first of these
+// with a candidate the user has not rejected ends it (`evaluateCascade`).
 //
 // A rule takes part when it is not deleted, its target still fits its
 // category (`ruleProblem` is null), its pattern compiles, and the direction
@@ -11,6 +14,9 @@
 // and different targets give a conflict, which ends the cascade too. A
 // candidate the user already rejected (the same source, target and set of
 // rules) counts as no match in its layer, so the cascade goes on to the next.
+// A conflict exists in the layers of the rules only and ends the cascade, so
+// the history is not asked; in the history, references that do not agree give
+// no candidate of their layer.
 //
 // Imports only relative `.ts` paths, so plain `node` scripts and the
 // database tests can load it.
@@ -20,6 +26,7 @@ import { matchesDescription } from "../rules/pattern.ts";
 import type { RuleProblem } from "../rules/rule-problem.ts";
 import type { RuleDirection } from "../rules/rule-write.ts";
 import { sameTarget, type Target } from "../rules/target.ts";
+import { exactHistoryCandidate, type HistoryReference, similarHistoryCandidate } from "./history.ts";
 import { isRuleSource, ruleIdSet, sameRuleIds, type SuggestionSource } from "./sources.ts";
 
 /** What the cascade reads of a transaction. */
@@ -142,6 +149,32 @@ export function evaluateRules(
   ];
   for (const layer of layers) {
     const candidate = layerCandidate(layer.source, rules.filter(layer.matches));
+    if (candidate.kind !== "none" && !isRejected(candidate, rejected)) {
+      return candidate;
+    }
+  }
+  return NO_CANDIDATE;
+}
+
+/**
+ * The candidate of the whole cascade for the transaction: that of the rules
+ * (a conflict included), else that of the same description in the history,
+ * else that of a similar one, each unless the user rejected it; none when no
+ * layer gives one. `references` are those of the currency and direction of
+ * the transaction, newest first.
+ */
+export function evaluateCascade(
+  transaction: CascadeTransaction,
+  rules: readonly CascadeRule[],
+  references: readonly HistoryReference[],
+  rejected: readonly RejectedSuggestion[],
+): Candidate {
+  const fromRules = evaluateRules(transaction, rules, rejected);
+  if (fromRules.kind !== "none") {
+    return fromRules;
+  }
+  for (const layer of [exactHistoryCandidate, similarHistoryCandidate]) {
+    const candidate = layer(transaction, references);
     if (candidate.kind !== "none" && !isRejected(candidate, rejected)) {
       return candidate;
     }

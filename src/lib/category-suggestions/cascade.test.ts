@@ -263,7 +263,9 @@ describe("isRejected", () => {
       reason: null,
     };
     expect(isRejected(candidate, rejected)).toBe(true);
-    expect(isRejected({ ...candidate, source: "similar_history" }, rejected)).toBe(false);
+    // One rejection stands for both layers of the history, not for the model.
+    expect(isRejected({ ...candidate, source: "similar_history" }, rejected)).toBe(true);
+    expect(isRejected({ ...candidate, source: "model" }, rejected)).toBe(false);
   });
 });
 
@@ -315,27 +317,19 @@ describe("evaluateCascade", () => {
     expect(evaluateCascade(TRANSACTION, [rule(1)], [SAME], rejectedRule)).toMatchObject({
       source: "exact_history",
     });
-    // A rejection is of its source (`isRejected`): the same description of
-    // one reference is also the most similar one, so its target comes back
-    // from the similar layer unless another target scores as high.
+    // A rejection from the history stands for both of its layers
+    // (`isRejected`): the same description of one reference is also the most
+    // similar one, so its target does not come back from the similar layer.
     const rejectedExact = [{ source: "exact_history" as const, target: TARGET_B, ruleIds: [] }];
-    expect(evaluateCascade(TRANSACTION, [], [SAME], rejectedExact)).toMatchObject({
-      source: "similar_history",
+    expect(evaluateCascade(TRANSACTION, [], [SAME], rejectedExact)).toEqual({ kind: "none" });
+    const rejectedSimilar = [{ source: "similar_history" as const, target: TARGET_B, ruleIds: [] }];
+    expect(evaluateCascade(TRANSACTION, [], [SAME], rejectedSimilar)).toEqual({ kind: "none" });
+    // Another target of the history is still offered.
+    const rejectedOther = [{ source: "exact_history" as const, target: TARGET_C, ruleIds: [] }];
+    expect(evaluateCascade(TRANSACTION, [], [SAME], rejectedOther)).toMatchObject({
+      source: "exact_history",
       target: TARGET_B,
     });
-    expect(
-      evaluateCascade(
-        TRANSACTION,
-        [],
-        [SAME, reference(3, "Płatność kartą SKLEP 2 nr 123", TARGET_C)],
-        rejectedExact,
-      ),
-    ).toEqual({ kind: "none" });
-    const rejectedBoth = [
-      ...rejectedExact,
-      { source: "similar_history" as const, target: TARGET_B, ruleIds: [] },
-    ];
-    expect(evaluateCascade(TRANSACTION, [], [SAME], rejectedBoth)).toEqual({ kind: "none" });
   });
 
   it("goes on to a similar description when the same one does not agree", () => {

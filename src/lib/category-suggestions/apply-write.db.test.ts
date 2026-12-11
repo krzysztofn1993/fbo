@@ -516,13 +516,9 @@ describe("applyCategorySuggestions with the history", () => {
     await run();
     const [suggestion] = await suggestionsOf(id);
     expect(await rejectCategorySuggestion(db, { suggestionId: suggestion.id })).toEqual({ ok: true });
-    // Its similar layer gives the same target from another source.
-    expect(await run()).toEqual({ ...EMPTY, created: 1 });
-    const [, similar] = await suggestionsOf(id);
-    expect(similar).toMatchObject({ status: "pending", source: "similar_history" });
-    expect(await rejectCategorySuggestion(db, { suggestionId: similar.id })).toEqual({ ok: true });
-
+    // Nor from its similar layer, which would give the same target.
     expect(await run()).toEqual(EMPTY);
+    expect(await suggestionsOf(id)).toMatchObject([{ status: "rejected", source: "exact_history" }]);
   });
 });
 

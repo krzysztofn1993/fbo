@@ -22,6 +22,21 @@ export function isRuleSource(source: SuggestionSource): boolean {
   return RULE_SOURCES.includes(source);
 }
 
+/** The sources of the approved history: the same description, and a similar one. */
+export const HISTORY_SOURCES: readonly SuggestionSource[] = ["exact_history", "similar_history"];
+
+/**
+ * Whether a rejection of a suggestion of `rejected` also stands for one of
+ * `candidate`: the same source, or both of the history, since the same
+ * description is also the most similar one.
+ */
+export function sameRejectionSource(rejected: SuggestionSource, candidate: SuggestionSource): boolean {
+  return (
+    rejected === candidate ||
+    (HISTORY_SOURCES.includes(rejected) && HISTORY_SOURCES.includes(candidate))
+  );
+}
+
 /** The IDs of rules in ascending order, without repeats, so two sets compare by their elements. */
 export function ruleIdSet(ids: readonly ClassificationRuleId[]): ClassificationRuleId[] {
   return [...new Set(ids)].sort();

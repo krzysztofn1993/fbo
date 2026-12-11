@@ -236,6 +236,7 @@ export const historyCoverage: readonly HistoryCoverage[] = [
   // One entry for a rule added, one for a rule deleted (hidden); deleting a
   // rule deleted already writes nothing.
   { module: RULE_WRITE, fn: "createRule", kinds: ["rule_created"] },
+  { module: RULE_WRITE, fn: "createRuleInTx", kinds: ["rule_created"] },
   { module: RULE_WRITE, fn: "deleteRule", kinds: ["rule_deleted"] },
   // A proposal of the history accepted adds its rule through `createRule`.
   { module: RULE_PROPOSAL_WRITE, fn: "acceptRuleProposal", kinds: ["rule_created"] },

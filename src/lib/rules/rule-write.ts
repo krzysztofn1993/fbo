@@ -20,6 +20,7 @@ import { eq, sql } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 
 import { accounts, classificationRules, transactions } from "../db/schema.ts";
+import type { DbTransaction } from "../db/transaction.ts";
 import type { RuleDetails } from "../history/entries.ts";
 import { appendHistoryEntry } from "../history/write.ts";
 import type { AccountId, CategoryId, ClassificationRuleId, TransactionId } from "../ids.ts";
@@ -127,6 +128,17 @@ export async function createRule(
   db: NodePgDatabase,
   input: CreateRuleInput,
 ): Promise<CreateRuleResult> {
+  return db.transaction((tx) => createRuleInTx(tx, input));
+}
+
+/**
+ * `createRule` inside the transaction `tx` of a caller that locks or checks
+ * something of its own first (`acceptRuleProposal`), with the same refusals.
+ */
+export async function createRuleInTx(
+  tx: DbTransaction,
+  input: CreateRuleInput,
+): Promise<CreateRuleResult> {
   if (!isRulePriority(input.priority)) {
     return { ok: false, reason: "priority-out-of-range" };
   }
@@ -136,64 +148,62 @@ export async function createRule(
   }
   const sourceId = input.sourceTransactionId ?? null;
   const origin = sourceId !== null ? "transaction" : (input.origin ?? "manual");
-  return db.transaction(async (tx): Promise<CreateRuleResult> => {
-    let sourceTransactionId: TransactionId | null = null;
-    if (sourceId !== null) {
-      const [source] = await tx
-        .select({ id: transactions.id })
-        .from(transactions)
-        .where(eq(transactions.id, sourceId))
-        .for("key share");
-      sourceTransactionId = source?.id ?? null;
+  let sourceTransactionId: TransactionId | null = null;
+  if (sourceId !== null) {
+    const [source] = await tx
+      .select({ id: transactions.id })
+      .from(transactions)
+      .where(eq(transactions.id, sourceId))
+      .for("key share");
+    sourceTransactionId = source?.id ?? null;
+  }
+  const target = await partCategoryLabel(tx, input.categoryId, input.label);
+  if (!target.ok) {
+    return target;
+  }
+  if (input.accountId !== null) {
+    const [account] = await tx
+      .select({ id: accounts.id })
+      .from(accounts)
+      .where(eq(accounts.id, input.accountId))
+      .for("key share");
+    if (account === undefined) {
+      return { ok: false, reason: "account-not-found" };
     }
-    const target = await partCategoryLabel(tx, input.categoryId, input.label);
-    if (!target.ok) {
-      return target;
-    }
-    if (input.accountId !== null) {
-      const [account] = await tx
-        .select({ id: accounts.id })
-        .from(accounts)
-        .where(eq(accounts.id, input.accountId))
-        .for("key share");
-      if (account === undefined) {
-        return { ok: false, reason: "account-not-found" };
-      }
-    }
-    const [rule] = await tx
-      .insert(classificationRules)
-      .values({
-        kind: match.kind,
-        pattern: match.pattern,
-        counterpartyName: match.counterpartyName,
-        categoryId: input.categoryId,
-        label: target.label,
-        reportingClass: input.reportingClass,
-        priority: input.priority,
-        direction: input.direction,
-        accountId: input.accountId,
-        origin,
-        sourceTransactionId,
-      })
-      .returning({ id: classificationRules.id });
-    await appendHistoryEntry(tx, {
-      kind: "rule_created",
-      source: "manual",
-      transactionId: null,
-      details: {
-        ruleId: rule.id,
-        kind: match.kind,
-        categoryId: input.categoryId,
-        label: target.label,
-        reportingClass: input.reportingClass,
-        priority: input.priority,
-        direction: input.direction,
-        accountId: input.accountId,
-        origin,
-      },
-    });
-    return { ok: true, id: rule.id };
+  }
+  const [rule] = await tx
+    .insert(classificationRules)
+    .values({
+      kind: match.kind,
+      pattern: match.pattern,
+      counterpartyName: match.counterpartyName,
+      categoryId: input.categoryId,
+      label: target.label,
+      reportingClass: input.reportingClass,
+      priority: input.priority,
+      direction: input.direction,
+      accountId: input.accountId,
+      origin,
+      sourceTransactionId,
+    })
+    .returning({ id: classificationRules.id });
+  await appendHistoryEntry(tx, {
+    kind: "rule_created",
+    source: "manual",
+    transactionId: null,
+    details: {
+      ruleId: rule.id,
+      kind: match.kind,
+      categoryId: input.categoryId,
+      label: target.label,
+      reportingClass: input.reportingClass,
+      priority: input.priority,
+      direction: input.direction,
+      accountId: input.accountId,
+      origin,
+    },
   });
+  return { ok: true, id: rule.id };
 }
 
 export type DeleteRuleResult =

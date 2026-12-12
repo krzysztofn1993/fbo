@@ -187,13 +187,16 @@ function RuleFormFields({
 
   // A refusal that arrives moves the focus to the first refused field, as the
   // browser does for a field it checks itself; a form that never submits (the
-  // kitchen sink) leaves the focus where it is.
+  // kitchen sink) leaves the focus where it is. It runs once per refusal (the
+  // state of the action keeps its identity), never on another render, such
+  // as one with a new `send`, so the focus never jumps while the user types.
+  const canSend = send !== null;
   useEffect(() => {
-    if (send === null || shown.status !== "error") {
+    if (!canSend || shown.status !== "error") {
       return;
     }
     form.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
-  }, [send, shown]);
+  }, [canSend, shown]);
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();

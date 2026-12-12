@@ -22,7 +22,9 @@
 //   most `CHAT_ANSWER_CHECK_RETRIES` times, with the step `check`. The page
 //   gets only the text that ends the stage, in one `text` event, then
 //   `done`; after the last rewrite that text is sent even when it is still
-//   wrong, and the page's own check warns about it.
+//   wrong, and the page's own check warns about it. When a rewrite fails
+//   (the model, a tool or the time limit; not an abort), the page gets the
+//   answer before it the same way.
 // - A question may take `CHAT_QUESTION_TIMEOUT_MS` once it has the model
 //   (`time-limit`); one model turn may take the model setting's `timeoutMs`
 //   (`model-unavailable`, from the client).
@@ -255,11 +257,19 @@ function knownAmounts(
   );
 }
 
-/** The turns and tool calls of one question, once it has the model. */
+/** The last whole answer the check sent back for a rewrite, kept for `run`. */
+type Draft = { text?: string };
+
+/**
+ * The turns and tool calls of one question, once it has the model. The
+ * answer the check sends back is kept in `draft`, so `run` can send it when
+ * its rewrite fails.
+ */
 async function answer(
   options: AnswerLoopOptions & { history: ChatHistoryMessage[]; question: string },
   signal: AbortSignal,
   emit: Emit,
+  draft: Draft,
 ): Promise<void> {
   const { client, runTool } = options;
   const system = await options.systemPrompt();
@@ -279,8 +289,6 @@ async function answer(
   let rewrites = 0;
   /** The texts of the turns of the answer being written. */
   let parts: string[] = [];
-  /** The last whole answer the check sent back. */
-  let rejected: string | undefined;
   for (;;) {
     const final = toolCalls >= CHAT_MAX_TOOL_CALLS;
     send({ type: "step", kind: rewrites > 0 ? "check" : "model" });
@@ -311,11 +319,11 @@ async function answer(
     if (final || toolUses.length === 0) {
       const text = parts.join("\n\n");
       if (text === "") {
-        if (rejected === undefined) {
+        if (draft.text === undefined) {
           throw new EmptyAnswerError();
         }
         // An empty rewrite: the page gets the answer before it.
-        send({ type: "text", delta: rejected });
+        send({ type: "text", delta: draft.text });
         send({ type: "done" });
         return;
       }
@@ -330,7 +338,7 @@ async function answer(
         return;
       }
       rewrites += 1;
-      rejected = text;
+      draft.text = text;
       parts = [];
       // Only the text of the turn goes back: a tool call the model made in
       // its final turn was never run and has no result.
@@ -406,11 +414,17 @@ async function run(
 
   const queue = options.queue ?? modelQueue;
   let deadline: AbortSignal | undefined;
+  const draft: Draft = {};
   try {
     await queue.run(
       () => {
         deadline = AbortSignal.timeout(options.timeLimitMs ?? CHAT_QUESTION_TIMEOUT_MS);
-        return answer({ ...options, ...request.data }, AbortSignal.any([signal, deadline]), emit);
+        return answer(
+          { ...options, ...request.data },
+          AbortSignal.any([signal, deadline]),
+          emit,
+          draft,
+        );
       },
       { signal, onWaiting: (position) => emit({ type: "queued", position }) },
     );
@@ -419,6 +433,14 @@ async function run(
       return;
     }
     const code = deadline?.aborted === true ? "time-limit" : failureCode(error);
+    if (draft.text !== undefined) {
+      // A rewrite failed: the page gets the answer before it, whose amounts
+      // its own check warns about, as after the last rewrite.
+      console.error(`Chat answer rewrite failed: ${code}`);
+      emit({ type: "text", delta: draft.text });
+      emit({ type: "done" });
+      return;
+    }
     console.error(`Chat answer failed: ${code}`);
     emit({ type: "error", code });
   }

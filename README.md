@@ -321,8 +321,9 @@ again, at most twice; meanwhile the page shows "Sprawdzam kwoty i waluty
 odpowiedzi". So the answer is not written out word by word: it appears whole,
 at once, after the check. The wrong drafts are never shown. When the last
 rewrite is still wrong, it is shown with a warning that names the amounts not
-in the results. A table of "Jak policzono" wider than a phone screen scrolls
-sideways, with a hint above it that says so.
+in the results; when a rewrite fails (the model, a query or the time limit),
+the answer before it is shown the same way. A table of "Jak policzono" wider
+than a phone screen scrolls sideways, with a hint above it that says so.
 
 Asked to classify transactions, the chat stores a proposal: one category, a
 label in a labeled category and a reporting class for each transaction. It

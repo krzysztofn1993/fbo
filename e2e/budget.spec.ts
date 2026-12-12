@@ -341,7 +341,7 @@ test("a change of an amount in the draft changes what is left to share out befor
   await expect(poolValue(page, "Do rozdzielenia")).toHaveText(zl("16 629,40"));
 });
 
-test("a month without opening balances shows no pool to share out and leads to the balances", async ({
+test("a month without opening balances shows no pool to share out and the fields to enter them", async ({
   page,
 }) => {
   await signIn(page);
@@ -358,18 +358,24 @@ test("a month without opening balances shows no pool to share out and leads to t
   await expect(
     pool(page).getByText("Brak salda na 1. dzień: konta bank 1, Dom", { exact: true }),
   ).toBeVisible();
-
-  const link = pool(page).getByRole("link", { name: "Pokaż salda otwarcia" });
-  await expect(link).toHaveAttribute(
-    "href",
-    "/?month=2024-12&currency=PLN&scope=all#salda-otwarcia",
-  );
-  await link.click();
-  await expect(page).toHaveURL("/?month=2024-12&currency=PLN&scope=all#salda-otwarcia");
-  await expect(
-    page.getByRole("region", { name: "Salda otwarcia" }).getByText("bez 2 kont bez salda"),
-  ).toBeVisible();
+  // The balances are entered here, with no link away.
+  await expect(pool(page).getByRole("link", { name: "Pokaż salda otwarcia" })).toHaveCount(0);
+  for (const account of ["bank 1", "Dom"]) {
+    await expect(balanceField(page, account)).toBeVisible();
+    await expect(balanceField(page, account)).toHaveValue("");
+    await expect(
+      poolAccount(page, account).getByRole("button", { name: "Zapisz", exact: true }),
+    ).toBeVisible();
+    await expect(
+      poolAccount(page, account).getByRole("button", { name: "Anuluj" }),
+    ).toHaveCount(0);
+  }
 });
+
+/** The amount field of an account in the pool, named with the account. */
+function balanceField(page: Page, account: string): Locator {
+  return pool(page).getByLabel(`Saldo na 1. dzień miesiąca (PLN): ${account}`, { exact: true });
+}
 
 /** The editor of the plan, once open. */
 function editor(page: Page): Locator {
@@ -405,7 +411,7 @@ test("a plan is entered, saved, changed and recorded in the history", async ({ p
   // January 2025 has no plan to copy.
   await expect(budget(page).getByRole("button", { name: /^Skopiuj z/ })).toHaveCount(0);
   await budget(page).getByRole("button", { name: "Zaplanuj" }).click();
-  await expect(editor(page).getByRole("heading", { name: "Edycja planu" })).toBeFocused();
+  await expect(budget(page).getByRole("heading", { name: "Edycja planu" })).toBeFocused();
 
   await addItem(page, "Wydatki");
   await chooseCategory(item(page, 1), "kategoria a", "Kategoria A");
@@ -512,7 +518,7 @@ test("a save from a plan changed in another tab is refused and overwrites nothin
   await chooseCategory(item(page, 1), "podkategoria 1", "Kategoria B / Podkategoria 1");
   await item(page, 1).getByLabel("Kwota planu").fill("50,00");
   await editor(page).getByRole("button", { name: "Zapisz plan" }).click();
-  await expect(editor(page).getByText(STALE)).toBeVisible();
+  await expect(budget(page).getByText(STALE)).toBeVisible();
   // The draft stays as typed.
   await expect(item(page, 1).getByLabel("Kwota planu")).toHaveValue("50,00");
 
@@ -526,7 +532,7 @@ test("a save from a plan changed in another tab is refused and overwrites nothin
   await expect(budget(other).getByRole("status").filter({ hasText: "Plan zapisany." })).toBeVisible();
   await item(page, 1).getByLabel("Kwota planu").fill("60,00");
   await editor(page).getByRole("button", { name: "Zapisz plan" }).click();
-  await expect(editor(page).getByText(STALE)).toBeVisible();
+  await expect(budget(page).getByText(STALE)).toBeVisible();
 
   await page.reload();
   await expect(section(page, "Wydatki").getByRole("rowheader")).toHaveText([

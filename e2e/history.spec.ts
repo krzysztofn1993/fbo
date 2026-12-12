@@ -376,25 +376,27 @@ test("the history tells a deleted transaction from one that never existed", asyn
   });
 });
 
-// An opening balance entered on the month overview, in a month no other spec
+// An opening balance entered in the pool of the budget, in a month no other spec
 // opens and before every balance of the fixtures, so it moves no computed
 // balance another spec reads; deleted afterwards, its entry stays.
 
 const BALANCE_MONTH = "2024-02";
 
-test("an opening balance entered on the overview is an entry with its account", async ({
+test("an opening balance entered in the budget is an entry with its account", async ({
   page,
 }) => {
   await signIn(page);
   try {
-    await page.goto(`/?month=${BALANCE_MONTH}&currency=PLN&scope=all`);
+    await page.goto(`/budget?month=${BALANCE_MONTH}&currency=PLN`);
     const row = page
-      .getByRole("region", { name: "Salda otwarcia" })
+      .getByRole("region", { name: "Pula", exact: true })
       .getByRole("listitem")
       .filter({ has: page.getByText("bank 1", { exact: true }) });
-    await row.getByRole("button", { name: "Wpisz saldo: bank 1" }).click();
-    await row.getByLabel("Saldo na 1. dzień miesiąca (PLN)").fill("-250,5");
-    await row.getByRole("button", { name: "Zapisz" }).click();
+    // The account has no balance: its field is open at once.
+    await row
+      .getByLabel("Saldo na 1. dzień miesiąca (PLN): bank 1", { exact: true })
+      .fill("-250,5");
+    await row.getByRole("button", { name: "Zapisz", exact: true }).click();
     await expect(row.getByRole("status")).toHaveText("Zapisano saldo otwarcia.");
 
     // The newest entry of its kind.

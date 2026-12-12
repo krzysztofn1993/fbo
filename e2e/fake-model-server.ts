@@ -22,7 +22,7 @@
 // - "popraw": calls `run_sql` with the query of "wydaliśmy", answers with a
 //   made-up amount that is not in its result, and after the note of the
 //   check waits a moment (so the page shows the step `check`) and answers
-//   without it;
+//   with the PLN amount copied from the result, as the note asks;
 // - "środki": answers 402 with a `billing_error`, as a provider out of
 //   credits does;
 // - "zaproponuj": calls `propose_classification` with the category whose ID
@@ -82,7 +82,7 @@ export const FAKE_ANSWERS = {
   corrected: "Po poprawie zapytania: wydatki w marcu 2026 są w tabeli pod odpowiedzią.",
   totals: "Sumy marca 2026 w PLN są pod odpowiedzią.",
   mismatch: "Wydatki w marcu 2026 w ujęciu Łącznie wyniosły 987 654,32 zł.",
-  rewritten: "Wydatki w marcu 2026 w ujęciu Łącznie są w tabeli pod odpowiedzią.",
+  rewritten: (amount: string) => `Wydatki w marcu 2026 w ujęciu Łącznie wyniosły ${amount}.`,
   other: "Na to pytanie fałszywy model nie ma odpowiedzi.",
   proposal: "Zapisałem propozycję. Zatwierdź ją albo odrzuć na stronie Propozycje.",
   proposalRefused: "Nie udało się zapisać propozycji.",
@@ -94,7 +94,12 @@ const FIRST_STEP_DELAY_MS = 1_000;
 /** The start of the hidden note of the check of an answer (`answerCheckNote` of `loop.ts`). */
 const CHECK_NOTE_START = "Check of your answer:";
 
-const ContentBlockSchema = z.looseObject({ type: z.string(), text: z.string().optional() });
+const ContentBlockSchema = z.looseObject({
+  type: z.string(),
+  text: z.string().optional(),
+  // The result of a tool, in a `tool_result` block.
+  content: z.union([z.string(), z.array(z.looseObject({ text: z.string().optional() }))]).optional(),
+});
 
 const RequestSchema = z.looseObject({
   messages: z.array(
@@ -115,15 +120,20 @@ type Turn =
   | { kind: "tool"; call: ToolCall; delayMs?: number }
   | { kind: "status"; status: number; body: unknown };
 
-/** The question, the number of tool results and of check notes that came after it. */
+/**
+ * The question, the number of tool results and of check notes that came
+ * after it, and the content of the last tool result.
+ */
 function readConversation(request: FakeRequest): {
   question: string;
   toolResults: number;
   checkNotes: number;
+  lastResult: string;
 } {
   let question = "";
   let toolResults = 0;
   let checkNotes = 0;
+  let lastResult = "";
   for (const message of request.messages) {
     if (message.role !== "user") {
       continue;
@@ -132,7 +142,14 @@ function readConversation(request: FakeRequest): {
       typeof message.content === "string"
         ? [{ type: "text", text: message.content }]
         : message.content;
-    const results = blocks.filter((block) => block.type === "tool_result").length;
+    const resultBlocks = blocks.filter((block) => block.type === "tool_result");
+    const results = resultBlocks.length;
+    for (const block of resultBlocks) {
+      lastResult =
+        typeof block.content === "string"
+          ? block.content
+          : (block.content ?? []).map((part) => part.text ?? "").join("");
+    }
     const text = blocks
       .filter((block) => block.type === "text")
       .map((block) => block.text ?? "")
@@ -147,14 +164,45 @@ function readConversation(request: FakeRequest): {
       toolResults += results;
     }
   }
-  return { question: question.toLowerCase(), toolResults, checkNotes };
+  return { question: question.toLowerCase(), toolResults, checkNotes, lastResult };
+}
+
+const ResultSchema = z.object({
+  columns: z.array(z.string()),
+  rows: z.array(z.array(z.union([z.string(), z.number(), z.null()]))),
+});
+
+/**
+ * The PLN expense of a `run_sql` result as the model reads it (text in the
+ * main unit, such as "1 234,56 zł"), or a placeholder when it has none.
+ */
+function plnExpense(result: string): string {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(result);
+  } catch {
+    return "?";
+  }
+  const read = ResultSchema.safeParse(parsed);
+  if (!read.success) {
+    return "?";
+  }
+  const currency = read.data.columns.indexOf("currency");
+  const expense = read.data.columns.indexOf("expense");
+  const row = read.data.rows.find((cells) => cells[currency] === "PLN");
+  return row === undefined ? "?" : String(row[expense]);
 }
 
 /**
  * The turn the script of the question plays after `toolResults` tool results
  * and `checkNotes` notes of the check.
  */
-function scriptedTurn(question: string, toolResults: number, checkNotes: number): Turn {
+function scriptedTurn(
+  question: string,
+  toolResults: number,
+  checkNotes: number,
+  lastResult: string,
+): Turn {
   if (question.includes("środki")) {
     return {
       kind: "status",
@@ -182,7 +230,11 @@ function scriptedTurn(question: string, toolResults: number, checkNotes: number)
   }
   if (question.includes("popraw")) {
     if (checkNotes > 0) {
-      return { kind: "text", text: FAKE_ANSWERS.rewritten, delayMs: FIRST_STEP_DELAY_MS };
+      return {
+        kind: "text",
+        text: FAKE_ANSWERS.rewritten(plnExpense(lastResult)),
+        delayMs: FIRST_STEP_DELAY_MS,
+      };
     }
     const steps: Turn[] = [
       { kind: "tool", call: { name: "run_sql", input: { query: MARCH_EXPENSE_QUERY } } },
@@ -347,8 +399,8 @@ export function startFakeModelServer(options: { port: number }): Promise<FakeMod
           });
           return;
         }
-        const { question, toolResults, checkNotes } = readConversation(parsed.data);
-        const turn = scriptedTurn(question, toolResults, checkNotes);
+        const { question, toolResults, checkNotes, lastResult } = readConversation(parsed.data);
+        const turn = scriptedTurn(question, toolResults, checkNotes, lastResult);
         if (turn.kind === "status") {
           sendJson(response, turn.status, turn.body);
           return;

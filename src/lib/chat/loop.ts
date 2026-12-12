@@ -23,8 +23,8 @@
 //   gets only the text that ends the stage, in one `text` event, then
 //   `done`; after the last rewrite that text is sent even when it is still
 //   wrong, and the page's own check warns about it. When a rewrite fails
-//   (the model, a tool or the time limit; not an abort), the page gets the
-//   answer before it the same way.
+//   (the model, a tool or the time limit; not an abort), or writes no
+//   amount at all, the page gets the answer before it the same way.
 // - A question may take `CHAT_QUESTION_TIMEOUT_MS` once it has the model
 //   (`time-limit`); one model turn may take the model setting's `timeoutMs`
 //   (`model-unavailable`, from the client).
@@ -318,14 +318,19 @@ async function answer(
     const toolUses = turn.content.filter((block) => block.type === "tool_use");
     if (final || toolUses.length === 0) {
       const text = parts.join("\n\n");
-      if (text === "") {
-        if (draft.text === undefined) {
-          throw new EmptyAnswerError();
-        }
-        // An empty rewrite: the page gets the answer before it.
+      // A rewrite that is empty or writes no amount would lose what the
+      // answer before it said: the page gets that answer, and its own check
+      // warns about its amounts.
+      if (
+        draft.text !== undefined &&
+        textAmounts(text, evidenceCurrencies(shadow.evidence)).length === 0
+      ) {
         send({ type: "text", delta: draft.text });
         send({ type: "done" });
         return;
+      }
+      if (text === "") {
+        throw new EmptyAnswerError();
       }
       const mismatches = answerAmountMismatches(
         text,

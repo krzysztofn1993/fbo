@@ -1,9 +1,10 @@
 // The answer of the model about one transaction, written by the model pass of
 // the bank scheduler (`model-pass.ts`, which itself writes nothing): the row
 // of `model_suggestion_attempts` with the key of the categories it was offered,
-// so the transaction is not asked again while that answer holds (always for a
-// suggestion; for an answer without one, until the categories the model would
-// be offered change, when the new answer replaces the row), and the suggestion
+// so the transaction is not asked again while that answer holds (until the
+// categories the model would be offered change, when the new answer replaces
+// the row; a suggestion still shown, or one the user rejected, keeps it from
+// being asked anyway), and the suggestion
 // of the model when it gave one, through the one
 // write of a candidate of every run (`writeSuggestionCandidate`: the same
 // locks, transaction → category → suggestion, and the same decision, with
@@ -21,10 +22,15 @@
 // (the scheduler) and the database tests, so it imports only packages and
 // relative `.ts` paths.
 
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 
-import { modelSuggestionAttempts, modelSuggestionOutcome, transactions } from "../db/schema.ts";
+import {
+  categorySuggestions,
+  modelSuggestionAttempts,
+  modelSuggestionOutcome,
+  transactions,
+} from "../db/schema.ts";
 import type { TransactionId } from "../ids.ts";
 import { type SuggestionWriteOutcome, writeSuggestionCandidate } from "./apply-write.ts";
 import { type Candidate, NO_CANDIDATE } from "./cascade.ts";
@@ -68,19 +74,28 @@ export async function recordModelSuggestion(
     if (locked === undefined) {
       return "skippedChanged";
     }
-    // An answer that holds was recorded since: a suggestion, or an answer
-    // about the same categories. One about other categories is replaced.
+    // An answer that holds was recorded since (one about the same
+    // categories), or the user rejected a suggestion of the model meanwhile.
+    // An answer about other categories is replaced.
     const [asked] = await tx
-      .select({
-        outcome: modelSuggestionAttempts.outcome,
-        offeredCategoriesKey: modelSuggestionAttempts.offeredCategoriesKey,
-      })
+      .select({ offeredCategoriesKey: modelSuggestionAttempts.offeredCategoriesKey })
       .from(modelSuggestionAttempts)
       .where(eq(modelSuggestionAttempts.transactionId, answer.transactionId));
-    if (
-      asked !== undefined &&
-      (asked.outcome === "suggested" || asked.offeredCategoriesKey === answer.offeredCategoriesKey)
-    ) {
+    if (asked !== undefined && asked.offeredCategoriesKey === answer.offeredCategoriesKey) {
+      return "skippedChanged";
+    }
+    const [rejected] = await tx
+      .select({ id: categorySuggestions.id })
+      .from(categorySuggestions)
+      .where(
+        and(
+          eq(categorySuggestions.transactionId, answer.transactionId),
+          eq(categorySuggestions.source, "model"),
+          eq(categorySuggestions.status, "rejected"),
+        ),
+      )
+      .limit(1);
+    if (rejected !== undefined) {
       return "skippedChanged";
     }
     const written = await writeSuggestionCandidate(tx, {

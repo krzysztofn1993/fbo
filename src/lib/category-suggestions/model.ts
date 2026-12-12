@@ -11,11 +11,12 @@
 // record, the trace of a source, a raw row, an amount or a comment.
 // `buildModelRequest` builds exactly these fields, whatever it is given.
 //
-// An answer without a suggestion holds only for the categories offered: the
+// An answer holds only for the categories offered: the
 // question carries the key of that list (`offeredCategoriesKey`), stored with
 // the answer, and the transaction is asked again once the list the model would
 // be offered for it is another (a category added, moved, renamed, of another
-// kind, without labels any more, or deleted).
+// kind, without labels any more, or deleted), unless it still shows a
+// suggestion or the user rejected one of the model.
 //
 // The answer is a call of the tool `suggest_category`, checked like any input
 // (`readModelAnswer`): no call, no category or a confidence below 70 % is no

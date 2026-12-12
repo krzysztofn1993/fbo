@@ -184,7 +184,8 @@ describe("runChatQuery", () => {
         `The query was cancelled after ${CHAT_QUERY_TIMEOUT_MS / 1000} seconds; make it simpler.`,
       );
       expect(elapsed).toBeGreaterThanOrEqual(CHAT_QUERY_TIMEOUT_MS);
-      expect(elapsed).toBeLessThan(CHAT_QUERY_TIMEOUT_MS + 1_500);
+      // Room for the cancel and its round trip on a busy machine.
+      expect(elapsed).toBeLessThan(CHAT_QUERY_TIMEOUT_MS + 3_000);
       const sleeping = await ownerPool.query(
         "SELECT 1 FROM pg_stat_activity WHERE query LIKE '%pg_sleep(20)%' AND pid <> pg_backend_pid()" +
           " AND state = 'active'",

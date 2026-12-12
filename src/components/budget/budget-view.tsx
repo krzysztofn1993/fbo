@@ -57,6 +57,7 @@ import {
 } from "./budget-editor";
 import { BudgetSectionCard, BudgetToFix } from "./budget-lines";
 import { BudgetPool } from "./budget-pool";
+import type { OpeningBalancePreviews } from "./opening-balance-form";
 
 /** The transactions of the month that are not approved, from the month totals of the view `all`. */
 export type BudgetPending = Pick<
@@ -80,6 +81,14 @@ export type BudgetViewData = {
   balances: OpeningBalancesSummary;
   /** What the editor of the plan needs; without it the plan is read only. */
   editor?: BudgetEditorInput;
+  /**
+   * Made-up states of the balance forms of the pool, for the kitchen sink:
+   * with them (even none) no form submits. The page never passes them.
+   * Every sample of the kitchen sink must pass them (`{}` without a state):
+   * without them the pool renders live forms bound to the real Server Actions
+   * and a second anchor `pula` on the page.
+   */
+  balancePreviews?: OpeningBalancePreviews;
 };
 
 /** What the page gives the editor of the plan besides the budget of the month. */
@@ -233,6 +242,7 @@ export function BudgetView({
   pending,
   balances,
   editor,
+  balancePreviews,
 }: BudgetViewData) {
   const sections = budgetSections(budget.lines, tree);
   // The occurrences of the month whose window is still open.
@@ -264,8 +274,10 @@ export function BudgetView({
   const pool = (
     <BudgetPool
       pool={budgetPool({ balances, lines: budget.lines })}
+      rows={balances.accounts}
       month={month}
       currency={currency}
+      previews={balancePreviews}
     />
   );
   let planArea = (
@@ -303,6 +315,8 @@ export function BudgetView({
           hasPlan={sections.hasManualPlan}
           pool={pool}
           preview={editor.preview}
+          // A sample never renders a live form, even one without previews of its own.
+          balancePreviews={balancePreviews ?? {}}
         >
           {plan}
         </BudgetPlanAreaPreview>

@@ -2,7 +2,9 @@
 // only for the transactions it is given, a failure of the run comes back as
 // `{ failed: true }` with its code only and never as an error, and after the
 // writes that move the version of a transaction (its settings saved, a merge
-// of accounts) its suggestion is current again.
+// of accounts) its suggestion is current again; after a change of the
+// categories a suggestion its category no longer takes ends and comes back
+// once the category takes it again.
 
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
@@ -12,6 +14,7 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vites
 import { suggestForTransactions } from "@/lib/category-suggestions/new-transactions";
 import { getCurrentCategorySuggestion } from "@/lib/category-suggestions/queries";
 import { mergeAccounts } from "@/lib/catalog/account-merge-write";
+import { createCategory, deleteCategory } from "@/lib/catalog/category-write";
 import { previewAccountMerge } from "@/lib/catalog/merge-queries";
 import { categorySuggestions, transactions } from "@/lib/db/schema";
 import { testDatabaseUrl, truncateTables } from "@/lib/db/test-database";
@@ -127,6 +130,36 @@ describe("suggestForTransactions", () => {
       "Suggesting categories failed: trigger=manual_entry code=P0001",
     ]);
     expect(await suggestionCount(id)).toBe(0);
+  });
+
+  it("after a change of the categories withdraws a suggestion its category no longer takes, and gives it back", async () => {
+    const id = await insertTransaction("kawiarnia na rogu");
+    expect(await suggestForTransactions(db, "all", "category_change")).toMatchObject({ created: 1 });
+    const current = async () => (await getCurrentCategorySuggestion(db, id))?.status ?? null;
+    expect(await current()).toBe("pending");
+
+    // A subcategory under the category of the rule: the root takes no parts
+    // any more, so the run after the change withdraws its suggestion.
+    const sub = await createCategory(db, {
+      parentId: categoryId,
+      name: "Podkategoria 1",
+      kind: "expense",
+      labeled: false,
+    });
+    if (!sub.ok) {
+      throw new Error(`The subcategory was refused: ${sub.reason}`);
+    }
+    expect(await suggestForTransactions(db, "all", "category_change")).toMatchObject({
+      created: 0,
+      withdrawn: 1,
+    });
+    expect(await current()).toBeNull();
+
+    // Without its subcategory the root takes parts again: the rule suggests
+    // again after that change, with no other write of the transaction.
+    expect(await deleteCategory(db, { id: sub.id })).toMatchObject({ ok: true });
+    expect(await suggestForTransactions(db, "all", "category_change")).toMatchObject({ created: 1 });
+    expect(await current()).toBe("pending");
   });
 
   it("keeps the suggestion of a transaction current after its settings are saved", async () => {

@@ -16,9 +16,10 @@
 //   (the question, or an earlier answer that passed this check), or the
 //   difference of two of these. A sum is never allowed: it comes from SQL or
 //   from the range total.
-// - An amount in space-separated groups also passes when it is allowed
-//   without its leading groups, since a digit that ends a name ("Podkategoria
-//   1 984,00 zł") is read as its first group.
+// - An amount in space-separated groups, written before its marker, also
+//   passes when it is exactly an allowed amount without its first group,
+//   since a digit that ends a name ("Podkategoria 1 984,00 zł") is read as
+//   that group.
 //
 // Read in the browser and by plain `node` scripts, so it imports only
 // packages and relative `.ts` paths.
@@ -206,31 +207,27 @@ function isAllowed(set: ReadonlySet<string>, amountMinor: bigint): boolean {
   return false;
 }
 
-/** A whole part written in space-separated groups of three. */
-const SPACED_WHOLE = new RegExp(`\\d{1,3}(?:${SPACE}\\d{3})+`);
+/**
+ * A number written before its marker whose whole part has a first group and
+ * at least one more: "1 984,00 zł" gives "1" and "984".
+ */
+const GLUED_WHOLE = new RegExp(`^(\\d{1,3})${SPACE}(\\d{3}(?:${SPACE}\\d{3})*)(?!\\d)`);
 
 /**
- * The ways to read an amount written as `text`: its value, and when its
- * whole part is written in space-separated groups, the values without one or
- * more of its leading groups, as long as the rest does not start with a
- * zero. A digit that ends a name is then read as the first group of the
- * amount after it: "Podkategoria 1 984,00 zł" is 1 984,00 zł or 984,00 zł.
+ * The amount written as `text` without its first group of digits, or
+ * undefined. A digit that ends a name is read as the first group of the
+ * amount after it: "Podkategoria 1 984,00 zł" may be 984,00 zł. Only one
+ * group is dropped, only when the number comes before its marker (a marker
+ * in front leaves no name to glue to it: "PLN 7 984,00"), and only when the
+ * rest does not start with a zero ("1 084,00 zł" is never 084,00 zł).
  */
-function readings({ text, amountMinor, currency }: AnswerAmount): bigint[] {
-  const result = [amountMinor];
-  const spaced = SPACED_WHOLE.exec(text);
-  if (spaced === null) {
-    return result;
+function withoutGluedGroup({ text, amountMinor, currency }: AnswerAmount): bigint | undefined {
+  const glued = GLUED_WHOLE.exec(text);
+  if (glued === null || glued[2].startsWith("0")) {
+    return undefined;
   }
-  const groups = spaced[0].split(new RegExp(SPACE));
-  const digits = BigInt(currencyFractionDigits(currency));
-  for (let kept = groups.length - 1; kept >= 1; kept -= 1) {
-    if (groups[groups.length - kept].startsWith("0")) {
-      continue;
-    }
-    result.push(amountMinor % 10n ** (3n * BigInt(kept) + digits));
-  }
-  return result;
+  const kept = glued[2].split(new RegExp(SPACE)).length;
+  return amountMinor % 10n ** BigInt(3 * kept + currencyFractionDigits(currency));
 }
 
 /**
@@ -241,13 +238,14 @@ function readings({ text, amountMinor, currency }: AnswerAmount): bigint[] {
  * difference when some allowed `a` has `a + x` allowed too, one pass per
  * amount of the answer.
  *
- * An amount whose whole part is written in space-separated groups also
- * passes when it is allowed without one or more of its leading groups
- * (`readings`), because a name that ends in a digit, such as "Podkategoria 1",
- * glues that digit to the amount after it. The accepted limit: a wrong amount
- * that is an allowed one with extra groups in front ("1 984,00 zł" when only
- * 984,00 zł is in the results) passes too. A wrong number of digits in the
- * groups themselves (266 656,00 zł for 2 666,56 zł) is still flagged.
+ * An amount written before its marker in space-separated groups also passes
+ * when the rest without its first group is exactly an allowed amount, not a
+ * difference (`withoutGluedGroup`), because a name that ends in a digit, such
+ * as "Podkategoria 1", glues that digit to the amount after it. The accepted
+ * limit: a wrong amount that is an allowed one with one extra group in front
+ * ("1 984,00 zł" when only 984,00 zł is in the results) passes too. A wrong
+ * number of digits in the groups themselves (266 656,00 zł for 2 666,56 zł)
+ * is still flagged.
  */
 export function answerAmountMismatches(
   answer: string,
@@ -258,6 +256,13 @@ export function answerAmountMismatches(
   const amounts = answerAmounts(answer, new Set([...KNOWN_CURRENCIES, ...allowed.keys()]));
   return amounts.filter((amount) => {
     const set = allowed.get(amount.currency);
-    return set === undefined || !readings(amount).some((minor) => isAllowed(set, minor));
+    if (set === undefined) {
+      return true;
+    }
+    if (isAllowed(set, amount.amountMinor)) {
+      return false;
+    }
+    const rest = withoutGluedGroup(amount);
+    return rest === undefined || !set.has(rest.toString());
   });
 }

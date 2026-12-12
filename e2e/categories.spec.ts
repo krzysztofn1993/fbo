@@ -126,7 +126,7 @@ function partCells(page: Page): Locator {
  * The tree after a write that changed it: it says what the run of the
  * suggestions after the change did.
  */
-const TREE_AFTER_CHANGE = /\/categories\?suggestions=\d+&conflicts=\d+$/;
+const TREE_AFTER_CHANGE = /\/categories\?suggestions=\d+&replaced=\d+&conflicts=\d+&withdrawn=\d+$/;
 
 /** Opens the menu of a category in the tree and follows one of its links. */
 async function openFromMenu(page: Page, category: string, link: string): Promise<void> {

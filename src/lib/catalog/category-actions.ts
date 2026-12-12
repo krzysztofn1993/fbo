@@ -30,7 +30,6 @@ import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 
-import { categoriesHref } from "@/components/categories/category-hrefs";
 import { verifySession } from "@/lib/auth/dal";
 import {
   type CategoryActionState,
@@ -45,6 +44,7 @@ import {
   renameLabelErrorState,
 } from "@/lib/catalog/category-action-state";
 import { mergeCategories } from "@/lib/catalog/category-merge-write";
+import { categoriesHref } from "@/lib/catalog/category-notice";
 import {
   type CategoryKind,
   createCategory,
@@ -107,7 +107,13 @@ async function treeAfterSuggestions(db: NodePgDatabase): Promise<string> {
   return categoriesHref(
     suggestionsFailed(run)
       ? { status: "failed" }
-      : { status: "counted", created: run.created, conflicts: run.conflicts },
+      : {
+          status: "counted",
+          created: run.created,
+          replaced: run.replaced,
+          conflicts: run.conflicts,
+          withdrawn: run.withdrawn + run.overridden,
+        },
   );
 }
 

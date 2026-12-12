@@ -143,6 +143,14 @@ export const CHAT_TOOLS: ModelTool[] = [
   },
 ];
 
+/**
+ * The tools of a rewrite the check of an answer asks for (`loop.ts`): the
+ * reads only, so a rewrite never stores a proposal a second time.
+ */
+export const CHAT_READ_TOOLS: ModelTool[] = CHAT_TOOLS.filter(
+  (tool) => tool.name !== PROPOSE_CLASSIFICATION,
+);
+
 /** The step the page shows while a tool runs. */
 export function toolStep(name: string): ChatStepKind | undefined {
   if (name === RUN_SQL || name === PROPOSE_CLASSIFICATION) {

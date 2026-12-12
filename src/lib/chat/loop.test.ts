@@ -23,7 +23,13 @@ type ScriptedTurn =
   | { text?: string[]; tools?: { name: string; input: unknown }[] }
   | ((request: ModelTurnRequest) => AsyncIterable<ModelTurnEvent>);
 
-type SeenRequest = { system: string; messages: ModelMessage[]; toolChoice?: string; signal?: AbortSignal };
+type SeenRequest = {
+  system: string;
+  messages: ModelMessage[];
+  tools: string[];
+  toolChoice?: string;
+  signal?: AbortSignal;
+};
 
 /** A model that plays its turns in order and remembers what it was sent. */
 class ScriptedClient implements ModelClient {
@@ -39,6 +45,7 @@ class ScriptedClient implements ModelClient {
     this.requests.push({
       system: request.system,
       messages: structuredClone(request.messages),
+      tools: request.tools.map((tool) => tool.name),
       toolChoice: request.toolChoice,
       signal: request.signal,
     });
@@ -502,6 +509,9 @@ describe("the validation stage of runAnswerLoop", () => {
     // The model gets its answer back with a hidden note naming the wrong amount.
     const rewrite = client.requests[2];
     expect(rewrite.toolChoice).toBe("auto");
+    // The rewrite only reads: it cannot store a proposal a second time.
+    expect(client.requests[0].tools).toContain("propose_classification");
+    expect(rewrite.tools).toEqual(["run_sql", "month_totals"]);
     expect(rewrite.messages.at(-2)).toEqual({
       role: "assistant",
       content: [{ type: "text", text: "Wydatki: 123,45 zł i 42,00 zł." }],
@@ -510,6 +520,7 @@ describe("the validation stage of runAnswerLoop", () => {
     expect(note).toHaveLength(1);
     expect(note[0].text).toContain("these amounts are not in the results of your tools with that unit: 42,00 zł.");
     expect(note[0].text).toContain("Rewrite the whole answer.");
+    expect(note[0].text).toContain("run a query if you need a sum");
     expect(note[0].text).toContain("without mentioning this check");
     expect(note[0].text).not.toContain("123,45 zł");
   });
@@ -629,6 +640,10 @@ describe("the validation stage of runAnswerLoop", () => {
       role: "assistant",
       content: [{ type: "text", text: "Wydatki: 5,00 zł." }],
     });
+    // With the tools off, the note offers no query.
+    const note = JSON.stringify(client.requests[3].messages.at(-1));
+    expect(note).not.toContain("run a query");
+    expect(note).toContain("leave out a sum the results do not give");
     expect(texts(events)).toEqual(["Wydatki: 123,45 zł."]);
   });
 

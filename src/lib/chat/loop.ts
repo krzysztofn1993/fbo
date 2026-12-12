@@ -67,6 +67,7 @@ import {
 import { buildSystemPrompt } from "./prompt.ts";
 import { describeChatSchema } from "./schema-description.ts";
 import {
+  CHAT_READ_TOOLS,
   CHAT_TOOLS,
   type ChatToolOutcome,
   type OwnerDb,
@@ -111,14 +112,18 @@ const TOOL_LIMIT_NOTE =
 
 /**
  * The hidden message that sends an answer with `mismatches` back to the
- * model for a rewrite. It names the amounts as the answer wrote them.
+ * model for a rewrite. It names the amounts as the answer wrote them, and
+ * offers a query only while the model may still call tools (`canQuery`).
  */
-export function answerCheckNote(mismatches: readonly AnswerAmount[]): string {
+export function answerCheckNote(mismatches: readonly AnswerAmount[], canQuery: boolean): string {
   const listed = mismatches.map((amount) => amount.text).join(", ");
   return [
     `Check of your answer: these amounts are not in the results of your tools with that unit: ${listed}.`,
     "Rewrite the whole answer. Copy every amount exactly as the tool results write it, the number and its unit together",
-    "(zł only for PLN, € only for EUR, the code for any other currency). Do not compute amounts; run a query if you need a sum.",
+    "(zł only for PLN, € only for EUR, the code for any other currency).",
+    canQuery
+      ? "Do not compute amounts; run a query if you need a sum."
+      : "Do not compute amounts; leave out a sum the results do not give.",
     "Write only the corrected answer, without mentioning this check.",
   ].join(" ");
 }
@@ -284,7 +289,8 @@ async function answer(
       {
         system,
         messages,
-        tools: CHAT_TOOLS,
+        // A rewrite only reads: the proposal of the draft is stored already.
+        tools: rewrites > 0 ? CHAT_READ_TOOLS : CHAT_TOOLS,
         toolChoice: final ? "none" : "auto",
         maxTokens: CHAT_TURN_MAX_TOKENS,
         signal,
@@ -329,7 +335,10 @@ async function answer(
       // Only the text of the turn goes back: a tool call the model made in
       // its final turn was never run and has no result.
       messages.push({ role: "assistant", content: [{ type: "text", text: turnText || text }] });
-      messages.push({ role: "user", content: [{ type: "text", text: answerCheckNote(mismatches) }] });
+      messages.push({
+        role: "user",
+        content: [{ type: "text", text: answerCheckNote(mismatches, !final) }],
+      });
       continue;
     }
 

@@ -1,8 +1,7 @@
-// What the section "Salda otwarcia" of the month overview shares with the
-// pool of the budget: its anchor, which both link to, and the badge of where
-// the balance of an account comes from. Kept apart from the section, so the
-// editor of the budget plan, a client component, takes them without the
-// forms of the section.
+// The anchor of the section "Salda otwarcia" of the month overview, and the
+// badge of where the balance of an account comes from, which the section and
+// the pool of the budget share. Kept apart from the section, so the editor of
+// the budget plan, a client component, takes the badge without the section.
 
 import { Calculator, CircleDashed, History, type LucideIcon, Pencil } from "lucide-react";
 

@@ -37,6 +37,14 @@ export function budgetHref(month: Month, currency: string): string {
   return `/budget?${new URLSearchParams({ month, currency }).toString()}`;
 }
 
+/** The anchor of the card "Pula" of the budget page, where the opening balances are edited. */
+export const BUDGET_POOL_ID = "pula";
+
+/** The card "Pula" of the budget page of the month and currency. */
+export function budgetPoolHref(month: Month, currency: string): string {
+  return `${budgetHref(month, currency)}#${BUDGET_POOL_ID}`;
+}
+
 /** The fixed items page of the month and currency. */
 export function fixedItemsHref(month: Month, currency: string): string {
   return `/fixed-items?${new URLSearchParams({ month, currency }).toString()}`;

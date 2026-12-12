@@ -12,7 +12,8 @@ import { password, username } from "./fixtures/test-account";
 // 2026 by currency, "błędem" a query that fails and its correction, "sumy"
 // the month totals, "rozbieżność" the query of March with an amount that is
 // not in its result in every rewrite, "popraw" such an amount that the
-// rewrite after the check drops, "środki" a 402 of a provider out of credits.
+// rewrite after the check replaces with the amount of the result, "środki" a
+// 402 of a provider out of credits.
 // Only correct sign-ins here: the sign-in throttle is shared by the server.
 
 const EXPENSE_QUESTION = "Ile wydaliśmy w marcu 2026?";
@@ -138,6 +139,7 @@ test("an answer with an amount not in its results is rewritten before the page s
   page,
 }) => {
   await signIn(page);
+  const expected = (await overviewExpense(page)).replace(/[\u00a0\u202f]/g, " ");
   await openChat(page);
   const question = "Popraw kwotę wydatków w marcu 2026";
   await ask(page, question);
@@ -145,7 +147,8 @@ test("an answer with an amount not in its results is rewritten before the page s
   // The check sends the answer back; the page shows its step, never the wrong draft.
   await expect(answer.getByRole("status")).toHaveText("Sprawdzam kwoty i waluty odpowiedzi");
   await expect(answer.getByText(FAKE_ANSWERS.mismatch)).toHaveCount(0);
-  await expect(answer.getByText(FAKE_ANSWERS.rewritten, { exact: true })).toBeVisible();
+  // The rewrite copies the PLN expense of the result, the amount of the month overview.
+  await expect(answer.getByText(FAKE_ANSWERS.rewritten(expected), { exact: true })).toBeVisible();
   await expect(answer.getByText("987 654,32 zł")).toHaveCount(0);
   await expect(answer.getByText("Liczby w odpowiedzi różnią się od wyników:")).toHaveCount(0);
   await expect(answer.getByRole("status", { includeHidden: true })).toBeEmpty();

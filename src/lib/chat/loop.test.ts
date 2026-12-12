@@ -593,9 +593,20 @@ describe("the validation stage of runAnswerLoop", () => {
       { text: ["Wydatki: 123,45 zł."] },
     ]);
     const events = await collect(runAnswerLoop(options(client, runSql())));
-    // The first answer had 500,00 zł; its rewrite replaces both turns.
+    // The first answer had 500,00 zł in its first turn.
     expect(JSON.stringify(client.requests[2].messages.at(-1))).toContain("500,00 zł");
-    expect(texts(events)).toEqual(["Sprawdziłem."]);
+    // Its rewrite writes no amount, so the page gets the answer before it.
+    expect(texts(events)).toEqual(["Sprawdzam 500,00 zł.\n\nWydatki: 123,45 zł."]);
+  });
+
+  it("replaces both turns of an answer with a rewrite that has its amounts", async () => {
+    const client = new ScriptedClient([
+      { text: ["Sprawdzam 500,00 zł."], tools: [{ name: "run_sql", input: { query: sql } }] },
+      { text: ["Wydatki: 123,45 zł."] },
+      { text: ["Wydatki w marcu: 123,45 zł."] },
+    ]);
+    const events = await collect(runAnswerLoop(options(client, runSql())));
+    expect(texts(events)).toEqual(["Wydatki w marcu: 123,45 zł."]);
   });
 
   it("passes the amounts of the question and of the history", async () => {

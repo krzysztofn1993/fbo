@@ -647,6 +647,45 @@ describe("the validation stage of runAnswerLoop", () => {
     expect(texts(events)).toEqual(["Wydatki: 123,45 zł."]);
   });
 
+  it("sends the answer before a rewrite the model fails", async () => {
+    const client = new ScriptedClient([
+      { tools: [{ name: "run_sql", input: { query: sql } }] },
+      { text: ["Wydatki: 5,00 zł."] },
+      async function* () {
+        yield* [];
+        throw new Error("Made-up failure of the model.");
+      },
+    ]);
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const events = await collect(runAnswerLoop(options(client, runSql())));
+    expect(kinds(events).slice(-3)).toEqual(["step:check", "text", "done"]);
+    expect(texts(events)).toEqual(["Wydatki: 5,00 zł."]);
+    expect(log).toHaveBeenCalledWith("Chat answer rewrite failed: failed");
+    expect(JSON.stringify(log.mock.calls)).not.toContain("5,00");
+    log.mockRestore();
+  });
+
+  it("sends the answer before a rewrite cut by the time limit", async () => {
+    const client = new ScriptedClient([
+      { tools: [{ name: "run_sql", input: { query: sql } }] },
+      { text: ["Wydatki: 5,00 zł."] },
+      async function* (request) {
+        yield { type: "text", delta: "Poprawiam" };
+        await new Promise((_, reject) => {
+          request.signal?.addEventListener("abort", () => reject(new Error("Made-up abort.")));
+        });
+      },
+    ]);
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const events = await collect(
+      runAnswerLoop(options(client, runSql(), { timeLimitMs: 200 })),
+    );
+    expect(kinds(events).slice(-3)).toEqual(["step:check", "text", "done"]);
+    expect(texts(events)).toEqual(["Wydatki: 5,00 zł."]);
+    expect(log).toHaveBeenCalledWith("Chat answer rewrite failed: time-limit");
+    log.mockRestore();
+  });
+
   it("ends without a further event when the signal aborts during a rewrite", async () => {
     const controller = new AbortController();
     const client = new ScriptedClient([

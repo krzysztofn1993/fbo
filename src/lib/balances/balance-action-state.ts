@@ -1,20 +1,23 @@
 // The state the opening balance actions of `actions.ts` give the forms of the
-// month overview (entering or correcting a balance, accepting the computed
+// pool of the budget (entering or correcting a balance, accepting the computed
 // one, keeping the stored one, deleting one entered by hand), and the Polish
 // message for each outcome. Apart from the actions because a "use server" file
 // may export async functions only, while a form needs the initial state too;
 // and so the messages can be tested without a request.
 //
-// Loaded by the unit tests and by the browser, so it imports only relative
-// `.ts` paths, and from the write module only a type.
+// The texts live in the translation file; loaded by the unit tests and by the
+// browser, this module imports nothing that reads the database, and from the
+// write module only a type.
 
-import { AMOUNT_INPUT_MAX_LENGTH, type SignedAmountInputProblem } from "../money/parse.ts";
+import { balanceActionMessages } from "@/i18n/pl";
+import { AMOUNT_INPUT_MAX_LENGTH, type SignedAmountInputProblem } from "@/lib/money/parse";
 import {
   DATABASE_NOT_CONFIGURED_MESSAGE,
   WRITE_FAILED_MESSAGE,
-} from "../transactions/approval-action-state.ts";
-import { tooPreciseMessage } from "../transactions/split-action-state.ts";
-import type { OpeningBalanceWriteRefusal } from "./opening-balance-write.ts";
+} from "@/lib/transactions/approval-action-state";
+import { tooPreciseMessage } from "@/lib/transactions/split-action-state";
+
+import type { OpeningBalanceWriteRefusal } from "./opening-balance-write";
 
 /** What an opening balance action does. */
 export type BalanceAction = "set" | "accept" | "keep" | "delete";
@@ -48,26 +51,17 @@ export type BalanceActionProblem =
   | "database-not-configured"
   | "write-failed";
 
-export const BALANCE_SAVED_MESSAGES: Record<BalanceAction, string> = {
-  set: "Zapisano saldo otwarcia.",
-  accept: "Przyjęto wyliczone saldo.",
-  keep: "Zostawiono wpisane saldo.",
-  delete: "Usunięto wpisane saldo otwarcia.",
-};
-export const BALANCE_UNCHANGED_MESSAGE = "Bez zmian: saldo jest już takie.";
-export const BALANCE_AMOUNT_INVALID_MESSAGE = "Wpisz kwotę salda, np. 1 234,56 albo -250,00.";
-export const BALANCE_AMOUNT_OUT_OF_RANGE_MESSAGE = "Kwota salda jest za duża.";
-export const BALANCE_STALE_MESSAGE = "Wyliczone saldo zmieniło się — odśwież pulpit.";
-export const BALANCE_CURRENCY_CHANGED_MESSAGE =
-  "Waluta konta zmieniła się — odśwież pulpit i wpisz saldo jeszcze raz.";
-export const BALANCE_ACCOUNT_NOT_FOUND_MESSAGE = "Nie ma już tego konta.";
-export const BALANCE_NO_STORED_MESSAGE =
-  "To konto nie ma już zapisanego salda w tym miesiącu — odśwież pulpit.";
-export const BALANCE_NO_COMPUTED_MESSAGE =
-  "To konto nie ma wyliczonego salda w tym miesiącu — odśwież pulpit.";
-export const BALANCE_MIGRATED_MESSAGE =
-  "Saldo przeniesione ze starej wersji można poprawić, ale nie usunąć.";
-export const BALANCE_FORM_INVALID_MESSAGE = "Nie udało się odczytać formularza — odśwież pulpit.";
+export const BALANCE_SAVED_MESSAGES: Record<BalanceAction, string> = balanceActionMessages.saved;
+export const BALANCE_UNCHANGED_MESSAGE = balanceActionMessages.unchanged;
+export const BALANCE_AMOUNT_INVALID_MESSAGE = balanceActionMessages.amountInvalid;
+export const BALANCE_AMOUNT_OUT_OF_RANGE_MESSAGE = balanceActionMessages.amountOutOfRange;
+export const BALANCE_STALE_MESSAGE = balanceActionMessages.stale;
+export const BALANCE_CURRENCY_CHANGED_MESSAGE = balanceActionMessages.currencyChanged;
+export const BALANCE_ACCOUNT_NOT_FOUND_MESSAGE = balanceActionMessages.accountNotFound;
+export const BALANCE_NO_STORED_MESSAGE = balanceActionMessages.noStored;
+export const BALANCE_NO_COMPUTED_MESSAGE = balanceActionMessages.noComputed;
+export const BALANCE_MIGRATED_MESSAGE = balanceActionMessages.migrated;
+export const BALANCE_FORM_INVALID_MESSAGE = balanceActionMessages.formInvalid;
 
 /**
  * The message of a problem, and the field when the amount is what was
@@ -86,7 +80,7 @@ function describeProblem(
       return {
         message:
           currency === undefined
-            ? "Kwota ma za dużo miejsc po przecinku."
+            ? balanceActionMessages.amountTooPrecise
             : tooPreciseMessage(currency),
         field: "amount",
       };

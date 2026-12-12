@@ -15,7 +15,7 @@
 //   with a difference from its computed balance that is kept: the section of
 //   the balances shows it, "Wymaga uwagi" does not.
 // - The balances of "bank 1" after April 2026, in months no other spec
-//   opens, are for the decisions of e2e/month-overview.spec.ts: a difference
+//   opens, are for the decisions in the pool of e2e/opening-balances.spec.ts: a difference
 //   to keep (2026-06), one to accept (2026-08) and a balance to delete
 //   (2026-10). No stored balance comes after them, so what the tests change
 //   moves no difference of another month.

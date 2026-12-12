@@ -292,6 +292,88 @@ export function computedFromMonthText(month: string): string {
   return `${/^[szśźżw][^aąeęioóuy]/.test(name) ? "ze" : "z"} ${name}`;
 }
 
+/**
+ * The read-only part of the row of an account's opening balance, on the
+ * month overview and in the pool of the budget.
+ */
+export const openingBalanceRowTexts = {
+  /** In place of the amount of an account without a balance. */
+  missingAmount: "brak",
+  computed: "Wyliczone:",
+  difference: "różnica:",
+  differenceKept: "Różnica zostawiona.",
+  differenceWaiting: "Różnica czeka na decyzję.",
+  possibleDuplicates: (count: number) =>
+    `Transakcje z możliwym duplikatem w okresie wyliczenia: ${count}`,
+  showDuplicates: "Pokaż duplikaty z okresu wyliczenia",
+} as const;
+
+/** The section "Salda otwarcia" of the month overview, read only. */
+export const openingBalancesSectionTexts = {
+  title: "Salda otwarcia",
+  description:
+    "Saldo każdego konta tej waluty i ujęcia na 1. dzień miesiąca: zapisane albo wyliczone z wcześniejszego salda i transakcji konta.",
+  noAccounts: "Brak kont w tej walucie i ujęciu — nie ma sald do pokazania.",
+  total: "Suma sald na 1. dzień",
+  accounts: "Konta",
+  editInBudget: "Edytuj salda w budżecie",
+} as const;
+
+/**
+ * The items of the opening balances in "Wymaga uwagi" of the month overview,
+ * which lead to the pool of the budget.
+ */
+export const balanceAttentionTexts = {
+  missing: "Brak salda otwarcia",
+  enterInBudget: "Wpisz w budżecie",
+  stored: "zapisane",
+  computed: "wyliczone",
+  decideInBudget: (accountName: string) => `Rozstrzygnij w budżecie: ${accountName}`,
+} as const;
+
+/** The forms of an opening balance: entering, correcting, deleting, and the decision about a difference. */
+export const openingBalanceFormTexts = {
+  /** The name of a button or form with the account it is for: "Popraw: bank 1". */
+  forAccount: (name: string, accountName: string) => `${name}: ${accountName}`,
+  formName: (accountName: string) => `Saldo otwarcia: ${accountName}`,
+  amountLabel: (currency: string) => `Saldo na 1. dzień miesiąca (${currency})`,
+  amountNote: "Salda wyliczone kolejnych miesięcy liczą się od tego salda.",
+  save: "Zapisz",
+  saving: "Zapisywanie…",
+  cancel: "Anuluj",
+  enter: "Wpisz saldo",
+  correct: "Popraw",
+  askDelete: "Usuń saldo",
+  deleteQuestion: "Usunąć wpisane saldo?",
+  afterDeleteNone: "Konto będzie bez salda.",
+  afterDeleteComputed: (computedFrom: string) => `Saldo będzie wyliczane ${computedFrom}.`,
+  delete: "Usuń",
+  deleting: "Usuwanie…",
+  accept: "Przyjmij wyliczone",
+  keep: "Zostaw wpisane",
+} as const;
+
+/** The messages of the opening balance actions, for their forms. */
+export const balanceActionMessages = {
+  saved: {
+    set: "Zapisano saldo otwarcia.",
+    accept: "Przyjęto wyliczone saldo.",
+    keep: "Zostawiono wpisane saldo.",
+    delete: "Usunięto wpisane saldo otwarcia.",
+  },
+  unchanged: "Bez zmian: saldo jest już takie.",
+  amountInvalid: "Wpisz kwotę salda, np. 1 234,56 albo -250,00.",
+  amountTooPrecise: "Kwota ma za dużo miejsc po przecinku.",
+  amountOutOfRange: "Kwota salda jest za duża.",
+  stale: "Wyliczone saldo zmieniło się — odśwież stronę.",
+  currencyChanged: "Waluta konta zmieniła się — odśwież stronę i wpisz saldo jeszcze raz.",
+  accountNotFound: "Nie ma już tego konta.",
+  noStored: "To konto nie ma już zapisanego salda w tym miesiącu — odśwież stronę.",
+  noComputed: "To konto nie ma wyliczonego salda w tym miesiącu — odśwież stronę.",
+  migrated: "Saldo przeniesione ze starej wersji można poprawić, ale nie usunąć.",
+  formInvalid: "Nie udało się odczytać formularza — odśwież stronę.",
+} as const;
+
 /** What happened to the comment of a transaction, as the history says it. */
 export const commentChangeNames: Record<CommentChange, string> = {
   added: "Dodano komentarz",
@@ -1036,10 +1118,10 @@ export const budgetPoolTexts = {
   plannedExpense: "Plan wydatków",
   toAllocate: "Do rozdzielenia",
   unknown: "—",
-  unknownNote: "Do rozdzielenia da się policzyć, gdy każde konto ma saldo na 1. dzień.",
+  unknownNote:
+    "Do rozdzielenia da się policzyć, gdy każde konto ma saldo na 1. dzień. Wpisz saldo konta powyżej.",
   negative: "Plan ponad pulę",
   draftUnread: "Kwot szkicu, których nie da się odczytać, nie ma w planie.",
-  showBalances: "Pokaż salda otwarcia",
 } as const;
 
 /**
@@ -1068,7 +1150,7 @@ export function unresolvedBalanceDifferenceText(count: number): string {
 
 /** What the pool counts from while a difference waits, under the warning. */
 export const unresolvedBalanceDifferenceNote =
-  "Pula liczy z zapisanego salda. Różnicę rozstrzyga się w „Saldach otwarcia” na pulpicie.";
+  "Pula liczy z zapisanego salda. Zdecyduj przy koncie powyżej: przyjmij wyliczone albo zostaw wpisane.";
 
 /** How a suggestion sums up the months of history, in its list. */
 export const suggestionMethodNames: Record<SuggestionMethod, string> = {

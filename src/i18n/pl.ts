@@ -2439,13 +2439,22 @@ export const modelStatusTexts = {
  * asked again about the transactions it found no category for.
  */
 export const categorySuggestionsTexts = {
-  counted: (created: number, conflicts: number) =>
-    `Podpowiedzi policzone od nowa po zmianie kategorii: nowe ${created}${conflicts > 0 ? `, sprzeczne reguły: ${conflicts}` : ""}.`,
+  // The new ones always, the others only when there are some.
+  counted: (counts: { created: number; replaced: number; conflicts: number; withdrawn: number }) =>
+    `Podpowiedzi policzone od nowa po zmianie kategorii: ${[
+      `nowe ${counts.created}`,
+      counts.replaced > 0 ? `zmienione: ${counts.replaced}` : null,
+      counts.conflicts > 0 ? `sprzeczne reguły: ${counts.conflicts}` : null,
+      counts.withdrawn > 0 ? `wycofane: ${counts.withdrawn}` : null,
+    ]
+      .filter((part) => part !== null)
+      .join(", ")}.`,
   model: (waiting: number) =>
     `Na model lokalny ${modelStatusTexts.waiting(waiting)} — zapyta przy najbliższym automatycznym pobieraniu z banków.`,
   failed:
     "Kategorie zapisane, ale podpowiedzi nie udało się policzyć. Użyj „Zastosuj reguły” na stronie reguł.",
   showSuggestions: "Pokaż transakcje z podpowiedzią",
+  showConflicts: "Pokaż transakcje ze sprzecznymi regułami",
   rules: "Przejdź do reguł",
 } as const;
 

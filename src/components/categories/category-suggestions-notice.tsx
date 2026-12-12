@@ -1,6 +1,8 @@
 // What the category tree says after a change of the categories (one added,
 // edited, moved to another place, merged or deleted): the suggestions of the
-// rules and the history were counted again, with how many are new, and, when
+// rules and the history were counted again, with how many are new, changed,
+// conflicting and withdrawn, a link to the new ones (or to the conflicts when
+// nothing is new), and, when
 // the local model is set up, how many transactions wait for it, now that its
 // earlier answers without a category no longer hold for the new list; or that
 // the run failed. Takes the data as props and reads nothing, so the kitchen
@@ -11,9 +13,8 @@ import Link from "next/link";
 
 import { Button } from "@/components/ui/button";
 import { categorySuggestionsTexts } from "@/i18n/pl";
+import type { CategorySuggestionsNotice } from "@/lib/catalog/category-notice";
 import { transactionsHref } from "@/lib/transactions/filters";
-
-import type { CategorySuggestionsNotice } from "./category-hrefs";
 
 export function CategorySuggestionsNoticeView({
   notice,
@@ -47,19 +48,25 @@ export function CategorySuggestionsNoticeView({
       <div className="flex items-start gap-2">
         <CircleCheck aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
         <div className="flex flex-col gap-1">
-          <p>{categorySuggestionsTexts.counted(notice.created, notice.conflicts)}</p>
+          <p>{categorySuggestionsTexts.counted(notice)}</p>
           {modelWaiting !== null && modelWaiting > 0 && (
             <p>{categorySuggestionsTexts.model(modelWaiting)}</p>
           )}
         </div>
       </div>
-      {notice.created > 0 && (
+      {notice.created + notice.replaced > 0 ? (
         <Button variant="outline" asChild className="sm:shrink-0">
           <Link href={transactionsHref({ suggestion: "pending" })}>
             {categorySuggestionsTexts.showSuggestions}
           </Link>
         </Button>
-      )}
+      ) : notice.conflicts > 0 ? (
+        <Button variant="outline" asChild className="sm:shrink-0">
+          <Link href={transactionsHref({ suggestion: "conflict" })}>
+            {categorySuggestionsTexts.showConflicts}
+          </Link>
+        </Button>
+      ) : null}
     </div>
   );
 }

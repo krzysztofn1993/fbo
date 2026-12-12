@@ -147,12 +147,16 @@ describe("modelStatusTexts.waiting", () => {
 });
 
 describe("categorySuggestionsTexts", () => {
-  it("counts the new suggestions, and the conflicts only when there are some", () => {
-    expect(categorySuggestionsTexts.counted(0, 0)).toBe(
+  it("counts the new suggestions, and the changed, conflicting and withdrawn ones only when there are some", () => {
+    const counts = { created: 0, replaced: 0, conflicts: 0, withdrawn: 0 };
+    expect(categorySuggestionsTexts.counted(counts)).toBe(
       "Podpowiedzi policzone od nowa po zmianie kategorii: nowe 0.",
     );
-    expect(categorySuggestionsTexts.counted(2, 1)).toBe(
+    expect(categorySuggestionsTexts.counted({ ...counts, created: 2, conflicts: 1 })).toBe(
       "Podpowiedzi policzone od nowa po zmianie kategorii: nowe 2, sprzeczne reguły: 1.",
+    );
+    expect(categorySuggestionsTexts.counted({ created: 1, replaced: 2, conflicts: 3, withdrawn: 5 })).toBe(
+      "Podpowiedzi policzone od nowa po zmianie kategorii: nowe 1, zmienione: 2, sprzeczne reguły: 3, wycofane: 5.",
     );
   });
 

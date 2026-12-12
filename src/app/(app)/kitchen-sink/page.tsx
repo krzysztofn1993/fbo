@@ -2489,15 +2489,15 @@ export default function KitchenSinkPage() {
 
       <Section title="Drzewo kategorii — podpowiedzi po zmianie kategorii">
         <CategorySuggestionsNoticeView
-          notice={{ status: "counted", created: 2, conflicts: 1 }}
+          notice={{ status: "counted", created: 2, replaced: 1, conflicts: 1, withdrawn: 3 }}
           modelWaiting={3}
         />
         <CategorySuggestionsNoticeView
-          notice={{ status: "counted", created: 0, conflicts: 0 }}
+          notice={{ status: "counted", created: 0, replaced: 0, conflicts: 2, withdrawn: 5 }}
           modelWaiting={1}
         />
         <CategorySuggestionsNoticeView
-          notice={{ status: "counted", created: 0, conflicts: 0 }}
+          notice={{ status: "counted", created: 0, replaced: 0, conflicts: 0, withdrawn: 0 }}
           modelWaiting={null}
         />
         <CategorySuggestionsNoticeView notice={{ status: "failed" }} modelWaiting={null} />

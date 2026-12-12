@@ -13,10 +13,10 @@
 //   processes (one question, so the chat waits for one question at most),
 //   with a pause of `pauseMs` between two questions.
 // - An answer (a suggestion, none, or an invalid one) is recorded with the
-//   key of the categories offered. A suggestion is never asked for again; a
-//   transaction answered without one is asked again once the categories it
-//   would be offered change (a category added, say), and that pass records
-//   the new answer in place of the old one. A model that cannot be reached or times out, a gate busy
+//   key of the categories offered. A transaction is asked again once the
+//   categories it would be offered change (a category added, say), unless it
+//   still shows a suggestion or the user rejected one of the model, and that
+//   pass records the new answer in place of the old one. A model that cannot be reached or times out, a gate busy
 //   past its limit of waiting, or a failed request ends the pass without a
 //   record, so the transactions wait for the next pass; a refused key, no
 //   credits or a model outside the home network end it too, with their code.

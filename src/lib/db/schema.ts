@@ -1828,14 +1828,16 @@ export const modelSuggestionOutcome = pgEnum("model_suggestion_outcome", [
 ]);
 
 /**
- * The last question to the model about a transaction that it answered. A
- * suggestion is never asked for again. An answer without one (none, or an
- * invalid one) holds only for the categories it was offered: the key of that
+ * The last question to the model about a transaction that it answered. An
+ * answer (a suggestion, none, or an invalid one) holds only for the
+ * categories it was offered: the key of that
  * list (`offeredCategoriesKey` in
  * `src/lib/category-suggestions/model.ts`), so after a change of the
  * categories the model may be offered for the transaction (one added, moved,
  * renamed, of another kind, without labels any more, or deleted) the
- * transaction is asked again, and the new answer replaces the row. A row
+ * transaction is asked again, and the new answer replaces the row (not while
+ * a suggestion is still shown, nor after the user rejected one of the model:
+ * `model-queries.ts`). A row
  * without a key (written before the key was kept) holds for no list. A model
  * that could not be reached, refused or was busy leaves no row, and the
  * transaction waits for the next pass. The row goes with its transaction.

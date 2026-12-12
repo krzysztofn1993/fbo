@@ -1,6 +1,7 @@
 // The reads of the model pass of the suggestions: the transactions the model
 // is asked about (without parts, without a current suggestion or a conflict,
-// with no answer of the model that still holds, with an amount some category
+// with no answer of the model that still holds and no rejected suggestion of
+// the model, with an amount some category
 // could be offered for, the newest first), the
 // categories it may be offered, and the state of the model for the rules
 // page (when it last answered and how many transactions wait for it).
@@ -35,20 +36,40 @@ import { CURRENT_STATUSES } from "./suggestion-sql.ts";
 
 /**
  * Whether an answer of the model holds for the transaction of the enclosing
- * query: a suggestion always, an answer without one only while the model would
+ * query: any answer, with a suggestion or without, only while the model would
  * be offered the same categories for it (the key of the list it was offered is
- * the key for its kind of amount now, `offeredCategoriesKeys`).
+ * the key for its kind of amount now, `offeredCategoriesKeys`). A suggestion
+ * still shown keeps the transaction out anyway (no current suggestion), so
+ * only one that ended without an approval (withdrawn once its category no
+ * longer took it, say) lets the model be asked again.
  */
 function answerHolds(keys: OfferedCategoriesKeys): SQL {
-  return or(
-    eq(modelSuggestionAttempts.outcome, "suggested"),
-    eq(
-      modelSuggestionAttempts.offeredCategoriesKey,
-      sql`CASE WHEN ${transactions.amountMinor} > 0 THEN ${keys.income}
-        WHEN ${transactions.amountMinor} < 0 THEN ${keys.expense}
-        ELSE ${keys.zero} END`,
-    ),
-  ) ?? sql`false`;
+  return eq(
+    modelSuggestionAttempts.offeredCategoriesKey,
+    sql`CASE WHEN ${transactions.amountMinor} > 0 THEN ${keys.income}
+      WHEN ${transactions.amountMinor} < 0 THEN ${keys.expense}
+      ELSE ${keys.zero} END`,
+  );
+}
+
+/**
+ * Whether the user rejected a suggestion of the model for the transaction
+ * `transactionId` stands for: the model is then not asked about it again,
+ * whatever the categories.
+ */
+function modelSuggestionRejected(transactionId: typeof transactions.id): SQL {
+  return exists(
+    new QueryBuilder()
+      .select({ one: sql`1` })
+      .from(categorySuggestions)
+      .where(
+        and(
+          eq(categorySuggestions.transactionId, transactionId),
+          eq(categorySuggestions.source, "model"),
+          eq(categorySuggestions.status, "rejected"),
+        ),
+      ),
+  );
 }
 
 /**
@@ -85,6 +106,7 @@ const awaitsModel = (keys: OfferedCategoriesKeys) => and(
         .where(and(eq(modelSuggestionAttempts.transactionId, transactions.id), answerHolds(keys))),
     ),
   ),
+  not(modelSuggestionRejected(transactions.id)),
 );
 
 /** A transaction the model is asked about, with the version it is asked at. */

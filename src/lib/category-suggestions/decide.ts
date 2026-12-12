@@ -14,7 +14,8 @@
 //   withdrawn, and the weaker candidate, if any, takes its place. A source not
 //   evaluated in this run (the model, say) cannot be checked, so its
 //   suggestion stays, refreshed at another version of the transaction (the
-//   write withdraws it when its target no longer fits its category).
+//   write withdraws it, kept or refreshed, when its target no longer fits its
+//   category).
 //
 // Imports only relative `.ts` paths, so plain `node` scripts and the
 // database tests can load it.

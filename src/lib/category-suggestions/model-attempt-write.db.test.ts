@@ -219,10 +219,35 @@ describe("recordModelSuggestion", () => {
     expect(second.at.getTime()).toBeGreaterThanOrEqual(first.at.getTime());
     expect(await suggestionsOf(id)).toMatchObject([{ status: "pending", source: "model" }]);
 
-    // A suggestion holds whatever the categories.
-    expect(await record("no_suggestion", KEY_1)).toBe("skippedChanged");
-    expect(await stored()).toMatchObject([{ outcome: "suggested", key: KEY_2 }]);
+    // A suggestion holds only for its categories too: a later answer about
+    // other ones (a pass that overlapped with a change of the tree) replaces
+    // it, and an answer without a suggestion withdraws the suggestion.
+    expect(await record("no_suggestion", KEY_1)).toBe("withdrawn");
+    expect(await stored()).toMatchObject([{ outcome: "no_suggestion", key: KEY_1 }]);
+    expect(await suggestionsOf(id)).toMatchObject([{ status: "withdrawn", source: "model" }]);
     await writesNothingElse(id, version);
+  });
+
+  it("records nothing once the user rejected a suggestion of the model, whatever the categories", async () => {
+    const { id, version } = await insertTransaction("Usługa 1");
+    const record = (outcome: "suggested" | "no_suggestion", offeredCategoriesKey: string) =>
+      recordModelSuggestion(db, {
+        transactionId: id,
+        version,
+        outcome,
+        candidate: outcome === "suggested" ? modelCandidate(categoryA) : { kind: "none" },
+        offeredCategoriesKey,
+      });
+    expect(await record("suggested", KEY_1)).toBe("created");
+    await db
+      .update(categorySuggestions)
+      .set({ status: "rejected", decidedAt: sql`now()` })
+      .where(eq(categorySuggestions.transactionId, id));
+
+    expect(await record("no_suggestion", KEY_2)).toBe("skippedChanged");
+    expect(await record("suggested", KEY_2)).toBe("skippedChanged");
+    expect(await attemptsOf(id)).toEqual([{ outcome: "suggested" }]);
+    expect(await suggestionsOf(id)).toMatchObject([{ status: "rejected", source: "model" }]);
   });
 
   it("never replaces a suggestion of the rules, and a run of the rules keeps that of the model", async () => {

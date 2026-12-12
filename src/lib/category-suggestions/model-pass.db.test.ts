@@ -2,13 +2,15 @@
 // called): one question per transaction, the newest first and at most the
 // limit, with a pause between two questions; an answer recorded once and
 // not asked again while the categories offered stay the same, an invalid one
-// too, and both asked again once a category is added; a model that cannot be reached, a
+// too, and both asked again once a category is added, as is one whose
+// suggestion ended with a change of its category (never one rejected); a
+// model that cannot be reached, a
 // gate busy past its limit or a model outside the home network ends the pass
 // without a record; an abort ends it; and a model that is off or set up wrong
 // runs no pass.
 
 import { APIConnectionError } from "@anthropic-ai/sdk";
-import { asc, eq } from "drizzle-orm";
+import { asc, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import pg from "pg";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
@@ -329,6 +331,57 @@ describe("runModelSuggestionPass", () => {
     expect(
       (await modelSuggestions()).find((suggestion) => suggestion.transactionId === service),
     ).toEqual({ transactionId: service, categoryId: added.ok ? added.id : null });
+    expect(await runModelSuggestionPass(db, options(new FakeClient([])))).toMatchObject({ asked: 0 });
+  });
+
+  it("asks again once a suggestion of the model ended with a change of its category, never after a rejection", async () => {
+    const withdrawn = await insertTransaction("Usługa 1", "2026-03-02");
+    const rejected = await insertTransaction("Usługa 2", "2026-03-01");
+    expect(await runModelSuggestionPass(db, options(new FakeClient([SURE, SURE])))).toMatchObject({
+      asked: 2,
+      suggested: 2,
+    });
+    await db
+      .update(categorySuggestions)
+      .set({ status: "rejected", decidedAt: sql`now()` })
+      .where(eq(categorySuggestions.transactionId, rejected));
+
+    // A subcategory under "Kategoria A": it takes no parts any more, so the run
+    // after the change of the tree withdraws the suggestion that points at it.
+    const sub = await createCategory(db, {
+      parentId: categoryA,
+      name: "Podkategoria 1",
+      kind: "expense",
+      labeled: false,
+    });
+    expect(sub.ok).toBe(true);
+    await applyCategorySuggestions(db, { scope: "all", trigger: "category_change" });
+    expect(
+      await db
+        .select({ transactionId: categorySuggestions.transactionId, status: categorySuggestions.status })
+        .from(categorySuggestions)
+        .orderBy(asc(categorySuggestions.transactionId)),
+    ).toEqual(
+      [
+        { transactionId: withdrawn, status: "withdrawn" },
+        { transactionId: rejected, status: "rejected" },
+      ].sort((a, b) => a.transactionId.localeCompare(b.transactionId)),
+    );
+
+    // The model is offered other categories now: asked again about the one
+    // whose suggestion ended, not about the rejected one.
+    expect(await readModelPassStatus(db)).toMatchObject({ waiting: 1 });
+    const again = new FakeClient([{ category: "k1", confidenceBps: 9000, reason: "Usługa" }]);
+    expect(await runModelSuggestionPass(db, options(again))).toMatchObject({
+      candidates: 1,
+      asked: 1,
+      suggested: 1,
+    });
+    expect(again.asked).toEqual(["Usługa 1"]);
+    expect(again.offered[0]).toEqual(["Kategoria A / Podkategoria 1"]);
+    expect(
+      (await modelSuggestions()).filter((suggestion) => suggestion.transactionId === withdrawn).at(-1),
+    ).toEqual({ transactionId: withdrawn, categoryId: sub.ok ? sub.id : null });
     expect(await runModelSuggestionPass(db, options(new FakeClient([])))).toMatchObject({ asked: 0 });
   });
 

@@ -369,7 +369,15 @@ export async function applyCategorySuggestions(
       rejected,
       EVALUATED_SOURCES,
     );
-    if (decision.action === "keep") {
+    // A kept suggestion of a source this run does not judge (the model) still
+    // goes to the write, which checks under the lock of its category that its
+    // target fits (a change of the tree may have ended that).
+    const keepsUnjudged =
+      decision.action === "keep" &&
+      current !== null &&
+      current.current.target !== null &&
+      !EVALUATED_SOURCES.includes(current.current.source);
+    if (decision.action === "keep" && !keepsUnjudged) {
       summary.unchanged += 1;
     } else if (decision.action !== "none") {
       plans.push({ transactionId: row.id, version: row.version, hasParts: false, key, candidate, decision });
@@ -505,14 +513,15 @@ export async function writeSuggestionCandidate(
   if (creates && !(await candidateHolds(tx, input.candidate))) {
     return "skippedChanged";
   }
-  // A suggestion of a source this run does not judge (the model) is
-  // refreshed only while its target still fits its category.
-  const refreshUnjudged =
-    decision.action === "refresh" &&
+  // A suggestion of a source this run does not judge (the model) stays, kept
+  // or refreshed, only while its target still fits its category: a change of
+  // the category tree (labels turned on, a subcategory added) ends it.
+  const keepsUnjudged =
+    (decision.action === "refresh" || decision.action === "keep") &&
     current !== null &&
     !input.evaluatedSources.includes(current.current.source);
   const unjudgedHolds =
-    !refreshUnjudged || current?.current.target == null
+    !keepsUnjudged || current?.current.target == null
       ? true
       : await targetHolds(tx, current.current.target);
   if (current !== null) {

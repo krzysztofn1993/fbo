@@ -187,6 +187,40 @@ describe("answerAmountMismatches", () => {
         { text: "266 656,00 zł", amountMinor: 26665600n, currency: "PLN" },
       ]);
     });
+
+    it("passes a glued digit before an amount of several groups", () => {
+      const large: ChatEvidence[] = [query(["currency", "expense_minor"], [["PLN", "12345600"]])];
+      expect(answerAmountMismatches("Podkategoria 1 123 456,00 zł", large)).toEqual([]);
+    });
+
+    it("drops no group of a number written after its marker", () => {
+      expect(answerAmountMismatches("Kategoria B: PLN 7 984,00.", categories)).toEqual([
+        { text: "PLN 7 984,00", amountMinor: 798400n, currency: "PLN" },
+      ]);
+    });
+
+    it("drops one group only", () => {
+      const small: ChatEvidence[] = [
+        query(["currency", "expense_minor"], [["PLN", "67890"], ["PLN", "50000"]]),
+      ];
+      expect(answerAmountMismatches("Razem 12 345 678,90 zł i 1 000 500,00 zł.", small)).toEqual([
+        { text: "12 345 678,90 zł", amountMinor: 1234567890n, currency: "PLN" },
+        { text: "1 000 500,00 zł", amountMinor: 100050000n, currency: "PLN" },
+      ]);
+    });
+
+    it("needs the rest to be an amount of the results, not a difference of two", () => {
+      const rows: ChatEvidence[] = [
+        query(
+          ["currency", "expense_minor"],
+          [["PLN", "246656"], ["PLN", "100000"], ["PLN", "165600"]],
+        ),
+      ];
+      // 656,00 zł is 1 656,00 − 1 000,00, but 246 656,00 zł is 100 times 2 466,56 zł.
+      expect(answerAmountMismatches("Wydatki: 246 656,00 zł.", rows)).toEqual([
+        { text: "246 656,00 zł", amountMinor: 24665600n, currency: "PLN" },
+      ]);
+    });
   });
 
   it("allows nothing from a query that failed", () => {

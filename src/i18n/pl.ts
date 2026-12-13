@@ -1935,12 +1935,79 @@ export const chatTexts = {
     approved: "Zatwierdzone",
   },
   approvedOf: (approved: number, total: number) => `${approved} z ${total}`,
+  /** The row of the totals of a range of months, per view and currency. */
+  totalsRangeRow: "Razem",
+  showSql: "Pokaż SQL",
+  hideSql: "Ukryj SQL",
+  /** Above a table of "Jak policzono" wider than its box. */
+  tableScrolls: "Tabela jest szersza niż ekran — przesuń ją w bok, by zobaczyć resztę kolumn.",
+  /** The warning under an answer whose amounts are not in its results. */
+  amountMismatch: "Liczby w odpowiedzi różnią się od wyników:",
+  amountMismatchHint: "sprawdź „Jak policzono”.",
   sessionExpired: "Sesja wygasła — zaloguj się ponownie",
   signIn: "Zaloguj się",
   notConfiguredTitle: "Czat nie jest skonfigurowany",
   notConfiguredDescription:
     "Ustaw te zmienne środowiska serwera i uruchom go ponownie, żeby włączyć czat:",
 } as const;
+
+/**
+ * The Polish headings of the columns of a query result in "Jak policzono":
+ * every column of the views of `chat` and the aliases of the examples of the
+ * system prompt. A column missing here is shown as the model named it.
+ */
+export const chatColumnNames: Readonly<Record<string, string>> = {
+  id: "ID",
+  name: "Nazwa",
+  type: "Typ",
+  currency: "Waluta",
+  reporting_scope: "Zakres",
+  person_id: "ID osoby",
+  person_name: "Osoba",
+  person: "Osoba",
+  parent_id: "ID nadrzędnej",
+  path: "Ścieżka",
+  kind: "Rodzaj",
+  selectable: "Do wyboru",
+  is_refunds: "Zwroty",
+  account_id: "ID konta",
+  account_name: "Konto",
+  account: "Konto",
+  booking_date: "Data księgowania",
+  operation_date: "Data operacji",
+  month: "Miesiąc",
+  amount_minor: "Kwota",
+  description: "Opis",
+  effective_scope: "Zakres",
+  effective_person_id: "ID osoby",
+  effective_person_name: "Osoba",
+  classification_state: "Stan klasyfikacji",
+  part_count: "Liczba części",
+  has_possible_duplicate: "Możliwy duplikat",
+  transaction_id: "ID transakcji",
+  category_id: "ID kategorii",
+  category_path: "Kategoria",
+  category_kind: "Rodzaj kategorii",
+  label: "Etykieta",
+  label_key: "Klucz etykiety",
+  counted_label: "Etykieta w raportach",
+  reporting_class: "Klasa",
+  approved: "Zatwierdzona",
+  transaction_approved: "Transakcja zatwierdzona",
+  income_minor: "Przychody",
+  expense_minor: "Wydatki",
+  refunds_income_minor: "Zwroty",
+  business_tax_minor: "Podatek firmowy",
+  savings_investment_minor: "Oszczędności i inwestycje",
+  view: "Ujęcie",
+  root_id: "ID kategorii głównej",
+  root_name: "Kategoria główna",
+  transaction_count: "Transakcje",
+  approved_count: "Zatwierdzone",
+  needs_review_count: "Do przeglądu",
+  unclassified_count: "Niesklasyfikowane",
+  pending_amount_minor: "Kwota niezatwierdzonych",
+};
 
 /** Example questions of an empty conversation; one of them asks about people. */
 export const chatExampleQuestions: readonly string[] = [
@@ -1965,6 +2032,8 @@ export function chatProgressText(progress: ChatProgress): string {
       return "Liczę";
     case "answer":
       return "Model pisze odpowiedź";
+    case "check":
+      return "Sprawdzam kwoty i waluty odpowiedzi";
   }
 }
 

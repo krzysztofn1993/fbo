@@ -6,19 +6,33 @@
 // - The model gets the system prompt (`prompt.ts`), the earlier questions and
 //   answers of the conversation as text only (tool calls of earlier answers
 //   are not sent again), and the question.
-// - Each turn streams its text as it comes. Its tool calls run one after the
-//   other (`tools.ts`: a query, the month totals, or a proposal, which emits
-//   a `proposal` event), and their results go back to the model in the next
-//   turn. After `CHAT_MAX_TOOL_CALLS` calls the model is asked once more, for
-//   an answer without tools.
+// - The text of each turn is kept back, not streamed; the texts of the
+//   turns of one answer are joined with a paragraph break ("\n\n"). The
+//   tool calls of a turn run one after the other (`tools.ts`: a query, the
+//   month totals, or a proposal, which emits a `proposal` event), and their
+//   results go back to the model in the next turn. After
+//   `CHAT_MAX_TOOL_CALLS` calls the model is asked once more, for an answer
+//   without tools.
+// - The validation stage: when the model ends, the whole text is checked
+//   with `answerAmountMismatches` against the evidence of this answer
+//   (gathered from the events the page gets, with `applyChatEvent`) and the
+//   amounts the model read in the question and the history. An amount that
+//   is not there, or not in that currency, sends the model a hidden message
+//   that names the wrong amounts and asks for the whole answer again, at
+//   most `CHAT_ANSWER_CHECK_RETRIES` times, with the step `check`. The page
+//   gets only the text that ends the stage, in one `text` event, then
+//   `done`; after the last rewrite that text is sent even when it is still
+//   wrong, and the page's own check warns about it. When a rewrite fails
+//   (the model, a tool or the time limit; not an abort), or writes no
+//   amount at all, the page gets the answer before it the same way.
 // - A question may take `CHAT_QUESTION_TIMEOUT_MS` once it has the model
 //   (`time-limit`); one model turn may take the model setting's `timeoutMs`
 //   (`model-unavailable`, from the client).
 // - When the signal aborts (the page stopped reading), the answer ends with
 //   no further event.
 //
-// Nothing of the question, the queries or the results is logged; a failure
-// logs its code only.
+// Nothing of the question, the queries, the results, the answer or its
+// amounts is logged; a failure logs its code only.
 //
 // `answerQuestion` gives the loop its system prompt and tools from the
 // database; `runAnswerLoop` is the loop itself, with both given, so it is
@@ -38,16 +52,24 @@ import type {
 import { classifyModelError } from "../model/errors.ts";
 import { modelQueue, type ModelQueue } from "../model/queue.ts";
 import { listReportingCurrencies } from "../reporting/month-totals.ts";
+import { type AnswerAmount, answerAmountMismatches, textAmounts } from "./answer-check.ts";
+import { applyChatEvent, type ChatEvidence, evidenceCurrencies, startTurn } from "./conversation.ts";
 import {
   type ChatErrorCode,
   type ChatEvent,
   type ChatHistoryMessage,
   ChatRequestSchema,
 } from "./events.ts";
-import { CHAT_MAX_TOOL_CALLS, CHAT_QUESTION_TIMEOUT_MS, CHAT_TURN_MAX_TOKENS } from "./limits.ts";
+import {
+  CHAT_ANSWER_CHECK_RETRIES,
+  CHAT_MAX_TOOL_CALLS,
+  CHAT_QUESTION_TIMEOUT_MS,
+  CHAT_TURN_MAX_TOKENS,
+} from "./limits.ts";
 import { buildSystemPrompt } from "./prompt.ts";
 import { describeChatSchema } from "./schema-description.ts";
 import {
+  CHAT_READ_TOOLS,
   CHAT_TOOLS,
   type ChatToolOutcome,
   type OwnerDb,
@@ -89,6 +111,24 @@ export type AnswerLoopOptions = Pick<
 /** What the model is told when it has used every tool call of the question. */
 const TOOL_LIMIT_NOTE =
   "You have used every tool call for this question. Answer now with what you have, without calling tools.";
+
+/**
+ * The hidden message that sends an answer with `mismatches` back to the
+ * model for a rewrite. It names the amounts as the answer wrote them, and
+ * offers a query only while the model may still call tools (`canQuery`).
+ */
+export function answerCheckNote(mismatches: readonly AnswerAmount[], canQuery: boolean): string {
+  const listed = mismatches.map((amount) => amount.text).join(", ");
+  return [
+    `Check of your answer: these amounts are not in the results of your tools with that unit: ${listed}.`,
+    "Rewrite the whole answer. Copy every amount exactly as the tool results write it, the number and its unit together",
+    "(zł only for PLN, € only for EUR, the code for any other currency).",
+    canQuery
+      ? "Do not compute amounts; run a query if you need a sum."
+      : "Do not compute amounts; leave out a sum the results do not give.",
+    "Write only the corrected answer, without mentioning this check.",
+  ].join(" ");
+}
 
 /** A failure of the model client, so it is told apart from a database failure. */
 class ModelTurnError extends Error {
@@ -166,36 +206,32 @@ class EventChannel {
 type Emit = (event: ChatEvent) => void;
 
 /**
- * Streams one model turn: emits its text (with the step `answer` before the
- * first piece), or the text of its message when none was streamed, and
- * returns its whole message.
+ * Reads one model turn and returns its whole message with its text, the
+ * streamed pieces or, when none came, the text blocks of its message.
+ * `onText` is called once, when the first text comes.
  */
-async function streamTurn(
+async function readTurn(
   client: ModelClient,
   request: Parameters<ModelClient["streamTurn"]>[0],
-  emit: Emit,
-): Promise<ModelTurnMessage & { hasText: boolean }> {
-  let hasText = false;
+  onText: () => void,
+): Promise<ModelTurnMessage & { text: string }> {
+  let text = "";
   try {
     for await (const event of client.streamTurn(request)) {
       if (event.type === "text") {
-        if (event.delta === "") {
-          continue;
+        if (event.delta !== "" && text === "") {
+          onText();
         }
-        if (!hasText) {
-          emit({ type: "step", kind: "answer" });
-          hasText = true;
-        }
-        emit({ type: "text", delta: event.delta });
+        text += event.delta;
       } else {
         // A client that streamed no text still has the text in its message.
-        const text = event.content.map((block) => (block.type === "text" ? block.text : "")).join("");
-        if (!hasText && text !== "") {
-          emit({ type: "step", kind: "answer" });
-          emit({ type: "text", delta: text });
-          hasText = true;
+        if (text === "") {
+          text = event.content.map((block) => (block.type === "text" ? block.text : "")).join("");
+          if (text !== "") {
+            onText();
+          }
         }
-        return { content: event.content, stopReason: event.stopReason, hasText };
+        return { content: event.content, stopReason: event.stopReason, text };
       }
     }
   } catch (error) {
@@ -204,43 +240,119 @@ async function streamTurn(
   throw new ModelTurnError(new Error("The model turn ended without a message."));
 }
 
-/** The turns and tool calls of one question, once it has the model. */
+/**
+ * The amounts the model read before it answers: those of the question and
+ * of the earlier messages, read with the markers of the currencies of the
+ * evidence too. Unlike the page, the server cannot tell which amounts of an
+ * earlier answer failed the page's check, so it allows them all.
+ */
+function knownAmounts(
+  question: string,
+  history: readonly ChatHistoryMessage[],
+  evidence: readonly ChatEvidence[],
+): AnswerAmount[] {
+  const currencies = evidenceCurrencies(evidence);
+  return [question, ...history.map((message) => message.text)].flatMap((text) =>
+    textAmounts(text, currencies),
+  );
+}
+
+/** The last whole answer the check sent back for a rewrite, kept for `run`. */
+type Draft = { text?: string };
+
+/**
+ * The turns and tool calls of one question, once it has the model. The
+ * answer the check sends back is kept in `draft`, so `run` can send it when
+ * its rewrite fails.
+ */
 async function answer(
   options: AnswerLoopOptions & { history: ChatHistoryMessage[]; question: string },
   signal: AbortSignal,
   emit: Emit,
+  draft: Draft,
 ): Promise<void> {
   const { client, runTool } = options;
   const system = await options.systemPrompt();
   signal.throwIfAborted();
   const messages = conversation(options.history, options.question);
 
+  // A shadow of the page's turn, fed with the same events, gathers the
+  // evidence the check reads.
+  let shadow = startTurn(0, options.question);
+  const send: Emit = (event) => {
+    shadow = applyChatEvent(shadow, event);
+    emit(event);
+  };
+
   let toolCalls = 0;
-  let answered = false;
+  /** The rewrites asked for so far. */
+  let rewrites = 0;
+  /** The texts of the turns of the answer being written. */
+  let parts: string[] = [];
   for (;;) {
     const final = toolCalls >= CHAT_MAX_TOOL_CALLS;
-    emit({ type: "step", kind: "model" });
-    const turn = await streamTurn(
+    send({ type: "step", kind: rewrites > 0 ? "check" : "model" });
+    const turn = await readTurn(
       client,
       {
         system,
         messages,
-        tools: CHAT_TOOLS,
+        // A rewrite only reads: the proposal of the draft is stored already.
+        tools: rewrites > 0 ? CHAT_READ_TOOLS : CHAT_TOOLS,
         toolChoice: final ? "none" : "auto",
         maxTokens: CHAT_TURN_MAX_TOKENS,
         signal,
       },
-      emit,
+      // A rewrite stays at the step `check` while the model writes it.
+      () => {
+        if (rewrites === 0) {
+          send({ type: "step", kind: "answer" });
+        }
+      },
     );
     signal.throwIfAborted();
-    answered ||= turn.hasText;
+    const turnText = turn.text.trim();
+    if (turnText !== "") {
+      parts.push(turnText);
+    }
     const toolUses = turn.content.filter((block) => block.type === "tool_use");
     if (final || toolUses.length === 0) {
-      if (!answered) {
+      const text = parts.join("\n\n");
+      // A rewrite that is empty or writes no amount would lose what the
+      // answer before it said: the page gets that answer, and its own check
+      // warns about its amounts.
+      if (
+        draft.text !== undefined &&
+        textAmounts(text, evidenceCurrencies(shadow.evidence)).length === 0
+      ) {
+        send({ type: "text", delta: draft.text });
+        send({ type: "done" });
+        return;
+      }
+      if (text === "") {
         throw new EmptyAnswerError();
       }
-      emit({ type: "done" });
-      return;
+      const mismatches = answerAmountMismatches(
+        text,
+        shadow.evidence,
+        knownAmounts(options.question, options.history, shadow.evidence),
+      );
+      if (mismatches.length === 0 || rewrites >= CHAT_ANSWER_CHECK_RETRIES) {
+        send({ type: "text", delta: text });
+        send({ type: "done" });
+        return;
+      }
+      rewrites += 1;
+      draft.text = text;
+      parts = [];
+      // Only the text of the turn goes back: a tool call the model made in
+      // its final turn was never run and has no result.
+      messages.push({ role: "assistant", content: [{ type: "text", text: turnText || text }] });
+      messages.push({
+        role: "user",
+        content: [{ type: "text", text: answerCheckNote(mismatches, !final) }],
+      });
+      continue;
     }
 
     messages.push({ role: "assistant", content: turn.content });
@@ -258,11 +370,11 @@ async function answer(
       toolCalls += 1;
       const step = toolStep(use.name);
       if (step !== undefined) {
-        emit({ type: "step", kind: step });
+        send({ type: "step", kind: step });
       }
       const outcome = await runTool(use.name, use.input, signal);
       signal.throwIfAborted();
-      outcome.events.forEach(emit);
+      outcome.events.forEach(send);
       results.push({
         type: "tool_result",
         tool_use_id: use.id,
@@ -307,11 +419,17 @@ async function run(
 
   const queue = options.queue ?? modelQueue;
   let deadline: AbortSignal | undefined;
+  const draft: Draft = {};
   try {
     await queue.run(
       () => {
         deadline = AbortSignal.timeout(options.timeLimitMs ?? CHAT_QUESTION_TIMEOUT_MS);
-        return answer({ ...options, ...request.data }, AbortSignal.any([signal, deadline]), emit);
+        return answer(
+          { ...options, ...request.data },
+          AbortSignal.any([signal, deadline]),
+          emit,
+          draft,
+        );
       },
       { signal, onWaiting: (position) => emit({ type: "queued", position }) },
     );
@@ -320,6 +438,14 @@ async function run(
       return;
     }
     const code = deadline?.aborted === true ? "time-limit" : failureCode(error);
+    if (draft.text !== undefined) {
+      // A rewrite failed: the page gets the answer before it, whose amounts
+      // its own check warns about, as after the last rewrite.
+      console.error(`Chat answer rewrite failed: ${code}`);
+      emit({ type: "text", delta: draft.text });
+      emit({ type: "done" });
+      return;
+    }
     console.error(`Chat answer failed: ${code}`);
     emit({ type: "error", code });
   }
@@ -327,8 +453,9 @@ async function run(
 
 /**
  * The events of the answer to `question`, with the system prompt and the
- * tools given: `queued` while it waits for the model, then `step`, `text`,
- * `query` and `totals` events, and `done` or one `error` at the end. Nothing
+ * tools given: `queued` while it waits for the model, then `step`, `query`,
+ * `totals` and `proposal` events, and at the end the checked answer in one
+ * `text` event with `done`, or one `error`. Nothing
  * follows an abort of `signal`, and stopping to read the events aborts the
  * answer.
  */

@@ -247,11 +247,14 @@ import {
 } from "./history-samples";
 import { sampleMatrices, sampleRefund } from "./annual-matrix-samples";
 import {
+  sampleChatAmountMismatch,
   sampleChatAnswered,
+  sampleChatChecking,
   sampleChatCorrected,
   sampleChatFailed,
   sampleChatInProgress,
   sampleChatQueued,
+  sampleChatRange,
   sampleChatSessionExpired,
   sampleChatTruncated,
 } from "./chat-samples";
@@ -3495,6 +3498,9 @@ export default function KitchenSinkPage() {
         <State title="W toku — zapytanie wykonane, odpowiedź się pisze">
           <ChatViewPreview turns={sampleChatInProgress} />
         </State>
+        <State title="Sprawdzanie — kwoty odpowiedzi nie zgadzały się z wynikami, model ją poprawia">
+          <ChatViewPreview turns={sampleChatChecking} />
+        </State>
         <State title="Odpowiedź z tabelą zapytania i sumami miesiąca">
           <ChatViewPreview turns={sampleChatAnswered} draft="A w lutym?" />
         </State>
@@ -3504,7 +3510,21 @@ export default function KitchenSinkPage() {
         <State title="Błąd zapytania poprawiony przez model">
           <ChatViewPreview turns={sampleChatCorrected} />
         </State>
-        <State title="Każdy błąd — część odpowiedzi i przekroczony czas, potem wszystkie kody">
+        <State title="Zapytania z rozwiniętym SQL">
+          <ChatViewPreview turns={sampleChatCorrected} sqlOpen />
+        </State>
+        <State title="Liczba w odpowiedzi różna od wyników — ostrzeżenie">
+          <ChatViewPreview turns={sampleChatAmountMismatch} />
+        </State>
+        <State title="Sumy dwóch miesięcy z wierszem „Razem”">
+          <ChatViewPreview turns={sampleChatRange} />
+        </State>
+        <State title="Tabela szersza niż jej miejsce — wskazówka przewijania">
+          <div className="max-w-xs">
+            <ChatViewPreview turns={sampleChatRange} />
+          </div>
+        </State>
+        <State title="Każdy błąd — przekroczony czas po zapytaniu, potem wszystkie kody">
           <ChatViewPreview turns={sampleChatFailed} />
           <div className="flex flex-col gap-3">
             {CHAT_ERROR_CODES.map((code) => (

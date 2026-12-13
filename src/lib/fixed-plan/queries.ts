@@ -756,3 +756,39 @@ export async function getTransactionFixedPlanMatch(
     categoryPath: parentName === null ? categoryName : `${parentName} / ${categoryName}`,
   };
 }
+
+/** What the occurrence a transaction paid plans for it: the target its match froze. */
+export type FixedPlanHint = {
+  categoryId: CategoryId;
+  label: string | null;
+  reportingClass: FixedPlanTerms["reportingClass"];
+};
+
+/**
+ * The target each of the transactions `ids` takes from the occurrence it paid
+ * (the category, label and class its match froze), by transaction, in one
+ * query; a transaction that paid no occurrence is not in the map. The list of
+ * transactions presets its quick approval with it.
+ */
+export async function readFixedPlanHints(
+  db: NodePgDatabase,
+  ids: readonly TransactionId[],
+): Promise<Map<TransactionId, FixedPlanHint>> {
+  const hints = new Map<TransactionId, FixedPlanHint>();
+  if (ids.length === 0) {
+    return hints;
+  }
+  const rows = await db
+    .select({
+      transactionId: fixedPlanMatches.transactionId,
+      categoryId: fixedPlanMatches.resolvedCategoryId,
+      label: fixedPlanMatches.resolvedLabel,
+      reportingClass: fixedPlanMatches.resolvedReportingClass,
+    })
+    .from(fixedPlanMatches)
+    .where(inArray(fixedPlanMatches.transactionId, [...ids]));
+  for (const { transactionId, ...hint } of rows) {
+    hints.set(transactionId, hint);
+  }
+  return hints;
+}

@@ -57,7 +57,9 @@ import {
 import type { CategoryId, PersonId, TransactionId } from "../ids.ts";
 import { countedPartLabel } from "../reporting/part-rules-sql.ts";
 import { inView } from "../reporting/view-sql.ts";
+import { type FixedPlanHint, readFixedPlanHints } from "../fixed-plan/queries.ts";
 import { normalizeText } from "../rules/normalize.ts";
+import type { Target } from "../rules/target.ts";
 import { isSelectableCategory, taxLabelKey } from "./classification-approval.ts";
 import type { ClassificationState } from "./classification-state.ts";
 import {
@@ -81,6 +83,16 @@ export const TRANSACTIONS_PAGE_SIZE = 50;
 /** The category of a part; `parentCategoryName` is null when it is a root category. */
 export type PartCategory = { categoryName: string; parentCategoryName: string | null };
 
+/**
+ * What a quick approval from the list needs of a row it is offered on: the
+ * target of the only part (null without parts), and for a row without parts
+ * the target of the occurrence of a fixed item it paid (null otherwise).
+ */
+export type QuickApprovalRow = {
+  part: Target | null;
+  fixedPlanHint: FixedPlanHint | null;
+};
+
 export type TransactionListItem = Pick<
   Transaction,
   "id" | "bookingDate" | "description" | "amountMinor" | "reportingScopeOverride"
@@ -96,6 +108,13 @@ export type TransactionListItem = Pick<
   hasPossibleDuplicate: boolean;
   /** The current suggestion of a category, or null without one. */
   categorySuggestion: CategorySuggestionMark | null;
+  /** The version of the transaction (`transactionVersion`), which an approval sends back. */
+  version: string;
+  /**
+   * Null unless the transaction is `unclassified`, or `needs_review` with
+   * exactly one part: only then is a quick approval offered on its row.
+   */
+  quickApproval: QuickApprovalRow | null;
 };
 
 export type TransactionList = {
@@ -170,7 +189,7 @@ export type BankSourceTrace = {
 
 export type TransactionDetails = Omit<
   TransactionListItem,
-  "parts" | "hasComment" | "categorySuggestion"
+  "parts" | "hasComment" | "categorySuggestion" | "quickApproval"
 > &
   Pick<
     Transaction,
@@ -209,6 +228,7 @@ const accountPersons = alias(persons, "account_persons");
 const partColumns = {
   id: transactionParts.id,
   transactionId: transactionParts.transactionId,
+  categoryId: transactionParts.categoryId,
   categoryName: categories.name,
   parentCategoryName: parentCategories.name,
   amountMinor: transactionParts.amountMinor,
@@ -240,7 +260,6 @@ async function readPartDetails(db: NodePgDatabase, id: TransactionId) {
   return db
     .select({
       ...partColumns,
-      categoryId: transactionParts.categoryId,
       categoryType: categories.type,
       categoryKind: categories.kind,
       categoryParentId: categories.parentId,
@@ -424,6 +443,28 @@ export function filteredTransactionIds(filters: TransactionFilters) {
 }
 
 /**
+ * What a quick approval of a row needs, or null when none is offered: only an
+ * `unclassified` transaction, or one `needs_review` with exactly one part,
+ * can be approved from the list. A row without parts takes the target of the
+ * occurrence it paid as its hint.
+ */
+function quickApprovalRow(
+  state: ClassificationState,
+  parts: readonly Target[],
+  fixedPlanHint: FixedPlanHint | null,
+): QuickApprovalRow | null {
+  if (state === "unclassified") {
+    // Unclassified means without parts.
+    return { part: null, fixedPlanHint };
+  }
+  if (state === "needs_review" && parts.length === 1) {
+    const [{ categoryId, label, reportingClass }] = parts;
+    return { part: { categoryId, label, reportingClass }, fixedPlanHint: null };
+  }
+  return null;
+}
+
+/**
  * One page of the transactions that match the filters, newest booking date
  * first and, within a date, the later in the source first (IDs are UUIDv7
  * given in source order). A page outside `1…pageCount` gives the nearest one.
@@ -451,6 +492,7 @@ export async function listTransactions(
       reportingScopeOverride: transactions.reportingScopeOverride,
       hasComment: sql<boolean>`(${transactions.comment} is not null)`,
       state: classificationStateColumn,
+      version: transactionVersion,
     })
     .from(transactions)
     .innerJoin(accounts, eq(accounts.id, transactions.accountId))
@@ -467,10 +509,11 @@ export async function listTransactions(
     .offset((shown - 1) * TRANSACTIONS_PAGE_SIZE);
 
   const ids = rows.map((row) => row.id);
-  const [parts, pairs, suggestions] = await Promise.all([
+  const [parts, pairs, suggestions, fixedPlanHints] = await Promise.all([
     readParts(db, ids),
     readPairs(db, ids),
     readSuggestionMarks(db, ids),
+    readFixedPlanHints(db, ids),
   ]);
 
   const partsByTransaction = new Map<TransactionId, typeof parts>();
@@ -495,6 +538,7 @@ export async function listTransactions(
       })),
       hasPossibleDuplicate: paired.has(row.id),
       categorySuggestion: suggestions.get(row.id) ?? null,
+      quickApproval: quickApprovalRow(row.state, own, fixedPlanHints.get(row.id) ?? null),
     };
   });
 

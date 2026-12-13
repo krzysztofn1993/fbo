@@ -180,11 +180,16 @@ export const sampleSuggestionItems: TransactionListItem[] = [
     hasPossibleDuplicate: false,
     reportingScopeOverride: null,
     hasComment: false,
+    version: "1773300000000002",
+    quickApproval: { part: null, fixedPlanHint: null },
     categorySuggestion: {
       status: "pending",
+      id: suggestionId(20),
       source: "description_rule",
+      categoryId: CATEGORY,
       categoryPath: "Kategoria C",
       label: "Etykieta 1",
+      reportingClass: "standard",
     },
   },
   {
@@ -199,6 +204,8 @@ export const sampleSuggestionItems: TransactionListItem[] = [
     hasPossibleDuplicate: true,
     reportingScopeOverride: null,
     hasComment: false,
+    version: "1773300000000003",
+    quickApproval: { part: null, fixedPlanHint: null },
     categorySuggestion: { status: "conflict", source: "description_rule" },
   },
 ];

@@ -48,6 +48,8 @@ export function suggestionProblemMessage(problem: SuggestionActionProblem): stri
       return categorySuggestionErrors.notFound;
     case "not-pending":
       return categorySuggestionErrors.notPending;
+    case "target-changed":
+      return categorySuggestionErrors.targetChanged;
     case "category-changed":
     case "category-not-found":
     case "category-not-selectable":

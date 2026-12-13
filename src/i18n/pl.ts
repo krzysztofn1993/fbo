@@ -2570,6 +2570,20 @@ export const categorySuggestionErrors = {
  * named by its description (or `noDescription`) and its date, like its
  * checkbox, so two rows with one description still differ.
  */
+/**
+ * The manual approval of a category for the whole amount, on the details of a
+ * transaction and in the sheet of the list (`category-approval-form.tsx`).
+ */
+export const categoryApprovalFormTexts = {
+  /** The label of a submit while its action runs. */
+  pending: "Zatwierdzanie…",
+  category: "Kategoria",
+  chooseCategory: "Wybierz kategorię",
+  label: "Etykieta",
+  reportingClass: "Klasa",
+  submit: "Zatwierdź kategorię",
+} as const;
+
 export const quickApprovalTexts = {
   noDescription: "Bez opisu",
   /** `date` is already written as the page shows a date. */

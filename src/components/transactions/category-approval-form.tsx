@@ -14,7 +14,7 @@ import { type FormEvent, type ReactNode, useId, useState } from "react";
 import { LabelInput } from "@/components/transactions/label-input";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
-import { fixedMatchTexts } from "@/i18n/pl";
+import { categoryApprovalFormTexts, fixedMatchTexts } from "@/i18n/pl";
 import type { CategoryApprovalOption } from "@/lib/catalog/category-options";
 import type { CategoryId } from "@/lib/ids";
 import type { ApprovalActionState } from "@/lib/transactions/approval-action-state";
@@ -53,7 +53,7 @@ export function SubmitButton({
   pending,
   disabled,
   variant = "default",
-  pendingText = "Zatwierdzanie…",
+  pendingText = categoryApprovalFormTexts.pending,
   className,
   children,
 }: {
@@ -174,12 +174,12 @@ export function CategoryApprovalForm({
         <div className="flex min-w-0 flex-col gap-2">
           <CategoryCombobox
             name="categoryId"
-            label="Kategoria"
+            label={categoryApprovalFormTexts.category}
             // Muted, as the labels "Etykieta" and "Klasa" next to it.
             labelTone="muted"
             options={options}
             defaultValue={preset?.id}
-            emptyLabel="Wybierz kategorię"
+            emptyLabel={categoryApprovalFormTexts.chooseCategory}
             emptyChoosable={false}
             invalid={categoryError !== null}
             describedBy={categoryError !== null ? categoryErrorId : undefined}
@@ -199,7 +199,7 @@ export function CategoryApprovalForm({
         {chosen?.type === "labeled" && (
           <div className="flex min-w-0 flex-col gap-2">
             <Label htmlFor={labelId} className="leading-snug text-muted-foreground">
-              Etykieta
+              {categoryApprovalFormTexts.label}
             </Label>
             <LabelInput
               id={labelId}
@@ -219,7 +219,7 @@ export function CategoryApprovalForm({
         )}
         <div className="flex min-w-0 flex-col gap-2">
           <Label htmlFor={classId} className="leading-snug text-muted-foreground">
-            Klasa
+            {categoryApprovalFormTexts.reportingClass}
           </Label>
           <ReportingClassSelect
             id={classId}
@@ -235,7 +235,7 @@ export function CategoryApprovalForm({
       <input type="hidden" name="version" value={version} />
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
         <SubmitButton pending={pending} disabled={disabled} variant={variant}>
-          Zatwierdź kategorię
+          {categoryApprovalFormTexts.submit}
         </SubmitButton>
         {extra}
       </div>

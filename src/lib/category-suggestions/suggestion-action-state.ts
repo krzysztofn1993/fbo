@@ -28,7 +28,15 @@ import type { ApproveSuggestionFailure, RejectSuggestionResult } from "./suggest
 export type SuggestionActionState =
   | { status: "idle" }
   | { status: "saved"; message: string }
-  | { status: "error"; message: string };
+  | {
+      status: "error";
+      message: string;
+      /**
+       * The refusal refreshed the page, as the suggestion is no longer what
+       * it showed: a row of the list may be gone with its message.
+       */
+      refreshed?: true;
+    };
 
 export const initialSuggestionActionState: SuggestionActionState = { status: "idle" };
 

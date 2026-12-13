@@ -38,6 +38,7 @@ import {
   SUGGESTION_APPROVED_STATE,
   SUGGESTION_REJECTED_STATE,
   suggestionErrorState,
+  suggestionProblemMessage,
 } from "@/lib/category-suggestions/suggestion-action-state";
 import {
   approveCategorySuggestion,
@@ -116,6 +117,7 @@ const OUTDATED_PAGE: ReadonlySet<SuggestionActionProblem> = new Set<SuggestionAc
 function refused(problem: SuggestionActionProblem): SuggestionActionState {
   if (OUTDATED_PAGE.has(problem)) {
     refreshPages();
+    return { status: "error", message: suggestionProblemMessage(problem), refreshed: true };
   }
   return suggestionErrorState(problem);
 }

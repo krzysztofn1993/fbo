@@ -146,7 +146,12 @@ import {
 } from "@/components/transactions/transaction-list";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import { categoryMatrixTexts, parentHasPlanItemsText } from "@/i18n/pl";
+import {
+  categoryMatrixTexts,
+  categorySuggestionErrors,
+  parentHasPlanItemsText,
+  quickApprovalTexts,
+} from "@/i18n/pl";
 import { CHAT_ERROR_CODES } from "@/lib/chat/events";
 import {
   APPLY_PROPOSAL_PROBLEMS,
@@ -491,6 +496,14 @@ const sampleItems: TransactionListItem[] = [
     reportingScopeOverride: null,
     hasComment: false,
   },
+];
+
+// Rows for the approval of a suggestion from the list: a pending suggestion
+// (the button), a conflict and a split in review (neither has one).
+const sampleQuickApprovalItems: TransactionListItem[] = [
+  sampleSuggestionItems[0],
+  sampleSuggestionItems[1],
+  sampleItems[1],
 ];
 
 // Made-up month totals with work left and a negative result.
@@ -1420,6 +1433,57 @@ export default function KitchenSinkPage() {
             selection="filter"
           />
         </div>
+      </Section>
+
+      <Section title="Lista transakcji — zatwierdzenie podpowiedzi z wiersza">
+        <TransactionList
+          items={sampleQuickApprovalItems}
+          total={sampleQuickApprovalItems.length}
+          page={1}
+          pageCount={1}
+          filters={{}}
+        />
+      </Section>
+
+      <Section title="Lista transakcji — po zatwierdzeniu podpowiedzi z wiersza">
+        <TransactionList
+          items={sampleQuickApprovalItems.slice(1)}
+          total={2}
+          page={1}
+          pageCount={1}
+          filters={{}}
+          quickApprovalNotice={{
+            kind: "approved",
+            rowName: quickApprovalTexts.rowName("Sklep 1 zakupy", "12.03.2026"),
+          }}
+        />
+      </Section>
+
+      <Section title="Lista transakcji — podpowiedź zmieniła się, wiersz został">
+        <TransactionList
+          items={sampleQuickApprovalItems.slice(0, 1)}
+          total={1}
+          page={1}
+          pageCount={1}
+          filters={{}}
+          quickApprovalErrors={{
+            [sampleQuickApprovalItems[0].id]: {
+              status: "error",
+              message: categorySuggestionErrors.targetChanged,
+            },
+          }}
+        />
+      </Section>
+
+      <Section title="Lista transakcji — odmowa, wiersza już nie ma na liście">
+        <TransactionList
+          items={sampleQuickApprovalItems.slice(1, 2)}
+          total={1}
+          page={1}
+          pageCount={1}
+          filters={{}}
+          quickApprovalNotice={{ kind: "refused", message: categorySuggestionErrors.notPending }}
+        />
       </Section>
 
       <Section title="Przeniesienie na inne konto — wybrane konto">

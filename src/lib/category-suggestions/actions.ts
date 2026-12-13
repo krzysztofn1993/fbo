@@ -44,7 +44,9 @@ import {
   rejectCategorySuggestion,
 } from "@/lib/category-suggestions/suggestion-write";
 import { getDb } from "@/lib/db/client";
-import { CategorySuggestionIdSchema } from "@/lib/ids";
+import { reportingClass as reportingClassEnum } from "@/lib/db/schema";
+import { CategoryIdSchema, CategorySuggestionIdSchema } from "@/lib/ids";
+import type { Target } from "@/lib/rules/target";
 import { parseTransactionFilters } from "@/lib/transactions/filters";
 import {
   parseMoveSelection,
@@ -59,6 +61,40 @@ const ApproveFormSchema = z.object({
   version: z.string().regex(/^\d{1,24}$/).catch("0"),
 });
 
+// The target the list showed. A page that sends one sends all three fields,
+// so any of them missing or malformed is a target that no longer holds.
+const ExpectedTargetSchema = z.object({
+  expectedCategoryId: CategoryIdSchema,
+  /** Empty for a suggestion without a label. */
+  expectedLabel: z.string().transform((label) => (label.trim() === "" ? null : label)),
+  expectedReportingClass: z.enum(reportingClassEnum.enumValues),
+});
+
+/**
+ * The expected target of the form: `undefined` without any of its fields (the
+ * details card, which checks no target), the target when all three parse, and
+ * null when they are sent but do not make a target.
+ */
+function readExpectedTarget(formData: FormData): Target | null | undefined {
+  const fields = {
+    expectedCategoryId: formData.get("expectedCategoryId"),
+    expectedLabel: formData.get("expectedLabel"),
+    expectedReportingClass: formData.get("expectedReportingClass"),
+  };
+  if (Object.values(fields).every((value) => value === null)) {
+    return undefined;
+  }
+  const parsed = ExpectedTargetSchema.safeParse(fields);
+  if (!parsed.success) {
+    return null;
+  }
+  return {
+    categoryId: parsed.data.expectedCategoryId,
+    label: parsed.data.expectedLabel,
+    reportingClass: parsed.data.expectedReportingClass,
+  };
+}
+
 function refreshPages(): void {
   revalidatePath("/", "layout");
 }
@@ -68,6 +104,7 @@ const OUTDATED_PAGE: ReadonlySet<SuggestionActionProblem> = new Set<SuggestionAc
   "not-found",
   "not-pending",
   "stale",
+  "target-changed",
   "category-changed",
   "category-not-found",
   "category-not-selectable",
@@ -84,8 +121,11 @@ function refused(problem: SuggestionActionProblem): SuggestionActionState {
 }
 
 /**
- * Approves the suggestion `suggestionId`. Field: `version`, the version of
- * the transaction the page was shown with.
+ * Approves the suggestion `suggestionId`. Fields: `version`, the version of
+ * the transaction the page was shown with, and optionally the target the page
+ * showed, `expectedCategoryId`, `expectedLabel` (empty for none) and
+ * `expectedReportingClass`, all three or none: a suggestion with another
+ * target, or a target that does not parse, is refused as `target-changed`.
  */
 export async function approveCategorySuggestionAction(
   suggestionId: string,
@@ -99,12 +139,16 @@ export async function approveCategorySuggestionAction(
     return refused("not-found");
   }
   const { version } = ApproveFormSchema.parse({ version: formData.get("version") });
+  const expected = readExpectedTarget(formData);
+  if (expected === null) {
+    return refused("target-changed");
+  }
   const db = getDb();
   if (!db.ok) {
     return refused("database-not-configured");
   }
   const result = await tryWrite(
-    () => approveCategorySuggestion(db.db, { suggestionId: id.data, version }),
+    () => approveCategorySuggestion(db.db, { suggestionId: id.data, version, expected }),
     "Approving a suggestion failed:",
   );
   if (result === null) {

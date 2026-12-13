@@ -2558,6 +2558,8 @@ export const categorySuggestionErrors = {
     "Transakcja albo podpowiedź zmieniła się od otwarcia strony. Odśwież stronę i sprawdź podpowiedź.",
   notFound: "Tej podpowiedzi już nie ma. Odśwież stronę.",
   notPending: "Ta podpowiedź jest już rozstrzygnięta. Odśwież stronę.",
+  targetChanged:
+    "Podpowiedź zmieniła się od wczytania listy. Sprawdź nową podpowiedź i zatwierdź ją jeszcze raz.",
   categoryChanged:
     "Kategoria podpowiedzi zmieniła się i nie przyjmuje już jej celu. Wybierz kategorię ręcznie.",
 } as const;

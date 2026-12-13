@@ -38,6 +38,12 @@ export const CHAT_ROLE_CHECK_MAX_AGE_MS = 60_000;
 /** The most tool calls the model may make for one question. */
 export const CHAT_MAX_TOOL_CALLS = 8;
 
+/**
+ * How many times an answer whose amounts are not in its results is sent back
+ * to the model for a rewrite before it is shown as it is (`loop.ts`).
+ */
+export const CHAT_ANSWER_CHECK_RETRIES = 2;
+
 /** How long one question may take once it has the model (waiting in the queue not counted). */
 export const CHAT_QUESTION_TIMEOUT_MS = 180_000;
 

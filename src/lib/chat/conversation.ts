@@ -7,6 +7,7 @@
 // Read in the browser and by plain `node` tests, so it imports only packages
 // and relative `.ts` paths.
 
+import { type AnswerAmount, answerAmountMismatches, textAmounts } from "./answer-check.ts";
 import type {
   ChatErrorCode,
   ChatEvent,
@@ -58,12 +59,24 @@ export type ChatTurn = {
   evidence: ChatEvidence[];
   /** The proposals stored while answering, in the order they came. */
   proposals: ChatProposalSummary[];
+  /**
+   * The amounts the model read in the conversation before it answers: those
+   * of the question, and of the earlier questions and answers sent with it
+   * (`chatHistory`) that passed the check. An answer may repeat them.
+   */
+  knownAmounts: AnswerAmount[];
+  /**
+   * The amounts of a done answer that equal no amount of its evidence or of
+   * `knownAmounts` (`answerAmountMismatches`); empty until `done` and for a
+   * failed turn.
+   */
+  amountMismatches: AnswerAmount[];
   /** Set when `status` is `failed`. */
   problem?: ChatTurnProblem;
 };
 
-/** A question just sent. */
-export function startTurn(id: number, question: string): ChatTurn {
+/** A question just sent after the turns `earlier` of the conversation. */
+export function startTurn(id: number, question: string, earlier: readonly ChatTurn[] = []): ChatTurn {
   return {
     id,
     question,
@@ -72,7 +85,53 @@ export function startTurn(id: number, question: string): ChatTurn {
     answer: "",
     evidence: [],
     proposals: [],
+    knownAmounts: knownAmounts(question, earlier),
+    amountMismatches: [],
   };
+}
+
+/** The currencies of the results in `evidence`: of the totals rows and of the `currency` column of queries. */
+export function evidenceCurrencies(evidence: readonly ChatEvidence[]): Set<string> {
+  const currencies = new Set<string>();
+  for (const item of evidence) {
+    if (item.kind === "totals") {
+      item.rows.forEach((row) => currencies.add(row.currency));
+    } else {
+      const column = item.columns.indexOf("currency");
+      if (column >= 0) {
+        for (const row of item.rows) {
+          const value = row[column];
+          if (typeof value === "string") {
+            currencies.add(value);
+          }
+        }
+      }
+    }
+  }
+  return currencies;
+}
+
+/**
+ * The amounts the model reads before it answers `question`: those of the
+ * question and of the history sent with it, without the amounts of an
+ * earlier answer that failed the check.
+ */
+function knownAmounts(question: string, earlier: readonly ChatTurn[]): AnswerAmount[] {
+  const turns = historyTurns(earlier);
+  const currencies = evidenceCurrencies(turns.flatMap((turn) => turn.evidence));
+  const known = textAmounts(question, currencies);
+  for (const turn of turns) {
+    const flagged = new Set(
+      turn.amountMismatches.map((amount) => `${amount.currency}\u0000${amount.amountMinor}`),
+    );
+    known.push(
+      ...textAmounts(historyText(turn.question), currencies),
+      ...textAmounts(historyText(turn.answer.trim()), currencies).filter(
+        (amount) => !flagged.has(`${amount.currency}\u0000${amount.amountMinor}`),
+      ),
+    );
+  }
+  return known;
 }
 
 /** The turn after one event of its stream; a finished turn takes no more events. */
@@ -117,7 +176,11 @@ export function applyChatEvent(turn: ChatTurn, event: ChatEvent): ChatTurn {
     case "text":
       return { ...turn, answer: turn.answer + event.delta };
     case "done":
-      return { ...turn, status: "done" };
+      return {
+        ...turn,
+        status: "done",
+        amountMismatches: answerAmountMismatches(turn.answer, turn.evidence, turn.knownAmounts),
+      };
     case "error":
       return endTurn(turn, event.code);
   }
@@ -139,20 +202,23 @@ export function finishTurn(turn: ChatTurn): ChatTurn {
  * `CHAT_MAX_HISTORY_MESSAGES` messages, each cut to the longest allowed.
  */
 export function chatHistory(turns: readonly ChatTurn[]): ChatHistoryMessage[] {
-  const messages: ChatHistoryMessage[] = [];
-  for (const turn of turns) {
-    const answer = turn.answer.trim();
-    if (turn.status !== "done" || answer === "") {
-      continue;
-    }
-    messages.push(
-      { role: "user", text: turn.question.slice(0, CHAT_HISTORY_MESSAGE_MAX_LENGTH) },
-      { role: "assistant", text: answer.slice(0, CHAT_HISTORY_MESSAGE_MAX_LENGTH) },
-    );
-  }
+  return historyTurns(turns).flatMap((turn): ChatHistoryMessage[] => [
+    { role: "user", text: historyText(turn.question) },
+    { role: "assistant", text: historyText(turn.answer.trim()) },
+  ]);
+}
+
+/** The turns `chatHistory` sends: those with a whole answer, the newest last. */
+function historyTurns(turns: readonly ChatTurn[]): ChatTurn[] {
+  const answered = turns.filter((turn) => turn.status === "done" && turn.answer.trim() !== "");
   // Pairs are dropped whole, so the history still starts with a question.
-  const keep = CHAT_MAX_HISTORY_MESSAGES - (CHAT_MAX_HISTORY_MESSAGES % 2);
-  return messages.slice(Math.max(0, messages.length - keep));
+  const keep = Math.floor(CHAT_MAX_HISTORY_MESSAGES / 2);
+  return answered.slice(Math.max(0, answered.length - keep));
+}
+
+/** A question or answer as the history sends it. */
+function historyText(text: string): string {
+  return text.slice(0, CHAT_HISTORY_MESSAGE_MAX_LENGTH);
 }
 
 /** The body of a request for `question` after the turns of the conversation. */

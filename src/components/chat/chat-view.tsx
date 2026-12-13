@@ -58,6 +58,8 @@ type ChatViewProps = {
   pending: boolean;
   /** Unfolds "Jak policzono" of every answer at first, for the kitchen sink. */
   evidenceOpen?: boolean;
+  /** Unfolds the SQL of every query at first, for the kitchen sink. */
+  sqlOpen?: boolean;
   fieldRef?: RefObject<HTMLTextAreaElement | null>;
   onDraftChange: (draft: string) => void;
   onSend: (question: string) => void;
@@ -70,6 +72,7 @@ function ChatConversationView({
   draft,
   pending,
   evidenceOpen,
+  sqlOpen,
   fieldRef,
   onDraftChange,
   onSend,
@@ -105,7 +108,12 @@ function ChatConversationView({
       ) : (
         <ol aria-label={chatTexts.conversationName} className="flex min-w-0 flex-col gap-6">
           {turns.map((turn) => (
-            <ChatMessage key={turn.id} turn={turn} evidenceOpen={evidenceOpen} />
+            <ChatMessage
+              key={turn.id}
+              turn={turn}
+              evidenceOpen={evidenceOpen}
+              sqlOpen={sqlOpen}
+            />
           ))}
         </ol>
       )}
@@ -170,7 +178,7 @@ export function ChatView() {
     const update = (change: (turn: ChatTurn) => ChatTurn) =>
       setTurns((current) => current.map((turn) => (turn.id === id ? change(turn) : turn)));
 
-    setTurns((current) => [...current, startTurn(id, question)]);
+    setTurns((current) => [...current, startTurn(id, question, turns)]);
     setDraft("");
     setPending(true);
     try {
@@ -238,10 +246,12 @@ export function ChatViewPreview({
   turns,
   draft = "",
   evidenceOpen = true,
+  sqlOpen = false,
 }: {
   turns: readonly ChatTurn[];
   draft?: string;
   evidenceOpen?: boolean;
+  sqlOpen?: boolean;
 }) {
   return (
     <ChatConversationView
@@ -249,6 +259,7 @@ export function ChatViewPreview({
       draft={draft}
       pending={turns.some((turn) => turn.status === "pending")}
       evidenceOpen={evidenceOpen}
+      sqlOpen={sqlOpen}
       onDraftChange={ignore}
       onSend={ignore}
       onAbort={ignore}

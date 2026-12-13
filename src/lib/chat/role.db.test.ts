@@ -134,6 +134,60 @@ describe("ensureChatRole", () => {
     expect(await snapshot()).toEqual(before);
   });
 
+  it("refuses, before any change, a chat role the owner may not manage, until it has ADMIN OPTION", async () => {
+    // Names of their own: roles belong to the whole server, which other runs share.
+    const ownerName = "fbo_owner_other_test";
+    const chatName = "fbo_chat_other_test";
+    const ownerUrl = new URL(testDatabaseUrl());
+    ownerUrl.username = ownerName;
+    ownerUrl.password = "owner-other-1";
+    const chatUrl = new URL(testDatabaseUrl());
+    chatUrl.username = chatName;
+    chatUrl.password = "chat-other-1";
+    const otherOwnerPool = new pg.Pool({ connectionString: ownerUrl.toString(), max: 1 });
+    const roleRow = async () =>
+      (
+        await ownerPool.query("SELECT to_jsonb(r) AS role FROM pg_roles r WHERE r.rolname = $1", [
+          chatName,
+        ])
+      ).rows;
+    const ownerRefusal = /may not manage it/;
+    try {
+      await ownerPool.query(`DROP ROLE IF EXISTS ${chatName}`);
+      await ownerPool.query(`DROP ROLE IF EXISTS ${ownerName}`);
+      await ownerPool.query(
+        `CREATE ROLE ${ownerName} LOGIN CREATEROLE PASSWORD ${pg.escapeLiteral(ownerUrl.password)}`,
+      );
+      // Made by the superuser, so the owner neither created it nor holds ADMIN OPTION on it.
+      await ownerPool.query(`CREATE ROLE ${chatName} LOGIN PASSWORD 'x'`);
+      const before = await roleRow();
+
+      const refusal = ensureChatRole(otherOwnerPool, chatUrl.toString());
+      await expect(refusal).rejects.toThrow(ChatRoleError);
+      await expect(refusal).rejects.toThrow(ownerRefusal);
+      await expect(refusal).rejects.toThrow(`DROP ROLE "${chatName}"`);
+      await expect(refusal).rejects.toThrow(
+        `GRANT "${chatName}" TO "${ownerName}" WITH ADMIN OPTION`,
+      );
+      await expect(refusal).rejects.not.toThrow(chatUrl.password);
+      expect(await roleRow()).toEqual(before);
+
+      await ownerPool.query(`GRANT ${chatName} TO ${ownerName} WITH ADMIN OPTION`);
+      // It may still fail later (the views of chat belong to another owner); only not for this.
+      const message = await ensureChatRole(otherOwnerPool, chatUrl.toString()).then(
+        () => "",
+        (error: unknown) => (error instanceof Error ? error.message : String(error)),
+      );
+      expect(message).not.toMatch(ownerRefusal);
+    } finally {
+      await otherOwnerPool.end();
+      // A second run that got further may have left grants and default privileges here.
+      await ownerPool.query(`DROP OWNED BY ${chatName}, ${ownerName}`).catch(() => undefined);
+      await ownerPool.query(`DROP ROLE IF EXISTS ${chatName}`);
+      await ownerPool.query(`DROP ROLE IF EXISTS ${ownerName}`);
+    }
+  });
+
   it("refuses a URL that names the owner, and one without a usable user or password", async () => {
     const owner = new URL(testDatabaseUrl());
     await expect(ensureChatRole(ownerPool, owner.toString())).rejects.toThrow(ChatRoleError);

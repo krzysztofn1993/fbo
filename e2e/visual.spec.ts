@@ -457,6 +457,26 @@ for (const [name, viewport] of [
       await expect(page).toHaveScreenshot(`transactions-filtered-${name}.png`, { fullPage: true });
     });
 
+    // The sheet of the manual approval open on the fixture row in review,
+    // its form at the category of the only part. The view only: nothing is
+    // approved.
+    test("the quick approval sheet of a row", async ({ page }) => {
+      await signIn(page);
+      await page.goto("/transactions?state=needs_review");
+      await settled(page, "Transakcje", "Transakcje");
+      await expect(page.getByText("Liczba transakcji: 1")).toBeVisible();
+      await page
+        .getByRole("button", { name: /^Zatwierdź: Do sprawdzenia/ })
+        .filter({ visible: true })
+        .click();
+      const sheet = page.getByRole("dialog", { name: "Zatwierdź transakcję" });
+      await expect(sheet).toBeVisible();
+      await expect(sheet.getByRole("combobox", { name: "Kategoria" })).toContainText(
+        "Kategoria C / Podkategoria 3",
+      );
+      await expect(page).toHaveScreenshot(`transactions-quick-approval-sheet-${name}.png`);
+    });
+
     test("the sign-in page", async ({ page }) => {
       await page.goto("/login");
       await expect(page.getByRole("heading", { level: 1, name: "Logowanie" })).toBeVisible();

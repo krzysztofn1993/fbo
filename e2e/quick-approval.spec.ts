@@ -11,6 +11,10 @@ import {
   accounts,
   categories,
   classificationRules,
+  fixedPlanItemTerms,
+  fixedPlanItems,
+  fixedPlanMatches,
+  fixedPlanOccurrences,
   transactionParts,
   transactions,
 } from "../src/lib/db/schema.ts";
@@ -26,6 +30,10 @@ import { e2eDatabaseUrl } from "./global-setup";
 // checked, the history holds the approval with the suggestion, and the month
 // overview counts it. A suggestion whose target a merge of categories changed
 // since the list was read is refused, and the transaction stays unapproved.
+// "Zatwierdź" opens a sheet with the manual choice of a category, label and
+// class, which starts at the only part of a row in review or at what the
+// occurrence of a fixed item a row paid plans; an empty label in a labeled
+// category is refused in the sheet. An approved row and a split have neither.
 // Each test writes its own made-up transactions in April 2025, a month no
 // other spec writes or opens, with two categories and a rule of its own, and
 // removes them afterwards; it never approves, merges or changes a fixture row
@@ -34,7 +42,8 @@ import { e2eDatabaseUrl } from "./global-setup";
 // sign-ins here: the sign-in throttle is shared by the server.
 
 const MONTH = "2025-04";
-const LIST_URL = `/transactions?from=${MONTH}-01&to=${MONTH}-30&suggestion=pending`;
+const MONTH_FILTER = `from=${MONTH}-01&to=${MONTH}-30`;
+const LIST_URL = `/transactions?${MONTH_FILTER}&suggestion=pending`;
 const OVERVIEW_URL = `/?month=${MONTH}&currency=PLN&scope=all`;
 const MONTH_CAPTION = "kwiecień 2025, PLN, Łącznie";
 
@@ -73,15 +82,20 @@ test.afterEach(async () => {
     transactionIds = [];
   }
   await db.delete(classificationRules).where(like(classificationRules.pattern, `${PREFIX}%`));
+  // With its terms, occurrences and matches.
+  await db.delete(fixedPlanItems).where(like(fixedPlanItems.name, `${PREFIX}%`));
   if (categoryIds.length > 0) {
     await db.delete(categories).where(inArray(categories.id, categoryIds));
     categoryIds = [];
   }
 });
 
-/** A root expense category of the test, without labels. */
-async function insertCategory(name: string): Promise<CategoryId> {
-  const id = await insertRootCategory(database(), { name, kind: "expense" });
+/** A root expense category of the test, without labels unless `type` says otherwise. */
+async function insertCategory(
+  name: string,
+  type: "standard" | "labeled" = "standard",
+): Promise<CategoryId> {
+  const id = await insertRootCategory(database(), { name, kind: "expense", type });
   categoryIds.push(id);
   return id;
 }
@@ -122,6 +136,50 @@ async function insertSuggested(
     ids.push(inserted.id);
   }
   await applyCategorySuggestions(db, { scope: ids, trigger: "manual" });
+  return ids;
+}
+
+/** The ID of the fixture account "bank 1", which the rows of the test are on. */
+async function bankAccountId() {
+  const [account] = await database()
+    .select({ id: accounts.id })
+    .from(accounts)
+    .where(eq(accounts.name, "bank 1"));
+  return account.id;
+}
+
+/**
+ * Expenses of the test on "bank 1" booked on the given days of the month,
+ * with the given parts (none: unclassified), and no suggestion.
+ */
+async function insertRows(
+  rows: readonly {
+    description: string;
+    day: string;
+    amountMinor: bigint;
+    parts?: readonly { categoryId: CategoryId; amountMinor: bigint; approved: boolean }[];
+  }[],
+): Promise<TransactionId[]> {
+  const db = database();
+  const accountId = await bankAccountId();
+  const ids: TransactionId[] = [];
+  for (const row of rows) {
+    const [inserted] = await db
+      .insert(transactions)
+      .values({
+        accountId,
+        bookingDate: `${MONTH}-${row.day}`,
+        amountMinor: row.amountMinor,
+        description: row.description,
+        origin: "manual",
+      })
+      .returning({ id: transactions.id });
+    transactionIds.push(inserted.id);
+    ids.push(inserted.id);
+    for (const part of row.parts ?? []) {
+      await db.insert(transactionParts).values({ transactionId: inserted.id, ...part });
+    }
+  }
   return ids;
 }
 
@@ -263,4 +321,211 @@ test("a suggestion changed by a merge since the list was read is refused", async
     .from(transactionParts)
     .where(eq(transactionParts.transactionId, id));
   expect(parts).toHaveLength(0);
+});
+
+/** The "Zatwierdź" button of the row named `rowName`, which opens the sheet. */
+function sheetButton(page: Page, rowName: string): Locator {
+  return page
+    .getByRole("button", { name: `Zatwierdź: ${rowName}`, exact: true })
+    .filter({ visible: true });
+}
+
+function sheet(page: Page): Locator {
+  return page.getByRole("dialog", { name: "Zatwierdź transakcję" });
+}
+
+/** Chooses a category in the form of the sheet by typing its name. */
+async function chooseCategory(page: Page, name: string): Promise<void> {
+  await sheet(page).getByRole("combobox", { name: "Kategoria" }).click();
+  await page.getByRole("combobox", { name: "Szukaj kategorii" }).fill(name);
+  await page
+    .getByRole("listbox", { name: "Kategorie" })
+    .getByRole("option", { name, exact: true })
+    .click();
+  await expect(sheet(page).getByRole("combobox", { name: "Kategoria" })).toContainText(name);
+}
+
+test("a row approved by hand in the sheet leaves the list and counts in the month", async ({
+  page,
+}) => {
+  const category = `${PREFIX} etykiety`;
+  await insertCategory(category, "labeled");
+  const first = `${PREFIX} ręcznie 1`;
+  const second = `${PREFIX} ręcznie 2`;
+  const [firstId] = await insertRows([
+    { description: first, day: "22", amountMinor: -2500n },
+    { description: second, day: "21", amountMinor: -700n },
+  ]);
+  const firstName = `${first} (22.04.2025)`;
+  const secondName = `${second} (21.04.2025)`;
+  const label = "Etykieta e2e";
+  await signIn(page);
+
+  await test.step("the sheet approves the chosen category, label and class", async () => {
+    await page.goto(`/transactions?state=unclassified&${MONTH_FILTER}`);
+    await expect(listRows(page)).toHaveCount(2);
+    await sheetButton(page, firstName).click();
+    await expect(sheet(page)).toBeVisible();
+    await expect(sheet(page)).toContainText(first);
+    await expect(sheet(page)).toContainText("22.04.2025");
+    await expect(sheet(page)).toContainText("bank 1");
+    await chooseCategory(page, category);
+    await sheet(page).getByLabel("Etykieta", { exact: true }).fill(label);
+    await sheet(page).getByLabel("Klasa", { exact: true }).selectOption({ label: "Koszt firmowy" });
+    await sheet(page).getByRole("button", { name: "Zatwierdź kategorię", exact: true }).click();
+
+    await expect(sheet(page)).toBeHidden();
+    await expect(
+      page.getByRole("status").filter({ hasText: `Zatwierdzono: ${firstName}` }),
+    ).toBeVisible();
+    await expect(listRows(page)).toHaveCount(1);
+    await expect(listRows(page).nth(0)).toContainText(second);
+    await expect(sheetButton(page, secondName)).toBeFocused();
+  });
+
+  await test.step("the history holds the assignment with its label and class", async () => {
+    await page.goto(`/history?transaction=${firstId}`);
+    const rows = page
+      .getByRole("table")
+      .filter({ has: page.getByRole("columnheader", { name: "Zmiana", exact: true }) })
+      .locator("tbody tr");
+    await expect(rows).toHaveCount(1);
+    await expect(rows.nth(0)).toContainText("Przypisano kategorię");
+    await expect(rows.nth(0)).toContainText(`${category} (${label})`);
+    await expect(rows.nth(0)).toContainText("Koszt firmowy");
+  });
+
+  await test.step("the month overview counts the approved amount", async () => {
+    await page.goto(OVERVIEW_URL);
+    const overview = page.getByRole("region", { name: "Przegląd miesiąca" });
+    await expect(overview.getByText(MONTH_CAPTION, { exact: true })).toBeVisible();
+    await expect(
+      overview
+        .locator("dl > div")
+        .filter({ has: page.locator("dt").getByText("Wydatki", { exact: true }) })
+        .locator("dd")
+        .first(),
+    ).toHaveText(`25,00${NBSP}zł`);
+  });
+});
+
+test("an empty label in a labeled category is refused in the sheet", async ({ page }) => {
+  const category = `${PREFIX} etykiety`;
+  await insertCategory(category, "labeled");
+  const description = `${PREFIX} bez etykiety`;
+  const [id] = await insertRows([{ description, day: "23", amountMinor: -300n }]);
+  const rowName = `${description} (23.04.2025)`;
+  await signIn(page);
+
+  await page.goto(`/transactions?state=unclassified&${MONTH_FILTER}`);
+  await sheetButton(page, rowName).click();
+  await chooseCategory(page, category);
+  await sheet(page).getByRole("button", { name: "Zatwierdź kategorię", exact: true }).click();
+
+  await expect(sheet(page).getByRole("alert").filter({ hasText: "Podaj etykietę." })).toBeVisible();
+  await expect(sheet(page).getByLabel("Etykieta", { exact: true })).toHaveAttribute(
+    "aria-invalid",
+    "true",
+  );
+  const parts = await database()
+    .select({ id: transactionParts.id })
+    .from(transactionParts)
+    .where(eq(transactionParts.transactionId, id));
+  expect(parts).toHaveLength(0);
+});
+
+test("the sheet of a row in review starts at its part", async ({ page }) => {
+  const category = `${PREFIX} przegląd`;
+  const categoryId = await insertCategory(category);
+  const description = `${PREFIX} do sprawdzenia`;
+  await insertRows([
+    {
+      description,
+      day: "24",
+      amountMinor: -1100n,
+      parts: [{ categoryId, amountMinor: -1100n, approved: false }],
+    },
+  ]);
+  await signIn(page);
+
+  await page.goto(`/transactions?state=needs_review&${MONTH_FILTER}`);
+  await expect(listRows(page)).toHaveCount(1);
+  await sheetButton(page, `${description} (24.04.2025)`).click();
+  await expect(sheet(page).getByRole("combobox", { name: "Kategoria" })).toContainText(category);
+  await expect(sheet(page).getByText("podpowiedź ze stałej pozycji")).toHaveCount(0);
+});
+
+test("the sheet of a row that paid a fixed item starts at what it plans", async ({ page }) => {
+  const category = `${PREFIX} stała`;
+  const categoryId = await insertCategory(category);
+  const description = `${PREFIX} opłacona`;
+  const [id] = await insertRows([{ description, day: "06", amountMinor: -5000n }]);
+  // Plain rows, as the fixtures write theirs: an item planned once, its
+  // occurrence paid by the row of the test.
+  const db = database();
+  const dueDate = `${MONTH}-05`;
+  const [item] = await db
+    .insert(fixedPlanItems)
+    .values({
+      name: `${PREFIX} pozycja`,
+      direction: "expense",
+      currency: "PLN",
+      frequency: "once",
+      startDate: dueDate,
+      endDate: null,
+    })
+    .returning({ id: fixedPlanItems.id });
+  await db.insert(fixedPlanItemTerms).values({
+    itemId: item.id,
+    effectiveFrom: `${MONTH}-01`,
+    amountMinor: 5000n,
+    categoryId,
+    reportingClass: "business_expense",
+  });
+  await db.insert(fixedPlanOccurrences).values({ itemId: item.id, dueDate });
+  await db.insert(fixedPlanMatches).values({
+    itemId: item.id,
+    dueDate,
+    transactionId: id,
+    resolvedAmountMinor: 5000n,
+    resolvedCategoryId: categoryId,
+    resolvedLabel: null,
+    resolvedReportingClass: "business_expense",
+  });
+  await signIn(page);
+
+  await page.goto(`/transactions?state=unclassified&${MONTH_FILTER}`);
+  await expect(listRows(page)).toHaveCount(1);
+  await sheetButton(page, `${description} (06.04.2025)`).click();
+  await expect(sheet(page).getByRole("combobox", { name: "Kategoria" })).toContainText(category);
+  await expect(sheet(page).getByText("podpowiedź ze stałej pozycji")).toBeVisible();
+  await expect(sheet(page).getByLabel("Klasa", { exact: true })).toHaveValue("business_expense");
+});
+
+test("an approved row and a split show no quick approval", async ({ page }) => {
+  const categoryId = await insertCategory(`${PREFIX} bez szybkiego`);
+  await insertRows([
+    {
+      description: `${PREFIX} zatwierdzona`,
+      day: "26",
+      amountMinor: -800n,
+      parts: [{ categoryId, amountMinor: -800n, approved: true }],
+    },
+    {
+      description: `${PREFIX} podzielona`,
+      day: "25",
+      amountMinor: -900n,
+      parts: [
+        { categoryId, amountMinor: -400n, approved: false },
+        { categoryId, amountMinor: -500n, approved: false },
+      ],
+    },
+  ]);
+  await signIn(page);
+
+  await page.goto(`/transactions?${MONTH_FILTER}`);
+  await expect(listRows(page)).toHaveCount(2);
+  await expect(page.getByRole("button", { name: /^Zatwierdź/ })).toHaveCount(0);
+  // The details stay one click away.
+  await expect(listRows(page).nth(0).getByRole("link", { name: `${PREFIX} zatwierdzona` })).toBeVisible();
 });

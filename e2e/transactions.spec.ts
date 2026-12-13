@@ -118,16 +118,24 @@ test("the first page lists 50 transactions, newest first, with Polish states and
     "06.03.2026",
     "Do sprawdzenia",
     "Dom",
-    "Kategoria C / Podkategoria 3",
+    // A review row with one part offers its quick approval under the category.
+    "Kategoria C / Podkategoria 3Zatwierdź",
     `2${NBSP}500,00${NBSP}zł`,
     "Do przeglądu",
   ]);
+  await expect(
+    rowOf(page, "Do sprawdzenia").getByRole("button", {
+      name: "Zatwierdź: Do sprawdzenia (06.03.2026)",
+      exact: true,
+    }),
+  ).toBeVisible();
   await expect(rowOf(page, "Bez opisu").getByRole("cell")).toHaveText([
     "",
     "12.03.2026",
     "Bez opisu",
     "Cyfrowe konto",
-    "—",
+    // An unclassified row offers its quick approval under the category.
+    "—Zatwierdź",
     `-9,99${NBSP}zł`,
     "Niesklasyfikowana",
   ]);

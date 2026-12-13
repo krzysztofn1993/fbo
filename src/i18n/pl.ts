@@ -2565,6 +2565,28 @@ export const categorySuggestionErrors = {
 } as const;
 
 /**
+ * The approval of a transaction or of its suggestion straight from a row of
+ * the transaction list, and the notice above the list after it. A row is
+ * named by its description (or `noDescription`) and its date, like its
+ * checkbox, so two rows with one description still differ.
+ */
+export const quickApprovalTexts = {
+  noDescription: "Bez opisu",
+  /** `date` is already written as the page shows a date. */
+  rowName: (description: string | null, date: string) =>
+    `${description ?? "Bez opisu"} (${date})`,
+  /** The category of a suggestion with its label. */
+  target: (path: string, label: string | null) =>
+    `${path}${label === null ? "" : ` (${label})`}`,
+  /** The class and the source of a suggestion, under its target. */
+  suggestionDetails: (reportingClass: string, source: string) => `${reportingClass} · ${source}`,
+  approveSuggestion: "Zatwierdź podpowiedź",
+  approveSuggestionName: (rowName: string, target: string) =>
+    `Zatwierdź podpowiedź: ${rowName} → ${target}`,
+  approved: (rowName: string) => `Zatwierdzono: ${rowName}`,
+} as const;
+
+/**
  * The line about the local model on the rules page: off, set up wrong (the
  * variables only, never the address), or when it last answered and how many
  * transactions wait for it.

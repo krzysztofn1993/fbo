@@ -10,7 +10,10 @@
 // (`suggestion=pending`) the bar also has "Zatwierdź podpowiedzi" and "Odrzuć
 // podpowiedzi", which lead the same way to the confirmation of that decision.
 // The selection lives in the browser only, so it starts empty on every page of
-// the list.
+// the list and with new filters. A refresh of the same page and filters (after
+// an approval from a row, which may take the row out of the filters) keeps the
+// checks of the rows still shown; a row that is gone drops out
+// (`pruneSelection`).
 //
 // The checkboxes of the rows are in the table and in the cards of a phone
 // alike: both read the same selection. On a phone a card is one link to the
@@ -27,6 +30,7 @@ import { bulkSuggestionTexts } from "@/i18n/pl";
 import type { TransactionId } from "@/lib/ids";
 import type { TransactionFilters } from "@/lib/transactions/filters";
 import {
+  pruneSelection,
   type SuggestionDecision,
   transactionMoveHref,
   transactionSuggestionsHref,
@@ -60,8 +64,9 @@ function useSelection(): Selection {
 }
 
 /**
- * Holds the selection of one page of the list. `initial` sets it, for the
- * kitchen sink; the list starts with nothing chosen.
+ * Holds the selection of one page of the list with its filters (the list keys
+ * it by both). `initial` sets it, for the kitchen sink; the list starts with
+ * nothing chosen.
  */
 export function TransactionSelection({
   pageIds,
@@ -81,15 +86,17 @@ export function TransactionSelection({
     () => new Set(initial === "filter" ? pageIds : initial),
   );
 
+  // The rows may change under the same page and filters: only those shown count.
+  const shown = pruneSelection(chosen, pageIds);
   const selection: Selection = {
-    chosen: all ? new Set(pageIds) : chosen,
+    chosen: all ? new Set(pageIds) : shown,
     all,
     pageIds,
     filters,
     total,
     toggle: (id, checked) => {
       // Clearing one row of "every transaction of the filters" keeps the rest of the page.
-      const base = all ? new Set(pageIds) : new Set(chosen);
+      const base = all ? new Set(pageIds) : new Set(shown);
       if (checked) {
         base.add(id);
       } else {

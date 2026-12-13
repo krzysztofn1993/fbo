@@ -24,9 +24,9 @@ import { e2eDatabaseUrl } from "./global-setup";
 // the proposals also on their own), the chat with an empty conversation, the
 // proposals with none open (no spec leaves one open, so no count is in the
 // menu of any capture), the transaction list (also
-// filtered, and the confirmation of an approval of suggestions on two
-// transactions and a rule the test writes in a month no other spec opens and
-// deletes after), the history (also of one transaction and of one batch), the month overview (with the plan of its month), the
+// filtered, and the rows with a pending suggestion and the confirmation of an
+// approval of suggestions on two transactions and a rule the test writes in a
+// month no other spec opens and deletes after), the history (also of one transaction and of one batch), the month overview (with the plan of its month), the
 // budget of a month (also with the editor of its plan open), the fixed items (their list with the occurrences of a month, the page of one, and the details of a transaction that paid one), the annual report (with its category matrices unfolded), the accounts (also the forms of a new and of an edited account, and the preview of a merge), the 404 of a transaction, an account, a category, a person and a fixed item, the people and the category tree (also the forms of a new and of an edited category, the labels of one with the preview of a rename, and the previews of a move and of a merge of a category) with the E2E data, on a desktop and on a phone, plus hover and keyboard focus (on the
 // category tree with a folded group), and at the narrowest tablet width (next
 // to the sidebar) the month overview and the parts table of the details; also
@@ -408,6 +408,32 @@ for (const [name, viewport] of [
         await settled(page, "Zatwierdzenie podpowiedzi", "Transakcje");
         await expect(page.getByText("Wybrano 2 transakcje z podpowiedzią")).toBeVisible();
         await expect(page).toHaveScreenshot(`transaction-suggestions-${name}.png`, {
+          fullPage: true,
+        });
+      } finally {
+        const db = drizzle({ client: pool });
+        await db.delete(transactions).where(like(transactions.description, `${SUGGESTED}%`));
+        await db.delete(classificationRules).where(eq(classificationRules.pattern, SUGGESTED));
+        await pool.end();
+      }
+    });
+
+    // Two rows with a pending suggestion, each with its target and the button
+    // that approves it from the row.
+    test("the transaction list with a pending suggestion", async ({ page }) => {
+      const pool = new pg.Pool({ connectionString: e2eDatabaseUrl(), max: 1 });
+      try {
+        await insertSuggestedTransactions(pool);
+        await signIn(page);
+        await page.goto("/transactions?from=2024-11-01&to=2024-11-30");
+        await settled(page, "Transakcje", "Transakcje");
+        await expect(page.getByText("Liczba transakcji: 2")).toBeVisible();
+        await expect(
+          page
+            .getByRole("button", { name: /^Zatwierdź podpowiedź: / })
+            .filter({ visible: true }),
+        ).toHaveCount(2);
+        await expect(page).toHaveScreenshot(`transactions-suggestion-row-${name}.png`, {
           fullPage: true,
         });
       } finally {

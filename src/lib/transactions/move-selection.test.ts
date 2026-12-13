@@ -8,6 +8,7 @@ import {
   parseMoveSelection,
   parseSuggestionDecision,
   parseSuggestionsNotice,
+  pruneSelection,
   searchParamValues,
   transactionMoveHref,
   transactionsMovedHref,
@@ -149,5 +150,24 @@ describe("transactionsSuggestionsDecidedHref", () => {
     expect(parseSuggestionsNotice({})).toBeNull();
     expect(parseSuggestionsNotice({ suggestionsApproved: "-1" })).toBeNull();
     expect(parseSuggestionsNotice({ suggestionsRejected: ["1", "2"] })).toBeNull();
+  });
+});
+
+describe("pruneSelection", () => {
+  it("drops a chosen transaction that is no longer on the page and keeps the others", () => {
+    const chosen = new Set([id(1), id(2), id(3)]);
+    expect(pruneSelection(chosen, [id(3), id(1), id(4)])).toEqual(new Set([id(1), id(3)]));
+  });
+
+  it("gives the same choice when every chosen transaction is still shown", () => {
+    const chosen = new Set([id(1), id(2)]);
+    expect(pruneSelection(chosen, [id(2), id(5), id(1)])).toBe(chosen);
+    const none = new Set<ReturnType<typeof id>>();
+    expect(pruneSelection(none, [])).toBe(none);
+  });
+
+  it("keeps every transaction of the filters as it is", () => {
+    expect(pruneSelection("filter", [id(1)])).toBe("filter");
+    expect(pruneSelection("filter", [])).toBe("filter");
   });
 });

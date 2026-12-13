@@ -107,7 +107,6 @@ import { FixedItemsSkeleton, FixedItemsView } from "@/components/fixed-plan/fixe
 import { CategoryMatrixView } from "@/components/annual-report/category-matrix";
 import { MonthOverviewSkeleton, MonthOverviewView } from "@/components/month-overview/month-overview";
 import { MonthPlan } from "@/components/month-overview/month-plan";
-import type { OpeningBalancePreviews } from "@/components/month-overview/opening-balances";
 import { NoAccounts } from "@/components/no-accounts";
 import { PageError } from "@/components/page-error";
 import { PossibleDuplicateBadge, StateBadge } from "@/components/transactions/badges";
@@ -153,7 +152,6 @@ import {
   APPLY_PROPOSAL_PROBLEMS,
   proposalErrorState,
 } from "@/lib/chat/proposal-action-state";
-import { balanceErrorState, balanceSavedState } from "@/lib/balances/balance-action-state";
 import type { OpeningBalancesSummary } from "@/lib/balances/opening-balances";
 import {
   type BankBalanceWarningItem,
@@ -266,12 +264,15 @@ import {
 } from "./history-samples";
 import { sampleMatrices, sampleRefund } from "./annual-matrix-samples";
 import {
+  sampleChatAmountMismatch,
   sampleChatAnswered,
   sampleChatBusy,
+  sampleChatChecking,
   sampleChatCorrected,
   sampleChatFailed,
   sampleChatInProgress,
   sampleChatQueued,
+  sampleChatRange,
   sampleChatSessionExpired,
   sampleChatTruncated,
 } from "./chat-samples";
@@ -336,6 +337,9 @@ import {
   sampleBudgetWithFixed,
   sampleBudgetWithoutPlan,
   samplePoolBalances,
+  samplePoolEditorBalances,
+  samplePoolFormBalances,
+  samplePoolFormPreviews,
   samplePoolMissingBalances,
   samplePoolNegativeBalances,
   samplePoolNoAccounts,
@@ -729,21 +733,6 @@ const sampleOpeningBalances: OpeningBalancesSummary = {
   missingCount: 1,
   computedCount: 1,
   unresolvedDifferenceCount: 1,
-};
-
-// The forms of the sample open: a refused amount, the question before a
-// deletion, a saved balance, and a decision refused as the computed balance
-// changed.
-const sampleBalancePreviews: OpeningBalancePreviews = {
-  editors: {
-    [accountId(4)]: {
-      open: true,
-      saveState: balanceErrorState("amount-invalid", { amount: "12,34,56" }),
-    },
-    [accountId(6)]: { open: true, confirmingDelete: true },
-    [accountId(1)]: { saveState: balanceSavedState("set", "saved") },
-  },
-  decisions: { [accountId(7)]: balanceErrorState("stale") },
 };
 
 const emptyOpeningBalances: OpeningBalancesSummary = {
@@ -1305,7 +1294,6 @@ export default function KitchenSinkPage() {
           pendingSuggestions={0}
           ruleProblems={0}
           plan={sampleMonthPlan}
-          balancePreviews={sampleBalancePreviews}
         />
       </Section>
 
@@ -1327,7 +1315,6 @@ export default function KitchenSinkPage() {
           pendingSuggestions={0}
           ruleProblems={0}
           plan={sampleNoMonthPlan}
-          balancePreviews={{}}
         />
       </Section>
 
@@ -3065,7 +3052,6 @@ export default function KitchenSinkPage() {
           pendingSuggestions={0}
           ruleProblems={0}
           plan={sampleQuietMonthPlan}
-          balancePreviews={{}}
         />
       </Section>
 
@@ -3208,7 +3194,6 @@ export default function KitchenSinkPage() {
           pendingSuggestions={0}
           ruleProblems={0}
           plan={sampleQuietMonthPlan}
-          balancePreviews={{}}
         />
       </Section>
 
@@ -3254,6 +3239,20 @@ export default function KitchenSinkPage() {
           tree={sampleTree}
           pending={sampleBudgetPending}
           balances={samplePoolBalances}
+          balancePreviews={{}}
+        />
+      </Section>
+
+      <Section title="Budżet — salda kont w puli: bez salda, odmowa kwoty, zapisane, duplikaty, pytanie przed usunięciem i różnica do decyzji">
+        <BudgetView
+          month="2026-03"
+          currency="PLN"
+          currencies={sampleCurrencies}
+          budget={sampleBudget}
+          tree={sampleTree}
+          pending={sampleBudgetNothingPending}
+          balances={samplePoolFormBalances}
+          balancePreviews={samplePoolFormPreviews}
         />
       </Section>
 
@@ -3266,6 +3265,7 @@ export default function KitchenSinkPage() {
           tree={sampleTree}
           pending={sampleBudgetNothingPending}
           balances={samplePoolMissingBalances}
+          balancePreviews={{}}
         />
       </Section>
 
@@ -3278,6 +3278,7 @@ export default function KitchenSinkPage() {
           tree={sampleTree}
           pending={sampleBudgetUnclassified}
           balances={samplePoolNoAccounts}
+          balancePreviews={{}}
         />
       </Section>
 
@@ -3285,7 +3286,7 @@ export default function KitchenSinkPage() {
         <BudgetSkeleton />
       </Section>
 
-      <Section title="Budżet — edytor planu z podpowiedziami (mediana z 12 miesięcy), pozycją z historii i pozycjami do poprawy">
+      <Section title="Budżet — edytor planu z podpowiedziami (mediana z 12 miesięcy), pozycją z historii i pozycjami do poprawy, pula szkicu z polem salda konta bez salda">
         <BudgetView
           month="2026-03"
           currency="PLN"
@@ -3293,7 +3294,8 @@ export default function KitchenSinkPage() {
           budget={sampleBudget}
           tree={sampleTree}
           pending={sampleBudgetNothingPending}
-          balances={samplePoolBalances}
+          balances={samplePoolEditorBalances}
+          balancePreviews={{}}
           editor={{
             options: sampleBudgetOptions,
             previous: null,
@@ -3312,6 +3314,7 @@ export default function KitchenSinkPage() {
           tree={sampleTree}
           pending={sampleBudgetNothingPending}
           balances={samplePoolUnresolvedBalances}
+          balancePreviews={{}}
           editor={{
             options: sampleBudgetOptions,
             previous: null,
@@ -3330,6 +3333,7 @@ export default function KitchenSinkPage() {
           tree={sampleTree}
           pending={sampleBudgetNothingPending}
           balances={samplePoolBalances}
+          balancePreviews={{}}
           editor={{
             options: sampleBudgetOptions,
             previous: null,
@@ -3349,6 +3353,7 @@ export default function KitchenSinkPage() {
             tree={sampleTree}
             pending={sampleBudgetNothingPending}
             balances={samplePoolBalances}
+            balancePreviews={{}}
             editor={{
               options: sampleBudgetOptions,
               previous: null,
@@ -3364,6 +3369,7 @@ export default function KitchenSinkPage() {
             tree={sampleTree}
             pending={sampleBudgetNothingPending}
             balances={samplePoolMissingBalances}
+            balancePreviews={{}}
             editor={{
               options: sampleBudgetOptions,
               previous: { month: "2026-03", budget: sampleBudget },
@@ -3383,6 +3389,7 @@ export default function KitchenSinkPage() {
           tree={sampleTree}
           pending={sampleBudgetNothingPending}
           balances={samplePoolNegativeBalances}
+          balancePreviews={{}}
           editor={{
             options: sampleBudgetOptions,
             previous: null,
@@ -3588,6 +3595,9 @@ export default function KitchenSinkPage() {
         <State title="W toku — zapytanie wykonane, odpowiedź się pisze">
           <ChatViewPreview turns={sampleChatInProgress} />
         </State>
+        <State title="Sprawdzanie — kwoty odpowiedzi nie zgadzały się z wynikami, model ją poprawia">
+          <ChatViewPreview turns={sampleChatChecking} />
+        </State>
         <State title="Odpowiedź z tabelą zapytania i sumami miesiąca">
           <ChatViewPreview turns={sampleChatAnswered} draft="A w lutym?" />
         </State>
@@ -3597,7 +3607,21 @@ export default function KitchenSinkPage() {
         <State title="Błąd zapytania poprawiony przez model">
           <ChatViewPreview turns={sampleChatCorrected} />
         </State>
-        <State title="Każdy błąd — część odpowiedzi i przekroczony czas, potem wszystkie kody">
+        <State title="Zapytania z rozwiniętym SQL">
+          <ChatViewPreview turns={sampleChatCorrected} sqlOpen />
+        </State>
+        <State title="Liczba w odpowiedzi różna od wyników — ostrzeżenie">
+          <ChatViewPreview turns={sampleChatAmountMismatch} />
+        </State>
+        <State title="Sumy dwóch miesięcy z wierszem „Razem”">
+          <ChatViewPreview turns={sampleChatRange} />
+        </State>
+        <State title="Tabela szersza niż jej miejsce — wskazówka przewijania">
+          <div className="max-w-xs">
+            <ChatViewPreview turns={sampleChatRange} />
+          </div>
+        </State>
+        <State title="Każdy błąd — przekroczony czas po zapytaniu, potem wszystkie kody">
           <ChatViewPreview turns={sampleChatFailed} />
           <div className="flex flex-col gap-3">
             {CHAT_ERROR_CODES.map((code) => (
@@ -4074,7 +4098,6 @@ export default function KitchenSinkPage() {
             pendingSuggestions={4}
             ruleProblems={2}
             plan={sampleQuietMonthPlan}
-            balancePreviews={{}}
           />
         </State>
         <State title="Zastosuj reguły — przed uruchomieniem">

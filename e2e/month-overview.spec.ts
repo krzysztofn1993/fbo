@@ -6,9 +6,9 @@ import { password, username } from "./fixtures/test-account";
 // The data comes from e2e/fixtures/catalog.ts, e2e/fixtures/transactions.ts
 // and e2e/fixtures/balances.ts, written by the global setup. The expected
 // amounts are worked out by hand from those fixtures, not with the code under
-// test. The tests of the opening balances that write do so in months no other
-// spec opens, and the one that enters a balance deletes it again. Only correct
-// sign-ins here: the sign-in throttle is shared by the server.
+// test. The opening balances are only read here: e2e/opening-balances.spec.ts enters,
+// decides and deletes them in the pool of the budget. Only correct sign-ins
+// here: the sign-in throttle is shared by the server.
 
 // Polish amounts group digits and separate the currency with a no-break space.
 const NBSP = " ";
@@ -479,8 +479,6 @@ function attention(page: Page): Locator {
     .filter({ has: page.getByRole("heading", { name: "Wymaga uwagi" }) });
 }
 
-const BALANCE_FIELD = "Saldo na 1. dzień miesiąca (PLN)";
-
 async function expectBalance(
   page: Page,
   account: string,
@@ -514,16 +512,18 @@ test("March 2026: the balances of the accounts, a moved-over difference kept out
   await expect(balanceRow(page, "Dom")).not.toContainText("Wyliczone:");
   await expect(attention(page).getByText(/^bank 1/)).toHaveCount(0);
   await expect(attention(page).getByText(/^Brak salda otwarcia/)).toHaveCount(0);
-  await expect(attention(page).getByRole("button", { name: /^Przyjmij wyliczone/ })).toHaveCount(
-    0,
-  );
+  await expect(
+    attention(page).getByRole("link", { name: /^Rozstrzygnij w budżecie/ }),
+  ).toHaveCount(0);
 
-  // A balance moved over can be corrected, not deleted.
-  await balanceRow(page, "bank 1").getByRole("button", { name: "Popraw: bank 1" }).click();
-  await expect(balanceRow(page, "bank 1").getByLabel(BALANCE_FIELD)).toHaveValue("9750,00");
-  await expect(balanceRow(page, "bank 1").getByRole("button", { name: "Usuń saldo" })).toHaveCount(
-    0,
-  );
+  // The section only reads: the balances are entered and decided in the pool of the budget.
+  await expect(balances(page).getByRole("textbox")).toHaveCount(0);
+  for (const name of [/^Popraw/, /^Wpisz saldo/]) {
+    await expect(balances(page).getByRole("button", { name })).toHaveCount(0);
+  }
+  await expect(
+    balances(page).getByRole("link", { name: "Edytuj salda w budżecie", exact: true }),
+  ).toHaveAttribute("href", "/budget?month=2026-03&currency=PLN#pula");
 });
 
 test("the balances follow the currency and the view of the overview", async ({ page }) => {
@@ -533,6 +533,9 @@ test("the balances follow the currency and the view of the overview", async ({ p
   await expect(
     balances(page).getByText("Brak kont w tej walucie i ujęciu — nie ma sald do pokazania."),
   ).toBeVisible();
+  await expect(balances(page).getByRole("link", { name: "Edytuj salda w budżecie" })).toHaveCount(
+    0,
+  );
 
   await page.goto("/?month=2026-03&currency=EUR&scope=all");
   await expect(balances(page).getByRole("listitem")).toHaveCount(1);
@@ -565,145 +568,6 @@ test("a computed balance warns of possible duplicates in its period and lists th
     "Duplikat z banku",
     "Duplikat z arkusza",
   ]);
-});
-
-test("a balance entered for an account without one counts in the sum and the next month", async ({
-  page,
-}) => {
-  await signIn(page);
-  // No balance of either account comes before 2025.
-  await page.goto("/?month=2024-06&currency=PLN&scope=all");
-
-  const row = balanceRow(page, "bank 1");
-  await expect(balances(page).getByText(zl("0,00"), { exact: true })).toBeVisible();
-  await expect(balances(page).getByText("bez 2 kont bez salda", { exact: true })).toBeVisible();
-  await expect(row.getByText("brak salda", { exact: true })).toBeVisible();
-  await expect(attention(page).getByText("Brak salda otwarcia: 2 konta")).toBeVisible();
-  await expect(
-    attention(page).getByRole("link", { name: "Pokaż salda otwarcia" }),
-  ).toHaveAttribute("href", "#salda-otwarcia");
-
-  await test.step("an amount that cannot be read is refused and nothing is saved", async () => {
-    await row.getByRole("button", { name: "Wpisz saldo: bank 1" }).click();
-    const field = row.getByLabel(BALANCE_FIELD);
-    await expect(field).toBeFocused();
-    await field.fill("12,34,56");
-    await row.getByRole("button", { name: "Zapisz" }).click();
-    await expect(row.getByRole("alert")).toHaveText(
-      "Wpisz kwotę salda, np. 1 234,56 albo -250,00.",
-    );
-    await expect(field).toHaveAttribute("aria-invalid", "true");
-    await expect(field).toHaveValue("12,34,56");
-    await expect(row.getByText("brak salda", { exact: true })).toBeVisible();
-  });
-
-  await test.step("a balance is saved and counted", async () => {
-    await row.getByLabel(BALANCE_FIELD).fill("1 234,56");
-    await row.getByRole("button", { name: "Zapisz" }).click();
-    await expect(row.getByRole("status")).toHaveText("Zapisano saldo otwarcia.");
-    // The form closed under the focused button: the focus goes to the one that opens it.
-    await expect(row.getByRole("button", { name: "Popraw: bank 1" })).toBeFocused();
-    await expectBalance(page, "bank 1", "wpisane", zl("1 234,56"));
-    await expect(balances(page).getByText(zl("1 234,56"), { exact: true })).toHaveCount(2);
-    await expect(balances(page).getByText("bez 1 konta bez salda", { exact: true })).toBeVisible();
-    await expect(attention(page).getByText("Brak salda otwarcia: 1 konto")).toBeVisible();
-  });
-
-  await test.step("the next month is computed from it", async () => {
-    await overview(page).getByRole("link", { name: "Następny miesiąc" }).click();
-    await expect(page).toHaveURL("/?month=2024-07&currency=PLN&scope=all");
-    await expectBalance(page, "bank 1", "wyliczone z czerwca 2024", zl("1 234,56"));
-  });
-
-  await test.step("deleted after its question, it leaves the account without one", async () => {
-    await overview(page).getByRole("link", { name: "Poprzedni miesiąc" }).click();
-    await expect(page).toHaveURL("/?month=2024-06&currency=PLN&scope=all");
-    await row.getByRole("button", { name: "Popraw: bank 1" }).click();
-    await expect(row.getByLabel(BALANCE_FIELD)).toHaveValue("1234,56");
-    await row.getByRole("button", { name: "Usuń saldo" }).click();
-    const question = row.getByRole("group", {
-      name: "Usunąć wpisane saldo? Konto będzie bez salda.",
-    });
-    await question.getByRole("button", { name: "Usuń", exact: true }).click();
-    await expect(row.getByRole("status")).toHaveText("Usunięto wpisane saldo otwarcia.");
-    await expect(row.getByText("brak salda", { exact: true })).toBeVisible();
-    await expect(balances(page).getByText("bez 2 kont bez salda", { exact: true })).toBeVisible();
-  });
-});
-
-test("\"Zostaw wpisane\" keeps the stored balance and takes the item away", async ({ page }) => {
-  await signIn(page);
-  await page.goto("/?month=2026-06&currency=PLN&scope=all");
-
-  const item = attention(page)
-    .getByRole("listitem")
-    .filter({ hasText: /^bank 1: zapisane/ });
-  await expect(item).toContainText(
-    `bank 1: zapisane ${zl("16 000,00")}, wyliczone ${zl("16 491,44")}`,
-  );
-  await expect(balanceRow(page, "bank 1")).toContainText(
-    `Wyliczone: ${zl("16 491,44")}, różnica: ${zl("-491,44")}. Różnica czeka na decyzję`,
-  );
-
-  await item.getByRole("button", { name: "Zostaw wpisane: bank 1" }).click();
-  await expect(item).toHaveCount(0);
-  // The item went away with its button: "Wymaga uwagi" says what was decided
-  // and takes the focus.
-  const status = attention(page).getByRole("status");
-  await expect(status).toHaveText("bank 1: Zostawiono wpisane saldo.");
-  await expect(status).toBeFocused();
-  // Only the month without a budget is left.
-  await expectOnlyNoBudget(page, "2026-06");
-  await expectBalance(page, "bank 1", "wpisane", zl("16 000,00"));
-  await expect(balanceRow(page, "bank 1")).toContainText("Różnica zostawiona.");
-});
-
-test("\"Przyjmij wyliczone\" takes the computed balance as the stored one", async ({ page }) => {
-  await signIn(page);
-  await page.goto("/?month=2026-08&currency=PLN&scope=all");
-
-  const item = attention(page)
-    .getByRole("listitem")
-    .filter({ hasText: /^bank 1: zapisane/ });
-  await expect(item).toContainText(
-    `bank 1: zapisane ${zl("17 000,00")}, wyliczone ${zl("16 000,00")}`,
-  );
-
-  await item.getByRole("button", { name: "Przyjmij wyliczone: bank 1" }).click();
-  await expect(item).toHaveCount(0);
-  const status = attention(page).getByRole("status");
-  await expect(status).toHaveText("bank 1: Przyjęto wyliczone saldo.");
-  await expect(status).toBeFocused();
-  await expectOnlyNoBudget(page, "2026-08");
-  await expectBalance(page, "bank 1", "wpisane", zl("16 000,00"));
-  await expect(balanceRow(page, "bank 1")).not.toContainText("Wyliczone:");
-});
-
-test("a balance entered by hand is deleted after its question and computed again", async ({
-  page,
-}) => {
-  await signIn(page);
-  await page.goto("/?month=2026-10&currency=PLN&scope=all");
-
-  const row = balanceRow(page, "bank 1");
-  await expectBalance(page, "bank 1", "wpisane", zl("15 000,00"));
-  await row.getByRole("button", { name: "Popraw: bank 1" }).click();
-  await row.getByRole("button", { name: "Usuń saldo" }).click();
-  const question = row.getByRole("group", {
-    name: "Usunąć wpisane saldo? Saldo będzie wyliczane z sierpnia 2026.",
-  });
-  // The question takes the focus to "Anuluj", which keeps the balance, gives
-  // the focus back to "Usuń saldo" and asks again next time.
-  await expect(question.getByRole("button", { name: "Anuluj" })).toBeFocused();
-  await question.getByRole("button", { name: "Anuluj" }).click();
-  await expect(question).toHaveCount(0);
-  await expect(row.getByRole("button", { name: "Usuń saldo" })).toBeFocused();
-  await row.getByRole("button", { name: "Usuń saldo" }).click();
-  await question.getByRole("button", { name: "Usuń", exact: true }).click();
-
-  await expect(row.getByRole("status")).toHaveText("Usunięto wpisane saldo otwarcia.");
-  await expect(row.getByText("wyliczone z sierpnia 2026", { exact: true })).toBeVisible();
-  await expect(row.getByRole("button", { name: "Wpisz saldo: bank 1" })).toBeFocused();
 });
 
 // The plan of the month. The budget of PLN in March 2026 (e2e/fixtures/budget.ts)

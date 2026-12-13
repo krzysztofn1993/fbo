@@ -13,10 +13,13 @@
 // a section with them shows their sum read only, and the plan with them. Copying the month before only fills the draft: nothing is
 // saved before "Zapisz plan".
 //
-// Above the plan, the pool of the month ("Pula", `budget-pool.tsx`): read only
-// with the plan saved, and in the editor worked out again from the draft
-// while typing, from the same sums as the sections (the items to fix count in
-// none, an amount that cannot be read as 0) and the fixed items.
+// Above the plan, the pool of the month ("Pula", `budget-pool.tsx`): from the
+// plan saved, and in the editor worked out again from the draft while typing,
+// from the same sums as the sections (the items to fix count in none, an
+// amount that cannot be read as 0) and the fixed items. In the editor it sits
+// before the form of the draft and keeps the balance forms of its rows: a
+// balance saved there refreshes the page, which keeps the draft, and the pool
+// follows the new balances.
 //
 // A refused save keeps the draft and marks the refused fields; a save from a
 // version of the plan another tab has changed since is refused with a message
@@ -57,6 +60,7 @@ import { flushSync } from "react-dom";
 
 import { Amount } from "@/components/amount";
 import { BudgetPool } from "@/components/budget/budget-pool";
+import type { OpeningBalancePreviews } from "@/components/budget/opening-balance-form";
 import { keepChoice, Spinner, useFieldIds } from "@/components/form-field";
 import { CategoryCombobox } from "@/components/transactions/category-combobox";
 import { LabelInput } from "@/components/transactions/label-input";
@@ -259,7 +263,9 @@ function sectionPlan(rows: readonly Row[], currency: string): { sum: bigint; unr
  * question on a reload or a closed tab, and a question of the app on a link
  * of the app and on another form of the page (the choice of the month above
  * the plan), whose client navigation the browser does not stop. The editor's
- * own form (`data-plan-editor`) saves the draft and is not asked about.
+ * own form (`data-plan-editor`) saves the draft, and the balance forms of the
+ * pool (`data-keeps-draft`) stay on the page and keep it: neither is asked
+ * about.
  */
 function useLeaveWarning(dirty: boolean): void {
   useEffect(() => {
@@ -284,7 +290,11 @@ function useLeaveWarning(dirty: boolean): void {
     };
     const submit = (event: SubmitEvent) => {
       const form = event.target instanceof HTMLFormElement ? event.target : null;
-      if (form === null || form.hasAttribute("data-plan-editor")) {
+      if (
+        form === null ||
+        form.hasAttribute("data-plan-editor") ||
+        form.hasAttribute("data-keeps-draft")
+      ) {
         return;
       }
       if (!window.confirm(budgetEditorTexts.unsavedWarning)) {
@@ -611,6 +621,11 @@ type BudgetEditorProps = {
   focusOnOpen: boolean;
   /** The method and period of the suggestions to start with. */
   initialSuggestion: SuggestionChoice;
+  /**
+   * Made-up states of the balance forms of the draft pool (the kitchen sink),
+   * as the pool of the page gets them; none on the real page (live forms).
+   */
+  balancePreviews?: OpeningBalancePreviews;
 };
 
 /**
@@ -716,6 +731,7 @@ function BudgetEditor({
   warnOnLeave,
   focusOnOpen,
   initialSuggestion,
+  balancePreviews,
 }: BudgetEditorProps) {
   const id = useId();
   const { currency } = data;
@@ -883,14 +899,9 @@ function BudgetEditor({
   const headingId = `${id}-heading`;
 
   return (
-    <form
-      data-plan-editor
-      action={action}
-      onSubmit={submit}
-      aria-labelledby={headingId}
-      aria-busy={pending}
-      className="flex flex-col gap-6"
-    >
+    // The heading, the alert and the pool sit before the form of the editor:
+    // the balance forms of the pool cannot sit inside another form.
+    <div className="flex flex-col gap-6">
       <div className="flex flex-col gap-1">
         <h2
           id={headingId}
@@ -910,149 +921,162 @@ function BudgetEditor({
       )}
       <BudgetPool
         pool={draftPool}
+        rows={data.balances.accounts}
+        // Live forms with the anchor `pula` on the page; the pool of the plan
+        // saved is not shown meanwhile, so the anchor is still one.
+        previews={balancePreviews}
         month={data.month}
         currency={currency}
         draft={{ unread: incomePlan.unread || expensePlan.unread }}
         headingLevel={3}
       />
-      <SuggestionControls
-        choice={choice}
-        pending={pending}
-        onChoice={setChoice}
-        onApplyAll={() => applySuggestions(rows.filter(appliesToAll).map((row) => row.key))}
-      />
-      <input type="hidden" name="month" value={data.month} />
-      <input type="hidden" name="currency" value={currency} />
-      <input type="hidden" name="version" value={data.version} />
-      <input type="hidden" name="items" value={json} />
+      <form
+        data-plan-editor
+        action={action}
+        onSubmit={submit}
+        aria-labelledby={headingId}
+        aria-busy={pending}
+        className="flex flex-col gap-6"
+      >
+        <SuggestionControls
+          choice={choice}
+          pending={pending}
+          onChoice={setChoice}
+          onApplyAll={() => applySuggestions(rows.filter(appliesToAll).map((row) => row.key))}
+        />
+        <input type="hidden" name="month" value={data.month} />
+        <input type="hidden" name="currency" value={currency} />
+        <input type="hidden" name="version" value={data.version} />
+        <input type="hidden" name="items" value={json} />
 
-      {SECTIONS.map((section) => {
-        const sectionRows = ordered.filter((row) => row.section === section);
-        if (section === "toFix" && sectionRows.length === 0) {
-          return null;
-        }
-        const plan = sectionPlan(sectionRows, currency);
-        const titleId = `${id}-${section}`;
-        const totalId = `${id}-${section}-total`;
-        return (
-          <Card key={section} role="region" aria-labelledby={titleId} className="gap-0">
-            <CardHeader className="border-b">
-              <CardTitle>
-                <h3 id={titleId}>
-                  {section === "toFix" ? budgetTexts.toFixTitle : budgetSectionNames[section]}
-                </h3>
-              </CardTitle>
-              {section === "toFix" && (
-                <CardDescription>{budgetTexts.toFixDescription}</CardDescription>
-              )}
-            </CardHeader>
-            <CardContent className="flex flex-col gap-4 pt-4">
-              {sectionRows.length === 0 ? (
-                <p className="text-muted-foreground">{budgetEditorTexts.noItems}</p>
-              ) : (
-                <ol className="flex flex-col gap-4">
-                  {sectionRows.map((row) => (
-                    <RowEditor
-                      key={row.key}
-                      row={row}
-                      number={ordered.indexOf(row) + 1}
-                      currency={currency}
-                      options={optionsOf(section)}
-                      errors={errors}
-                      pending={pending}
-                      suggestion={suggestionOf(row)}
-                      onChange={(field, change) => update(row.key, field, change)}
-                      onApply={() => applySuggestions([row.key])}
-                      onAmountLeft={() =>
-                        setRows((current) => ({
-                          ...current,
-                          rows: current.rows.map((other) =>
-                            other.key === row.key ? { ...other, amountLeft: true } : other,
-                          ),
-                        }))
-                      }
-                      onRemove={() => removeRow(row.key)}
-                      register={(element) => {
-                        if (element === null) {
-                          rowElements.current.delete(row.key);
-                        } else {
-                          rowElements.current.set(row.key, element);
-                        }
-                      }}
-                    />
-                  ))}
-                </ol>
-              )}
-              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                {section !== "toFix" ? (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    className="w-full sm:w-auto"
-                    disabled={pending}
-                    onClick={() => addRow(section)}
-                    aria-describedby={totalId}
-                  >
-                    <Plus aria-hidden="true" data-icon="inline-start" />
-                    {budgetEditorTexts.add}
-                  </Button>
-                ) : (
-                  <span />
+        {SECTIONS.map((section) => {
+          const sectionRows = ordered.filter((row) => row.section === section);
+          if (section === "toFix" && sectionRows.length === 0) {
+            return null;
+          }
+          const plan = sectionPlan(sectionRows, currency);
+          const titleId = `${id}-${section}`;
+          const totalId = `${id}-${section}-total`;
+          return (
+            <Card key={section} role="region" aria-labelledby={titleId} className="gap-0">
+              <CardHeader className="border-b">
+                <CardTitle>
+                  <h3 id={titleId}>
+                    {section === "toFix" ? budgetTexts.toFixTitle : budgetSectionNames[section]}
+                  </h3>
+                </CardTitle>
+                {section === "toFix" && (
+                  <CardDescription>{budgetTexts.toFixDescription}</CardDescription>
                 )}
-                <p id={totalId} role="status" className="flex flex-col text-sm sm:items-end">
-                  <span>
-                    {budgetEditorTexts.sectionTotal}
-                    {section === "toFix" ? "" : ` (${budgetSectionNames[section].toLocaleLowerCase("pl")})`}
-                    :{" "}
-                    <Amount amountMinor={plan.sum} currency={currency} className="font-medium text-foreground" />
-                  </span>
-                  {plan.unread && (
-                    <span className="text-muted-foreground">{budgetEditorTexts.amountUnread}</span>
+              </CardHeader>
+              <CardContent className="flex flex-col gap-4 pt-4">
+                {sectionRows.length === 0 ? (
+                  <p className="text-muted-foreground">{budgetEditorTexts.noItems}</p>
+                ) : (
+                  <ol className="flex flex-col gap-4">
+                    {sectionRows.map((row) => (
+                      <RowEditor
+                        key={row.key}
+                        row={row}
+                        number={ordered.indexOf(row) + 1}
+                        currency={currency}
+                        options={optionsOf(section)}
+                        errors={errors}
+                        pending={pending}
+                        suggestion={suggestionOf(row)}
+                        onChange={(field, change) => update(row.key, field, change)}
+                        onApply={() => applySuggestions([row.key])}
+                        onAmountLeft={() =>
+                          setRows((current) => ({
+                            ...current,
+                            rows: current.rows.map((other) =>
+                              other.key === row.key ? { ...other, amountLeft: true } : other,
+                            ),
+                          }))
+                        }
+                        onRemove={() => removeRow(row.key)}
+                        register={(element) => {
+                          if (element === null) {
+                            rowElements.current.delete(row.key);
+                          } else {
+                            rowElements.current.set(row.key, element);
+                          }
+                        }}
+                      />
+                    ))}
+                  </ol>
+                )}
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                  {section !== "toFix" ? (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      className="w-full sm:w-auto"
+                      disabled={pending}
+                      onClick={() => addRow(section)}
+                      aria-describedby={totalId}
+                    >
+                      <Plus aria-hidden="true" data-icon="inline-start" />
+                      {budgetEditorTexts.add}
+                    </Button>
+                  ) : (
+                    <span />
                   )}
-                  {section !== "toFix" && data.fixed[section] > 0n && (
-                    <>
-                      <span className="text-muted-foreground">
-                        {budgetEditorTexts.fixedPlan}:{" "}
-                        <Amount
-                          amountMinor={data.fixed[section]}
-                          currency={currency}
-                          className="text-muted-foreground"
-                        />
-                      </span>
-                      <span>
-                        {budgetEditorTexts.totalWithFixed}:{" "}
-                        <Amount
-                          amountMinor={plan.sum + data.fixed[section]}
-                          currency={currency}
-                          className="font-medium text-foreground"
-                        />
-                      </span>
-                    </>
-                  )}
-                </p>
-              </div>
-            </CardContent>
-          </Card>
-        );
-      })}
+                  <p id={totalId} role="status" className="flex flex-col text-sm sm:items-end">
+                    <span>
+                      {budgetEditorTexts.sectionTotal}
+                      {section === "toFix" ? "" : ` (${budgetSectionNames[section].toLocaleLowerCase("pl")})`}
+                      :{" "}
+                      <Amount amountMinor={plan.sum} currency={currency} className="font-medium text-foreground" />
+                    </span>
+                    {plan.unread && (
+                      <span className="text-muted-foreground">{budgetEditorTexts.amountUnread}</span>
+                    )}
+                    {section !== "toFix" && data.fixed[section] > 0n && (
+                      <>
+                        <span className="text-muted-foreground">
+                          {budgetEditorTexts.fixedPlan}:{" "}
+                          <Amount
+                            amountMinor={data.fixed[section]}
+                            currency={currency}
+                            className="text-muted-foreground"
+                          />
+                        </span>
+                        <span>
+                          {budgetEditorTexts.totalWithFixed}:{" "}
+                          <Amount
+                            amountMinor={plan.sum + data.fixed[section]}
+                            currency={currency}
+                            className="font-medium text-foreground"
+                          />
+                        </span>
+                      </>
+                    )}
+                  </p>
+                </div>
+              </CardContent>
+            </Card>
+          );
+        })}
 
-      <div className="flex flex-col gap-3 sm:flex-row-reverse sm:justify-end">
-        <Button type="submit" size="lg" className="w-full sm:w-auto" disabled={pending}>
-          {pending && <Spinner />}
-          {pending ? budgetEditorTexts.saving : budgetEditorTexts.save}
-        </Button>
-        <Button
-          type="button"
-          variant="ghost"
-          size="lg"
-          className="w-full sm:w-auto"
-          disabled={pending}
-          onClick={onCancel}
-        >
-          {budgetEditorTexts.cancel}
-        </Button>
-      </div>
-    </form>
+        <div className="flex flex-col gap-3 sm:flex-row-reverse sm:justify-end">
+          <Button type="submit" size="lg" className="w-full sm:w-auto" disabled={pending}>
+            {pending && <Spinner />}
+            {pending ? budgetEditorTexts.saving : budgetEditorTexts.save}
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="lg"
+            className="w-full sm:w-auto"
+            disabled={pending}
+            onClick={onCancel}
+          >
+            {budgetEditorTexts.cancel}
+          </Button>
+        </div>
+      </form>
+    </div>
   );
 }
 
@@ -1100,6 +1124,7 @@ type PlanAreaViewProps = {
   savedRef?: Ref<HTMLDivElement>;
   warnOnLeave: boolean;
   initialSuggestion: SuggestionChoice;
+  balancePreviews?: OpeningBalancePreviews;
 };
 
 function PlanAreaView({
@@ -1119,6 +1144,7 @@ function PlanAreaView({
   savedRef,
   warnOnLeave,
   initialSuggestion,
+  balancePreviews,
 }: PlanAreaViewProps) {
   if (editing) {
     return (
@@ -1134,6 +1160,7 @@ function PlanAreaView({
         warnOnLeave={warnOnLeave}
         focusOnOpen={session > 0}
         initialSuggestion={initialSuggestion}
+        balancePreviews={balancePreviews}
       />
     );
   }
@@ -1240,12 +1267,15 @@ export function BudgetPlanAreaPreview({
   hasPlan,
   pool,
   preview = {},
+  balancePreviews,
   children,
 }: {
   data: BudgetEditorData;
   hasPlan: boolean;
   pool: ReactNode;
   preview?: BudgetPlanPreview;
+  /** The made-up states of the balance forms, which the pool of the open editor shows too. */
+  balancePreviews: OpeningBalancePreviews;
   children: ReactNode;
 }) {
   const [editing, setEditing] = useState(preview.editing ?? false);
@@ -1270,6 +1300,7 @@ export function BudgetPlanAreaPreview({
       onSubmit={(event) => event.preventDefault()}
       warnOnLeave={false}
       initialSuggestion={preview.suggestion ?? DEFAULT_SUGGESTION}
+      balancePreviews={balancePreviews}
     >
       {children}
     </PlanAreaView>

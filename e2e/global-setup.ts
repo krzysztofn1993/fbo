@@ -107,247 +107,259 @@ export async function seedFixtureDatabase(url: string, chatUrl: string): Promise
 
   const pool = new pg.Pool({ connectionString: url, max: 1 });
   try {
-    const db = drizzle({ client: pool });
-    const personIds = new Map<string, PersonId>();
-    for (const name of fixturePeople) {
-      personIds.set(name, await insertPerson(db, name));
-    }
-    const accountIds = new Map<string, AccountId>();
-    for (const { person, ...account } of fixtureAccounts) {
-      const personId = person === undefined ? undefined : lookUp(personIds, person);
-      accountIds.set(account.name, await insertAccount(db, { ...account, personId }));
-    }
+    await writeFixtureData(drizzle({ client: pool }));
+  } finally {
+    await pool.end();
+  }
+}
 
-    // Keyed "Root" or "Root / Subcategory", as the transaction fixtures name
-    // them. The migrations give the built-in roots (refunds) first; the
-    // fixture roots follow them in their own order.
-    const categoryIds = new Map<string, CategoryId>();
-    const builtinRoots = await db
-      .select({ id: categories.id, name: categories.name })
-      .from(categories)
-      .where(isNull(categories.parentId));
-    for (const builtin of builtinRoots) {
-      categoryIds.set(builtin.name, builtin.id);
+/**
+ * Writes the made-up rows of `e2e/fixtures/` (people, accounts, categories,
+ * classification rules, transactions with their parts, opening balances,
+ * budgets, fixed items, connections to a bank and history entries, then
+ * checks that they give no suggestion of a category) into a migrated database whose
+ * starter rows are in place and which holds no other data. The one writer of
+ * the fixture rows: `seedFixtureDatabase` calls it after the preparation, and
+ * the database test of the control questions after `truncateTables()`.
+ */
+export async function writeFixtureData(db: NodePgDatabase): Promise<void> {
+  const personIds = new Map<string, PersonId>();
+  for (const name of fixturePeople) {
+    personIds.set(name, await insertPerson(db, name));
+  }
+  const accountIds = new Map<string, AccountId>();
+  for (const { person, ...account } of fixtureAccounts) {
+    const personId = person === undefined ? undefined : lookUp(personIds, person);
+    accountIds.set(account.name, await insertAccount(db, { ...account, personId }));
+  }
+
+  // Keyed "Root" or "Root / Subcategory", as the transaction fixtures name
+  // them. The migrations give the built-in roots (refunds) first; the
+  // fixture roots follow them in their own order.
+  const categoryIds = new Map<string, CategoryId>();
+  const builtinRoots = await db
+    .select({ id: categories.id, name: categories.name })
+    .from(categories)
+    .where(isNull(categories.parentId));
+  for (const builtin of builtinRoots) {
+    categoryIds.set(builtin.name, builtin.id);
+  }
+  const roots = [...fixtureCategories].sort((a, b) => a.name.localeCompare(b.name));
+  for (const root of roots) {
+    const rootId = await insertRootCategory(db, {
+      name: root.name,
+      kind: root.kind,
+      type: root.type,
+      position: builtinRoots.length + root.position,
+    });
+    categoryIds.set(root.name, rootId);
+    for (const child of root.children ?? []) {
+      categoryIds.set(`${root.name} / ${child.name}`, await insertSubcategory(db, rootId, child));
     }
-    const roots = [...fixtureCategories].sort((a, b) => a.name.localeCompare(b.name));
-    for (const root of roots) {
-      const rootId = await insertRootCategory(db, {
-        name: root.name,
-        kind: root.kind,
-        type: root.type,
-        position: builtinRoots.length + root.position,
+  }
+
+  // Plain rows written by hand, with no history entries, as rules added on
+  // the rules page would be.
+  for (const { category, account, ...rule } of fixtureRules) {
+    await db.insert(classificationRules).values({
+      ...rule,
+      kind: "description_pattern",
+      origin: "manual",
+      categoryId: lookUp(categoryIds, category),
+      accountId: account === undefined ? null : lookUp(accountIds, account),
+    });
+  }
+
+  // One by one on the single connection, so the UUIDv7 IDs follow the
+  // order of the fixtures.
+  const transactionIds = new Map<string, TransactionId>();
+  for (const fixture of fixtureTransactions) {
+    const [row] = await db
+      .insert(transactions)
+      .values({
+        accountId: lookUp(accountIds, fixture.account),
+        bookingDate: fixture.bookingDate,
+        operationDate: fixture.operationDate,
+        amountMinor: fixture.amountMinor,
+        description: fixture.description,
+        reportingScopeOverride: fixture.reportingScopeOverride,
+        personOverrideId:
+          fixture.person === undefined ? undefined : lookUp(personIds, fixture.person),
+        comment: fixture.comment,
+        origin: "legacy_migration",
+      })
+      .returning({ id: transactions.id });
+    if (fixture.description !== null) {
+      transactionIds.set(fixture.description, row.id);
+    }
+    for (const part of fixture.parts) {
+      await db.insert(transactionParts).values({
+        transactionId: row.id,
+        categoryId: lookUp(categoryIds, part.category),
+        amountMinor: part.amountMinor,
+        label: part.label,
+        reportingClass: part.reportingClass,
+        approved: part.approved,
       });
-      categoryIds.set(root.name, rootId);
-      for (const child of root.children ?? []) {
-        categoryIds.set(`${root.name} / ${child.name}`, await insertSubcategory(db, rootId, child));
-      }
     }
+    if (fixture.sourceKind !== undefined) {
+      const source = fixture.source ?? {};
+      await db.insert(legacyTransactionSources).values({
+        transactionId: row.id,
+        sourceKind: fixture.sourceKind,
+        sourceFileName: source.fileName,
+        sourceSheet: source.sheet,
+        sourceCell: source.cell,
+        sourceRecordIndex: source.recordIndex,
+        rawSourceValue: source.rawValue,
+        importerType: source.importerType,
+        importerVersion: source.importerVersion,
+        bankName: source.bankName,
+        bankProvider: source.bankProvider,
+        bankCountry: source.bankCountry,
+        bankRecordIdHash:
+          source.bankEntryReference === undefined
+            ? undefined
+            : entryHash(source.bankEntryReference),
+        bankSyncStartedAt:
+          source.syncStartedAt === undefined ? undefined : new Date(source.syncStartedAt),
+      });
+    } else if (fixture.source !== undefined) {
+      throw new Error(`A fixture with a source trace needs a source kind: ${fixture.description}`);
+    }
+  }
 
-    // Plain rows written by hand, with no history entries, as rules added on
-    // the rules page would be.
-    for (const { category, account, ...rule } of fixtureRules) {
-      await db.insert(classificationRules).values({
-        ...rule,
-        kind: "description_pattern",
-        origin: "manual",
+  for (const pair of fixtureDuplicatePairs) {
+    await db.insert(possibleDuplicates).values({
+      firstTransactionId: lookUp(transactionIds, pair.first),
+      secondTransactionId: lookUp(transactionIds, pair.second),
+      dayDifference: pair.dayDifference,
+    });
+  }
+
+  // In the order of the fixtures, so a balance kept at its computed balance
+  // is computed from the balances before it, as the migration does.
+  for (const fixture of fixtureOpeningBalances) {
+    const accountId = lookUp(accountIds, fixture.account);
+    const month = MonthSchema.parse(fixture.month);
+    const keptComputedMinor =
+      fixture.keptComputed === "computed"
+        ? ((await computedOpeningBalance(db, accountId, month))?.amountMinor ?? null)
+        : fixture.keptComputed;
+    await db.insert(openingBalances).values({
+      accountId,
+      monthStart: `${month}-01`,
+      amountMinor: fixture.amountMinor,
+      source: fixture.source,
+      keptComputedMinor,
+    });
+  }
+
+  // Plain rows, as the migration from the old version leaves them, with no history entries.
+  for (const fixture of fixtureBudgets) {
+    const month = MonthSchema.parse(fixture.month);
+    const [budget] = await db
+      .insert(budgets)
+      .values({ month: `${month}-01`, currency: fixture.currency })
+      .returning({ id: budgets.id });
+    for (const { category, ...item } of fixture.items) {
+      await db.insert(budgetItems).values({
+        ...item,
+        budgetId: budget.id,
+        categoryId: lookUp(categoryIds, category),
+      });
+    }
+  }
+
+  // Plain rows too, ended in the past with every occurrence decided.
+  for (const { terms, skipped, matched, ...fixture } of fixtureFixedItems) {
+    const [item] = await db
+      .insert(fixedPlanItems)
+      .values(fixture)
+      .returning({ id: fixedPlanItems.id });
+    for (const { category, account, ...term } of terms) {
+      await db.insert(fixedPlanItemTerms).values({
+        ...term,
+        itemId: item.id,
         categoryId: lookUp(categoryIds, category),
         accountId: account === undefined ? null : lookUp(accountIds, account),
       });
     }
-
-    // One by one on the single connection, so the UUIDv7 IDs follow the
-    // order of the fixtures.
-    const transactionIds = new Map<string, TransactionId>();
-    for (const fixture of fixtureTransactions) {
-      const [row] = await db
-        .insert(transactions)
-        .values({
-          accountId: lookUp(accountIds, fixture.account),
-          bookingDate: fixture.bookingDate,
-          operationDate: fixture.operationDate,
-          amountMinor: fixture.amountMinor,
-          description: fixture.description,
-          reportingScopeOverride: fixture.reportingScopeOverride,
-          personOverrideId:
-            fixture.person === undefined ? undefined : lookUp(personIds, fixture.person),
-          comment: fixture.comment,
-          origin: "legacy_migration",
-        })
-        .returning({ id: transactions.id });
-      if (fixture.description !== null) {
-        transactionIds.set(fixture.description, row.id);
-      }
-      for (const part of fixture.parts) {
-        await db.insert(transactionParts).values({
-          transactionId: row.id,
-          categoryId: lookUp(categoryIds, part.category),
-          amountMinor: part.amountMinor,
-          label: part.label,
-          reportingClass: part.reportingClass,
-          approved: part.approved,
-        });
-      }
-      if (fixture.sourceKind !== undefined) {
-        const source = fixture.source ?? {};
-        await db.insert(legacyTransactionSources).values({
-          transactionId: row.id,
-          sourceKind: fixture.sourceKind,
-          sourceFileName: source.fileName,
-          sourceSheet: source.sheet,
-          sourceCell: source.cell,
-          sourceRecordIndex: source.recordIndex,
-          rawSourceValue: source.rawValue,
-          importerType: source.importerType,
-          importerVersion: source.importerVersion,
-          bankName: source.bankName,
-          bankProvider: source.bankProvider,
-          bankCountry: source.bankCountry,
-          bankRecordIdHash:
-            source.bankEntryReference === undefined
-              ? undefined
-              : entryHash(source.bankEntryReference),
-          bankSyncStartedAt:
-            source.syncStartedAt === undefined ? undefined : new Date(source.syncStartedAt),
-        });
-      } else if (fixture.source !== undefined) {
-        throw new Error(`A fixture with a source trace needs a source kind: ${fixture.description}`);
-      }
+    for (const dueDate of skipped) {
+      await db.insert(fixedPlanOccurrences).values({ itemId: item.id, dueDate, skipped: true });
     }
-
-    for (const pair of fixtureDuplicatePairs) {
-      await db.insert(possibleDuplicates).values({
-        firstTransactionId: lookUp(transactionIds, pair.first),
-        secondTransactionId: lookUp(transactionIds, pair.second),
-        dayDifference: pair.dayDifference,
+    for (const { dueDate, transaction } of matched) {
+      const term = [...terms].reverse().find((each) => each.effectiveFrom <= dueDate);
+      if (term === undefined) {
+        throw new Error(`No terms of ${fixture.name} on ${dueDate}.`);
+      }
+      await db.insert(fixedPlanOccurrences).values({ itemId: item.id, dueDate });
+      await db.insert(fixedPlanMatches).values({
+        itemId: item.id,
+        dueDate,
+        transactionId: lookUp(transactionIds, transaction),
+        resolvedAmountMinor: term.amountMinor,
+        resolvedCategoryId: lookUp(categoryIds, term.category),
+        resolvedLabel: term.label ?? null,
+        resolvedReportingClass: term.reportingClass ?? "standard",
       });
     }
+  }
 
-    // In the order of the fixtures, so a balance kept at its computed balance
-    // is computed from the balances before it, as the migration does.
-    for (const fixture of fixtureOpeningBalances) {
-      const accountId = lookUp(accountIds, fixture.account);
-      const month = MonthSchema.parse(fixture.month);
-      const keptComputedMinor =
-        fixture.keptComputed === "computed"
-          ? ((await computedOpeningBalance(db, accountId, month))?.amountMinor ?? null)
-          : fixture.keptComputed;
-      await db.insert(openingBalances).values({
-        accountId,
-        monthStart: `${month}-01`,
-        amountMinor: fixture.amountMinor,
-        source: fixture.source,
-        keptComputedMinor,
+  // The consent counted from now, as a sign-in now would give it.
+  const setupTime = new Date();
+  for (const fixture of fixtureBankConnections) {
+    const [connection] = await db
+      .insert(bankConnections)
+      .values({
+        provider: "enable_banking",
+        aspspName: fixture.bank,
+        aspspCountry: fixture.country,
+        psuType: "personal",
+        requiredPsuHeaders: fixture.requiredPsuHeaders,
+        sessionId: fixture.sessionId,
+        status: "active",
+        consentValidUntil: new Date(setupTime.getTime() + fixture.consentDays * 24 * 3600 * 1000),
+        authorizedAt: setupTime,
+      })
+      .returning({ id: bankConnections.id });
+    for (const { account, ...bankAccount } of fixture.accounts) {
+      await db.insert(bankConnectionAccounts).values({
+        ...bankAccount,
+        connectionId: connection.id,
+        mapping:
+          account !== undefined ? "assigned" : bankAccount.usage === "business" ? "ignored" : "unassigned",
+        accountId: account === undefined ? null : lookUp(accountIds, account),
       });
     }
+  }
 
-    // Plain rows, as the migration from the old version leaves them, with no history entries.
-    for (const fixture of fixtureBudgets) {
-      const month = MonthSchema.parse(fixture.month);
-      const [budget] = await db
-        .insert(budgets)
-        .values({ month: `${month}-01`, currency: fixture.currency })
-        .returning({ id: budgets.id });
-      for (const { category, ...item } of fixture.items) {
-        await db.insert(budgetItems).values({
-          ...item,
-          budgetId: budget.id,
-          categoryId: lookUp(categoryIds, category),
-        });
-      }
-    }
+  // Through the same strict schema and serialization as the application,
+  // with the fixed time of the fixture, which the application never gives,
+  // and the subjects of the fixture rather than those its kind derives.
+  const batchIds = new Map<string, HistoryBatchId>();
+  for (const fixture of fixtureHistoryEntries) {
+    const batchId =
+      fixture.batch === undefined ? null : await batchIdOf(db, batchIds, fixture.batch);
+    await insertFixtureHistoryEntry(db, {
+      entry: { ...historyEntry(fixture, transactionIds, categoryIds), batchId },
+      recordedAt: new Date(fixture.recordedAt),
+      subjects: (fixture.subjects ?? []).map((subject) =>
+        historySubject(subject, accountIds, categoryIds),
+      ),
+    });
+  }
 
-    // Plain rows too, ended in the past with every occurrence decided.
-    for (const { terms, skipped, matched, ...fixture } of fixtureFixedItems) {
-      const [item] = await db
-        .insert(fixedPlanItems)
-        .values(fixture)
-        .returning({ id: fixedPlanItems.id });
-      for (const { category, account, ...term } of terms) {
-        await db.insert(fixedPlanItemTerms).values({
-          ...term,
-          itemId: item.id,
-          categoryId: lookUp(categoryIds, category),
-          accountId: account === undefined ? null : lookUp(accountIds, account),
-        });
-      }
-      for (const dueDate of skipped) {
-        await db.insert(fixedPlanOccurrences).values({ itemId: item.id, dueDate, skipped: true });
-      }
-      for (const { dueDate, transaction } of matched) {
-        const term = [...terms].reverse().find((each) => each.effectiveFrom <= dueDate);
-        if (term === undefined) {
-          throw new Error(`No terms of ${fixture.name} on ${dueDate}.`);
-        }
-        await db.insert(fixedPlanOccurrences).values({ itemId: item.id, dueDate });
-        await db.insert(fixedPlanMatches).values({
-          itemId: item.id,
-          dueDate,
-          transactionId: lookUp(transactionIds, transaction),
-          resolvedAmountMinor: term.amountMinor,
-          resolvedCategoryId: lookUp(categoryIds, term.category),
-          resolvedLabel: term.label ?? null,
-          resolvedReportingClass: term.reportingClass ?? "standard",
-        });
-      }
-    }
-
-    // The consent counted from now, as a sign-in now would give it.
-    const setupTime = new Date();
-    for (const fixture of fixtureBankConnections) {
-      const [connection] = await db
-        .insert(bankConnections)
-        .values({
-          provider: "enable_banking",
-          aspspName: fixture.bank,
-          aspspCountry: fixture.country,
-          psuType: "personal",
-          requiredPsuHeaders: fixture.requiredPsuHeaders,
-          sessionId: fixture.sessionId,
-          status: "active",
-          consentValidUntil: new Date(setupTime.getTime() + fixture.consentDays * 24 * 3600 * 1000),
-          authorizedAt: setupTime,
-        })
-        .returning({ id: bankConnections.id });
-      for (const { account, ...bankAccount } of fixture.accounts) {
-        await db.insert(bankConnectionAccounts).values({
-          ...bankAccount,
-          connectionId: connection.id,
-          mapping:
-            account !== undefined ? "assigned" : bankAccount.usage === "business" ? "ignored" : "unassigned",
-          accountId: account === undefined ? null : lookUp(accountIds, account),
-        });
-      }
-    }
-
-    // Through the same strict schema and serialization as the application,
-    // with the fixed time of the fixture, which the application never gives,
-    // and the subjects of the fixture rather than those its kind derives.
-    const batchIds = new Map<string, HistoryBatchId>();
-    for (const fixture of fixtureHistoryEntries) {
-      const batchId =
-        fixture.batch === undefined ? null : await batchIdOf(db, batchIds, fixture.batch);
-      await insertFixtureHistoryEntry(db, {
-        entry: { ...historyEntry(fixture, transactionIds, categoryIds), batchId },
-        recordedAt: new Date(fixture.recordedAt),
-        subjects: (fixture.subjects ?? []).map((subject) =>
-          historySubject(subject, accountIds, categoryIds),
-        ),
-      });
-    }
-
-    // The rules of the fixtures match no transaction of the fixtures, and no
-    // transaction without parts has a description the same as or similar to
-    // that of an approved one, so the specs and the screenshots see no
-    // suggestion they did not make. A run of the suggestions on the data, the
-    // rules and the history, must leave none.
-    const suggestions = await applyCategorySuggestions(db, { scope: "all", trigger: "manual" });
-    if (suggestions.created > 0 || suggestions.conflicts > 0) {
-      throw new Error(
-        `The E2E fixtures give suggestions of categories: ${suggestions.created} created, ${suggestions.conflicts} conflicts. Change the rules or the descriptions of the fixtures.`,
-      );
-    }
-  } finally {
-    await pool.end();
+  // The rules of the fixtures match no transaction of the fixtures, and no
+  // transaction without parts has a description the same as or similar to
+  // that of an approved one, so the specs and the screenshots see no
+  // suggestion they did not make. A run of the suggestions on the data, the
+  // rules and the history, must leave none.
+  const suggestions = await applyCategorySuggestions(db, { scope: "all", trigger: "manual" });
+  if (suggestions.created > 0 || suggestions.conflicts > 0) {
+    throw new Error(
+      `The E2E fixtures give suggestions of categories: ${suggestions.created} created, ${suggestions.conflicts} conflicts. Change the rules or the descriptions of the fixtures.`,
+    );
   }
 }
 

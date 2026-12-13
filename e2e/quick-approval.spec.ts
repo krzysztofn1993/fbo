@@ -10,6 +10,7 @@ import { applyCategorySuggestions } from "../src/lib/category-suggestions/apply-
 import {
   accounts,
   categories,
+  categorySuggestions,
   classificationRules,
   fixedPlanItemTerms,
   fixedPlanItems,
@@ -528,4 +529,55 @@ test("an approved row and a split show no quick approval", async ({ page }) => {
   await expect(page.getByRole("button", { name: /^Zatwierdź/ })).toHaveCount(0);
   // The details stay one click away.
   await expect(listRows(page).nth(0).getByRole("link", { name: `${PREFIX} zatwierdzona` })).toBeVisible();
+});
+
+test("the notice and the focus stay when the approval empties the list", async ({ page }) => {
+  const category = `${PREFIX} kategoria`;
+  const categoryId = await insertCategory(category);
+  const description = `${PREFIX} ostatnia`;
+  await insertSuggested(categoryId, [{ description, day: "16", amountMinor: -555n }]);
+  const rowName = `${description} (16.04.2025)`;
+  await signIn(page);
+
+  await page.goto(LIST_URL);
+  await expect(listRows(page)).toHaveCount(1);
+  await approveButton(page, rowName).click();
+
+  // The list gives way to its empty state, under the notice, which takes the focus.
+  await expect(page.getByText("Brak transakcji dla tych filtrów")).toBeVisible();
+  const notice = page.getByRole("status").getByText(`Zatwierdzono: ${rowName}`, { exact: true });
+  await expect(notice).toBeVisible();
+  await expect(notice).toBeFocused();
+});
+
+test("a refusal of the suggestion in the sheet stays in the sheet once the suggestion is gone", async ({
+  page,
+}) => {
+  const category = `${PREFIX} kategoria`;
+  const categoryId = await insertCategory(category);
+  const description = `${PREFIX} wycofana`;
+  const [id] = await insertSuggested(categoryId, [
+    { description, day: "17", amountMinor: -444n },
+  ]);
+  const rowName = `${description} (17.04.2025)`;
+  await signIn(page);
+
+  await page.goto(`/transactions?state=unclassified&${MONTH_FILTER}`);
+  await sheetButton(page, rowName).click();
+  await expect(sheet(page).getByText(category, { exact: true })).toBeVisible();
+
+  // The suggestion goes away while the sheet still shows it.
+  await database().delete(categorySuggestions).where(eq(categorySuggestions.transactionId, id));
+  await sheet(page).getByRole("button", { name: /^Zatwierdź podpowiedź: / }).click();
+
+  // The row stays unclassified, so the sheet stays open without the suggestion, with the refusal.
+  await expect(
+    sheet(page).getByRole("alert").filter({ hasText: "Tej podpowiedzi już nie ma." }),
+  ).toBeVisible();
+  await expect(sheet(page).getByRole("button", { name: /^Zatwierdź podpowiedź/ })).toHaveCount(0);
+  const parts = await database()
+    .select({ id: transactionParts.id })
+    .from(transactionParts)
+    .where(eq(transactionParts.transactionId, id));
+  expect(parts).toHaveLength(0);
 });

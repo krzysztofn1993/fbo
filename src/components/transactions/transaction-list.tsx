@@ -70,6 +70,7 @@ import {
 import {
   type QuickApprovalNotice,
   type QuickApprovalRowState,
+  QuickApprovalNoticeArea,
   QuickApprovalProvider,
   QuickApprovalSheet,
   QuickSuggestionApproval,
@@ -383,6 +384,10 @@ function PageLink({
 
 /**
  * One page of the list; the page links and the details links keep `filters`.
+ * `requestedPage` is the page the address asked for, which may be past the
+ * last one: the list keeps its notice and its choice under it while the page
+ * shown moves back. Without a row (every one left the filters after an
+ * approval), it shows `NoMatchingTransactions` with the notice above.
  * For the kitchen sink, `selection` chooses rows from the start,
  * `quickApprovalNotice` shows the notice of an approval from a row and
  * `quickApprovalErrors` the refusal next to the control of a row.
@@ -394,6 +399,7 @@ export function TransactionList({
   page,
   pageCount,
   filters,
+  requestedPage = page,
   selection,
   approvalOptions,
   taxLabels,
@@ -401,6 +407,7 @@ export function TransactionList({
   quickApprovalErrors,
 }: TransactionPage & {
   filters: TransactionFilters;
+  requestedPage?: number;
   /** The categories a transaction can be approved in (`categoryApprovalOptions`). */
   approvalOptions: readonly CategoryApprovalOption[];
   /** The labels with the business tax class in their category (`listTaxLabels`). */
@@ -417,10 +424,12 @@ export function TransactionList({
     hasControl: quickSuggestion(item) !== null,
   }));
   // A new page or new filters start with nothing chosen and no notice; a
-  // refresh of the same list (after an approval from a row) keeps both.
-  const listKey = transactionsHref(filters, page);
-  return (
-    <Card className="gap-0 py-0">
+  // refresh of the same list (after an approval from a row) keeps both, also
+  // when the approval emptied the last page, so the page shown moved back, or
+  // emptied the list. The provider stays at the root of both returns.
+  const listKey = transactionsHref(filters, requestedPage);
+  if (items.length === 0) {
+    return (
       <QuickApprovalProvider
         key={listKey}
         rows={rows}
@@ -428,6 +437,23 @@ export function TransactionList({
         taxLabels={taxLabels}
         initialNotice={quickApprovalNotice}
       >
+        <div>
+          <QuickApprovalNoticeArea className="pb-4" />
+          <NoMatchingTransactions />
+        </div>
+      </QuickApprovalProvider>
+    );
+  }
+  return (
+    <QuickApprovalProvider
+      key={listKey}
+      rows={rows}
+      options={approvalOptions}
+      taxLabels={taxLabels}
+      initialNotice={quickApprovalNotice}
+    >
+      <Card className="gap-0 py-0">
+        <QuickApprovalNoticeArea className="border-b px-4 py-3" />
         <TransactionSelection
           key={listKey}
           pageIds={pageIds}
@@ -439,27 +465,27 @@ export function TransactionList({
           <TransactionTable items={items} position={position} errors={quickApprovalErrors} />
           <TransactionCards items={items} position={position} errors={quickApprovalErrors} />
         </TransactionSelection>
-      </QuickApprovalProvider>
-      <div className="flex flex-col gap-3 border-t px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
-        <p className="text-sm text-muted-foreground">Liczba transakcji: {total}</p>
-        {/* On a phone the counter takes its own row and the buttons half of the next each. */}
-        <nav aria-label="Strony" className="grid grid-cols-2 items-center gap-3 sm:flex">
-          <p className="col-span-2 text-center text-sm tabular-nums sm:order-2">
-            Strona {page} z {pageCount}
-          </p>
-          <div className="grid sm:order-1">
-            <PageLink filters={filters} direction="previous" page={page > 1 ? page - 1 : null} />
-          </div>
-          <div className="grid sm:order-3">
-            <PageLink
-              filters={filters}
-              direction="next"
-              page={page < pageCount ? page + 1 : null}
-            />
-          </div>
-        </nav>
-      </div>
-    </Card>
+        <div className="flex flex-col gap-3 border-t px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+          <p className="text-sm text-muted-foreground">Liczba transakcji: {total}</p>
+          {/* On a phone the counter takes its own row and the buttons half of the next each. */}
+          <nav aria-label="Strony" className="grid grid-cols-2 items-center gap-3 sm:flex">
+            <p className="col-span-2 text-center text-sm tabular-nums sm:order-2">
+              Strona {page} z {pageCount}
+            </p>
+            <div className="grid sm:order-1">
+              <PageLink filters={filters} direction="previous" page={page > 1 ? page - 1 : null} />
+            </div>
+            <div className="grid sm:order-3">
+              <PageLink
+                filters={filters}
+                direction="next"
+                page={page < pageCount ? page + 1 : null}
+              />
+            </div>
+          </nav>
+        </div>
+      </Card>
+    </QuickApprovalProvider>
   );
 }
 

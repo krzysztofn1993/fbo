@@ -8,7 +8,6 @@ import { SuggestionsDecidedNotice } from "@/components/transactions/suggestion-c
 import { TransactionFiltersView } from "@/components/transactions/transaction-filters";
 import {
   MovedNotice,
-  NoMatchingTransactions,
   NoTransactions,
   TransactionList,
   TransactionListSkeleton,
@@ -134,16 +133,14 @@ async function Transactions({ searchParams }: { searchParams: SearchParams }) {
         categories={categories}
         currencies={currencies}
       />
-      {list.total === 0 ? (
-        <NoMatchingTransactions />
-      ) : (
-        <TransactionList
-          {...list}
-          filters={filters}
-          approvalOptions={categoryApprovalOptions(categories, labels)}
-          taxLabels={taxLabels}
-        />
-      )}
+      {/* Shows the empty state itself, so a notice of its last approval stays. */}
+      <TransactionList
+        {...list}
+        filters={filters}
+        requestedPage={requested}
+        approvalOptions={categoryApprovalOptions(categories, labels)}
+        taxLabels={taxLabels}
+      />
     </div>
   );
 }

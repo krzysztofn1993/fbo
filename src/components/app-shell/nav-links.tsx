@@ -15,6 +15,7 @@ import {
   Landmark,
   LayoutGrid,
   ListChecks,
+  ListFilter,
   type LucideIcon,
   MessagesSquare,
   PiggyBank,
@@ -44,7 +45,8 @@ type NavItem = {
     | "/accounts"
     | "/bank-connections"
     | "/people"
-    | "/categories";
+    | "/categories"
+    | "/rules";
   label: string;
   icon: LucideIcon;
 };
@@ -62,6 +64,7 @@ const NAV_ITEMS: readonly NavItem[] = [
   { segment: "bank-connections", href: "/bank-connections", label: "Banki", icon: Landmark },
   { segment: "people", href: "/people", label: "Osoby", icon: Users },
   { segment: "categories", href: "/categories", label: "Kategorie", icon: Tag },
+  { segment: "rules", href: "/rules", label: "Reguły", icon: ListFilter },
 ];
 
 /** A badge after the name of a section, by the address of the section. */

@@ -9,6 +9,12 @@
 // Polish message. A write that changed something refreshes every page, since
 // a category shows in the month overview, the transactions and the history.
 //
+// A write that may let a category take parts it could not take before (a
+// category added, edited, moved to another place, merged or deleted) runs the
+// suggestions of every transaction after it (`suggestForTransactions`, which
+// never changes the outcome of the write), and the tree says what the run did
+// (`categoriesHref`). A change of the order among siblings does not.
+//
 // The IDs (and the key of a renamed label) are bound by the form
 // (`action.bind(null, id)`); like every other argument they come from the
 // browser and are parsed here. Nothing from the form is logged.
@@ -20,6 +26,7 @@
 import "server-only";
 
 import { revalidatePath } from "next/cache";
+import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 
@@ -37,6 +44,7 @@ import {
   renameLabelErrorState,
 } from "@/lib/catalog/category-action-state";
 import { mergeCategories } from "@/lib/catalog/category-merge-write";
+import { categoriesHref } from "@/lib/catalog/category-notice";
 import {
   type CategoryKind,
   createCategory,
@@ -47,6 +55,7 @@ import {
   updateCategory,
 } from "@/lib/catalog/category-write";
 import { renameLabel } from "@/lib/catalog/label-write";
+import { suggestForTransactions, suggestionsFailed } from "@/lib/category-suggestions/new-transactions";
 import { getDb } from "@/lib/db/client";
 import { categoryKind } from "@/lib/db/schema";
 import { CategoryIdSchema } from "@/lib/ids";
@@ -87,6 +96,25 @@ const CATEGORY_WRITE_FAILED = "Writing a category failed:";
 /** A category shows on several pages, so all of them are refreshed. */
 function refreshPages(): void {
   revalidatePath("/", "layout");
+}
+
+/**
+ * Runs the suggestions of every transaction after a change of the tree, and
+ * gives the address of the tree that says what the run did.
+ */
+async function treeAfterSuggestions(db: NodePgDatabase): Promise<string> {
+  const run = await suggestForTransactions(db, "all", "category_change");
+  return categoriesHref(
+    suggestionsFailed(run)
+      ? { status: "failed" }
+      : {
+          status: "counted",
+          created: run.created,
+          replaced: run.replaced,
+          conflicts: run.conflicts,
+          withdrawn: run.withdrawn + run.overridden,
+        },
+  );
 }
 
 /**
@@ -132,8 +160,9 @@ export async function createCategoryAction(
       form.typed,
     );
   }
+  const href = await treeAfterSuggestions(db.db);
   refreshPages();
-  redirect("/categories");
+  redirect(href);
 }
 
 /**
@@ -183,10 +212,12 @@ export async function updateCategoryAction(
     }
     return categoryErrorState(result.reason, form.typed);
   }
-  if (result.changed) {
-    refreshPages();
+  if (!result.changed) {
+    redirect("/categories");
   }
-  redirect("/categories");
+  const href = await treeAfterSuggestions(db.db);
+  refreshPages();
+  redirect(href);
 }
 
 /**
@@ -213,10 +244,11 @@ export async function deleteCategoryAction(categoryId: string): Promise<Category
     return categoryErrorState("write-failed");
   }
   if (!result.ok) {
-    return categoryErrorState(result.reason);
+    return categoryErrorState(result.reason === "has-rules" ? result : result.reason);
   }
+  const href = await treeAfterSuggestions(db.db);
   refreshPages();
-  redirect("/categories");
+  redirect(href);
 }
 
 const DirectionSchema = z.enum(["up", "down"]).nullable().catch(null);
@@ -311,8 +343,9 @@ export async function moveCategoryToParentAction(
     refreshPages();
     return categoryMoveErrorState(result);
   }
+  const href = await treeAfterSuggestions(db.db);
   refreshPages();
-  redirect("/categories");
+  redirect(href);
 }
 
 /** A number of the preview as the form sends it; null for anything else. */
@@ -423,13 +456,14 @@ const MergeFormSchema = z.object({
   budgetItemsJoined: CountSchema,
   fixedPlanTerms: CountSchema,
   fixedPlanMatches: CountSchema,
+  classificationRules: CountSchema,
 });
 
 /**
  * Merges the category `categoryId` into the category the form names and goes
  * to the tree, where it is gone. Fields: `targetId` and the numbers of the
  * preview the page showed (`parts`, `approvedTransactions`, `labelsAssigned`,
- * `labelsUnified`, `legacyResults`, `budgetItems`, `budgetItemsJoined`, `fixedPlanTerms`, `fixedPlanMatches`) with
+ * `labelsUnified`, `legacyResults`, `budgetItems`, `budgetItemsJoined`, `fixedPlanTerms`, `fixedPlanMatches`, `classificationRules`) with
  * the kinds it showed (`sourceKind`, `targetKind`); the write refuses when
  * they no longer hold.
  */
@@ -453,6 +487,7 @@ export async function mergeCategoriesAction(
     budgetItemsJoined: formData.get("budgetItemsJoined"),
     fixedPlanTerms: formData.get("fixedPlanTerms"),
     fixedPlanMatches: formData.get("fixedPlanMatches"),
+    classificationRules: formData.get("classificationRules"),
   });
   const sourceId = CategoryIdSchema.safeParse(categoryId);
   if (!sourceId.success) {
@@ -471,6 +506,7 @@ export async function mergeCategoriesAction(
     budgetItemsJoined,
     fixedPlanTerms,
     fixedPlanMatches,
+    classificationRules,
   } = form;
   if (targetId === null) {
     return categoryMergeErrorState("target-missing");
@@ -485,6 +521,7 @@ export async function mergeCategoriesAction(
     budgetItemsJoined === null ||
     fixedPlanTerms === null ||
     fixedPlanMatches === null ||
+    classificationRules === null ||
     sourceKind === null ||
     targetKind === null
   ) {
@@ -504,6 +541,7 @@ export async function mergeCategoriesAction(
     budgetItemsJoined,
     fixedPlanTerms,
     fixedPlanMatches,
+    classificationRules,
     sourceKind,
     targetKind,
   };
@@ -524,6 +562,7 @@ export async function mergeCategoriesAction(
     }
     return categoryMergeErrorState(result.reason);
   }
+  const href = await treeAfterSuggestions(db.db);
   refreshPages();
-  redirect("/categories");
+  redirect(href);
 }

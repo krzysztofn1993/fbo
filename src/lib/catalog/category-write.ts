@@ -86,6 +86,7 @@ import type { NewHistoryEntry } from "../history/entries.ts";
 import { appendHistoryEntry } from "../history/write.ts";
 import type { CategoryId, TransactionId } from "../ids.ts";
 import { NEXT_VERSION } from "../transactions/transaction-version-write.ts";
+import { countCategoryRules } from "../rules/queries.ts";
 import { type CategoryNameProblem, checkCategoryName } from "./category-fields.ts";
 import { labelKeySql } from "./label-sql.ts";
 import { labelKey, UNLABELED_PART_LABEL } from "./labels.ts";
@@ -181,10 +182,16 @@ export type CategoryMoveInput = { id: CategoryId; newParentId: CategoryId | null
 
 export type CategoryMoveResult = { ok: true } | ({ ok: false } & CategoryMoveRefusal);
 
-/** Why a category is not deleted. */
-export type DeleteCategoryProblem = "not-found" | "builtin" | "has-children" | "in-use";
+/**
+ * Why a category is not deleted. `has-rules`: rules not deleted suggest it,
+ * counted in `rules` of the result.
+ */
+export type DeleteCategoryProblem = "not-found" | "builtin" | "has-children" | "has-rules" | "in-use";
 
-export type DeleteCategoryResult = { ok: true } | { ok: false; reason: DeleteCategoryProblem };
+export type DeleteCategoryResult =
+  | { ok: true }
+  | { ok: false; reason: "has-rules"; rules: number }
+  | { ok: false; reason: Exclude<DeleteCategoryProblem, "has-rules"> };
 
 /** The siblings of a category: the children of `parentId`, or the roots for null. */
 function siblingsOf(parentId: CategoryId | null): SQL {
@@ -765,12 +772,13 @@ async function deleteUnusedReferences(tx: DbTransaction, id: CategoryId): Promis
 }
 
 /**
- * Deletes the category `id` when it is not built in, has no subcategories and
- * no other row in use points at it (`CATEGORY_REFERENCES`): no part, no old
- * category it was made from, no classification result of the old version, no
- * pending proposal of the chat. Rows that do not count as use (`inUseWhen`:
- * the finished proposals of the chat) are deleted with it, and its entry says
- * nothing of them. Its siblings close the gap. Its entry keeps a snapshot of
+ * Deletes the category `id` when it is not built in, has no subcategories, no
+ * rule not deleted suggests it (`has-rules`, with their number) and no other
+ * row in use points at it (`CATEGORY_REFERENCES`): no part, no old category it
+ * was made from, no classification result of the old version, no pending
+ * proposal of the chat. Rows that do not count as use (`inUseWhen`: the
+ * finished proposals of the chat, the deleted rules) are deleted with it, and
+ * its entry says nothing of them. Its siblings close the gap. Its entry keeps a snapshot of
  * its name.
  */
 export async function deleteCategory(
@@ -798,6 +806,11 @@ export async function deleteCategory(
     }
     if ((await countWhere(tx, categories, eq(categories.parentId, input.id))) > 0) {
       return { ok: false, reason: "has-children" };
+    }
+    // Before the other rows, so the refusal names the rules and leads to them.
+    const rules = await countCategoryRules(tx, input.id);
+    if (rules > 0) {
+      return { ok: false, reason: "has-rules", rules };
     }
     if ((await countReferences(tx, CATEGORY_REFERENCES, input.id)) > 0) {
       return { ok: false, reason: "in-use" };

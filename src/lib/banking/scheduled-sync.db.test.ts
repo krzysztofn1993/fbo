@@ -1,7 +1,7 @@
 import { asc } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import pg from "pg";
-import { afterAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   type FakeBank,
@@ -10,17 +10,20 @@ import {
   fakeTransaction,
 } from "@/lib/banking/fake-provider";
 import { listBankConnections } from "@/lib/banking/queries";
-import { runScheduledSync } from "@/lib/banking/scheduled-sync";
+import { runScheduledHour, runScheduledSync } from "@/lib/banking/scheduled-sync";
 import {
   bankConnectionAccounts,
   bankConnections,
   bankSyncRuns,
+  categorySuggestions,
   historyEntries,
   transactions,
 } from "@/lib/db/schema";
 import { testDatabaseUrl, truncateTables } from "@/lib/db/test-database";
-import { insertAccount } from "@/lib/db/test-rows";
+import { insertAccount, insertRootCategory } from "@/lib/db/test-rows";
 import type { AccountId, BankConnectionId } from "@/lib/ids";
+import { containsPattern } from "@/lib/rules/pattern";
+import { createRule } from "@/lib/rules/rule-write";
 
 const pool = new pg.Pool({ connectionString: testDatabaseUrl(), max: 3 });
 const db = drizzle({ client: pool });
@@ -258,6 +261,70 @@ describe("runScheduledSync", () => {
     expect(await runScheduledSync(db, provider, () => NOW)).toEqual([]);
     expect(provider.calls).toEqual([]);
     expect(await runRows()).toEqual([]);
+  });
+});
+
+describe("runScheduledHour", () => {
+  /** The rule "opis zawiera „zakupy”" into a new expense category. */
+  async function addShopRule(): Promise<void> {
+    const categoryId = await insertRootCategory(db, { name: "Kategoria A", kind: "expense" });
+    const rule = await createRule(db, {
+      pattern: containsPattern("zakupy"),
+      categoryId,
+      label: null,
+      reportingClass: "standard",
+      priority: 100,
+      direction: null,
+      accountId: null,
+    });
+    if (!rule.ok) {
+      throw new Error(`The rule was refused: ${rule.reason}`);
+    }
+  }
+
+  it("runs the suggestions once after the downloads of every connection", async () => {
+    await insertConnection(1);
+    await insertConnection(2);
+    await addShopRule();
+    const provider = new FakeBankProvider(bankData(2), { now: () => NOW });
+
+    const hour = await runScheduledHour(db, provider, () => NOW);
+
+    expect(hour.items.map((item) => item.result.outcome)).toEqual(["succeeded", "succeeded"]);
+    expect(hour.suggestions).toMatchObject({ created: 2, conflicts: 0 });
+    const suggested = await db
+      .select({ transactionId: categorySuggestions.transactionId })
+      .from(categorySuggestions)
+      .orderBy(asc(categorySuggestions.transactionId));
+    const inserted = hour.items.flatMap((item) => item.result.insertedTransactionIds).sort();
+    expect(suggested.map((row) => row.transactionId)).toEqual(inserted);
+  });
+
+  it("leaves the downloads as they were when the suggestions fail", async () => {
+    const { account } = await insertConnection(1);
+    await addShopRule();
+    const provider = new FakeBankProvider(bankData(1), { now: () => NOW });
+    await pool.query(
+      "CREATE FUNCTION scheduled_suggestions_fail_test() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'made-up failure'; END $$",
+    );
+    await pool.query(
+      "CREATE TRIGGER scheduled_suggestions_fail_test BEFORE INSERT ON category_suggestions FOR EACH ROW EXECUTE FUNCTION scheduled_suggestions_fail_test()",
+    );
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      const hour = await runScheduledHour(db, provider, () => NOW);
+
+      expect(hour.suggestions).toEqual({ failed: true, code: "P0001" });
+      expect(hour.items.map((item) => [item.result.outcome, item.error])).toEqual([
+        ["succeeded", undefined],
+      ]);
+      expect((await runRows()).map((row) => row.outcome)).toEqual(["succeeded"]);
+      expect(await transactionAccounts()).toEqual([{ accountId: account, origin: "bank" }]);
+    } finally {
+      vi.restoreAllMocks();
+      await pool.query("DROP TRIGGER scheduled_suggestions_fail_test ON category_suggestions");
+      await pool.query("DROP FUNCTION scheduled_suggestions_fail_test()");
+    }
   });
 });
 

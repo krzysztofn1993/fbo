@@ -3,8 +3,9 @@
 // accounts, the plan of the budget of the month next to its execution in the
 // view (the plan is shared by both views), how complete the classification
 // is, and what needs attention, with the transactions of banks waiting for a
-// decision, the consents of banks that end soon or ended, and the fixed items
-// of the plan overdue or still expected. This
+// decision, the consents of banks that end soon or ended, the fixed items
+// of the plan overdue or still expected, the suggestions of categories of the
+// month waiting for a decision and the rules to fix. This
 // part reads the data; the view itself is in src/components/month-overview/.
 //
 // Render it inside a <Suspense> boundary: it reads the session, the query
@@ -20,6 +21,7 @@ import { verifySession } from "@/lib/auth/dal";
 import { openingBalances } from "@/lib/balances/opening-balances";
 import { bankAttention } from "@/lib/banking/attention";
 import { monthPlanOverview } from "@/lib/budget/plan-overview";
+import { countPendingSuggestions } from "@/lib/category-suggestions/bulk-queries";
 import { dayInWarsaw } from "@/lib/dates/day";
 import { getDb } from "@/lib/db/client";
 import { currentMonth, MonthSchema } from "@/lib/reporting/month";
@@ -30,6 +32,7 @@ import {
   listReportingCurrencies,
   REPORTING_VIEWS,
 } from "@/lib/reporting/month-totals";
+import { countRuleProblems } from "@/lib/rules/queries";
 import { countRefundCandidates } from "@/lib/transactions/refund-candidates";
 
 const DEFAULT_CURRENCY = "PLN";
@@ -84,13 +87,24 @@ async function MonthOverviewContent({ searchParams }: { searchParams: SearchPara
         : currencies[0];
 
   const selection = { month, currency, view };
-  const [rows, duplicateTransactions, refundCandidates, balances, bank, plan] = await Promise.all([
+  const [
+    rows,
+    duplicateTransactions,
+    refundCandidates,
+    balances,
+    bank,
+    plan,
+    pendingSuggestions,
+    ruleProblems,
+  ] = await Promise.all([
     monthTotals(db, selection),
     countTransactionsWithPossibleDuplicate(db, selection),
     countRefundCandidates(db, { fromMonth: month, toMonth: month, currency, view }),
     openingBalances(db, selection),
     bankAttention(db, now),
     monthPlanOverview(db, { ...selection, today }),
+    countPendingSuggestions(db, selection),
+    countRuleProblems(db),
   ]);
   const totals = rows[0] ?? emptyMonthTotals(view, month, currency);
 
@@ -106,6 +120,8 @@ async function MonthOverviewContent({ searchParams }: { searchParams: SearchPara
       openingBalances={balances}
       bank={bank}
       plan={plan}
+      pendingSuggestions={pendingSuggestions}
+      ruleProblems={ruleProblems}
     />
   );
 }

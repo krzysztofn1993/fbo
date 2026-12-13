@@ -444,7 +444,11 @@ one checked. The app refuses a redirect from the model server. When the computer
 model is off, the chat says that the model is not available. One model turn may
 take `MODEL_TIMEOUT_MS`, and a whole answer three minutes once its turn has
 come: the app asks the model one question at a time and tells the others
-their place in the line.
+their place in the line. The bank scheduler asks the same model for
+suggestions of categories (see [Scripts](#scripts)); the two processes share
+one lock in the database (a PostgreSQL advisory lock), so the model never
+gets two questions at once, and a question of the chat that waits for the
+scheduler says that the model is busy in the background.
 
 Then sign in with the administrator account of the instance (see
 [Configuration](#configuration), with the hash from
@@ -489,11 +493,40 @@ the reasons and the answer of each failure, then the score, and exits with 1
 when a question failed or when a variable is missing or invalid (the message
 names the variable, never its value).
 
+## Rules and suggestions of categories
+
+The page "Reguły" (`/rules`) lists the classification rules. A rule matches
+the description of a transaction ("opis zawiera", "opis jest równy" or a
+regular expression) or the exact name of its other party ("kontrahent jest
+równy"), and suggests a category, a label in a labeled category and a
+reporting class, with a priority and optionally a direction and an account.
+"Sprawdź dopasowania" shows what a new rule would match before it is saved.
+"Zapamiętaj jako regułę" on an approved transaction fills the form from it.
+A rule whose category no longer fits it is marked "Do poprawy". A regular
+expression that could run for very long on a long description (repeated
+groups with alternatives or quantifiers inside, more than two unbounded
+quantifiers) is refused.
+
+A transaction without a category gets one suggestion at a time: from the
+rules, else from approved transactions with the same or a similar
+description, else (in the scheduler, when a model is set up) from the local
+model. A suggestion is never a part: it changes no total until it is
+approved, one at a time in the details of a transaction or many at once from
+the list with the filter "Podpowiedź". A rejected suggestion does not come
+back. Suggestions are worked out again after a rule is added or deleted,
+with "Zastosuj reguły", after a download from a bank and after any change
+of a transaction without a category.
+
+"Propozycje z historii" (`/rules/proposals`) lists descriptions approved at
+least twice with one category and never with another, which no rule covers
+yet. "Utwórz regułę" adds the rule "opis jest równy" for that description and
+direction; "Odrzuć" hides the proposal for good.
+
 ## Moving data from the old version
 
 `npm run legacy:migrate` moves the accounts, categories, transactions, the
-balances of the accounts, the budgets and the recurring series of the old
-version into the new database, once. It copies the active accounts with their type,
+balances of the accounts, the budgets, the recurring series and the
+classification rules of the old version into the new database, once. It copies the active accounts with their type,
 currency and reporting scope and skips the inactive ones. It copies every
 category with its kind (income, expense or transfer; an old category of the
 kind "mixed" stops the run), merges categories of one parent, and root categories
@@ -507,8 +540,9 @@ gather chosen old subcategories into it as labels. A root category of the
 layout file with its name (the one the layout file gives it, if any), in any
 case, stops the run until the file gives the root another name.
 Transactions are described [below](#transactions), balances
-[after them](#opening-balances), then [budgets](#budgets) and
-[fixed items](#fixed-items).
+[after them](#opening-balances), then [budgets](#budgets),
+[fixed items](#fixed-items) and
+[classification rules](#classification-rules).
 
 1. Restore the dump of the old database into a database of its own, for
    example `fbo_legacy` on the local server. The command only reads it.
@@ -803,6 +837,41 @@ fixed item of the plan, after the budgets, and its old ID maps to the item.
   migrated month may exceed what the old version planned by the amounts of
   the matched occurrences.
 
+### Classification rules
+
+The old version had classification rules on the merchant of a transaction or
+on a regular expression over its description, and a list of merchants. Each
+rule moves as a rule of the new version, after the fixed items, in the order
+of its creation, and its old ID maps to the rule. A transaction with a
+merchant gets the name of that merchant, trimmed and cut at 200 characters,
+as the name of its other party, as a bank would give it; the field
+"Kontrahent" of its details shows it, and the search of the transactions
+finds it.
+
+- A rule on a merchant becomes a rule "kontrahent jest równy" with the name
+  of its merchant, compared without regard to case and spacing. A rule on an
+  expression keeps it as it is; an expression the new version refuses (too
+  long, with a syntax error, or one that could take very long) stops the run.
+- Its category maps as for a part and must take parts and not be a transfer.
+  In a category that takes labels it needs a label, which gets a capital
+  first letter and the spelling its category uses; a rule without one stops
+  the run with its old ID and the name of the category. A label anywhere else
+  is dropped and counted. A rule of an old subcategory gathered into the
+  refunds takes the label the layout file gives that subcategory.
+- Its account, if any, must be migrated; its direction, reporting class,
+  priority, number of uses and last use move as they are. A rule narrowed to
+  a reporting scope or a currency, or one that matches an expression on the
+  name of the merchant, stops the run: the new rules have no such narrowing.
+- A rule that was not active or not approved moves as deleted, at the time of
+  its last change, so it suggests nothing and shows among the deleted rules.
+- A merchant the old database lacks, or one with a blank name, stops the run,
+  for a rule and for a transaction alike. The suggestions the old version
+  waited on are not moved: their parts stay to review with their old
+  classification results.
+
+A problem names the rule, merchant or transaction by its old ID and the
+field, never by its expression or a name.
+
 Besides the accounts and categories, with the built-in categories, their
 positions among the migrated roots and any new name, the summary counts the
 old subcategories gathered into the refunds, the labels they became, their
@@ -819,8 +888,11 @@ whose balance of a month was skipped, with those months. For the budgets it
 gives their number, the number of items, the items of gathered subcategories,
 the labels dropped and the planned refunds with the number of budgets that
 have them; for the fixed items, their number, the labels dropped and the
-old occurrences skipped. It prints counts
-only, no descriptions, notes or amounts, and its last line says that the migration was recorded as one entry in the
+old occurrences skipped; for the classification rules, their number, the
+active and the deleted ones, those on the other party, those with a label and
+the labels dropped, and the number of transactions given the name of their
+other party. It prints counts
+only, no descriptions, notes, amounts, expressions or names, and its last line says that the migration was recorded as one entry in the
 history of decisions.
 
 ## Scripts
@@ -838,7 +910,7 @@ history of decisions.
 | `npm run db:migrate`           | Apply pending migrations to `DATABASE_URL`                            |
 | `npm run db:generate`          | Write a migration for changes in the schema                           |
 | `npm run db:chat-role`         | Create or update the read-only role of the chat after `db:migrate`    |
-| `npm run legacy:migrate`       | Move the data of the old version, budgets and fixed items included    |
+| `npm run legacy:migrate`       | Move the data of the old version, budgets, fixed items and rules too  |
 | `npm run report:months`        | Print the month totals of `DATABASE_URL` as CSV                       |
 | `npm run catalog:unify-labels` | Give each label of a category one spelling, once after an update      |
 | `npm run bank:scheduler`       | Download from the banks at 8:00, 15:30 and 23:00 until stopped        |
@@ -885,18 +957,44 @@ banks. Run it all the time next to the app, with `DATABASE_URL` and the
 `.env.local`): it waits for the next of 8:00, 15:30 and 23:00 in Poland
 (Europe/Warsaw, following the change of time), downloads every active
 connection in turn, as "Pobierz teraz" does but without the headers that say
-the user is present, and waits again. When a bank refuses more downloads for
+the user is present, then gives the transactions without a category their
+suggestions from the rules and the approved history once, and waits again.
+A failure of the suggestions leaves the downloads as they were; the next hour
+tries again. When a bank refuses more downloads for
 now (HTTP 429), that connection waits for the next hour and the others go on;
 an hour the process missed is not made up for. Each download that changed the
 data is one entry of the history of decisions with the source "Bank". A
 missing or invalid variable stops it at once, before it connects to the
 database, with a message that names the variable. On stdout it logs only
-times, the number of connections, the numbers of each download and codes of
-errors, never descriptions, amounts, names of banks or IDs. `SIGTERM` or
-Ctrl+C ends it after the current run (a second one ends it at once).
+times, the number of connections, the numbers of each download, the numbers
+of the suggestions (`suggestions: created=… replaced=… …`, or `failed` with a
+code), the numbers of the model pass (below) and codes of errors, never descriptions, amounts, names of banks or IDs. `SIGTERM` or
+Ctrl+C ends it after the current run and stops a model pass at once (a second one ends it at once).
+
+With `MODEL_BASE_URL` and `MODEL_NAME` (see
+[Model on a home computer](#model-on-a-home-computer)) in its environment,
+the scheduler then asks the local model about the transactions that neither
+a rule nor the history caught and that some category it may choose fits, the
+newest first, at most 50 an hour, one
+question at a time with a pause of 5 seconds between two, each under the lock
+it shares with the chat (it waits at most 10 minutes for a question of the
+chat). The model gets only the description with every run of 8 or more
+digits and every IBAN masked, the name of the other party, the direction,
+the currency and the categories it may choose; never an account number, an
+amount, an ID or a comment. Its answer becomes a suggestion only when it
+names a category of that list and is at least 70 % sure, and the model is
+asked about a transaction once: an answer, with or without a suggestion, is
+kept and not asked again. When the model is off, cannot be reached or stays
+busy, the pass ends without an error of the downloads and the transactions
+wait for the next hour. The log line is `model: candidates=… asked=…
+suggested=… no_suggestion=… invalid_answer=… skipped_changed=…`, with
+`stopped code=…` when the pass ended early; `model: off` without the
+setting, and `model: not configured variables=…` when it has a problem. The
+rules page shows when the model last answered and how many transactions wait
+for it.
 `npm run bank:scheduler -- --once` downloads once at once and ends, with a
 non-zero exit code when a download ended in an error of the app or the
-database.
+database (a failure of the suggestions does not change it).
 
 ## Stack
 

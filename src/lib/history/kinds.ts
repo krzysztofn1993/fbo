@@ -18,6 +18,7 @@ import type { historySubjectKind } from "../db/schema.ts";
 import {
   AccountIdSchema,
   CategoryIdSchema,
+  ClassificationRuleIdSchema,
   FixedPlanItemIdSchema,
   PersonIdSchema,
 } from "../ids.ts";
@@ -39,6 +40,7 @@ export const HistorySubjectSchema = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("category"), id: CategoryIdSchema }),
   z.strictObject({ kind: z.literal("person"), id: PersonIdSchema }),
   z.strictObject({ kind: z.literal("fixed_plan_item"), id: FixedPlanItemIdSchema }),
+  z.strictObject({ kind: z.literal("classification_rule"), id: ClassificationRuleIdSchema }),
 ]);
 export type HistorySubject = z.output<typeof HistorySubjectSchema>;
 
@@ -258,6 +260,18 @@ function fixedItemDeletedSubjects(details: HistoryDetails<"fixed_item_deleted">)
   return [fixedItemSubject(details), ...details.terms.flatMap(termSubjects)];
 }
 
+/**
+ * A rule added or deleted is about the rule, the category it suggests and the
+ * account it is narrowed to, if any.
+ */
+function ruleSubjects(details: HistoryDetails<"rule_created">): HistorySubject[] {
+  return [
+    { kind: "classification_rule", id: details.ruleId },
+    { kind: "category", id: details.categoryId },
+    ...(details.accountId === null ? [] : [{ kind: "account" as const, id: details.accountId }]),
+  ];
+}
+
 export const historyKinds: { [K in HistoryEntryKind]: HistoryKindDefinition<K> } = {
   classification_assigned: { area: "classification", subjects: noSubjects },
   classification_changed: { area: "classification", subjects: noSubjects },
@@ -316,6 +330,8 @@ export const historyKinds: { [K in HistoryEntryKind]: HistoryKindDefinition<K> }
   fixed_occurrence_matched: { area: "planning", subjects: fixedOccurrenceMatchSubjects },
   fixed_occurrence_unmatched: { area: "planning", subjects: fixedOccurrenceMatchSubjects },
   fixed_candidate_dismissed: { area: "planning", subjects: fixedCandidateDismissedSubjects },
+  rule_created: { area: "rules", subjects: ruleSubjects },
+  rule_deleted: { area: "rules", subjects: ruleSubjects },
 };
 
 /**

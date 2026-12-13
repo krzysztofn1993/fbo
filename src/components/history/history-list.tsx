@@ -35,6 +35,7 @@ import {
   historyMissingSubjectNames,
   historySourceNames,
   historySubjectKindNames,
+  ruleSubjectText,
   unreadableHistoryEntryName,
 } from "@/i18n/pl";
 import {
@@ -108,6 +109,14 @@ function subjectItemName(subject: HistorySubjectItem, categoryPaths: CategoryPat
       return subject.name;
     case "fixed_plan_item":
       return subject.name;
+    case "classification_rule":
+      return subject.name === null
+        ? null
+        : ruleSubjectText(
+            subject.name.match,
+            categoryPaths.get(subject.name.categoryId) ?? historyMissingSubjectNames.category,
+            subject.name.label,
+          );
   }
 }
 
@@ -476,6 +485,8 @@ const unknownSubjectDescriptions: Record<HistorySubjectKind, string> = {
   person: "Historia nie ma wpisów o niej z tego adresu. Sprawdź adres albo pokaż całą historię.",
   fixed_plan_item:
     "Historia nie ma wpisów o niej z tego adresu. Sprawdź adres albo pokaż całą historię.",
+  classification_rule:
+    "Historia nie ma wpisów o niej z tego adresu. Sprawdź adres albo pokaż całą historię.",
 };
 
 /**
@@ -515,6 +526,10 @@ const noSubjectHistoryTexts: Record<HistorySubjectKind, { title: string; descrip
     title: "Ta stała pozycja nie ma jeszcze wpisów w historii",
     description:
       "Wpis pojawi się, gdy zmienisz tę stałą pozycję, zakończysz ją albo pominiesz lub zmienisz kwotę jednego z jej wystąpień.",
+  },
+  classification_rule: {
+    title: "Ta reguła nie ma jeszcze wpisów w historii",
+    description: "Wpis pojawi się, gdy usuniesz tę regułę.",
   },
 };
 

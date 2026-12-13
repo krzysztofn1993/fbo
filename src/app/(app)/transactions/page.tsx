@@ -4,6 +4,7 @@ import { Suspense } from "react";
 
 import { PageHeader } from "@/components/app-shell/page-header";
 import { DatabaseNotConfigured } from "@/components/database-not-configured";
+import { SuggestionsDecidedNotice } from "@/components/transactions/suggestion-confirm";
 import { TransactionFiltersView } from "@/components/transactions/transaction-filters";
 import {
   MovedNotice,
@@ -23,7 +24,7 @@ import {
   parseTransactionsPage,
   type TransactionFilters,
 } from "@/lib/transactions/filters";
-import { parseMoveNotice } from "@/lib/transactions/move-selection";
+import { parseMoveNotice, parseSuggestionsNotice } from "@/lib/transactions/move-selection";
 import { listTransactions } from "@/lib/transactions/queries";
 
 type SearchParams = PageProps<"/transactions">["searchParams"];
@@ -98,6 +99,8 @@ async function Transactions({ searchParams }: { searchParams: SearchParams }) {
   const moved = parseMoveNotice(params);
   const movedTo =
     moved === null ? undefined : accounts.find((account) => account.id === moved.accountId);
+  // What a decision about many suggestions did, when the list is where it went back to.
+  const decided = parseSuggestionsNotice(params);
 
   const list = await listTransactions(db, filters, requested);
   if (list.total === 0 && !hasFilters(filters)) {
@@ -111,6 +114,9 @@ async function Transactions({ searchParams }: { searchParams: SearchParams }) {
           alreadyThere={moved.alreadyThere}
           accountName={movedTo?.name ?? null}
         />
+      )}
+      {decided !== null && (
+        <SuggestionsDecidedNotice decision={decided.decision} count={decided.count} />
       )}
       <TransactionFiltersView
         filters={filters}

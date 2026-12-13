@@ -20,8 +20,12 @@ import type {
   bankSyncTrigger,
   budgetPlanningMethod,
   categoryKind,
+  categorySuggestionSource,
+  categorySuggestionStatus,
   categoryType,
   chatProposalStatus,
+  classificationRuleKind,
+  classificationRuleOrigin,
   fixedPlanDirection,
   fixedPlanFrequency,
   historyEntryKind,
@@ -54,10 +58,13 @@ import type {
   CommentChange,
 } from "@/lib/history/entries";
 import type { AnnualAmounts } from "@/lib/reporting/annual";
+import type { ApplySuggestionsSummary } from "@/lib/category-suggestions/apply-write";
+import type { RuleMatch, RuleMode } from "@/lib/rules/pattern";
+import type { RuleProblem } from "@/lib/rules/rule-problem";
 import type { MatrixSide } from "@/lib/reporting/category-totals";
 import type { MonthTotals, ReportingView } from "@/lib/reporting/month-totals";
 import type { ClassificationState } from "@/lib/transactions/classification-state";
-import type { AttentionFilter, Direction } from "@/lib/transactions/filters";
+import type { AttentionFilter, Direction, SuggestionFilter } from "@/lib/transactions/filters";
 import type { ManualDirection } from "@/lib/transactions/manual-fields";
 import type { SourceTrace } from "@/lib/transactions/queries";
 
@@ -185,6 +192,9 @@ export const sourceTraceFieldNames: Record<Exclude<keyof SourceTrace, "importerV
 /** The source of a transaction downloaded from a bank by this version, in its details. */
 export const BANK_SOURCE_NAME = "Połączenie z bankiem";
 
+/** The name of the other party of a transaction in its details, as the bank or the old version gave it. */
+export const COUNTERPARTY_FIELD_NAME = "Kontrahent";
+
 /** The fields of the trace of a transaction downloaded from a bank by this version. */
 export const bankSourceTraceFieldNames = {
   origin: "Pochodzenie",
@@ -262,6 +272,8 @@ export const historyEntryKindNames: Record<EnumValue<typeof historyEntryKind>, s
   fixed_occurrence_matched: "Dopasowano transakcję do stałej pozycji",
   fixed_occurrence_unmatched: "Cofnięto dopasowanie do stałej pozycji",
   fixed_candidate_dismissed: "Odrzucono podpowiedź do stałej pozycji",
+  rule_created: "Dodano regułę",
+  rule_deleted: "Usunięto regułę",
 };
 
 /** Where a stored opening balance came from. */
@@ -596,6 +608,7 @@ export const historySubjectKindNames: Record<EnumValue<typeof historySubjectKind
   category: "Kategoria",
   person: "Osoba",
   fixed_plan_item: "Stała pozycja",
+  classification_rule: "Reguła",
 };
 
 /** What the history shows for a record an entry is about that was deleted since. */
@@ -604,6 +617,7 @@ export const historyMissingSubjectNames: Record<EnumValue<typeof historySubjectK
   category: "Usunięta kategoria",
   person: "Usunięta osoba",
   fixed_plan_item: "Usunięta stała pozycja",
+  classification_rule: "Usunięta reguła",
 };
 
 /** The link from an entry to every entry of its batch, followed by their number. */
@@ -1360,6 +1374,13 @@ export const accountMergeBalanceNames = {
 export const accountMergeFixedPlanTermsName = "Warunki stałych pozycji do przeniesienia";
 
 /**
+ * The classification rules narrowed to the account merged away, in the
+ * preview of a merge of accounts: the name of their number. They are narrowed
+ * to the other account from then on.
+ */
+export const accountMergeClassificationRulesName = "Reguły do przeniesienia";
+
+/**
  * What a merge into the account `targetName` does to the stored opening
  * balances of the account merged away: summed in the months both accounts
  * have one (`summed`), deleted in the others (`dropped`); one sentence for
@@ -1553,6 +1574,8 @@ export const labelReferenceTableNames: Readonly<Record<string, string>> = {
   fixed_plan_item_terms: "Warunki stałych pozycji",
   fixed_plan_matches: "Dopasowania stałych pozycji",
   chat_proposals: "Propozycje czatu",
+  classification_rules: "Reguły",
+  category_suggestions: "Podpowiedzi kategorii",
 };
 
 /** The name of the column of labels of the table `table`. */
@@ -1610,6 +1633,7 @@ export const categoryMergePlanNames = {
   budgetItemsJoined: "Pozycje budżetu do zsumowania",
   fixedPlanTerms: "Warunki stałych pozycji do przeniesienia",
   fixedPlanMatches: "Dopasowania stałych pozycji do przeniesienia",
+  classificationRules: "Reguły do przeniesienia",
 };
 
 /**
@@ -1627,6 +1651,8 @@ export function categoryMergeBudgetJoinText(joined: number): string | null {
 export function categoryUndeletableText(category: {
   builtin: boolean;
   children: number;
+  /** The rules not deleted that suggest the category; absent counts as none. */
+  rules?: number;
   references: number;
 }): string | null {
   if (category.builtin) {
@@ -1634,6 +1660,9 @@ export function categoryUndeletableText(category: {
   }
   if (category.children > 0) {
     return "Kategoria ma podkategorie, więc nie można jej usunąć. Najpierw usuń je.";
+  }
+  if ((category.rules ?? 0) > 0) {
+    return categoryHasRulesText(category.rules ?? 0);
   }
   if (category.references > 0) {
     return "Kategoria ma transakcje albo pochodzi ze starej wersji, więc nie można jej usunąć.";
@@ -1748,6 +1777,15 @@ function unreadablePart(count: number): string[] {
 
 /** The summary that opens the list of skipped transactions by reason. */
 export const BANK_SYNC_SKIPPED_DETAILS = "Pominięte według powodu";
+
+/** The new suggestions of categories after "Pobierz teraz": "Nowe podpowiedzi: 2". */
+export function bankSyncSuggestionsText(count: number): string {
+  return `Nowe podpowiedzi: ${count}`;
+}
+
+/** After "Pobierz teraz", when the suggestions of categories could not be counted. */
+export const BANK_SYNC_SUGGESTIONS_FAILED =
+  "Podpowiedzi kategorii nie udało się policzyć. Policzy je następne pobranie albo „Zastosuj reguły” na stronie reguł.";
 
 /**
  * A refusal of the bank for now (429), with the time of the next automatic
@@ -2025,6 +2063,8 @@ export function chatProgressText(progress: ChatProgress): string {
       return "Pytanie przyjęte";
     case "queued":
       return `Czekam w kolejce (${progress.position})`;
+    case "busy":
+      return "Model zajęty w tle — czekam, aż skończy";
     case "model":
       return "Model pisze zapytanie";
     case "query":
@@ -2180,4 +2220,492 @@ export const proposalNotFoundTexts = {
   description:
     "Propozycja nie istnieje albo została usunięta. Link może być też niepełny.",
   back: "Wróć do listy propozycji",
+} as const;
+
+/** "1 reguła", "2 reguły", "5 reguł". */
+export function ruleCountName(count: number): string {
+  return pluralForm(count, "reguła", "reguły", "reguł");
+}
+
+/**
+ * Why a category that rules suggest cannot be deleted: "Kategorię wskazują 2
+ * reguły, więc nie można jej usunąć. Najpierw usuń te reguły."
+ */
+export function categoryHasRulesText(rules: number): string {
+  const verb = polishPlural.select(rules) === "few" ? "wskazują" : "wskazuje";
+  return `Kategorię ${verb} ${ruleCountName(rules)}, więc nie można jej usunąć. Najpierw usuń te reguły.`;
+}
+
+/** The link from the refusal to delete a category to the list of its rules. */
+export const categoryRulesLinkName = "Pokaż reguły";
+
+/** What a classification rule matches. */
+export const ruleKindNames: Record<EnumValue<typeof classificationRuleKind>, string> = {
+  description_pattern: "Wzorzec opisu",
+  counterparty_exact: "Dokładny kontrahent",
+};
+
+/** Where a classification rule came from. */
+export const ruleOriginNames: Record<EnumValue<typeof classificationRuleOrigin>, string> = {
+  manual: "dodana ręcznie",
+  transaction: "z transakcji",
+  history_proposal: "z propozycji z historii",
+  legacy: "ze starej wersji",
+};
+
+/** How the form of a rule says what it matches. */
+export const rulePatternModeNames: Record<RuleMode, string> = {
+  contains: "opis zawiera",
+  equals: "opis jest równy",
+  regex: "wyrażenie regularne (zaawansowane)",
+  counterparty: "kontrahent jest równy",
+};
+
+/**
+ * What a rule matches, in words: "opis zawiera „Sklep 1”", "opis jest równy
+ * „Sklep 1”", "wyrażenie ^sklep \d+", "kontrahent jest równy „Sklep 1”".
+ */
+export function ruleMatchText(match: RuleMatch): string {
+  switch (match.mode) {
+    case "contains":
+      return `opis zawiera „${match.text}”`;
+    case "equals":
+      return `opis jest równy „${match.text}”`;
+    case "regex":
+      return `wyrażenie ${match.text}`;
+    case "counterparty":
+      return `kontrahent jest równy „${match.text}”`;
+  }
+}
+
+/** A rule as the history names it: what it matches → its category (label). */
+export function ruleSubjectText(
+  match: RuleMatch,
+  categoryName: string,
+  label: string | null,
+): string {
+  return `${ruleMatchText(match)} → ${categoryName}${label === null ? "" : ` (${label})`}`;
+}
+
+/** Why a rule is marked "Do poprawy": its target no longer fits its category. */
+export const ruleProblemNames: Record<RuleProblem, string> = {
+  "category-not-selectable": "Kategoria ma teraz podkategorie. Wybierz jedną z nich.",
+  "label-missing": "Kategoria ma teraz etykiety, a reguła nie ma etykiety.",
+  "label-not-allowed": "Kategoria nie ma już etykiet, a reguła ma etykietę.",
+};
+
+/** The mark of a rule whose target no longer fits its category. */
+export const ruleProblemBadgeName = "Do poprawy";
+
+/** The direction a rule is narrowed to, or any. */
+export function ruleDirectionText(direction: EnumValue<typeof fixedPlanDirection> | null): string {
+  return direction === null ? "dowolny" : fixedPlanDirectionNames[direction];
+}
+
+/** The rules page: its list, filters, empty states and the delete card. */
+export const rulesPageTexts = {
+  title: "Reguły",
+  description:
+    "Reguły podpowiadają kategorię, etykietę i klasę transakcjom, których opis pasuje do wzorca.",
+  add: "Dodaj regułę",
+  listName: "Reguły",
+  columns: {
+    match: "Co dopasowuje",
+    target: "Cel",
+    narrowing: "Zawężenia",
+    priority: "Priorytet",
+    usage: "Użycia",
+    lastUsed: "Ostatnie użycie",
+    actions: "Działania",
+  },
+  noNarrowing: "brak",
+  direction: (name: string) => `kierunek: ${name}`,
+  account: (name: string) => `konto: ${name}`,
+  neverUsed: "nigdy",
+  origin: (name: string) => `Pochodzenie: ${name}`,
+  emptyTitle: "Nie ma jeszcze reguł",
+  emptyDescription:
+    "Reguła podpowie kategorię transakcjom, których opis pasuje do wzorca. Przed zapisem zobaczysz, które transakcje dopasuje.",
+  emptyFilteredTitle: "Żadna reguła nie pasuje do filtra",
+  emptyFilteredDescription: "Pokaż wszystkie reguły, żeby zobaczyć pozostałe.",
+  problemFilter: "Tylko reguły do poprawy",
+  categoryFilter: (name: string) => `Reguły kategorii: ${name}`,
+  missingCategoryFilter: "Reguły kategorii, której już nie ma",
+  showAll: "Pokaż wszystkie reguły",
+  delete: "Usuń",
+  deleteName: (match: string) => `Usuń regułę: ${match}`,
+  deleteConfirm:
+    "Reguła przestanie podpowiadać. Zatwierdzone transakcje zostaną bez zmian, a wpis zostanie w historii.",
+  deleteConfirmButton: "Usuń regułę",
+  cancel: "Anuluj",
+  deleted: "Reguła została usunięta.",
+  alreadyDeleted: "Reguła była już usunięta.",
+  notFound: "Nie ma takiej reguły. Odśwież stronę.",
+} as const;
+
+/** The form of a new rule and the preview of what it would match. */
+export const ruleFormTexts = {
+  title: "Nowa reguła",
+  description:
+    "Wpisz, co ma być w opisie transakcji, i wybierz cel. Sprawdź dopasowania przed zapisem.",
+  back: "Wróć do reguł",
+  mode: "Sposób",
+  text: "Tekst",
+  textNote: {
+    contains: "Wielkość liter i odstępy nie mają znaczenia.",
+    equals: "Cały opis musi być taki sam. Wielkość liter i odstępy nie mają znaczenia.",
+    regex: "Wyrażenie regularne JavaScript, bez rozróżniania wielkości liter.",
+    counterparty:
+      "Cała nazwa kontrahenta, jak podaje ją bank, musi być taka sama. Wielkość liter i odstępy nie mają znaczenia.",
+  },
+  category: "Kategoria",
+  chooseCategory: "Wybierz kategorię",
+  label: "Etykieta",
+  reportingClass: "Klasa raportowania",
+  priority: "Priorytet",
+  priorityNote: "Od 0 do 10 000. Przy dwóch pasujących regułach wygrywa ta z niższą liczbą.",
+  direction: "Kierunek",
+  directionOptions: { any: "Dowolny", expense: "Wydatek", income: "Wpływ" },
+  account: "Konto",
+  anyAccount: "Dowolne",
+  narrowing: "Zawężenia",
+  preview: "Sprawdź dopasowania",
+  save: "Zapisz regułę",
+  saved: "Reguła została zapisana.",
+} as const;
+
+/**
+ * A rule made from an approved transaction ("Zapamiętaj jako regułę"): the
+ * link on its details, the form filled from it, what the rule would cover
+ * besides it, and the result after the save.
+ */
+export const ruleFromTransactionTexts = {
+  link: "Zapamiętaj jako regułę",
+  filled: "Formularz wypełniony z zatwierdzonej transakcji.",
+  unavailable:
+    "Nie można wypełnić formularza z tej transakcji: nie ma jej albo nie jest zatwierdzona z jedną częścią i opisem. Wypełnij formularz ręcznie.",
+  others: (count: number, unclassified: number) =>
+    `Obejmie jeszcze ${transactionCountName(count)}, w tym ${unclassified} bez części.`,
+  otherTarget: (count: number) => `Zatwierdzone z innym celem: ${count}.`,
+  otherTargetNote:
+    "Te transakcje mają już inną kategorię, etykietę albo klasę. Reguła ich nie zmieni, bo podpowiada tylko transakcjom bez części, ale sprawdź, czy jej cel jest właściwy.",
+  saved: (created: number, conflicts: number) =>
+    `Zapisano regułę, nowe podpowiedzi: ${created}${conflicts > 0 ? `, sprzeczne reguły: ${conflicts}` : ""}.`,
+  savedFailed:
+    "Zapisano regułę, ale podpowiedzi nie udało się policzyć. Użyj „Zastosuj reguły” na stronie reguł.",
+  showSuggestions: "Pokaż transakcje z podpowiedzią",
+  backToTransaction: "Wróć do transakcji",
+  rules: "Przejdź do reguł",
+} as const;
+
+/**
+ * The proposals of rules out of the approved history: the link on the rules
+ * page, their page with each proposal, its decisions and its empty state.
+ */
+export const ruleProposalTexts = {
+  title: "Propozycje z historii",
+  description:
+    "Opisy zatwierdzone co najmniej dwa razy z jednym celem i nigdy z innym. Przyjęta propozycja staje się regułą „opis jest równy” i od razu daje podpowiedzi.",
+  back: "Wróć do reguł",
+  link: (count: number) => `Propozycje z historii (${count})`,
+  listName: "Propozycje reguł",
+  columns: {
+    match: "Reguła",
+    target: "Cel",
+    history: "Z historii",
+    actions: "Działania",
+  },
+  approved: (count: number) => `zatwierdzony ${count} ${count === 1 ? "raz" : "razy"}`,
+  covers: (count: number) => `obejmie ${count} bez kategorii`,
+  accept: "Utwórz regułę",
+  acceptName: (match: string) => `Utwórz regułę: ${match}`,
+  dismiss: "Odrzuć",
+  dismissName: (match: string) => `Odrzuć propozycję: ${match}`,
+  emptyTitle: "Brak propozycji",
+  emptyDescription: "W historii nie ma opisów zatwierdzonych co najmniej dwa razy tak samo.",
+  accepted: (created: number, conflicts: number) =>
+    `Utworzono regułę, nowe podpowiedzi: ${created}${conflicts > 0 ? `, sprzeczne reguły: ${conflicts}` : ""}.`,
+  acceptedFailed:
+    "Utworzono regułę, ale podpowiedzi nie udało się policzyć. Użyj „Zastosuj reguły” na stronie reguł.",
+  rules: "Przejdź do reguł",
+  notFound: "Tej propozycji już nie ma. Odśwież stronę.",
+  targetChanged: "Cel propozycji nie nadaje się już na regułę. Odśwież stronę.",
+} as const;
+
+/** Why the form of a rule was refused, next to the field it concerns. */
+export const ruleFormErrors = {
+  form: "Popraw zaznaczone pola.",
+  textEmpty: "Wpisz tekst.",
+  textTooLong: "Wzorzec może mieć najwyżej 256 znaków.",
+  counterpartyTooLong: "Nazwa kontrahenta może mieć najwyżej 200 znaków.",
+  invalid: "Wyrażenie ma błędną składnię. Sprawdź nawiasy i znaki specjalne.",
+  unsafe:
+    "Wyrażenie mogłoby działać bardzo długo: ma odwołanie wsteczne, spojrzenie wstecz, powtórzoną grupę z powtórzeniem w środku albo więcej niż jedno „.*” lub „.+”. Uprość je.",
+  categoryRequired: "Wybierz kategorię.",
+  categoryNotFound: "Tej kategorii już nie ma. Wybierz inną.",
+  categoryNotSelectable: "Ta kategoria ma podkategorie. Wybierz jedną z nich.",
+  labelRequired: "Ta kategoria wymaga etykiety.",
+  labelTooLong: "Etykieta może mieć najwyżej 200 znaków.",
+  priority: "Wpisz liczbę całkowitą od 0 do 10 000.",
+  accountNotFound: "Tego konta już nie ma. Wybierz inne.",
+} as const;
+
+/** The preview of what a rule would match, under its form. */
+export const rulePreviewTexts = {
+  title: "Dopasowania",
+  matched: (count: number) => `Pasuje: ${transactionCountName(count)}`,
+  unclassified: "Bez kategorii",
+  needsReview: "Do sprawdzenia",
+  approved: "Zatwierdzone",
+  approvedSameTarget: "Zatwierdzone z tym samym celem",
+  approvedOtherTarget: "Zatwierdzone z innym celem",
+  sample: (count: number) => `Najnowsze dopasowane (${count})`,
+  none: "Wzorzec nie pasuje do żadnej transakcji.",
+  noneNote: "Regułę można zapisać i tak: podpowie kategorię transakcjom, które przyjdą później.",
+  note: "To tylko podgląd: nic nie zostało zapisane.",
+  noDescription: "Bez opisu",
+  noCategory: "—",
+  split: (count: number) => `Podzielona (${count})`,
+  columns: {
+    date: "Data",
+    description: "Opis",
+    amount: "Kwota",
+    state: "Stan",
+    category: "Obecna kategoria",
+  },
+} as const;
+
+/** Where a suggestion of a category comes from. */
+export const categorySuggestionSourceNames: Record<
+  (typeof categorySuggestionSource.enumValues)[number],
+  string
+> = {
+  counterparty_rule: "reguła kontrahenta",
+  description_rule: "reguła opisu",
+  exact_history: "identyczny opis w historii",
+  similar_history: "podobny opis w historii",
+  model: "model",
+};
+
+/** What became of a suggestion of a category. */
+export const categorySuggestionStatusNames: Record<
+  (typeof categorySuggestionStatus.enumValues)[number],
+  string
+> = {
+  pending: "czeka",
+  conflict: "sprzeczne reguły",
+  approved: "zatwierdzona",
+  rejected: "odrzucona",
+  overridden: "zastąpiona decyzją",
+  superseded: "zastąpiona lepszą",
+  withdrawn: "wycofana",
+};
+
+/** The note of a history entry of an approval taken from a suggestion. */
+export function approvedFromSuggestionText(
+  source: (typeof categorySuggestionSource.enumValues)[number],
+): string {
+  return `z podpowiedzi: ${categorySuggestionSourceNames[source]}`;
+}
+
+/** The choice of the transaction list by the current suggestion. */
+export const suggestionFilterNames: Record<SuggestionFilter, string> = {
+  pending: "Jest podpowiedź",
+  conflict: "Sprzeczne reguły",
+};
+
+/** The card of the current suggestion on the details of a transaction, and its mark in the list. */
+export const categorySuggestionTexts = {
+  title: "Podpowiedź",
+  filter: "Podpowiedź",
+  filterAny: "Wszystkie",
+  fromRule: (match: string, priority: number) =>
+    `Podpowiedź z reguły: ${match} (priorytet ${priority})`,
+  fromRules: (count: number) => `Podpowiedź z reguł (${count}), z tym samym celem:`,
+  fromSource: (source: string) => `Podpowiedź: ${source}`,
+  fromExactHistory: (agreeing: number, total: number) =>
+    `Podpowiedź z historii: identyczny opis (${agreeing} z ${total})`,
+  exactHistoryNote: (agreeing: number, total: number) =>
+    total === 1
+      ? "Jedna zatwierdzona transakcja o tym samym opisie ma ten cel."
+      : `Ten cel ma ${agreeing} z ${total} zatwierdzonych transakcji o tym samym opisie.`,
+  fromModel: (bps: number, reason: string | null) =>
+    `Podpowiedź z modelu (ocena ${Math.floor(bps / 100)}\u00a0%)${reason === null ? "" : `: ${reason}`}`,
+  fromSimilarHistory: (bps: number) =>
+    `Podpowiedź z historii: podobny opis (ocena dopasowania ${Math.floor(bps / 100)}\u00a0%)`,
+  similarHistoryNote:
+    "Ocena mówi, jak bardzo słowa opisu pokrywają się ze słowami zatwierdzonej transakcji o tym celu. To nie jest prawdopodobieństwo trafności.",
+  rule: (match: string, priority: number) => `${match} (priorytet ${priority})`,
+  ruleDeleted: "reguła została usunięta",
+  target: "Cel",
+  rulesLink: "Zobacz reguły",
+  approve: "Zatwierdź podpowiedź",
+  reject: "Odrzuć",
+  conflictTitle: "Sprzeczne reguły — wybierz kategorię ręcznie",
+  conflictDescription:
+    "Pasuje kilka reguł o tym samym priorytecie, a każda wskazuje inny cel. Wybierz kategorię w formularzu poniżej albo popraw reguły.",
+  approved: "Zatwierdzono podpowiedź.",
+  rejected: "Podpowiedź odrzucona. Ta sama podpowiedź już nie wróci.",
+  listMark: (path: string, label: string | null) =>
+    `Podpowiedź: ${path}${label === null ? "" : ` (${label})`}`,
+  listConflict: "Sprzeczne reguły",
+  listSource: (source: string) => `Źródło: ${source}`,
+} as const;
+
+/** Why a decision about a suggestion was refused, next to its card. */
+export const categorySuggestionErrors = {
+  stale:
+    "Transakcja albo podpowiedź zmieniła się od otwarcia strony. Odśwież stronę i sprawdź podpowiedź.",
+  notFound: "Tej podpowiedzi już nie ma. Odśwież stronę.",
+  notPending: "Ta podpowiedź jest już rozstrzygnięta. Odśwież stronę.",
+  categoryChanged:
+    "Kategoria podpowiedzi zmieniła się i nie przyjmuje już jej celu. Wybierz kategorię ręcznie.",
+} as const;
+
+/**
+ * The line about the local model on the rules page: off, set up wrong (the
+ * variables only, never the address), or when it last answered and how many
+ * transactions wait for it.
+ */
+export const modelStatusTexts = {
+  name: "Model lokalny",
+  off: "Model: wyłączony",
+  misconfigured: (variables: readonly string[]) =>
+    `Model: źle ustawiony, sprawdź zmienne ${variables.join(", ")}`,
+  lastAnswer: "Ostatnia odpowiedź modelu:",
+  neverAnswered: "Model jeszcze nie odpowiadał",
+  // The verb agrees with the number: "czeka 1 transakcja", "czekają 3
+  // transakcje", "czeka 5 transakcji".
+  waiting: (count: number) =>
+    polishPlural.select(count) === "few"
+      ? `czekają ${pluralForm(count, "transakcja", "transakcje", "transakcji")}`
+      : `czeka ${pluralForm(count, "transakcja", "transakcje", "transakcji")}`,
+  note: "Model podpowiada przy automatycznym pobieraniu z banków, gdy reguły i historia nic nie znalazły.",
+} as const;
+
+/**
+ * What the category tree says after a change of the categories (one added,
+ * edited, moved to another place, merged or deleted), which counts the
+ * suggestions of the rules and the history again and lets the local model be
+ * asked again about the transactions it found no category for.
+ */
+export const categorySuggestionsTexts = {
+  // The new ones always, the others only when there are some.
+  counted: (counts: { created: number; replaced: number; conflicts: number; withdrawn: number }) =>
+    `Podpowiedzi policzone od nowa po zmianie kategorii: ${[
+      `nowe ${counts.created}`,
+      counts.replaced > 0 ? `zmienione: ${counts.replaced}` : null,
+      counts.conflicts > 0 ? `sprzeczne reguły: ${counts.conflicts}` : null,
+      counts.withdrawn > 0 ? `wycofane: ${counts.withdrawn}` : null,
+    ]
+      .filter((part) => part !== null)
+      .join(", ")}.`,
+  model: (waiting: number) =>
+    `Na model lokalny ${modelStatusTexts.waiting(waiting)} — zapyta przy najbliższym automatycznym pobieraniu z banków.`,
+  failed:
+    "Kategorie zapisane, ale podpowiedzi nie udało się policzyć. Użyj „Zastosuj reguły” na stronie reguł.",
+  showSuggestions: "Pokaż transakcje z podpowiedzią",
+  showConflicts: "Pokaż transakcje ze sprzecznymi regułami",
+  rules: "Przejdź do reguł",
+} as const;
+
+/** The button "Zastosuj reguły" of the rules page and what a run did, in words. */
+export const applyRulesTexts = {
+  button: "Zastosuj reguły",
+  description:
+    "Policz podpowiedzi dla transakcji bez kategorii. Podpowiedź niczego nie zatwierdza i nie zmienia sum.",
+  failedAfterRule: "Reguła zapisana, podpowiedzi nie udało się policzyć. Użyj „Zastosuj reguły”.",
+  failed: "Nie udało się policzyć podpowiedzi. Spróbuj ponownie.",
+  summary: (summary: ApplySuggestionsSummary): string => {
+    const parts = [
+      summary.created > 0 ? `nowe podpowiedzi: ${summary.created}` : null,
+      summary.replaced > 0 ? `zmienione: ${summary.replaced}` : null,
+      summary.conflicts > 0 ? `sprzeczne reguły: ${summary.conflicts}` : null,
+      summary.withdrawn + summary.overridden > 0
+        ? `wycofane: ${summary.withdrawn + summary.overridden}`
+        : null,
+      summary.refreshed + summary.unchanged > 0
+        ? `bez zmian: ${summary.refreshed + summary.unchanged}`
+        : null,
+      summary.skippedChanged > 0
+        ? `pominięte, bo transakcja zmieniła się w trakcie: ${summary.skippedChanged}`
+        : null,
+    ].filter((part) => part !== null);
+    return parts.length === 0
+      ? "Reguły zastosowane. Żadna transakcja bez kategorii nie pasuje do reguł."
+      : `Reguły zastosowane. ${parts.join(", ").replace(/^./, (first) => first.toUpperCase())}.`;
+  },
+} as const;
+
+/** "1 podpowiedź", "3 podpowiedzi", "5 podpowiedzi": the count with its noun, as an object. */
+export function suggestionCountName(count: number): string {
+  return `${count} ${polishPlural.select(count) === "one" ? "podpowiedź" : "podpowiedzi"}`;
+}
+
+/**
+ * The decision about the suggestions of many transactions at once: the
+ * buttons of the bar of the list, the confirmation page, its refusals and the
+ * notice of the list after it.
+ */
+export const bulkSuggestionTexts = {
+  approveLink: "Zatwierdź podpowiedzi",
+  rejectLink: "Odrzuć podpowiedzi",
+  title: {
+    approve: "Zatwierdzenie podpowiedzi",
+    reject: "Odrzucenie podpowiedzi",
+  },
+  fallbackTitle: "Podpowiedzi do decyzji",
+  description: {
+    approve: "Sprawdź cele podpowiedzi i potwierdź. Każda transakcja dostanie zatwierdzoną kategorię na całą kwotę.",
+    reject: "Sprawdź podpowiedzi i potwierdź. Odrzucone podpowiedzi nie wrócą, a transakcje zostaną bez kategorii.",
+  },
+  back: "← Transakcje",
+  chosen: (count: number) => `Wybrano ${transactionCountName(count)} z podpowiedzią`,
+  effect: {
+    approve:
+      "Zatwierdzone transakcje wejdą do sum miesięcy. Historia zmian zapisze każdą z nich, razem jako jedną partię.",
+    reject:
+      "Sumy miesięcy się nie zmienią. Te same podpowiedzi nie wrócą przy następnym „Zastosuj reguły”.",
+  },
+  targets: "Cele podpowiedzi",
+  formName: {
+    approve: "Zatwierdzenie podpowiedzi",
+    reject: "Odrzucenie podpowiedzi",
+  },
+  submit: {
+    approve: (count: number) => `Zatwierdź ${suggestionCountName(count)}`,
+    reject: (count: number) => `Odrzuć ${suggestionCountName(count)}`,
+  },
+  pending: {
+    approve: "Zatwierdzanie…",
+    reject: "Odrzucanie…",
+  },
+  cancel: "Anuluj",
+  nothingTitle: "Nie ma podpowiedzi do decyzji",
+  nothingDescription:
+    "Żadna z wybranych transakcji nie ma już podpowiedzi czekającej na decyzję. Zaznacz transakcje na liście z filtrem „Podpowiedź” i wróć tu przyciskiem „Zatwierdź podpowiedzi” albo „Odrzuć podpowiedzi”.",
+  nothingBack: "Wróć do listy",
+  loading: "Ładowanie podpowiedzi",
+  notice: {
+    approve: (count: number) => `Zatwierdzono ${suggestionCountName(count)}.`,
+    reject: (count: number) => `Odrzucono ${suggestionCountName(count)}. Te same podpowiedzi nie wrócą.`,
+  },
+} as const;
+
+/** Why a decision about the suggestions of many transactions wrote nothing. */
+export const bulkSuggestionErrors = {
+  countChanged:
+    "Liczba transakcji z podpowiedzią zmieniła się od otwarcia tej strony. Sprawdź nową liczbę i potwierdź jeszcze raz.",
+  nothingSelected: "Nie ma podpowiedzi do decyzji.",
+  tooMany: "Wybrano więcej transakcji, niż mieści strona listy. Użyj „Wszystkie z filtra”.",
+  categoryChanged: (count: number) =>
+    `Nic nie zatwierdzono: kategoria nie przyjmuje już celu podpowiedzi (${count}). Odrzuć je albo wybierz kategorię ręcznie w szczegółach transakcji.`,
+} as const;
+
+/** The items of "Wymaga uwagi" of the month overview about the suggestions and the rules. */
+export const suggestionAttentionTexts = {
+  pending: "Podpowiedzi do decyzji",
+  pendingLink: "Pokaż podpowiedzi",
+  ruleProblems: "Reguły do poprawy",
+  ruleProblemsLink: "Pokaż reguły do poprawy",
 } as const;

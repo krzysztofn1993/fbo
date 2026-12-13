@@ -309,6 +309,48 @@
       "when": 1796858268461,
       "tag": "0043_chat_proposals",
       "breakpoints": true
+    },
+    {
+      "idx": 44,
+      "version": "7",
+      "when": 1796926571643,
+      "tag": "0044_classification_rules",
+      "breakpoints": true
+    },
+    {
+      "idx": 45,
+      "version": "7",
+      "when": 1796935073069,
+      "tag": "0045_category_suggestions",
+      "breakpoints": true
+    },
+    {
+      "idx": 46,
+      "version": "7",
+      "when": 1796952754534,
+      "tag": "0046_legacy_classification_rule_map",
+      "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "7",
+      "when": 1796956105048,
+      "tag": "0047_rule_proposal_dismissals",
+      "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "7",
+      "when": 1796961212681,
+      "tag": "0048_model_suggestion_attempts",
+      "breakpoints": true
+    },
+    {
+      "idx": 49,
+      "version": "7",
+      "when": 1796995642843,
+      "tag": "0049_model_attempt_offered_categories",
+      "breakpoints": true
     }
   ]
 }

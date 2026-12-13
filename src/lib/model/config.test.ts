@@ -15,6 +15,14 @@ function problemOf(env: Record<string, string | undefined>): { problem: string; 
   return { problem: result.problem, variables: result.variables };
 }
 
+function disabledOf(env: Record<string, string | undefined>): boolean {
+  const result = readModelConfig(env);
+  if (result.ok) {
+    throw new Error("expected a problem");
+  }
+  return result.disabled;
+}
+
 describe("readModelConfig", () => {
   it("returns the setting with the default timeout and no key", () => {
     expect(readModelConfig(VALID_ENV)).toEqual({
@@ -64,5 +72,22 @@ describe("readModelConfig", () => {
 
     const url = "ftp://user:test-only-password@192.168.1.20/";
     expect(problemOf({ ...VALID_ENV, MODEL_BASE_URL: url }).problem).not.toContain("test-only");
+  });
+
+  it("tells a model turned off from one set up wrong", () => {
+    // Off: neither the address nor the name, whatever else is set.
+    expect(disabledOf({})).toBe(true);
+    expect(disabledOf({ MODEL_BASE_URL: " ", MODEL_NAME: "" })).toBe(true);
+    expect(disabledOf({ MODEL_API_KEY: "test-only-key", MODEL_TIMEOUT_MS: "0" })).toBe(true);
+    expect(readModelConfig({})).toMatchObject({
+      ok: false,
+      disabled: true,
+      variables: ["MODEL_BASE_URL", "MODEL_NAME"],
+    });
+    // Set up wrong: one of the two, or both with another problem.
+    expect(disabledOf({ MODEL_BASE_URL: VALID_ENV.MODEL_BASE_URL })).toBe(false);
+    expect(disabledOf({ MODEL_NAME: VALID_ENV.MODEL_NAME })).toBe(false);
+    expect(disabledOf({ ...VALID_ENV, MODEL_BASE_URL: "not a url" })).toBe(false);
+    expect(disabledOf({ ...VALID_ENV, MODEL_TIMEOUT_MS: "0" })).toBe(false);
   });
 });

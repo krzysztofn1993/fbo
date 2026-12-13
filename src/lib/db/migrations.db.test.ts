@@ -585,3 +585,373 @@ describe("the migration of the chat proposals", () => {
     ).rejects.toThrow(/chat_proposals_applied_batch_id_check/);
   });
 });
+
+/** The last migration before the classification rules. */
+const BEFORE_RULES = "0043_chat_proposals";
+
+describe("the migration of the classification rules", () => {
+  it("applies on a database with data, leaves it as it was and refuses a rule that breaks its rules", async () => {
+    const disconnect = async () => {
+      await pool?.end();
+      pool = undefined;
+    };
+    await prepareTestDatabase(url, { untilMigration: BEFORE_RULES });
+    const db = connect();
+    await db.query(
+      "INSERT INTO accounts (name, type, currency, reporting_scope, person_id)" +
+        " SELECT 'bank 1', 'bank', 'PLN', 'personal', id FROM persons",
+    );
+    await db.query(
+      "INSERT INTO categories (name, kind, type, position)" +
+        " SELECT 'Kategoria A', 'expense', 'standard', coalesce(max(position) + 1, 0)" +
+        " FROM categories WHERE parent_id IS NULL",
+    );
+    await db.query(
+      "INSERT INTO transactions (account_id, booking_date, amount_minor, description, origin)" +
+        " SELECT id, '2026-03-01', -1250, 'sklep 1', 'manual' FROM accounts",
+    );
+    await db.query(
+      "INSERT INTO history_entries (kind, source, transaction_id, details)" +
+        " SELECT 'classification_assigned', 'manual', id, '{\"before\": [], \"after\": []}' FROM transactions",
+    );
+    const snapshot = async () => ({
+      transactions: (await connect().query("SELECT to_jsonb(t) AS row FROM transactions t")).rows,
+      categories: (await connect().query("SELECT to_jsonb(c) AS row FROM categories c")).rows,
+      history: (await connect().query("SELECT to_jsonb(h) AS row FROM history_entries h")).rows,
+    });
+    const before = await snapshot();
+    await disconnect();
+
+    await applyMigrations(url);
+
+    expect(await snapshot()).toEqual(before);
+    const rules = await connect().query<{ rows: number }>(
+      "SELECT count(*)::int AS rows FROM classification_rules",
+    );
+    expect(rules.rows[0].rows).toBe(0);
+    const subjects = await connect().query<{ value: string }>(
+      "SELECT unnest(enum_range(NULL::history_subject_kind))::text AS value",
+    );
+    expect(subjects.rows.map((row) => row.value)).toContain("classification_rule");
+
+    const insert = (columns: Record<string, string | number>) => {
+      const names = Object.keys(columns);
+      return connect().query(
+        `INSERT INTO classification_rules (category_id, origin, ${names.join(", ")})` +
+          ` SELECT id, 'manual', ${names.map((_, index) => `$${index + 1}`).join(", ")}` +
+          " FROM categories WHERE name = 'Kategoria A'",
+        Object.values(columns),
+      );
+    };
+    await insert({ kind: "description_pattern", pattern: "^sklep 1$" });
+    await insert({ kind: "counterparty_exact", counterparty_name: "SKLEP 1", priority: 0 });
+    const stored = await connect().query<{ priority: number; usage: number; class: string }>(
+      "SELECT priority, usage_count AS usage, reporting_class::text AS class" +
+        " FROM classification_rules WHERE kind = 'description_pattern'",
+    );
+    expect(stored.rows).toEqual([{ priority: 100, usage: 0, class: "standard" }]);
+    await expect(insert({ kind: "description_pattern" })).rejects.toThrow(
+      /classification_rules_kind_check/,
+    );
+    await expect(
+      insert({ kind: "description_pattern", pattern: "sklep", counterparty_name: "SKLEP" }),
+    ).rejects.toThrow(/classification_rules_kind_check/);
+    await expect(insert({ kind: "counterparty_exact", pattern: "sklep" })).rejects.toThrow(
+      /classification_rules_kind_check/,
+    );
+    await expect(insert({ kind: "description_pattern", pattern: "a".repeat(257) })).rejects.toThrow(
+      /classification_rules_pattern_check/,
+    );
+    await expect(
+      insert({ kind: "description_pattern", pattern: "sklep", priority: 10001 }),
+    ).rejects.toThrow(/classification_rules_priority_check/);
+    await expect(
+      insert({ kind: "description_pattern", pattern: "sklep", priority: -1 }),
+    ).rejects.toThrow(/classification_rules_priority_check/);
+    await expect(
+      insert({ kind: "description_pattern", pattern: "sklep", usage_count: -1 }),
+    ).rejects.toThrow(/classification_rules_usage_count_check/);
+    await expect(
+      insert({ kind: "description_pattern", pattern: "sklep", label: " " }),
+    ).rejects.toThrow(/classification_rules_label_check/);
+    await expect(
+      insert({ kind: "counterparty_exact", counterparty_name: "S".repeat(201) }),
+    ).rejects.toThrow(/classification_rules_counterparty_name_check/);
+  });
+});
+
+/** The last migration before the suggestions of categories. */
+const BEFORE_SUGGESTIONS = "0044_classification_rules";
+
+describe("the migration of the suggestions of categories", () => {
+  it("applies on a database with data, leaves it as it was and keeps one current suggestion per transaction", async () => {
+    await prepareTestDatabase(url, { untilMigration: BEFORE_SUGGESTIONS });
+    const db = connect();
+    await db.query(
+      "INSERT INTO accounts (name, type, currency, reporting_scope, person_id)" +
+        " SELECT 'bank 1', 'bank', 'PLN', 'personal', id FROM persons",
+    );
+    await db.query(
+      "INSERT INTO categories (name, kind, type, position)" +
+        " SELECT 'Kategoria A', 'expense', 'standard', coalesce(max(position) + 1, 0)" +
+        " FROM categories WHERE parent_id IS NULL",
+    );
+    await db.query(
+      "INSERT INTO transactions (account_id, booking_date, amount_minor, description, origin)" +
+        " SELECT id, '2026-03-01', -1250, 'sklep 1', 'manual' FROM accounts",
+    );
+    await db.query(
+      "INSERT INTO classification_rules (category_id, origin, kind, pattern)" +
+        " SELECT id, 'manual', 'description_pattern', 'sklep' FROM categories WHERE name = 'Kategoria A'",
+    );
+    const snapshot = async () => ({
+      transactions: (await connect().query("SELECT to_jsonb(t) AS row FROM transactions t")).rows,
+      rules: (await connect().query("SELECT to_jsonb(r) AS row FROM classification_rules r")).rows,
+    });
+    const before = await snapshot();
+    await pool?.end();
+    pool = undefined;
+
+    await applyMigrations(url);
+
+    expect(await snapshot()).toEqual(before);
+    const count = await connect().query<{ rows: number }>(
+      "SELECT count(*)::int AS rows FROM category_suggestions",
+    );
+    expect(count.rows[0].rows).toBe(0);
+
+    const insert = (columns: Record<string, string | null>, category = true) => {
+      const names = Object.keys(columns);
+      const values = names.map((_, index) => `$${index + 1}`);
+      return connect().query(
+        `INSERT INTO category_suggestions (transaction_id, transaction_version, source${category ? ", category_id, reporting_class" : ""}, ${names.join(", ")})` +
+          ` SELECT t.id, '1', 'description_rule'${category ? ", c.id, 'standard'" : ""}, ${values.join(", ")}` +
+          " FROM transactions t, categories c WHERE c.name = 'Kategoria A'",
+        Object.values(columns),
+      );
+    };
+    await insert({ status: "pending" });
+    await expect(insert({ status: "pending" })).rejects.toThrow(/category_suggestions_current_key/);
+    await expect(insert({ status: "conflict" }, false)).rejects.toThrow(
+      /category_suggestions_current_key/,
+    );
+    // Decided suggestions do not count against the one current suggestion.
+    await insert({ status: "rejected", decided_at: "2026-03-02T10:00:00Z" });
+    await insert({ status: "withdrawn", decided_at: "2026-03-02T10:00:00Z" }, false);
+
+    await expect(insert({ status: "rejected" })).rejects.toThrow(
+      /category_suggestions_decided_at_check/,
+    );
+    await connect().query("DELETE FROM category_suggestions WHERE status = 'pending'");
+    await expect(
+      insert({ status: "pending", decided_at: "2026-03-02T10:00:00Z" }),
+    ).rejects.toThrow(/category_suggestions_decided_at_check/);
+    await expect(insert({ status: "pending" }, false)).rejects.toThrow(
+      /category_suggestions_target_check/,
+    );
+    await expect(insert({ status: "conflict" })).rejects.toThrow(
+      /category_suggestions_target_check/,
+    );
+    await insert({ status: "conflict" }, false);
+  });
+});
+
+/** The last migration before the map of the old classification rules. */
+const BEFORE_LEGACY_RULE_MAP = "0045_category_suggestions";
+
+describe("the migration of the map of the old classification rules", () => {
+  it("applies on a database with rules, maps one old rule to one rule and goes with its rule", async () => {
+    await prepareTestDatabase(url, { untilMigration: BEFORE_LEGACY_RULE_MAP });
+    const db = connect();
+    await db.query(
+      "INSERT INTO categories (name, kind, type, position)" +
+        " SELECT 'Kategoria A', 'expense', 'standard', coalesce(max(position) + 1, 0)" +
+        " FROM categories WHERE parent_id IS NULL",
+    );
+    await db.query(
+      "INSERT INTO classification_rules (category_id, origin, kind, pattern)" +
+        " SELECT id, 'legacy', 'description_pattern', 'sklep' FROM categories WHERE name = 'Kategoria A'",
+    );
+    const snapshot = async () =>
+      (await connect().query("SELECT to_jsonb(r) AS row FROM classification_rules r")).rows;
+    const before = await snapshot();
+    await pool?.end();
+    pool = undefined;
+
+    await applyMigrations(url);
+
+    expect(await snapshot()).toEqual(before);
+    const legacyId = "f6000000-0000-4000-8000-000000000001";
+    const map = (id: string) =>
+      connect().query(
+        "INSERT INTO legacy_classification_rule_map (legacy_id, rule_id)" +
+          " SELECT $1, id FROM classification_rules",
+        [id],
+      );
+    await map(legacyId);
+    const stored = await connect().query<{ legacy_id: string; migrated: boolean }>(
+      "SELECT legacy_id::text, migrated_at IS NOT NULL AS migrated FROM legacy_classification_rule_map",
+    );
+    expect(stored.rows).toEqual([{ legacy_id: legacyId, migrated: true }]);
+    // One rule per old rule and one old rule per rule.
+    await expect(map(legacyId)).rejects.toThrow(/legacy_classification_rule_map_pkey/);
+    await expect(map("f6000000-0000-4000-8000-000000000002")).rejects.toThrow(
+      /legacy_classification_rule_map_rule_id_key/,
+    );
+    // A rule deleted for good takes its row of the map along.
+    await connect().query("DELETE FROM classification_rules");
+    const left = await connect().query<{ rows: number }>(
+      "SELECT count(*)::int AS rows FROM legacy_classification_rule_map",
+    );
+    expect(left.rows[0].rows).toBe(0);
+  });
+});
+
+/** The last migration before the dismissed proposals of rules. */
+const BEFORE_RULE_PROPOSAL_DISMISSALS = "0046_legacy_classification_rule_map";
+
+describe("the migration of the dismissed proposals of rules", () => {
+  it("applies on a database with rules, keeps them and stores one dismissal per description and direction", async () => {
+    await prepareTestDatabase(url, { untilMigration: BEFORE_RULE_PROPOSAL_DISMISSALS });
+    const db = connect();
+    await db.query(
+      "INSERT INTO categories (name, kind, type, position)" +
+        " SELECT 'Kategoria A', 'expense', 'standard', coalesce(max(position) + 1, 0)" +
+        " FROM categories WHERE parent_id IS NULL",
+    );
+    await db.query(
+      "INSERT INTO classification_rules (category_id, origin, kind, pattern)" +
+        " SELECT id, 'history_proposal', 'description_pattern', '^sklep 1$' FROM categories WHERE name = 'Kategoria A'",
+    );
+    const snapshot = async () =>
+      (await connect().query("SELECT to_jsonb(r) AS row FROM classification_rules r")).rows;
+    const before = await snapshot();
+    await pool?.end();
+    pool = undefined;
+
+    await applyMigrations(url);
+
+    expect(await snapshot()).toEqual(before);
+    const dismiss = (description: string, direction: string) =>
+      connect().query(
+        "INSERT INTO rule_proposal_dismissals (normalized_description, direction) VALUES ($1, $2)",
+        [description, direction],
+      );
+    await dismiss("SKLEP 1", "expense");
+    await dismiss("SKLEP 1", "income");
+    const stored = await connect().query<{ normalized_description: string; direction: string; dated: boolean }>(
+      "SELECT normalized_description, direction::text, created_at IS NOT NULL AS dated" +
+        " FROM rule_proposal_dismissals ORDER BY direction",
+    );
+    expect(stored.rows).toEqual([
+      { normalized_description: "SKLEP 1", direction: "expense", dated: true },
+      { normalized_description: "SKLEP 1", direction: "income", dated: true },
+    ]);
+    await expect(dismiss("SKLEP 1", "expense")).rejects.toThrow(
+      /rule_proposal_dismissals_normalized_description_direction_pk/,
+    );
+    await expect(dismiss("  ", "expense")).rejects.toThrow(
+      /rule_proposal_dismissals_normalized_description_check/,
+    );
+    await expect(dismiss("x".repeat(2001), "expense")).rejects.toThrow(
+      /rule_proposal_dismissals_normalized_description_check/,
+    );
+  });
+});
+
+/** The last migration before the questions to the model. */
+const BEFORE_MODEL_SUGGESTION_ATTEMPTS = "0047_rule_proposal_dismissals";
+
+describe("the migration of the questions to the model", () => {
+  it("applies on a database with transactions, keeps them and stores one answer per transaction", async () => {
+    await prepareTestDatabase(url, { untilMigration: BEFORE_MODEL_SUGGESTION_ATTEMPTS });
+    const db = connect();
+    await db.query(
+      "INSERT INTO accounts (name, type, currency, reporting_scope, person_id)" +
+        " SELECT 'bank 1', 'bank', 'PLN', 'personal', id FROM persons LIMIT 1",
+    );
+    await db.query(
+      "INSERT INTO transactions (account_id, booking_date, amount_minor, description, origin)" +
+        " SELECT id, '2026-03-02', -1250, 'Sklep 1', 'manual' FROM accounts",
+    );
+    const snapshot = async () =>
+      (await connect().query("SELECT to_jsonb(t) AS row FROM transactions t")).rows;
+    const before = await snapshot();
+    await pool?.end();
+    pool = undefined;
+
+    await applyMigrations(url);
+
+    expect(await snapshot()).toEqual(before);
+    const attempt = (outcome: string) =>
+      connect().query(
+        "INSERT INTO model_suggestion_attempts (transaction_id, outcome) SELECT id, $1 FROM transactions",
+        [outcome],
+      );
+    await attempt("no_suggestion");
+    const stored = await connect().query<{ outcome: string; dated: boolean }>(
+      "SELECT outcome::text, attempted_at IS NOT NULL AS dated FROM model_suggestion_attempts",
+    );
+    expect(stored.rows).toEqual([{ outcome: "no_suggestion", dated: true }]);
+    // One answer per transaction, of a known outcome.
+    await expect(attempt("suggested")).rejects.toThrow(/model_suggestion_attempts_pkey/);
+    await connect().query("DELETE FROM model_suggestion_attempts");
+    await expect(attempt("maybe")).rejects.toThrow(/model_suggestion_outcome/);
+    // The answer goes with its transaction.
+    await attempt("invalid_answer");
+    await connect().query("DELETE FROM transactions");
+    const left = await connect().query<{ rows: number }>(
+      "SELECT count(*)::int AS rows FROM model_suggestion_attempts",
+    );
+    expect(left.rows[0].rows).toBe(0);
+  });
+});
+
+/** The last migration before the key of the categories offered to the model. */
+const BEFORE_OFFERED_CATEGORIES_KEY = "0048_model_suggestion_attempts";
+
+describe("the migration of the key of the categories offered to the model", () => {
+  it("keeps the answers without a key, and takes only a SHA-256 in hexadecimal", async () => {
+    await prepareTestDatabase(url, { untilMigration: BEFORE_OFFERED_CATEGORIES_KEY });
+    const db = connect();
+    await db.query(
+      "INSERT INTO accounts (name, type, currency, reporting_scope, person_id)" +
+        " SELECT 'bank 1', 'bank', 'PLN', 'personal', id FROM persons LIMIT 1",
+    );
+    await db.query(
+      "INSERT INTO transactions (account_id, booking_date, amount_minor, description, origin)" +
+        " SELECT id, '2026-03-02', -1250, 'Sklep 1', 'manual' FROM accounts",
+    );
+    await db.query(
+      "INSERT INTO model_suggestion_attempts (transaction_id, outcome)" +
+        " SELECT id, 'no_suggestion' FROM transactions",
+    );
+    const snapshot = async () =>
+      (
+        await connect().query(
+          "SELECT transaction_id, attempted_at, outcome::text FROM model_suggestion_attempts",
+        )
+      ).rows;
+    const before = await snapshot();
+    await pool?.end();
+    pool = undefined;
+
+    await applyMigrations(url);
+
+    // The answer from before stays, without a key, so it holds for no list.
+    expect(await snapshot()).toEqual(before);
+    const keys = await connect().query<{ key: string | null }>(
+      "SELECT offered_categories_key AS key FROM model_suggestion_attempts",
+    );
+    expect(keys.rows).toEqual([{ key: null }]);
+    const setKey = (key: string) =>
+      connect().query("UPDATE model_suggestion_attempts SET offered_categories_key = $1", [key]);
+    await setKey("a".repeat(64));
+    await expect(setKey("A".repeat(64))).rejects.toThrow(
+      /model_suggestion_attempts_offered_categories_key_check/,
+    );
+    await expect(setKey("a".repeat(63))).rejects.toThrow(
+      /model_suggestion_attempts_offered_categories_key_check/,
+    );
+  });
+});

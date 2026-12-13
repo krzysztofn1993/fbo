@@ -4,6 +4,7 @@ import { Suspense } from "react";
 import { PageHeader } from "@/components/app-shell/page-header";
 import { DatabaseNotConfigured } from "@/components/database-not-configured";
 import { MatchedItemCard } from "@/components/fixed-plan/matched-item-card";
+import { CategorySuggestionCard } from "@/components/transactions/category-suggestion-card";
 import { ClassificationForm } from "@/components/transactions/classification-form";
 import { DeleteTransactionCard } from "@/components/transactions/manual-transaction-form";
 import { TransactionSettingsForm } from "@/components/transactions/transaction-settings-form";
@@ -129,6 +130,12 @@ async function TransactionDetails({
       transaction={transaction}
       returnFilters={returnTo.filters}
       chatApproval={chatApproval}
+      categorySuggestion={
+        <CategorySuggestionCard
+          suggestion={transaction.categorySuggestion}
+          version={transaction.version}
+        />
+      }
       classification={
         <ClassificationForm
           transaction={transaction}

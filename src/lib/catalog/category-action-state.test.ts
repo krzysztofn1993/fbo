@@ -193,6 +193,22 @@ describe("kind-mixes-splits", () => {
   });
 });
 
+describe("the refusal of a delete of a category that rules suggest", () => {
+  it("counts the rules", () => {
+    expect(categoryErrorState({ reason: "has-rules", rules: 2 })).toEqual({
+      status: "error",
+      message:
+        "Kategorię wskazują 2 reguły, więc nie można jej usunąć. Najpierw usuń te reguły.",
+    });
+    expect(categoryErrorState({ reason: "has-rules", rules: 5 })).toMatchObject({
+      message: "Kategorię wskazuje 5 reguł, więc nie można jej usunąć. Najpierw usuń te reguły.",
+    });
+    expect(categoryErrorState("has-rules")).toMatchObject({
+      message: "Kategorię wskazuje 1 reguła, więc nie można jej usunąć. Najpierw usuń te reguły.",
+    });
+  });
+});
+
 describe("refusals with the items of the plan", () => {
   it("names the parts and the rows of the plan that keep the labels on", () => {
     expect(

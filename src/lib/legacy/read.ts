@@ -1,8 +1,9 @@
 // Reads what the migration needs from the old database: accounts, categories,
 // transactions with their source trace, parts and classification results,
-// the balance snapshots of the accounts, the budgets with their items, and the
-// recurring series with the occurrences stored for them. One
-// read-only REPEATABLE READ transaction, so every query sees the same
+// the balance snapshots of the accounts, the budgets with their items, the
+// recurring series with the occurrences stored for them, and the
+// classification rules with the merchants they and the transactions point at.
+// One read-only REPEATABLE READ transaction, so every query sees the same
 // snapshot, and nothing but SELECT statements.
 //
 // The rows come from another system, so each one is parsed by a Zod schema
@@ -41,6 +42,7 @@ import type { LegacyAccountRow, LegacyCategoryRow } from "./accounts-categories.
 import type { LegacyBalanceSnapshotRow } from "./balances.ts";
 import type { LegacyBudgetAllocationRow, LegacyBudgetRow } from "./budgets.ts";
 import type { LegacyPlannedTransactionRow, LegacyRecurringExpenseRow } from "./fixed-plan.ts";
+import type { LegacyClassificationRuleRow, LegacyMerchantRow } from "./rules.ts";
 import type {
   LegacyClassificationResultRow,
   LegacyTransactionPartRow,
@@ -59,6 +61,8 @@ export type LegacySnapshot = {
   budgetAllocations: LegacyBudgetAllocationRow[];
   recurringExpenses: LegacyRecurringExpenseRow[];
   plannedTransactions: LegacyPlannedTransactionRow[];
+  classificationRules: LegacyClassificationRuleRow[];
+  merchants: LegacyMerchantRow[];
 };
 
 export type LegacySnapshotResult =
@@ -78,6 +82,8 @@ export type LegacyRecords = {
   budgetAllocations: readonly unknown[];
   recurringExpenses: readonly unknown[];
   plannedTransactions: readonly unknown[];
+  classificationRules: readonly unknown[];
+  merchants: readonly unknown[];
 };
 
 /** Old tables with an `account_id` column. */
@@ -191,6 +197,22 @@ const PLANNED_TRANSACTIONS_SQL = `
          reporting_class::text AS reporting_class, status::text AS status,
          matched_transaction_id::text AS matched_transaction_id, created_at, updated_at
   FROM planned_transactions
+  ORDER BY id`;
+
+// The order of the rules is set by the translation, from their creation.
+const CLASSIFICATION_RULES_SQL = `
+  SELECT id::text AS id, type::text AS type, priority, merchant_id::text AS merchant_id, pattern,
+         target_category_id::text AS target_category_id, target_label,
+         reporting_class::text AS reporting_class, account_id::text AS account_id,
+         reporting_scope::text AS reporting_scope, is_active, is_approved, usage_count,
+         last_used_at, created_at, updated_at, match_merchant_name,
+         historical_proposal_id::text AS historical_proposal_id, currency, direction
+  FROM classification_rules
+  ORDER BY id`;
+
+const MERCHANTS_SQL = `
+  SELECT id::text AS id, name, normalized_name, is_active
+  FROM merchants
   ORDER BY id`;
 
 /** A whole number of minor units, as `bigint::text` gives it. */
@@ -559,6 +581,70 @@ const PlannedTransactionRecordSchema = z
     }),
   );
 
+const ClassificationRuleRecordSchema = z
+  .object({
+    id: LegacyClassificationRuleIdSchema,
+    type: z.string(),
+    priority: z.number().int(),
+    merchant_id: LegacyMerchantIdSchema.nullable(),
+    pattern: z.string().nullable(),
+    target_category_id: LegacyCategoryIdSchema,
+    target_label: z.string().nullable(),
+    reporting_class: z.string(),
+    account_id: LegacyAccountIdSchema.nullable(),
+    reporting_scope: z.string().nullable(),
+    is_active: z.boolean(),
+    is_approved: z.boolean(),
+    usage_count: z.number().int(),
+    last_used_at: z.date().nullable(),
+    created_at: z.date(),
+    updated_at: z.date(),
+    match_merchant_name: z.boolean(),
+    historical_proposal_id: LegacyHistoricalProposalIdSchema.nullable(),
+    currency: z.string().nullable(),
+    direction: z.string().nullable(),
+  })
+  .transform(
+    (row): LegacyClassificationRuleRow => ({
+      id: row.id,
+      type: row.type,
+      priority: row.priority,
+      merchantId: row.merchant_id,
+      pattern: row.pattern,
+      targetCategoryId: row.target_category_id,
+      targetLabel: row.target_label,
+      reportingClass: row.reporting_class,
+      accountId: row.account_id,
+      reportingScope: row.reporting_scope,
+      isActive: row.is_active,
+      isApproved: row.is_approved,
+      usageCount: row.usage_count,
+      lastUsedAt: row.last_used_at,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+      matchMerchantName: row.match_merchant_name,
+      historicalProposalId: row.historical_proposal_id,
+      currency: row.currency,
+      direction: row.direction,
+    }),
+  );
+
+const MerchantRecordSchema = z
+  .object({
+    id: LegacyMerchantIdSchema,
+    name: z.string(),
+    normalized_name: z.string(),
+    is_active: z.boolean(),
+  })
+  .transform(
+    (row): LegacyMerchantRow => ({
+      id: row.id,
+      name: row.name,
+      normalizedName: row.normalized_name,
+      isActive: row.is_active,
+    }),
+  );
+
 /** One problem per issue: the query, the row number in its order and the column. */
 function describeIssues(query: string, error: z.ZodError): string[] {
   return error.issues.map((issue) => {
@@ -569,7 +655,7 @@ function describeIssues(query: string, error: z.ZodError): string[] {
   });
 }
 
-/** Parses the rows of the eleven queries; reports every row that does not fit. */
+/** Parses the rows of the thirteen queries; reports every row that does not fit. */
 export function parseLegacyRecords(records: LegacyRecords): LegacySnapshotResult {
   const accounts = z.array(AccountRecordSchema).safeParse(records.accounts);
   const referenced = z.array(ReferencedRecordSchema).safeParse(records.referencedInactive);
@@ -592,6 +678,10 @@ export function parseLegacyRecords(records: LegacyRecords): LegacySnapshotResult
   const plannedTransactions = z
     .array(PlannedTransactionRecordSchema)
     .safeParse(records.plannedTransactions);
+  const classificationRules = z
+    .array(ClassificationRuleRecordSchema)
+    .safeParse(records.classificationRules);
+  const merchants = z.array(MerchantRecordSchema).safeParse(records.merchants);
 
   if (
     !accounts.success ||
@@ -604,7 +694,9 @@ export function parseLegacyRecords(records: LegacyRecords): LegacySnapshotResult
     !budgets.success ||
     !budgetAllocations.success ||
     !recurringExpenses.success ||
-    !plannedTransactions.success
+    !plannedTransactions.success ||
+    !classificationRules.success ||
+    !merchants.success
   ) {
     return {
       ok: false,
@@ -628,6 +720,10 @@ export function parseLegacyRecords(records: LegacyRecords): LegacySnapshotResult
         ...(plannedTransactions.success
           ? []
           : describeIssues("planned transactions", plannedTransactions.error)),
+        ...(classificationRules.success
+          ? []
+          : describeIssues("classification rules", classificationRules.error)),
+        ...(merchants.success ? [] : describeIssues("merchants", merchants.error)),
       ],
     };
   }
@@ -645,6 +741,8 @@ export function parseLegacyRecords(records: LegacyRecords): LegacySnapshotResult
       budgetAllocations: budgetAllocations.data,
       recurringExpenses: recurringExpenses.data,
       plannedTransactions: plannedTransactions.data,
+      classificationRules: classificationRules.data,
+      merchants: merchants.data,
     },
   };
 }
@@ -665,6 +763,8 @@ export async function readLegacySnapshot(client: pg.ClientBase): Promise<LegacyS
     const budgetAllocations = await client.query(BUDGET_ALLOCATIONS_SQL);
     const recurringExpenses = await client.query(RECURRING_EXPENSES_SQL);
     const plannedTransactions = await client.query(PLANNED_TRANSACTIONS_SQL);
+    const classificationRules = await client.query(CLASSIFICATION_RULES_SQL);
+    const merchants = await client.query(MERCHANTS_SQL);
     await client.query("COMMIT");
     records = {
       accounts: accounts.rows,
@@ -678,6 +778,8 @@ export async function readLegacySnapshot(client: pg.ClientBase): Promise<LegacyS
       budgetAllocations: budgetAllocations.rows,
       recurringExpenses: recurringExpenses.rows,
       plannedTransactions: plannedTransactions.rows,
+      classificationRules: classificationRules.rows,
+      merchants: merchants.rows,
     };
   } catch (error) {
     await client.query("ROLLBACK").catch(() => undefined);

@@ -18,6 +18,7 @@ import {
   bankConnectionAccounts,
   bankHeldRecords,
   chatProposals,
+  classificationRules,
   fixedPlanItemTerms,
   legacyAccountMap,
   legacyCategoryMap,
@@ -161,6 +162,7 @@ describe("repointReferences", () => {
       { column: transactionBankSources.dedupeAccountId, rows: 0 },
       { column: bankHeldRecords.accountId, rows: 0 },
       { column: fixedPlanItemTerms.accountId, rows: 0 },
+      { column: classificationRules.accountId, rows: 0 },
     ]);
     const onSource = await db.execute<{ rows: number }>(sql`
       SELECT (SELECT count(*) FROM ${transactions} WHERE ${transactions.accountId} = ${source})

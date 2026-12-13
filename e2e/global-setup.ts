@@ -16,12 +16,14 @@ import pg from "pg";
 
 import { computedOpeningBalance } from "../src/lib/balances/opening-balances.ts";
 import { entryHash } from "../src/lib/banking/entries.ts";
+import { applyCategorySuggestions } from "../src/lib/category-suggestions/apply-write.ts";
 import {
   bankConnectionAccounts,
   bankConnections,
   budgetItems,
   budgets,
   categories,
+  classificationRules,
   fixedPlanItems,
   fixedPlanItemTerms,
   fixedPlanMatches,
@@ -68,6 +70,7 @@ import {
   fixtureHistoryEntries,
   type FixturePartSnapshot,
 } from "./fixtures/history.ts";
+import { fixtureRules } from "./fixtures/rules.ts";
 import { fixtureDuplicatePairs, fixtureTransactions } from "./fixtures/transactions.ts";
 
 export const DEFAULT_E2E_DATABASE_URL = "postgres://fbo:fbo@127.0.0.1:5433/fbo_e2e";
@@ -112,8 +115,9 @@ export async function seedFixtureDatabase(url: string, chatUrl: string): Promise
 
 /**
  * Writes the made-up rows of `e2e/fixtures/` (people, accounts, categories,
- * transactions with their parts, opening balances, budgets, fixed items,
- * connections to a bank and history entries) into a migrated database whose
+ * classification rules, transactions with their parts, opening balances,
+ * budgets, fixed items, connections to a bank and history entries, then
+ * checks that they give no suggestion of a category) into a migrated database whose
  * starter rows are in place and which holds no other data. The one writer of
  * the fixture rows: `seedFixtureDatabase` calls it after the preparation, and
  * the database test of the control questions after `truncateTables()`.
@@ -152,6 +156,18 @@ export async function writeFixtureData(db: NodePgDatabase): Promise<void> {
     for (const child of root.children ?? []) {
       categoryIds.set(`${root.name} / ${child.name}`, await insertSubcategory(db, rootId, child));
     }
+  }
+
+  // Plain rows written by hand, with no history entries, as rules added on
+  // the rules page would be.
+  for (const { category, account, ...rule } of fixtureRules) {
+    await db.insert(classificationRules).values({
+      ...rule,
+      kind: "description_pattern",
+      origin: "manual",
+      categoryId: lookUp(categoryIds, category),
+      accountId: account === undefined ? null : lookUp(accountIds, account),
+    });
   }
 
   // One by one on the single connection, so the UUIDv7 IDs follow the
@@ -332,6 +348,18 @@ export async function writeFixtureData(db: NodePgDatabase): Promise<void> {
         historySubject(subject, accountIds, categoryIds),
       ),
     });
+  }
+
+  // The rules of the fixtures match no transaction of the fixtures, and no
+  // transaction without parts has a description the same as or similar to
+  // that of an approved one, so the specs and the screenshots see no
+  // suggestion they did not make. A run of the suggestions on the data, the
+  // rules and the history, must leave none.
+  const suggestions = await applyCategorySuggestions(db, { scope: "all", trigger: "manual" });
+  if (suggestions.created > 0 || suggestions.conflicts > 0) {
+    throw new Error(
+      `The E2E fixtures give suggestions of categories: ${suggestions.created} created, ${suggestions.conflicts} conflicts. Change the rules or the descriptions of the fixtures.`,
+    );
   }
 }
 

@@ -20,6 +20,8 @@ import {
   BudgetIdSchema,
   type CategoryId,
   CategoryIdSchema,
+  type ClassificationRuleId,
+  ClassificationRuleIdSchema,
   type FixedPlanItemId,
   FixedPlanItemIdSchema,
   type PersonId,
@@ -47,6 +49,21 @@ const OTHER_CATEGORY = CategoryIdSchema.parse("019a1b2c-3d4e-7f00-8a00-000000000
 const BUDGET = BudgetIdSchema.parse("019a1b2c-3d4e-7f00-8a00-0000000000f1");
 const FIXED_ITEM_ID = "019a1b2c-3d4e-7f00-8a00-0000000000f2";
 const FIXED_ITEM = FixedPlanItemIdSchema.parse(FIXED_ITEM_ID);
+const RULE_ID = "019a1b2c-3d4e-7f00-8a00-0000000000f3";
+const RULE = ClassificationRuleIdSchema.parse(RULE_ID);
+
+/** A rule on a labeled category, narrowed to expenses on one account. */
+const RULE_DETAILS = {
+  ruleId: RULE,
+  kind: "description_pattern",
+  categoryId: CATEGORY,
+  label: "Etykieta 1",
+  reportingClass: "standard",
+  priority: 100,
+  direction: "expense",
+  accountId: ACCOUNT,
+  origin: "manual",
+} as const;
 
 /** The terms of a fixed item, without an account. */
 const FIXED_TERMS = {
@@ -582,6 +599,18 @@ const ENTRIES: { [K in NewHistoryEntry["kind"]]: Extract<NewHistoryEntry, { kind
     transactionId: TRANSACTION_ID,
     details: { itemId: FIXED_ITEM, dueDate: "2026-03-10", categoryId: CATEGORY },
   },
+  rule_created: {
+    kind: "rule_created",
+    source: "manual",
+    transactionId: null,
+    details: RULE_DETAILS,
+  },
+  rule_deleted: {
+    kind: "rule_deleted",
+    source: "manual",
+    transactionId: null,
+    details: { ...RULE_DETAILS, accountId: null, direction: null },
+  },
 };
 
 /** The kinds whose entries are about one person, named in their details. */
@@ -637,6 +666,8 @@ const KINDS_WITH_SUBJECTS: readonly string[] = [
   "fixed_occurrence_matched",
   "fixed_occurrence_unmatched",
   "fixed_candidate_dismissed",
+  "rule_created",
+  "rule_deleted",
 ];
 
 describe("historyKinds", () => {
@@ -706,6 +737,8 @@ describe("historyKinds", () => {
       fixed_occurrence_matched: "planning",
       fixed_occurrence_unmatched: "planning",
       fixed_candidate_dismissed: "planning",
+      rule_created: "rules",
+      rule_deleted: "rules",
     });
   });
 });
@@ -948,6 +981,18 @@ describe("subjectsOf", () => {
     ]);
   });
 
+  it("gives the rule, its category and the account it is narrowed to, if any", () => {
+    expect(subjectsOf(ENTRIES.rule_created)).toEqual([
+      { kind: "classification_rule", id: RULE },
+      { kind: "category", id: CATEGORY },
+      { kind: "account", id: ACCOUNT },
+    ]);
+    expect(subjectsOf(ENTRIES.rule_deleted)).toEqual([
+      { kind: "classification_rule", id: RULE },
+      { kind: "category", id: CATEGORY },
+    ]);
+  });
+
   it("gives no subject for a new connection to a bank", () => {
     expect(subjectsOf(ENTRIES.bank_connected)).toEqual([]);
   });
@@ -999,11 +1044,13 @@ describe("HistorySubjectSchema", () => {
     const category = HistorySubjectSchema.parse({ kind: "category", id: CATEGORY_ID });
     const person = HistorySubjectSchema.parse({ kind: "person", id: PERSON_ID });
     const fixedItem = HistorySubjectSchema.parse({ kind: "fixed_plan_item", id: FIXED_ITEM_ID });
+    const rule = HistorySubjectSchema.parse({ kind: "classification_rule", id: RULE_ID });
 
     expect(account).toEqual({ kind: "account", id: AccountIdSchema.parse(ACCOUNT_ID) });
     expect(category).toEqual({ kind: "category", id: CategoryIdSchema.parse(CATEGORY_ID) });
     expect(person).toEqual({ kind: "person", id: PERSON });
     expect(fixedItem).toEqual({ kind: "fixed_plan_item", id: FIXED_ITEM });
+    expect(rule).toEqual({ kind: "classification_rule", id: RULE });
     expectTypeOf<Extract<HistorySubject, { kind: "account" }>["id"]>().toEqualTypeOf<AccountId>();
     expectTypeOf<
       Extract<HistorySubject, { kind: "category" }>["id"]
@@ -1012,6 +1059,9 @@ describe("HistorySubjectSchema", () => {
     expectTypeOf<
       Extract<HistorySubject, { kind: "fixed_plan_item" }>["id"]
     >().toEqualTypeOf<FixedPlanItemId>();
+    expectTypeOf<
+      Extract<HistorySubject, { kind: "classification_rule" }>["id"]
+    >().toEqualTypeOf<ClassificationRuleId>();
   });
 
   it("rejects an unknown kind, an ID that is not a UUIDv7 and an extra field", () => {

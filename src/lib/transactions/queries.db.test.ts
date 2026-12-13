@@ -7,6 +7,7 @@ import {
   bankConnectionAccounts,
   bankConnections,
   bankSyncRuns,
+  categorySuggestions,
   legacyTransactionSources,
   possibleDuplicates,
   transactionBankSources,
@@ -171,6 +172,7 @@ describe("listTransactions", () => {
           { categoryName: "Kategoria A", parentCategoryName: null },
         ],
         hasPossibleDuplicate: false,
+        categorySuggestion: null,
       },
     ]);
   });
@@ -557,6 +559,24 @@ describe("listTransactions with filters", () => {
     expect(items[0]).not.toHaveProperty("comment");
   });
 
+  it("finds the name of the other party like the description, without diacritics", async () => {
+    const account = await insertAccount(db);
+    const category = await insertRoot();
+    const named = await insertOn(account, category, "2026-03-03", {
+      description: "opis 1",
+      counterpartyName: "Sklep Łąka 1",
+    });
+    const described = await insertOn(account, category, "2026-03-02", {
+      description: "zakupy laka",
+    });
+    await insertOn(account, category, "2026-03-01", { description: "opis 2" });
+
+    expect(await listed({ q: "laka 1" })).toEqual([named]);
+    expect(await listed({ q: "SKLEP ŁĄKA" })).toEqual([named]);
+    expect(await listed({ q: "laka" })).toEqual([named, described]);
+    expect(await listed({ q: "sklep 2" })).toEqual([]);
+  });
+
   it("searches for %, _ and the backslash literally, also in fullwidth form", async () => {
     const account = await insertAccount(db);
     const category = await insertRoot();
@@ -669,6 +689,61 @@ describe("listTransactions with filters", () => {
     expect(await listed({ attention: "income-in-expense", state: "approved" })).toEqual([
       refund,
       split,
+    ]);
+  });
+
+  it("keeps the transactions with a current suggestion, pending or a conflict, and marks them", async () => {
+    const account = await insertAccount(db);
+    const category = await insertRoot();
+    const versionOf = async (id: TransactionId) => {
+      const [row] = await db
+        .select({ version: transactionVersion })
+        .from(transactions)
+        .where(eq(transactions.id, id));
+      return row.version;
+    };
+    const suggest = async (
+      id: TransactionId,
+      status: "pending" | "conflict" | "rejected",
+      version?: string,
+    ) => {
+      await db.insert(categorySuggestions).values({
+        transactionId: id,
+        transactionVersion: version ?? (await versionOf(id)),
+        source: "description_rule",
+        status,
+        ...(status === "conflict" ? {} : { categoryId: category, reportingClass: "standard" }),
+        ...(status === "rejected" ? { decidedAt: new Date("2026-03-10T10:00:00Z") } : {}),
+      });
+    };
+    const pending = await insertOn(account, category, "2026-03-06");
+    await suggest(pending, "pending");
+    const conflict = await insertOn(account, category, "2026-03-05");
+    await suggest(conflict, "conflict");
+    // Not these: a suggestion of another version, of a transaction with parts,
+    // a rejected one and a transaction without any.
+    const stale = await insertOn(account, category, "2026-03-04");
+    await suggest(stale, "pending", "1");
+    const withParts = await insertOn(account, category, "2026-03-03", {}, [
+      { amountMinor: -1n, approved: false },
+    ]);
+    await suggest(withParts, "pending");
+    const rejected = await insertOn(account, category, "2026-03-02");
+    await suggest(rejected, "rejected");
+    await insertOn(account, category, "2026-03-01");
+
+    expect(await listed({ suggestion: "pending" })).toEqual([pending]);
+    expect(await listed({ suggestion: "conflict" })).toEqual([conflict]);
+    expect(await listed({ suggestion: "pending", state: "unclassified" })).toEqual([pending]);
+
+    const { items } = await listTransactions(db, {}, 1);
+    expect(items.map((item) => item.categorySuggestion)).toEqual([
+      { status: "pending", source: "description_rule", categoryPath: "Kategoria A", label: null },
+      { status: "conflict", source: "description_rule" },
+      null,
+      null,
+      null,
+      null,
     ]);
   });
 
@@ -801,6 +876,7 @@ describe("getTransaction", () => {
         description: "opis 1",
         reportingScopeOverride: "personal",
         comment: "notatka 1",
+        counterpartyName: "sklep 1",
       },
       [
         { amountMinor: -2000n, reportingClass: "business_expense", approved: true },
@@ -819,6 +895,7 @@ describe("getTransaction", () => {
       reportingScopeOverride: "personal",
       personOverrideId: null,
       comment: "notatka 1",
+      counterpartyName: "sklep 1",
       accountId: account,
       accountName: "konto 1",
       currency: "PLN",
@@ -873,6 +950,7 @@ describe("getTransaction", () => {
       hasPossibleDuplicate: false,
       possibleDuplicates: [],
       version: expect.stringMatching(/^\d+$/),
+      categorySuggestion: null,
     });
   });
 

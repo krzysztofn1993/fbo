@@ -7,7 +7,9 @@
 // `account-write.ts` and a Polish message. A write that changed something
 // refreshes every page, since an account shows on the month overview, the
 // transactions and the history; every outcome but a refusal goes back to the
-// list of accounts.
+// list of accounts. A merge moves the versions of the transactions of the
+// merged account, so it runs the suggestions of categories after its write
+// (`suggestForTransactions`), which never changes its outcome.
 //
 // The ID of the account is bound by the form (`action.bind(null, id)`); like
 // every other argument it comes from the browser and is parsed here. Nothing
@@ -24,6 +26,7 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 
 import { verifySession } from "@/lib/auth/dal";
+import { suggestForTransactions } from "@/lib/category-suggestions/new-transactions";
 import {
   type AccountActionState,
   type AccountTypedValues,
@@ -224,6 +227,7 @@ const MergeFormSchema = z.object({
   openingBalancesSummed: CountSchema,
   openingBalancesDropped: CountSchema,
   fixedPlanTerms: CountSchema,
+  classificationRules: CountSchema,
 });
 
 /**
@@ -231,7 +235,7 @@ const MergeFormSchema = z.object({
  * the list of accounts, where it is gone. Fields: `targetId` and the numbers
  * of the preview the page showed (`transactions`, `approved`, `scopeChanges`,
  * `approvedScopeChanges`, `personChanges`, `openingBalancesSummed`,
- * `openingBalancesDropped`, `fixedPlanTerms`); the write refuses when they no longer hold.
+ * `openingBalancesDropped`, `fixedPlanTerms`, `classificationRules`); the write refuses when they no longer hold.
  */
 export async function mergeAccountsAction(
   accountId: string,
@@ -250,6 +254,7 @@ export async function mergeAccountsAction(
     openingBalancesSummed: formData.get("openingBalancesSummed"),
     openingBalancesDropped: formData.get("openingBalancesDropped"),
     fixedPlanTerms: formData.get("fixedPlanTerms"),
+    classificationRules: formData.get("classificationRules"),
   });
   const sourceId = AccountIdSchema.safeParse(accountId);
   if (!sourceId.success) {
@@ -268,6 +273,7 @@ export async function mergeAccountsAction(
     openingBalancesSummed,
     openingBalancesDropped,
     fixedPlanTerms,
+    classificationRules,
   } = counts;
   if (
     transactions === null ||
@@ -277,7 +283,8 @@ export async function mergeAccountsAction(
     personChanges === null ||
     openingBalancesSummed === null ||
     openingBalancesDropped === null ||
-    fixedPlanTerms === null
+    fixedPlanTerms === null ||
+    classificationRules === null
   ) {
     return mergeErrorState("count-changed");
   }
@@ -294,6 +301,7 @@ export async function mergeAccountsAction(
     openingBalancesSummed,
     openingBalancesDropped,
     fixedPlanTerms,
+    classificationRules,
   };
   const result = await tryWrite(
     () => mergeAccounts(db.db, { sourceId: sourceId.data, targetId, expected }),
@@ -308,6 +316,9 @@ export async function mergeAccountsAction(
       refreshPages();
     }
     return mergeErrorState(result.reason);
+  }
+  if (result.transactions > 0) {
+    await suggestForTransactions(db.db, "all", "account_merge");
   }
   refreshPages();
   redirect("/accounts");

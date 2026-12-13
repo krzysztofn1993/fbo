@@ -72,6 +72,10 @@ describe("historyOperationOptions", () => {
         ],
       },
       {
+        heading: "Reguły",
+        labels: ["Wszystkie w tym obszarze", "Dodano regułę", "Usunięto regułę"],
+      },
+      {
         heading: "Połączenie z bankiem",
         labels: [
           "Wszystkie w tym obszarze",
@@ -116,11 +120,11 @@ describe("historyOperationOptions", () => {
   });
 
   it("leaves out the areas without kinds", () => {
-    expect(groups.map((group) => group.heading)).not.toContain(historyAreaNames.rules);
+    expect(groups.map((group) => group.heading)).not.toContain(historyAreaNames.chat);
   });
 
   it("gives the values the filters read, and names a chosen area by the area", () => {
-    const [classification, , , , , , migration] = groups;
+    const [classification, , , , , , , migration] = groups;
     expect(classification.options[0]).toEqual({
       value: "area:classification",
       label: "Wszystkie w tym obszarze",

@@ -2,6 +2,7 @@ import {
   ArrowLeftRight,
   Check,
   CircleHelp,
+  Lightbulb,
   type LucideIcon,
   MessageSquareText,
   SearchCheck,
@@ -10,11 +11,14 @@ import {
 
 import { Badge } from "@/components/ui/badge";
 import {
+  categorySuggestionSourceNames,
+  categorySuggestionTexts,
   classificationStateNames,
   hasCommentName,
   possibleDuplicateName,
   scopeOverriddenName,
 } from "@/i18n/pl";
+import type { CategorySuggestionMark } from "@/lib/category-suggestions/queries";
 import type { ClassificationState } from "@/lib/transactions/classification-state";
 
 const stateBadges: Record<
@@ -64,5 +68,25 @@ export function CommentMark() {
       <MessageSquareText aria-hidden="true" className="size-4" />
       <span className="sr-only">{hasCommentName}</span>
     </span>
+  );
+}
+
+/**
+ * Marks a transaction with a current suggestion of a category: its category
+ * (and label) and, as the title, where it comes from; or a conflict of rules.
+ */
+export function CategorySuggestionBadge({ mark }: { mark: CategorySuggestionMark }) {
+  const source = categorySuggestionTexts.listSource(categorySuggestionSourceNames[mark.source]);
+  return mark.status === "pending" ? (
+    <Badge variant="info" title={source}>
+      <Lightbulb aria-hidden="true" />
+      {categorySuggestionTexts.listMark(mark.categoryPath, mark.label)}
+      <span className="sr-only">. {source}</span>
+    </Badge>
+  ) : (
+    <Badge variant="warning" title={source}>
+      <TriangleAlert aria-hidden="true" />
+      {categorySuggestionTexts.listConflict}
+    </Badge>
   );
 }

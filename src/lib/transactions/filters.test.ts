@@ -35,6 +35,7 @@ const allFilters: TransactionFilters = {
   duplicates: true,
   attention: "income-in-expense",
   state: "needs_review",
+  suggestion: "pending",
 };
 
 describe("parseTransactionFilters", () => {
@@ -55,6 +56,7 @@ describe("parseTransactionFilters", () => {
         duplicates: "only",
         attention: "income-in-expense",
         state: "needs_review",
+        suggestion: "pending",
         page: "2",
       }),
     ).toEqual(allFilters);
@@ -81,6 +83,7 @@ describe("parseTransactionFilters", () => {
         "duplicates",
         "attention",
         "state",
+        "suggestion",
       ].map((name) => [name, ""]),
     );
     expect(parseTransactionFilters(empty)).toEqual({});
@@ -153,6 +156,7 @@ describe("parseTransactionFilters", () => {
         duplicates: "yes",
         attention: "income",
         state: "Approved",
+        suggestion: "rejected",
         currency: "pln",
       }),
     ).toEqual({});
@@ -184,6 +188,14 @@ describe("parseTransactionFilters", () => {
     expect(parseTransactionFilters(params)).toEqual(filters);
   });
 
+  it("reads the suggestion filter and puts it after the state in the address", () => {
+    expect(parseTransactionFilters({ suggestion: "conflict" })).toEqual({ suggestion: "conflict" });
+    expect(parseTransactionFilters({ suggestion: "stale" })).toEqual({});
+    expect(transactionsHref({ suggestion: "conflict", state: "unclassified" }, 2)).toBe(
+      "/transactions?state=unclassified&suggestion=conflict&page=2",
+    );
+  });
+
   it("keeps the valid filters next to invalid ones", () => {
     expect(
       parseTransactionFilters({ from: "2026-02-30", state: "approved", account: "x" }),
@@ -205,7 +217,7 @@ describe("transactionsHref", () => {
       "/transactions?q=opis+1&from=2026-03-01&to=2026-03-31" +
       `&account=${accountId}&person=${personId}&category=${categoryId}` +
       "&label=Etykieta+%C5%9A&direction=expense&class=business_tax&currency=PLN&scope=all" +
-      "&duplicates=only&attention=income-in-expense&state=needs_review&page=3";
+      "&duplicates=only&attention=income-in-expense&state=needs_review&suggestion=pending&page=3";
     expect(transactionsHref(allFilters, 3)).toBe(expected);
     expect(transactionsHref(reversed, 3)).toBe(expected);
   });

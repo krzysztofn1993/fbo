@@ -3,10 +3,36 @@
 // job waits its turn in order of arrival and hears its place in the line
 // while it waits; a job whose signal aborts while it waits leaves the line.
 //
-// The queue keeps the order within this process only; the model pass of the
-// category suggestions runs in another process (the bank scheduler).
+// The queue keeps the order within this process only. The model is asked by
+// two processes, the app (the chat) and the bank scheduler (the model pass of
+// the suggestions of categories), so a job may also pass a gate across
+// processes (`ModelGate`, the advisory lock of `gpu-lock.ts`) once its turn in
+// this process has come: it holds the gate while it runs and frees it after,
+// so the line of this process waits for the other process too.
 //
 // Loaded by plain `node` scripts and tests, so it imports nothing.
+
+/** Frees the gate a job held; never throws. */
+export type ModelGateRelease = () => Promise<void>;
+
+/**
+ * Lets one job of all processes use the model at a time. `acquire` waits
+ * until this job may use it and gives the function that frees it; it calls
+ * `onBusy` once when another process holds the gate, and rejects without
+ * holding it when `signal` aborts or it waited too long
+ * (`ModelGateTimeoutError`).
+ */
+export interface ModelGate {
+  acquire(signal?: AbortSignal, onBusy?: () => void): Promise<ModelGateRelease>;
+}
+
+/** The gate stayed busy longer than its limit of waiting. */
+export class ModelGateTimeoutError extends Error {
+  constructor() {
+    super("The model stayed busy with another process for too long.");
+    this.name = "ModelGateTimeoutError";
+  }
+}
 
 export type QueueOptions = {
   signal?: AbortSignal;
@@ -16,6 +42,10 @@ export type QueueOptions = {
    * not called for a job that starts at once.
    */
   onWaiting?: (position: number) => void;
+  /** The gate across processes the job passes once its turn in this process has come. */
+  gate?: ModelGate;
+  /** Called once when the job waits for the gate, held by another process. */
+  onGateBusy?: () => void;
 };
 
 type Waiter = { start: () => void; onWaiting?: (position: number) => void };
@@ -35,17 +65,26 @@ export class ModelQueue {
   }
 
   /**
-   * Runs `job` when every job that came before it has finished, and resolves
-   * or rejects as it does. Rejects without running it when `signal` aborts
-   * first.
+   * Runs `job` when every job that came before it has finished and, with a
+   * `gate`, once the gate lets it, and resolves or rejects as it does; the
+   * gate is freed after the job. Rejects without running it when `signal`
+   * aborts first or the gate refuses; the next job of the line goes on.
    */
-  async run<T>(job: () => Promise<T>, { signal, onWaiting }: QueueOptions = {}): Promise<T> {
+  async run<T>(
+    job: () => Promise<T>,
+    { signal, onWaiting, gate, onGateBusy }: QueueOptions = {},
+  ): Promise<T> {
     if (signal?.aborted === true) {
       throw abortReason(signal);
     }
     await this.#enter(signal, onWaiting);
     try {
-      return await job();
+      const release = gate === undefined ? undefined : await gate.acquire(signal, onGateBusy);
+      try {
+        return await job();
+      } finally {
+        await release?.();
+      }
     } finally {
       this.#next();
     }

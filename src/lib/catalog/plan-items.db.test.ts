@@ -426,6 +426,8 @@ describe("the labels page and a label only the plan uses", () => {
         { table: "fixed_plan_item_terms", rows: 0 },
         { table: "fixed_plan_matches", rows: 0 },
         { table: "chat_proposals", rows: 0 },
+        { table: "classification_rules", rows: 0 },
+        { table: "category_suggestions", rows: 0 },
       ],
     });
 
@@ -465,6 +467,8 @@ describe("the labels page and a label only the plan uses", () => {
             { table: "fixed_plan_item_terms", updated: 0, merged: 0 },
             { table: "fixed_plan_matches", updated: 0, merged: 0 },
             { table: "chat_proposals", updated: 0, merged: 0 },
+            { table: "classification_rules", updated: 0, merged: 0 },
+            { table: "category_suggestions", updated: 0, merged: 0 },
           ],
         },
       },

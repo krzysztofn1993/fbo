@@ -266,7 +266,13 @@ function PreviewCard({
                 <CountField name="Podpowiedzi ze starej wersji" value={counts.legacyResults} />
               )}
               {(
-                ["budgetItems", "budgetItemsJoined", "fixedPlanTerms", "fixedPlanMatches"] as const
+                [
+                  "budgetItems",
+                  "budgetItemsJoined",
+                  "fixedPlanTerms",
+                  "fixedPlanMatches",
+                  "classificationRules",
+                ] as const
               ).map((key) =>
                 counts[key] > 0 ? (
                   <CountField key={key} name={categoryMergePlanNames[key]} value={counts[key]} />

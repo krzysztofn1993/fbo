@@ -65,6 +65,7 @@ import {
 } from "@/components/categories/category-merge";
 import { CategoryMoveFormPreview, CategoryNotMovable } from "@/components/categories/category-move";
 import { CategoryOrderButtonsPreview } from "@/components/categories/category-row-actions";
+import { CategorySuggestionsNoticeView } from "@/components/categories/category-suggestions-notice";
 import { ChatNotConfigured, ChatProblem } from "@/components/chat/chat-states";
 import { ChatViewPreview } from "@/components/chat/chat-view";
 import { ProposalDecisionPreview } from "@/components/proposals/proposal-decision";
@@ -73,6 +74,11 @@ import {
   ProposalDetailsView,
 } from "@/components/proposals/proposal-details";
 import { ProposalListSkeleton, ProposalListView } from "@/components/proposals/proposal-list";
+import { ApplyRulesFormPreview } from "@/components/rules/apply-rules-form";
+import { ModelStatusLine } from "@/components/rules/model-status";
+import { RuleFormSkeleton, RuleFormView } from "@/components/rules/rule-form";
+import { RuleList, RulesSkeleton } from "@/components/rules/rule-list";
+import { RuleProposalList, RuleProposalsSkeleton } from "@/components/rules/rule-proposals";
 import { DatabaseNotConfigured } from "@/components/database-not-configured";
 import {
   HistoryFilterCards,
@@ -104,6 +110,7 @@ import { MonthPlan } from "@/components/month-overview/month-plan";
 import { NoAccounts } from "@/components/no-accounts";
 import { PageError } from "@/components/page-error";
 import { PossibleDuplicateBadge, StateBadge } from "@/components/transactions/badges";
+import { CategorySuggestionCardPreview } from "@/components/transactions/category-suggestion-card";
 import { ClassificationFormPreview } from "@/components/transactions/classification-form";
 import {
   DeleteTransactionCardPreview,
@@ -124,6 +131,12 @@ import {
   MoveTransactionsFormPreview,
   NothingToMove,
 } from "@/components/transactions/move-confirmation";
+import {
+  NothingToDecide,
+  SuggestionConfirmationSkeleton,
+  SuggestionDecisionFormPreview,
+  SuggestionsDecidedNotice,
+} from "@/components/transactions/suggestion-confirm";
 import {
   MovedNotice,
   NoMatchingTransactions,
@@ -234,6 +247,8 @@ import {
   sampleHistoryFixedItem,
   sampleHistoryItems,
   sampleHistoryPerson,
+  sampleHistoryRule,
+  sampleHistoryRuleName,
   sampleHistoryTransaction,
   samplePersonHistoryItems,
   sampleSubjectHistoryItems,
@@ -243,12 +258,15 @@ import {
   sampleCategoryPlaceHistoryItems,
   sampleManualTransactionHistoryItems,
   sampleOpeningBalanceHistoryItems,
+  sampleRuleHistoryItems,
+  sampleSuggestionHistoryItems,
   sampleTransactionSettingsHistoryItems,
 } from "./history-samples";
 import { sampleMatrices, sampleRefund } from "./annual-matrix-samples";
 import {
   sampleChatAmountMismatch,
   sampleChatAnswered,
+  sampleChatBusy,
   sampleChatChecking,
   sampleChatCorrected,
   sampleChatFailed,
@@ -269,6 +287,39 @@ import {
   sampleStaleCategoryProposal,
   sampleStaleItemsProposal,
 } from "./proposal-samples";
+import {
+  sampleCounterpartyRuleSource,
+  sampleEmptyRulePreview,
+  sampleProblemRules,
+  sampleRuleAccounts,
+  sampleRuleLabelError,
+  sampleRulePreview,
+  sampleRuleProposals,
+  sampleRules,
+  sampleRuleSaved,
+  sampleRuleSavedFailed,
+  sampleRuleSource,
+  sampleRuleSyntaxError,
+  sampleRuleUnsafeError,
+} from "./rule-samples";
+import {
+  sampleApplyRulesFailed,
+  sampleApplyRulesNothing,
+  sampleApplyRulesSummary,
+  sampleBulkCategoryChangedState,
+  sampleBulkCountChangedState,
+  sampleConflictSuggestion,
+  sampleDeletedRuleSuggestion,
+  sampleExactHistorySuggestion,
+  sampleModelSuggestion,
+  sampleRuleSuggestion,
+  sampleSimilarHistorySuggestion,
+  sampleStaleSuggestionState,
+  sampleSuggestedTransactionDetails,
+  sampleSuggestionGroups,
+  sampleSuggestionItems,
+  sampleTwoRulesSuggestion,
+} from "./suggestion-samples";
 import {
   sampleMonthPlan,
   sampleNoMonthPlan,
@@ -383,6 +434,7 @@ const sampleItems: TransactionListItem[] = [
     state: "approved",
     parts: [{ categoryName: "Podkategoria 3", parentCategoryName: "Kategoria C" }],
     hasPossibleDuplicate: false,
+    categorySuggestion: null,
     reportingScopeOverride: null,
     hasComment: true,
   },
@@ -399,6 +451,7 @@ const sampleItems: TransactionListItem[] = [
       { categoryName: "Kategoria A", parentCategoryName: null },
     ],
     hasPossibleDuplicate: true,
+    categorySuggestion: null,
     reportingScopeOverride: "business",
     hasComment: false,
   },
@@ -412,6 +465,7 @@ const sampleItems: TransactionListItem[] = [
     state: "unclassified",
     parts: [],
     hasPossibleDuplicate: false,
+    categorySuggestion: null,
     reportingScopeOverride: null,
     hasComment: false,
   },
@@ -425,6 +479,7 @@ const sampleItems: TransactionListItem[] = [
     state: "approved",
     parts: [{ categoryName: "Kategoria A", parentCategoryName: null }],
     hasPossibleDuplicate: false,
+    categorySuggestion: null,
     reportingScopeOverride: null,
     hasComment: false,
   },
@@ -777,6 +832,7 @@ const sampleMergeIntoExcluded: AccountMergePreview = {
     openingBalancesSummed: 0,
     openingBalancesDropped: 0,
     fixedPlanTerms: 0,
+    classificationRules: 0,
   },
 };
 const sampleMergeIntoSameScope: AccountMergePreview = {
@@ -792,6 +848,7 @@ const sampleMergeIntoSameScope: AccountMergePreview = {
     openingBalancesSummed: 2,
     openingBalancesDropped: 1,
     fixedPlanTerms: 0,
+    classificationRules: 0,
   },
 };
 
@@ -908,6 +965,7 @@ const sampleCategoryImpact: CategoryEditImpact = {
   otherLabelPlanRows: 0,
   planItems: { budgetItems: 0, fixedItems: 0 },
   children: 0,
+  rules: 0,
   references: 15,
 };
 const sampleEmptyCategoryImpact: CategoryEditImpact = {
@@ -922,6 +980,7 @@ const sampleEmptyCategoryImpact: CategoryEditImpact = {
   otherLabelPlanRows: 0,
   planItems: { budgetItems: 0, fixedItems: 0 },
   children: 0,
+  rules: 0,
   references: 0,
 };
 /** A category planned in budgets and fixed items: a new kind concerns them. */
@@ -1006,6 +1065,7 @@ const sampleCategoryMergeIntoLabeled: CategoryMergePreview = {
     budgetItemsJoined: 1,
     fixedPlanTerms: 2,
     fixedPlanMatches: 1,
+    classificationRules: 0,
     sourceKind: "expense",
     targetKind: "expense",
   },
@@ -1032,6 +1092,7 @@ const sampleCategoryMergeKindChange: CategoryMergePreview = {
     budgetItemsJoined: 0,
     fixedPlanTerms: 0,
     fixedPlanMatches: 0,
+    classificationRules: 0,
     sourceKind: "expense",
     targetKind: "income",
   },
@@ -1127,6 +1188,7 @@ const sampleHistoryAccountFilters: HistoryFilters = { subject: sampleHistoryAcco
 const sampleHistoryCategoryFilters: HistoryFilters = { subject: sampleHistoryCategory };
 const sampleHistoryPersonFilters: HistoryFilters = { subject: sampleHistoryPerson };
 const sampleHistoryFixedItemFilters: HistoryFilters = { subject: sampleHistoryFixedItem };
+const sampleHistoryRuleFilters: HistoryFilters = { subject: sampleHistoryRule };
 // An area and a source chosen in the form.
 const sampleHistoryAreaFilters: HistoryFilters = { area: "migration", source: "migration" };
 // Only filters of the cards, which no entry matches together.
@@ -1229,6 +1291,8 @@ export default function KitchenSinkPage() {
           refundCandidates={3}
           openingBalances={sampleOpeningBalances}
           bank={NO_BANK_ATTENTION}
+          pendingSuggestions={0}
+          ruleProblems={0}
           plan={sampleMonthPlan}
         />
       </Section>
@@ -1248,6 +1312,8 @@ export default function KitchenSinkPage() {
           refundCandidates={0}
           openingBalances={emptyOpeningBalances}
           bank={NO_BANK_ATTENTION}
+          pendingSuggestions={0}
+          ruleProblems={0}
           plan={sampleNoMonthPlan}
         />
       </Section>
@@ -2408,6 +2474,22 @@ export default function KitchenSinkPage() {
         <CategoryTree tree={sampleTree} preview />
       </Section>
 
+      <Section title="Drzewo kategorii — podpowiedzi po zmianie kategorii">
+        <CategorySuggestionsNoticeView
+          notice={{ status: "counted", created: 2, replaced: 1, conflicts: 1, withdrawn: 3 }}
+          modelWaiting={3}
+        />
+        <CategorySuggestionsNoticeView
+          notice={{ status: "counted", created: 0, replaced: 0, conflicts: 2, withdrawn: 5 }}
+          modelWaiting={1}
+        />
+        <CategorySuggestionsNoticeView
+          notice={{ status: "counted", created: 0, replaced: 0, conflicts: 0, withdrawn: 0 }}
+          modelWaiting={null}
+        />
+        <CategorySuggestionsNoticeView notice={{ status: "failed" }} modelWaiting={null} />
+      </Section>
+
       <Section title="Brak kategorii">
         <NoCategories />
       </Section>
@@ -2873,6 +2955,14 @@ export default function KitchenSinkPage() {
           <SyncNowFormPreview
             bankName="bank 1"
             state={{
+              status: "succeeded",
+              counts: { ...SAMPLE_SYNC_COUNTS, newSuggestions: null },
+              psuHeadersMissing: false,
+            }}
+          />
+          <SyncNowFormPreview
+            bankName="bank 1"
+            state={{
               status: "rate_limited",
               nextAttemptAt: "2026-03-15T14:30:00.000Z",
               nextAttemptTomorrow: false,
@@ -2959,6 +3049,8 @@ export default function KitchenSinkPage() {
           refundCandidates={0}
           openingBalances={emptyOpeningBalances}
           bank={{ heldRecords: 3, expiringConsents: 0, reconnectRequired: 0 }}
+          pendingSuggestions={0}
+          ruleProblems={0}
           plan={sampleQuietMonthPlan}
         />
       </Section>
@@ -3099,6 +3191,8 @@ export default function KitchenSinkPage() {
           refundCandidates={0}
           openingBalances={emptyOpeningBalances}
           bank={{ heldRecords: 2, expiringConsents: 1, reconnectRequired: 1 }}
+          pendingSuggestions={0}
+          ruleProblems={0}
           plan={sampleQuietMonthPlan}
         />
       </Section>
@@ -3495,6 +3589,9 @@ export default function KitchenSinkPage() {
         <State title="Czeka w kolejce">
           <ChatViewPreview turns={sampleChatQueued} />
         </State>
+        <State title="Model zajęty w tle">
+          <ChatViewPreview turns={sampleChatBusy} />
+        </State>
         <State title="W toku — zapytanie wykonane, odpowiedź się pisze">
           <ChatViewPreview turns={sampleChatInProgress} />
         </State>
@@ -3652,6 +3749,384 @@ export default function KitchenSinkPage() {
               />
             </nav>
           </div>
+        </State>
+      </Section>
+
+      <Section title="Reguły">
+        <State title="Lista — brak reguł">
+          <RuleList rules={[]} filter={{ problemOnly: false }} problems={0} />
+        </State>
+        <State title="Lista — reguła kontrahenta, z etykietą i zawężeniem, każdy sposób wzorca, odnośniki do propozycji z historii i do reguł do poprawy">
+          <RuleList rules={sampleRules} filter={{ problemOnly: false }} problems={3} proposals={3} />
+        </State>
+        <State title="Lista — tylko do poprawy, każdy powód">
+          <RuleList rules={sampleProblemRules} filter={{ problemOnly: true }} problems={3} />
+        </State>
+        <State title="Lista — reguły kategorii, potwierdzenie usunięcia">
+          <RuleList
+            rules={sampleRules.slice(2, 3)}
+            filter={{ category: "Kategoria B / Podkategoria 1", problemOnly: false }}
+            problems={0}
+            confirmingId={sampleRules[2].id}
+          />
+        </State>
+        <State title="Lista — filtr bez reguł">
+          <RuleList rules={[]} filter={{ category: null, problemOnly: false }} problems={0} />
+        </State>
+        <State title="Stan modelu — wyłączony, źle ustawiony, bez odpowiedzi, ostatnia odpowiedź">
+          <div className="flex flex-col gap-4">
+            <ModelStatusLine status={{ state: "off" }} />
+            <ModelStatusLine status={{ state: "misconfigured", variables: ["MODEL_NAME"] }} />
+            <ModelStatusLine status={{ state: "on", lastAnswerOn: null, waiting: 1 }} />
+            <ModelStatusLine status={{ state: "on", lastAnswerOn: "2026-03-15", waiting: 12 }} />
+          </div>
+        </State>
+        <State title="Lista — ładowanie">
+          <RulesSkeleton />
+        </State>
+        <State title="Propozycje z historii — z etykietą i klasą, wpływ, długi opis">
+          <RuleProposalList proposals={sampleRuleProposals} />
+        </State>
+        <State title="Propozycje z historii — po przyjęciu propozycji, pusta lista">
+          <RuleProposalList
+            proposals={[]}
+            notice={{ status: "accepted", created: 1, conflicts: 0 }}
+          />
+        </State>
+        <State title="Propozycje z historii — podpowiedzi nie policzono">
+          <RuleProposalList proposals={sampleRuleProposals.slice(1, 2)} notice={{ status: "suggestions-failed" }} />
+        </State>
+        <State title="Propozycje z historii — ładowanie">
+          <RuleProposalsSkeleton />
+        </State>
+        <State title="Formularz — pusty">
+          <RuleFormView
+            options={sampleApprovalOptions}
+            accounts={sampleRuleAccounts}
+            state={{ status: "idle" }}
+            preview={null}
+            pending={null}
+            send={null}
+          />
+        </State>
+        <State title="Formularz — podgląd dopasowań">
+          <RuleFormView
+            options={sampleApprovalOptions}
+            accounts={sampleRuleAccounts}
+            state={{ status: "idle" }}
+            preview={sampleRulePreview}
+            pending={null}
+            send={null}
+          />
+        </State>
+        <State title="Formularz — podgląd bez dopasowań">
+          <RuleFormView
+            options={sampleApprovalOptions}
+            accounts={sampleRuleAccounts}
+            state={{ status: "idle" }}
+            preview={sampleEmptyRulePreview}
+            pending={null}
+            send={null}
+          />
+        </State>
+        <State title="Formularz — błędna składnia wyrażenia">
+          <RuleFormView
+            options={sampleApprovalOptions}
+            accounts={sampleRuleAccounts}
+            state={sampleRuleSyntaxError}
+            preview={null}
+            pending={null}
+            send={null}
+          />
+        </State>
+        <State title="Formularz — niebezpieczne wyrażenie">
+          <RuleFormView
+            options={sampleApprovalOptions}
+            accounts={sampleRuleAccounts}
+            state={sampleRuleUnsafeError}
+            preview={null}
+            pending={null}
+            send={null}
+          />
+        </State>
+        <State title="Formularz — brak etykiety w kategorii z etykietami">
+          <RuleFormView
+            options={sampleApprovalOptions}
+            accounts={sampleRuleAccounts}
+            state={sampleRuleLabelError(SAMPLE_LABELED_CATEGORY)}
+            preview={null}
+            pending={null}
+            send={null}
+          />
+        </State>
+        <State title="Formularz — wypełniony z transakcji, z ostrzeżeniem o innym celu">
+          <RuleFormView
+            options={sampleApprovalOptions}
+            accounts={sampleRuleAccounts}
+            source={sampleRuleSource(SAMPLE_LABELED_CATEGORY)}
+            state={{ status: "idle" }}
+            preview={sampleRuleSource(SAMPLE_LABELED_CATEGORY).preview}
+            pending={null}
+            send={null}
+          />
+        </State>
+        <State title="Formularz — wypełniony z transakcji z kontrahentem, kontrahent jest równy">
+          <RuleFormView
+            options={sampleApprovalOptions}
+            accounts={sampleRuleAccounts}
+            source={sampleCounterpartyRuleSource(SAMPLE_LABELED_CATEGORY)}
+            state={{ status: "idle" }}
+            preview={sampleCounterpartyRuleSource(SAMPLE_LABELED_CATEGORY).preview}
+            pending={null}
+            send={null}
+          />
+        </State>
+        <State title="Formularz — transakcji nie da się użyć">
+          <RuleFormView
+            options={sampleApprovalOptions}
+            accounts={sampleRuleAccounts}
+            sourceUnavailable
+            state={{ status: "idle" }}
+            preview={null}
+            pending={null}
+            send={null}
+          />
+        </State>
+        <State title="Formularz z transakcji — wynik po zapisie">
+          <RuleFormView
+            options={sampleApprovalOptions}
+            accounts={sampleRuleAccounts}
+            state={sampleRuleSaved}
+            preview={null}
+            pending={null}
+            send={null}
+          />
+        </State>
+        <State title="Formularz z transakcji — zapisano, podpowiedzi nie policzono">
+          <RuleFormView
+            options={sampleApprovalOptions}
+            accounts={sampleRuleAccounts}
+            state={sampleRuleSavedFailed}
+            preview={null}
+            pending={null}
+            send={null}
+          />
+        </State>
+        <State title="Formularz — ładowanie">
+          <RuleFormSkeleton />
+        </State>
+        <State title="Usunięcie kategorii, na którą wskazują reguły">
+          <EditCategoryFormsPreview
+            category={sampleSubcategory}
+            impact={{ ...sampleEmptyCategoryImpact, rules: 2, references: 2 }}
+          />
+        </State>
+        <State title="Historia zmian — dodana i usunięta reguła">
+          <HistoryList
+            items={sampleRuleHistoryItems}
+            total={sampleRuleHistoryItems.length}
+            page={1}
+            pageCount={1}
+            filters={{}}
+            categoryPaths={sampleHistoryCategoryPaths}
+          />
+        </State>
+        <State title="Historia zmian — karty filtra reguły">
+          <div className="flex flex-col gap-4">
+            <FilterCardSample
+              filters={sampleHistoryRuleFilters}
+              subject={{
+                kind: "classification_rule",
+                status: "found",
+                name: sampleHistoryRuleName,
+              }}
+            />
+            <FilterCardSample
+              filters={sampleHistoryRuleFilters}
+              subject={{ kind: "classification_rule", status: "unknown" }}
+            />
+            <NoSubjectHistory kind="classification_rule" />
+            <UnknownSubjectHistory kind="classification_rule" />
+          </div>
+        </State>
+      </Section>
+
+      <Section title="Podpowiedzi kategorii">
+        <State title="Szczegóły — podpowiedź z reguły nad formularzem zatwierdzenia">
+          <TransactionDetailsView
+            transaction={sampleSuggestedTransactionDetails}
+            categorySuggestion={
+              <CategorySuggestionCardPreview
+                suggestion={sampleRuleSuggestion}
+                version={sampleSuggestedTransactionDetails.version}
+              />
+            }
+            classification={
+              <ClassificationFormPreview
+                transaction={sampleSuggestedTransactionDetails}
+                options={sampleApprovalOptions}
+              />
+            }
+          />
+        </State>
+        <State title="Karta — podpowiedź z usuniętej reguły">
+          <CategorySuggestionCardPreview
+            suggestion={sampleDeletedRuleSuggestion}
+            version={sampleSuggestedTransactionDetails.version}
+          />
+        </State>
+        <State title="Karta — dwie reguły z tym samym celem, etykieta i klasa">
+          <CategorySuggestionCardPreview
+            suggestion={sampleTwoRulesSuggestion}
+            version={sampleSuggestedTransactionDetails.version}
+          />
+        </State>
+        <State title="Karta — podpowiedź z historii, identyczny opis">
+          <CategorySuggestionCardPreview
+            suggestion={sampleExactHistorySuggestion}
+            version={sampleSuggestedTransactionDetails.version}
+          />
+        </State>
+        <State title="Karta — podpowiedź z historii, podobny opis">
+          <CategorySuggestionCardPreview
+            suggestion={sampleSimilarHistorySuggestion}
+            version={sampleSuggestedTransactionDetails.version}
+          />
+        </State>
+        <State title="Karta — podpowiedź z modelu z oceną i powodem">
+          <CategorySuggestionCardPreview
+            suggestion={sampleModelSuggestion}
+            version={sampleSuggestedTransactionDetails.version}
+          />
+        </State>
+        <State title="Karta — sprzeczne reguły">
+          <CategorySuggestionCardPreview
+            suggestion={sampleConflictSuggestion}
+            version={sampleSuggestedTransactionDetails.version}
+          />
+        </State>
+        <State title="Karta — odmowa, transakcja zmieniła się w międzyczasie">
+          <CategorySuggestionCardPreview
+            suggestion={sampleRuleSuggestion}
+            version={sampleSuggestedTransactionDetails.version}
+            state={sampleStaleSuggestionState}
+          />
+        </State>
+        <State title="Karta — zatwierdzanie">
+          <CategorySuggestionCardPreview
+            suggestion={sampleRuleSuggestion}
+            version={sampleSuggestedTransactionDetails.version}
+            pending="approve"
+          />
+        </State>
+        <State title="Lista — filtr podpowiedzi, wiersz z podpowiedzią i z konfliktem">
+          <FilteredList filters={{ suggestion: "pending" }}>
+            <TransactionList
+              items={sampleSuggestionItems}
+              total={sampleSuggestionItems.length}
+              page={1}
+              pageCount={1}
+              filters={{ suggestion: "pending" }}
+            />
+          </FilteredList>
+        </State>
+        <State title="Lista — pasek z akcjami podpowiedzi, wszystkie z filtra, po zatwierdzeniu">
+          <div className="flex flex-col gap-4">
+            <SuggestionsDecidedNotice decision="approve" count={12} />
+            <TransactionList
+              items={sampleSuggestionItems}
+              total={16}
+              page={1}
+              pageCount={1}
+              filters={{ suggestion: "pending" }}
+              selection="filter"
+            />
+          </div>
+        </State>
+        <State title="Lista — pasek z akcjami podpowiedzi, nic nie zaznaczone, po odrzuceniu">
+          <div className="flex flex-col gap-4">
+            <SuggestionsDecidedNotice decision="reject" count={1} />
+            <TransactionList
+              items={sampleSuggestionItems.slice(0, 1)}
+              total={1}
+              page={1}
+              pageCount={1}
+              filters={{ suggestion: "pending" }}
+            />
+          </div>
+        </State>
+        <State title="Potwierdzenie — zatwierdzenie podpowiedzi">
+          <SuggestionDecisionFormPreview decision="approve" groups={sampleSuggestionGroups} />
+        </State>
+        <State title="Potwierdzenie — odrzucenie podpowiedzi">
+          <SuggestionDecisionFormPreview
+            decision="reject"
+            groups={sampleSuggestionGroups.slice(1, 2)}
+          />
+        </State>
+        <State title="Potwierdzenie — liczba się zmieniła">
+          <SuggestionDecisionFormPreview
+            decision="approve"
+            groups={sampleSuggestionGroups.slice(0, 1)}
+            state={sampleBulkCountChangedState}
+          />
+        </State>
+        <State title="Potwierdzenie — kategoria nie przyjmuje już celu">
+          <SuggestionDecisionFormPreview
+            decision="approve"
+            groups={sampleSuggestionGroups.slice(1)}
+            state={sampleBulkCategoryChangedState}
+          />
+        </State>
+        <State title="Potwierdzenie — brak podpowiedzi do decyzji">
+          <NothingToDecide backHref="/transactions" />
+        </State>
+        <State title="Potwierdzenie — ładowanie">
+          <SuggestionConfirmationSkeleton />
+        </State>
+        <State title="Pulpit miesiąca — podpowiedzi do decyzji i reguły do poprawy">
+          <MonthOverviewView
+            month="2026-04"
+            currency="PLN"
+            view="all"
+            currencies={sampleCurrencies}
+            totals={emptyMonthTotals("all", "2026-04", "PLN")}
+            duplicateTransactions={0}
+            refundCandidates={0}
+            openingBalances={emptyOpeningBalances}
+            bank={NO_BANK_ATTENTION}
+            pendingSuggestions={4}
+            ruleProblems={2}
+            plan={sampleQuietMonthPlan}
+          />
+        </State>
+        <State title="Zastosuj reguły — przed uruchomieniem">
+          <ApplyRulesFormPreview />
+        </State>
+        <State title="Zastosuj reguły — podsumowanie">
+          <ApplyRulesFormPreview state={sampleApplyRulesSummary} />
+        </State>
+        <State title="Zastosuj reguły — nic nie pasuje">
+          <ApplyRulesFormPreview state={sampleApplyRulesNothing} />
+        </State>
+        <State title="Zastosuj reguły — błąd i trwające uruchomienie">
+          <div className="flex flex-col gap-4">
+            <ApplyRulesFormPreview state={sampleApplyRulesFailed} />
+            <ApplyRulesFormPreview pending />
+          </div>
+        </State>
+        <State title="Zastosuj reguły — reguła zapisana, podpowiedzi nie policzone">
+          <ApplyRulesFormPreview failedAfterRule />
+        </State>
+        <State title="Historia zmian — zatwierdzenie z podpowiedzi">
+          <HistoryList
+            items={sampleSuggestionHistoryItems}
+            total={sampleSuggestionHistoryItems.length}
+            page={1}
+            pageCount={1}
+            filters={{}}
+            categoryPaths={sampleHistoryCategoryPaths}
+          />
         </State>
       </Section>
     </>
@@ -3946,6 +4421,7 @@ const SAMPLE_SYNC_COUNTS: BankSyncResultCounts = {
     zero_amount: 0,
     before_start: 5,
   },
+  newSuggestions: 2,
 };
 
 const sampleSyncRunId = (n: number) =>

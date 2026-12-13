@@ -1,7 +1,7 @@
 import { asc, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import pg from "pg";
-import { afterAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { entryHash } from "@/lib/banking/entries";
 import {
@@ -15,6 +15,7 @@ import type { BankBalance, BankTransaction, ListTransactionsOptions } from "@/li
 import { providerErrorOfResponse } from "@/lib/banking/provider-errors";
 import { fetchDateFrom, syncConnection, type SyncOptions } from "@/lib/banking/sync";
 import { acquireSyncLock } from "@/lib/banking/sync-run-write";
+import { suggestForTransactions } from "@/lib/category-suggestions/new-transactions";
 import { getBankConnection, listBankConnections } from "@/lib/banking/queries";
 import {
   bankAccountBalances,
@@ -22,6 +23,7 @@ import {
   bankConnections,
   bankHeldRecords,
   bankSyncRuns,
+  categorySuggestions,
   historyEntries,
   historyEntrySubjects,
   legacyTransactionSources,
@@ -30,13 +32,15 @@ import {
   transactions,
 } from "@/lib/db/schema";
 import { testDatabaseUrl, truncateTables } from "@/lib/db/test-database";
-import { insertAccount } from "@/lib/db/test-rows";
+import { insertAccount, insertRootCategory } from "@/lib/db/test-rows";
 import type {
   AccountId,
   BankConnectionAccountId,
   BankConnectionId,
   TransactionId,
 } from "@/lib/ids";
+import { containsPattern } from "@/lib/rules/pattern";
+import { createRule } from "@/lib/rules/rule-write";
 import { transactionVersion } from "@/lib/transactions/approval-sql";
 
 const pool = new pg.Pool({ connectionString: testDatabaseUrl(), max: 3 });
@@ -1299,5 +1303,74 @@ describe("syncConnection: the balance of the bank", () => {
     const result = await run(provider, connection, { clock: () => time });
     expect(result).toMatchObject({ outcome: "failed", errorCode: "time_budget", balanceWarnings: [] });
     expect(await balanceRows()).toEqual([]);
+  });
+});
+
+describe("syncConnection and the suggestions of categories after it", () => {
+  /** The rule "opis zawiera „zakupy”" into a new expense category. */
+  async function addShopRule() {
+    const categoryId = await insertRootCategory(db, { name: "Kategoria A", kind: "expense" });
+    const rule = await createRule(db, {
+      pattern: containsPattern("zakupy"),
+      categoryId,
+      label: null,
+      reportingClass: "standard",
+      priority: 100,
+      direction: null,
+      accountId: null,
+    });
+    if (!rule.ok) {
+      throw new Error(`The rule was refused: ${rule.reason}`);
+    }
+    return categoryId;
+  }
+
+  it("gives the new transaction of a download its suggestion", async () => {
+    const { connection } = await setUp();
+    const categoryId = await addShopRule();
+    const provider = fake(bankData([bankAccount("account-1", [SHOP])]));
+
+    const result = await run(provider, connection);
+    expect(result).toMatchObject({ outcome: "succeeded", counts: { inserted: 1 } });
+    expect(await suggestForTransactions(db, "all", "bank_sync")).toMatchObject({ created: 1 });
+
+    expect(
+      await db
+        .select({
+          transactionId: categorySuggestions.transactionId,
+          status: categorySuggestions.status,
+          categoryId: categorySuggestions.categoryId,
+        })
+        .from(categorySuggestions),
+    ).toEqual([{ transactionId: result.insertedTransactionIds[0], status: "pending", categoryId }]);
+  });
+
+  it("leaves the download as it was when the suggestions fail", async () => {
+    const { connection } = await setUp();
+    await addShopRule();
+    const provider = fake(bankData([bankAccount("account-1", [SHOP])]));
+    await pool.query(
+      "CREATE FUNCTION sync_suggestions_fail_test() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'made-up failure'; END $$",
+    );
+    await pool.query(
+      "CREATE TRIGGER sync_suggestions_fail_test BEFORE INSERT ON category_suggestions FOR EACH ROW EXECUTE FUNCTION sync_suggestions_fail_test()",
+    );
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      const result = await run(provider, connection);
+      expect(await suggestForTransactions(db, "all", "bank_sync")).toEqual({
+        failed: true,
+        code: "P0001",
+      });
+
+      expect(result).toMatchObject({ outcome: "succeeded", counts: { inserted: 1 } });
+      expect((await runRows()).map((row) => row.outcome)).toEqual(["succeeded"]);
+      expect((await allTransactions()).map((row) => row.id)).toEqual(result.insertedTransactionIds);
+      expect(await db.select().from(categorySuggestions)).toEqual([]);
+    } finally {
+      vi.restoreAllMocks();
+      await pool.query("DROP TRIGGER sync_suggestions_fail_test ON category_suggestions");
+      await pool.query("DROP FUNCTION sync_suggestions_fail_test()");
+    }
   });
 });

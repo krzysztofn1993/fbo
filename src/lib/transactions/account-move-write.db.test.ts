@@ -143,7 +143,7 @@ describe("moveTransactionsToAccount", () => {
         targetAccountId: target,
         expectedCount: 3,
       }),
-    ).toEqual({ ok: true, moved: 2, alreadyThere: 1 });
+    ).toEqual({ ok: true, moved: 2, alreadyThere: 1, movedIds: [follows, own].sort() });
 
     const after = await stateOf([follows, own, there]);
     expect([...after.values()].map((row) => row.accountId)).toEqual([target, target, target]);
@@ -223,7 +223,7 @@ describe("moveTransactionsToAccount", () => {
         targetAccountId: target,
         expectedCount: 3,
       }),
-    ).toEqual({ ok: true, moved: 3, alreadyThere: 0 });
+    ).toEqual({ ok: true, moved: 3, alreadyThere: 0, movedIds: [...expenses].sort() });
 
     const after = await stateOf([...expenses, income, elsewhere]);
     for (const id of expenses) {
@@ -325,7 +325,7 @@ describe("moveTransactionsToAccount", () => {
         targetAccountId: target,
         expectedCount: 1,
       }),
-    ).toEqual({ ok: true, moved: 1, alreadyThere: 0 });
+    ).toEqual({ ok: true, moved: 1, alreadyThere: 0, movedIds: [id] });
     expect((await historyOf()).map((entry) => entry.batchId)).toEqual([null]);
 
     const before = await snapshot([id]);
@@ -335,7 +335,7 @@ describe("moveTransactionsToAccount", () => {
         targetAccountId: target,
         expectedCount: 1,
       }),
-    ).toEqual({ ok: true, moved: 0, alreadyThere: 1 });
+    ).toEqual({ ok: true, moved: 0, alreadyThere: 1, movedIds: [] });
     expect(await snapshot([id])).toEqual(before);
   });
 });

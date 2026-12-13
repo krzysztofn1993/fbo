@@ -11,6 +11,7 @@ import { DateText } from "@/components/date-text";
 import {
   accountFieldNames,
   accountTypeNames,
+  approvedFromSuggestionText,
   asAccountName,
   bankAccountMappingNames,
   bankConnectionRemovedText,
@@ -30,6 +31,9 @@ import {
   openingBalanceSourceNames,
   reportingClassNames,
   reportingScopeNames,
+  ruleDirectionText,
+  ruleKindNames,
+  ruleOriginNames,
   UNLABELED_PART_LABEL,
 } from "@/i18n/pl";
 import { formatMonthName } from "@/lib/dates/format";
@@ -61,8 +65,8 @@ type ChangeContext = {
   subjects: readonly HistorySubjectItem[];
 };
 
-/** A subject whose name the query resolves. */
-type NamedSubjectItem = Extract<HistorySubjectItem, { name: string | null }>;
+/** A subject whose name the query resolves as text. */
+type NamedSubjectItem = Extract<HistorySubjectItem, { kind: "account" | "person" | "fixed_plan_item" }>;
 
 /** Whether `item` is the record `id` of the entry, or the record it was merged into. */
 function isRecord(item: HistorySubjectItem, id: string): boolean {
@@ -84,8 +88,10 @@ function subjectName(
   kind: NamedSubjectItem["kind"],
   id: string,
 ): string {
-  const subject = context.subjects.find((item) => item.kind === kind && isRecord(item, id));
-  const name = subject !== undefined && "name" in subject ? subject.name : null;
+  const subject = context.subjects.find(
+    (item): item is NamedSubjectItem => item.kind === kind && isRecord(item, id),
+  );
+  const name = subject?.name ?? null;
   return name ?? historyMissingSubjectNames[kind];
 }
 
@@ -190,6 +196,27 @@ function PartsWithAmounts({
  * parts before and after with their amounts, or says why there are none.
  */
 function ClassificationChange({
+  details,
+  context,
+}: {
+  details: HistoryDetails<"classification_changed">;
+  context: ChangeContext;
+}) {
+  if (details.suggestion === undefined) {
+    return <ClassificationPartsChange details={details} context={context} />;
+  }
+  // An approval taken from a suggestion of a category names where the suggestion came from.
+  return (
+    <div className="flex flex-col gap-1">
+      <ClassificationPartsChange details={details} context={context} />
+      <span className="text-muted-foreground">
+        {approvedFromSuggestionText(details.suggestion.source)}
+      </span>
+    </div>
+  );
+}
+
+function ClassificationPartsChange({
   details,
   context,
 }: {
@@ -537,6 +564,34 @@ function categoryMergedLines(
     ...((details.fixedPlanMatches ?? 0) > 0
       ? [`Dopasowania stałych pozycji: ${details.fixedPlanMatches}`]
       : []),
+    ...((details.classificationRules ?? 0) > 0
+      ? [`Reguły: ${details.classificationRules}`]
+      : []),
+  ];
+}
+
+/**
+ * A rule added or deleted: the category it suggests by the name it has now,
+ * with its label and a class that is not the standard one, its kind, its
+ * priority, what it is narrowed to (an account by the name it has now) and
+ * where it came from when not by hand. Never its pattern: the rule is a
+ * subject of the entry, named by what it matches now.
+ */
+function ruleLines(details: HistoryDetails<"rule_created">, context: ChangeContext): string[] {
+  const narrowing = [
+    ...(details.direction === null ? [] : [`kierunek: ${ruleDirectionText(details.direction)}`]),
+    ...(details.accountId === null
+      ? []
+      : [`konto: ${subjectName(context, "account", details.accountId)}`]),
+  ];
+  return [
+    `Cel: ${categoryName(context.categoryPaths, details.categoryId)}` +
+      (details.label === null ? "" : ` (${details.label})`) +
+      (details.reportingClass === "standard" ? "" : `, ${reportingClassNames[details.reportingClass]}`),
+    `Rodzaj: ${ruleKindNames[details.kind]}`,
+    `Priorytet: ${details.priority}`,
+    `Zawężenia: ${narrowing.length === 0 ? "brak" : narrowing.join(", ")}`,
+    ...(details.origin === "manual" ? [] : [`Pochodzenie: ${ruleOriginNames[details.origin]}`]),
   ];
 }
 
@@ -1006,6 +1061,14 @@ const entryChangeRenderers: {
     (details.pastOccurrencesSkipped === undefined
       ? ""
       : `, wcześniejsze wystąpienia pominięte: ${details.pastOccurrencesSkipped}`) +
+    (details.rules === undefined ? "" : `, reguły: ${details.rules}`) +
+    (details.rulesDeleted === undefined ? "" : `, usunięte reguły: ${details.rulesDeleted}`) +
+    (details.ruleLabelsDropped === undefined
+      ? ""
+      : `, porzucone etykiety reguł: ${details.ruleLabelsDropped}`) +
+    (details.counterparties === undefined
+      ? ""
+      : `, transakcje z kontrahentem: ${details.counterparties}`) +
     (details.labelSpellingsUnified === undefined
       ? ""
       : `, ujednolicone etykiety: ${details.labelSpellingsUnified}`) +
@@ -1075,6 +1138,9 @@ const entryChangeRenderers: {
           : []),
         ...((details.fixedPlanTerms ?? 0) > 0
           ? [`Warunki stałych pozycji: ${details.fixedPlanTerms}`]
+          : []),
+        ...((details.classificationRules ?? 0) > 0
+          ? [`Reguły: ${details.classificationRules}`]
           : []),
       ]}
     />
@@ -1264,6 +1330,9 @@ const entryChangeRenderers: {
       Termin <DateText value={details.dueDate} />: transakcja nie będzie już podpowiadana
     </span>
   ),
+  // The rule is a subject of the entry, named by what it matches now.
+  rule_created: (details, context) => <Lines lines={ruleLines(details, context)} />,
+  rule_deleted: (details, context) => <Lines lines={ruleLines(details, context)} />,
 };
 
 /** The change recorded by an entry, by the renderer of its kind. */

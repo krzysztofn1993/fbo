@@ -11,6 +11,7 @@
 // only types.
 
 import {
+  categoryHasRulesText,
   labelsInUseText,
   moveParentHasPlanItemsText,
   parentHasPlanItemsText,
@@ -99,6 +100,7 @@ export const CATEGORY_IN_USE_MESSAGE =
  */
 export type CategoryCountedRefusal =
   | { reason: "kind-mixes-splits"; transactions: number }
+  | { reason: "has-rules"; rules: number }
   | LabelsInUse
   | ParentHasPlanItems;
 
@@ -147,6 +149,8 @@ function describeProblem(
         };
       case "parent-has-plan-items":
         return { message: parentHasPlanItemsText(problem) };
+      case "has-rules":
+        return { message: categoryHasRulesText(problem.rules) };
     }
   }
   switch (problem) {
@@ -187,6 +191,9 @@ function describeProblem(
       return { message: CATEGORY_BUILTIN_MESSAGE };
     case "has-children":
       return { message: CATEGORY_HAS_CHILDREN_MESSAGE };
+    case "has-rules":
+      // Only a request not answered by a write lacks the number.
+      return { message: categoryHasRulesText(1) };
     case "in-use":
       return { message: CATEGORY_IN_USE_MESSAGE };
     case "database-not-configured":

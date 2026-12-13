@@ -17,6 +17,7 @@ import {
 const EVENTS: ChatEvent[] = [
   { type: "accepted" },
   { type: "queued", position: 2 },
+  { type: "busy" },
   { type: "step", kind: "model" },
   {
     type: "query",

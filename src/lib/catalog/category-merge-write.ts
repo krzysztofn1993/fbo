@@ -251,6 +251,10 @@ export async function mergeCategories(
         ...(plan.counts.fixedPlanMatches === 0
           ? {}
           : { fixedPlanMatches: plan.counts.fixedPlanMatches }),
+        // Only for a source with rules not deleted; the deleted ones move too, uncounted.
+        ...(plan.counts.classificationRules === 0
+          ? {}
+          : { classificationRules: plan.counts.classificationRules }),
       },
     });
     return { ok: true, ...plan.counts };

@@ -3,9 +3,10 @@
 // to its execution (`month-plan.tsx`), the opening balances of the
 // accounts, how complete the classification is, and what needs attention,
 // each item with a link to the transaction list
-// filtered to the same selection, to the budget or the fixed items of the
-// month (no budget, its largest overruns, fixed items overdue or still
-// expected), or to the pool of the budget, where a missing opening balance is
+// filtered to the same selection (also the suggestions of categories waiting
+// for a decision), to the budget or the fixed items of the month (no budget,
+// its largest overruns, fixed items overdue or still expected), to the rules
+// to fix, or to the pool of the budget, where a missing opening balance is
 // entered and a difference between a stored and a computed balance decided.
 // Takes the data as props and reads nothing, so the kitchen sink can show it
 // with made-up numbers.
@@ -19,6 +20,7 @@ import {
   CircleHelp,
   Info,
   Landmark,
+  Lightbulb,
   PiggyBank,
   Scale,
   type LucideIcon,
@@ -27,6 +29,7 @@ import {
   TriangleAlert,
   Undo2,
   Unplug,
+  Wrench,
 } from "lucide-react";
 import Link from "next/link";
 import { Fragment, type ReactNode } from "react";
@@ -50,6 +53,7 @@ import {
   monthPlanTexts,
   overdueFixedText,
   reportingViewNames,
+  suggestionAttentionTexts,
 } from "@/i18n/pl";
 import { isUnresolved, type OpeningBalancesSummary } from "@/lib/balances/opening-balances";
 import { type BankAttention, CONSENT_WARNING_DAYS } from "@/lib/banking/attention";
@@ -94,6 +98,10 @@ export type MonthOverviewData = {
   bank: BankAttention;
   /** The plan of the budget of the month next to its execution in the view. */
   plan: MonthPlanOverview;
+  /** The transactions of the selection with a current pending suggestion of a category. */
+  pendingSuggestions: number;
+  /** The rules not deleted whose target no longer fits their category, whatever the month. */
+  ruleProblems: number;
 };
 
 /**
@@ -225,7 +233,7 @@ function AttentionItem({
  */
 function selectionListHref(
   { month, currency, view }: Pick<MonthOverviewData, "month" | "currency" | "view">,
-  filter: Pick<TransactionFilters, "state" | "duplicates" | "attention">,
+  filter: Pick<TransactionFilters, "state" | "duplicates" | "attention" | "suggestion">,
 ): string {
   return transactionsHref({
     from: monthBounds(month).from,
@@ -246,6 +254,8 @@ function Attention(data: MonthOverviewData) {
     openingBalances,
     bank,
     plan,
+    pendingSuggestions,
+    ruleProblems,
   } = data;
   const differences = openingBalances.accounts.filter(isUnresolved);
   const nothing =
@@ -260,6 +270,8 @@ function Attention(data: MonthOverviewData) {
     totals.unclassifiedCount === 0 &&
     duplicateTransactions === 0 &&
     refundCandidates === 0 &&
+    pendingSuggestions === 0 &&
+    ruleProblems === 0 &&
     openingBalances.missingCount === 0 &&
     differences.length === 0;
   return (
@@ -319,6 +331,24 @@ function Attention(data: MonthOverviewData) {
                 linkName="Pokaż niesklasyfikowane"
               >
                 Transakcje niesklasyfikowane: {totals.unclassifiedCount}
+              </AttentionItem>
+            )}
+            {pendingSuggestions > 0 && (
+              <AttentionItem
+                icon={Lightbulb}
+                href={selectionListHref(data, { suggestion: "pending" })}
+                linkName={suggestionAttentionTexts.pendingLink}
+              >
+                {suggestionAttentionTexts.pending}: {pendingSuggestions}
+              </AttentionItem>
+            )}
+            {ruleProblems > 0 && (
+              <AttentionItem
+                icon={Wrench}
+                href="/rules?problem=1"
+                linkName={suggestionAttentionTexts.ruleProblemsLink}
+              >
+                {suggestionAttentionTexts.ruleProblems}: {ruleProblems}
               </AttentionItem>
             )}
             {duplicateTransactions > 0 && (

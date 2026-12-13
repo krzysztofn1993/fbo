@@ -94,13 +94,27 @@ function attentionItems(page: Page): Locator {
     .getByRole("listitem");
 }
 
+// The fixtures hold one rule whose target no longer fits its category
+// (`e2e/fixtures/rules.ts`): "Wymaga uwagi" of every month counts it.
+const RULES_TO_FIX = "Reguły do poprawy: 1";
+
+/** The item of the rule to fix of the fixtures, with its link to the rules to fix. */
+async function expectRulesToFix(page: Page): Promise<void> {
+  const item = attentionItems(page).filter({ hasText: RULES_TO_FIX });
+  await expect(item).toHaveCount(1);
+  await expect(
+    item.getByRole("link", { name: "Pokaż reguły do poprawy", exact: true }),
+  ).toHaveAttribute("href", "/rules?problem=1");
+}
+
 /**
  * A month without a budget: "Wymaga uwagi" says so, with a link to plan it,
- * and nothing else.
+ * and besides the rule to fix of the fixtures nothing else.
  */
 async function expectOnlyNoBudget(page: Page, month: string, currency = "PLN"): Promise<void> {
-  await expect(attentionItems(page)).toHaveCount(1);
-  await expect(attentionItems(page)).toContainText(NO_BUDGET);
+  await expect(attentionItems(page)).toHaveCount(2);
+  await expect(attentionItems(page).filter({ hasText: NO_BUDGET })).toHaveCount(1);
+  await expectRulesToFix(page);
   await expect(
     attentionItems(page).getByRole("link", { name: "Zaplanuj budżet", exact: true }),
   ).toHaveAttribute("href", `/budget?month=${month}&currency=${currency}`);
@@ -256,8 +270,14 @@ test("March 2026 in PLN for the business view", async ({ page }) => {
   await expectCompleteness(page, "2 z 2", "100,00%");
   await expect(text(page, "Do przeglądu: 0")).toBeVisible();
   await expect(text(page, "Niesklasyfikowane: 0")).toBeVisible();
-  await expect(text(page, "Nic nie wymaga uwagi.")).toBeVisible();
-  await expect(overview(page).getByRole("link", { name: /^Pokaż / })).toHaveCount(0);
+  // Nothing of the month needs attention; only the rule to fix of the
+  // fixtures, which does not depend on the month, is there.
+  await expect(attentionItems(page)).toHaveCount(1);
+  await expectRulesToFix(page);
+  await expect(text(page, "Nic nie wymaga uwagi.")).toHaveCount(0);
+  await expect(overview(page).getByRole("link", { name: /^Pokaż / })).toHaveText([
+    "Pokaż reguły do poprawy",
+  ]);
 });
 
 test("March 2026 in EUR: the override moves the only transaction to the personal view", async ({

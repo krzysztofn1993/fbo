@@ -69,6 +69,7 @@ export const sampleTransactionDetails: TransactionDetails = {
   personName: "osoba B",
   accountPersonName: "osoba A",
   comment: "Zwrot części kosztów od osoby B w kwietniu.\nDruga linia komentarza zostaje pod pierwszą.",
+  counterpartyName: null,
   currency: "PLN",
   state: "needs_review",
   sourceKind: "bank_api",
@@ -148,6 +149,7 @@ export const sampleTransactionDetails: TransactionDetails = {
     },
   ],
   hasPossibleDuplicate: true,
+  categorySuggestion: null,
   version: "1771000000000000",
 };
 
@@ -164,6 +166,7 @@ export const sampleApprovedTransactionDetails: TransactionDetails = {
   reportingScopeOverride: null,
   ...asAccountPerson(1, "osoba A"),
   comment: null,
+  counterpartyName: null,
   currency: "PLN",
   state: "approved",
   sourceKind: "legacy_excel",
@@ -199,6 +202,7 @@ export const sampleApprovedTransactionDetails: TransactionDetails = {
   ],
   possibleDuplicates: [],
   hasPossibleDuplicate: false,
+  categorySuggestion: null,
   version: "1772000000000000",
 };
 
@@ -215,6 +219,7 @@ export const sampleManualTransactionDetails: TransactionDetails = {
   reportingScopeOverride: null,
   ...asAccountPerson(1, "osoba A"),
   comment: null,
+  counterpartyName: null,
   currency: "PLN",
   state: "approved",
   sourceKind: "manual",
@@ -249,6 +254,7 @@ export const sampleManualTransactionDetails: TransactionDetails = {
   ],
   possibleDuplicates: [],
   hasPossibleDuplicate: false,
+  categorySuggestion: null,
   version: "1773000000000000",
 };
 
@@ -265,6 +271,7 @@ export const sampleBareTransactionDetails: TransactionDetails = {
   reportingScopeOverride: null,
   ...asAccountPerson(1, "osoba A"),
   comment: null,
+  counterpartyName: null,
   currency: "EUR",
   state: "unclassified",
   sourceKind: null,
@@ -273,12 +280,14 @@ export const sampleBareTransactionDetails: TransactionDetails = {
   parts: [],
   possibleDuplicates: [],
   hasPossibleDuplicate: false,
+  categorySuggestion: null,
   version: "1774000000000000",
 };
 
 /**
  * A transaction downloaded from a bank through a connection that is active,
- * not classified yet, with the trace of its first download.
+ * not classified yet, with the name of the other party the bank gave and the
+ * trace of its first download.
  */
 export const sampleBankTransactionDetails: TransactionDetails = {
   id: transactionId(18),
@@ -293,6 +302,7 @@ export const sampleBankTransactionDetails: TransactionDetails = {
   reportingScopeOverride: null,
   ...asAccountPerson(1, "osoba A"),
   comment: null,
+  counterpartyName: "sklep 1",
   currency: "PLN",
   state: "unclassified",
   sourceKind: null,
@@ -308,6 +318,7 @@ export const sampleBankTransactionDetails: TransactionDetails = {
   parts: [],
   possibleDuplicates: [],
   hasPossibleDuplicate: false,
+  categorySuggestion: null,
   version: "1775000000000000",
 };
 
@@ -343,6 +354,7 @@ export const sampleAddedByHandTransactionDetails: TransactionDetails = {
   reportingScopeOverride: null,
   ...asAccountPerson(1, "osoba A"),
   comment: "Komentarz do wydatku gotówką.",
+  counterpartyName: null,
   currency: "PLN",
   state: "approved",
   sourceKind: null,
@@ -365,6 +377,7 @@ export const sampleAddedByHandTransactionDetails: TransactionDetails = {
   ],
   possibleDuplicates: [],
   hasPossibleDuplicate: false,
+  categorySuggestion: null,
   version: "1782000000000000",
 };
 
@@ -674,6 +687,7 @@ export const sampleMatchedTransactionDetails: TransactionDetails = {
   reportingScopeOverride: null,
   ...asAccountPerson(1, "osoba A"),
   comment: null,
+  counterpartyName: null,
   currency: "PLN",
   state: "unclassified",
   sourceKind: null,
@@ -682,6 +696,7 @@ export const sampleMatchedTransactionDetails: TransactionDetails = {
   parts: [],
   possibleDuplicates: [],
   hasPossibleDuplicate: false,
+  categorySuggestion: null,
   version: "1783000000000000",
 };
 

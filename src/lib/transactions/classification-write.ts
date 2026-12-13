@@ -43,6 +43,12 @@
 // the classification did not change. Only the very same parts, in any order,
 // write nothing at all.
 //
+// An approval of a category and a saved split also end the current suggestion
+// of a category of the transaction (`settleCategorySuggestion`), the last
+// lock they take: a suggestion is kept next to a transaction without parts,
+// never as a part, and these are the writes that give such a transaction its
+// first parts.
+//
 // The withdrawal names its own kind of entry (`approval_withdrawn`) rather
 // than comparing the parts: taking the approval away is not a decision about
 // the classification, and it always changes something. It is allowed only
@@ -55,11 +61,12 @@
 import { asc, eq, inArray, sql } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 
+import { settleCategorySuggestion } from "../category-suggestions/settle-write.ts";
 import { canonicalSplitLabels } from "../catalog/label-canonical.ts";
 import { accounts, categories, transactionParts, transactions } from "../db/schema.ts";
 import type { DbTransaction } from "../db/transaction.ts";
 import { classificationEntryKind } from "../history/classification-change.ts";
-import type { HistorySource, PartSnapshot } from "../history/entries.ts";
+import type { ApprovedSuggestion, HistorySource, PartSnapshot } from "../history/entries.ts";
 import { appendHistoryEntry } from "../history/write.ts";
 import type { CategoryId, HistoryBatchId, TransactionId, TransactionPartId } from "../ids.ts";
 import { categoryHasChildren } from "./approval-sql.ts";
@@ -241,15 +248,20 @@ export type ApprovalDecision = {
   source: HistorySource;
   /** The batch of a decision about several transactions; null for one alone. */
   batchId: HistoryBatchId | null;
+  /** The suggestion of a category the approval takes its target from, recorded in its entry. */
+  suggestion?: ApprovedSuggestion;
 };
 
 /**
  * The approval of `approveCategory` inside the open database transaction
  * `tx`, for a decision that approves many transactions in one transaction (an
- * applied proposal of the chat): the same lock, version check, label spelling,
- * "no change" rule and history entry, recorded with the source and batch of
- * `decision`. A refusal is returned and writes nothing of its own; the caller
- * decides whether it rolls back what it wrote before.
+ * applied proposal of the chat) or one taken from a suggestion of a category:
+ * the same lock, version check, label spelling, "no change" rule and history
+ * entry, recorded with the source, batch and suggestion of `decision`. A
+ * write ends the current suggestion of the transaction, as `approved` when it
+ * had this target, else as `overridden` (`settleCategorySuggestion`). A
+ * refusal is returned and writes nothing of its own; the caller decides
+ * whether it rolls back what it wrote before.
  */
 export async function approveCategoryInTx(
   tx: DbTransaction,
@@ -315,7 +327,15 @@ export async function approveCategoryInTx(
     source: decision.source,
     transactionId: input.transactionId,
     batchId: decision.batchId,
-    details: { before, after },
+    details:
+      decision.suggestion === undefined
+        ? { before, after }
+        : { before, after, suggestion: decision.suggestion },
+  });
+  await settleCategorySuggestion(tx, input.transactionId, {
+    categoryId: input.categoryId,
+    label: label.label,
+    reportingClass: input.reportingClass,
   });
   return { ok: true, changed: true };
 }
@@ -528,6 +548,8 @@ export async function saveSplit(db: NodePgDatabase, input: SaveSplitInput): Prom
       })),
     );
     await touchTransaction(tx, input.transactionId);
+    // A split is no target of a suggestion, even with one part.
+    await settleCategorySuggestion(tx, input.transactionId, null);
 
     if (kind === null) {
       // The same classification in other parts: not a decision to record.

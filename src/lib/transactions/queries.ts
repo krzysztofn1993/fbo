@@ -12,7 +12,7 @@
 // whether it can take a part (`isSelectableCategory`), and the version of the
 // transaction that the writes of `classification-write.ts` compare; and the
 // labels that carry the business tax class, which the form suggests the class
-// for. The person of a transaction is the one set on it by hand, else the
+// for; and whether a rule can be made from a transaction (`canRememberAsRule`). The person of a transaction is the one set on it by hand, else the
 // person of its account (`effectivePerson`), as its reporting scope is
 // (`effectiveScope`). Imports only packages and relative `.ts` paths.
 
@@ -33,6 +33,13 @@ import {
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { alias, QueryBuilder } from "drizzle-orm/pg-core";
 
+import {
+  type CategorySuggestionDetails,
+  type CategorySuggestionMark,
+  getCurrentCategorySuggestion,
+  readSuggestionMarks,
+} from "../category-suggestions/queries.ts";
+import { hasCurrentSuggestion } from "../category-suggestions/suggestion-sql.ts";
 import { labelKeySql } from "../catalog/label-sql.ts";
 import { effectivePerson } from "../catalog/person-sql.ts";
 import {
@@ -50,6 +57,7 @@ import {
 import type { CategoryId, PersonId, TransactionId } from "../ids.ts";
 import { countedPartLabel } from "../reporting/part-rules-sql.ts";
 import { inView } from "../reporting/view-sql.ts";
+import { normalizeText } from "../rules/normalize.ts";
 import { isSelectableCategory, taxLabelKey } from "./classification-approval.ts";
 import type { ClassificationState } from "./classification-state.ts";
 import {
@@ -86,6 +94,8 @@ export type TransactionListItem = Pick<
   /** In the order of the part IDs. */
   parts: PartCategory[];
   hasPossibleDuplicate: boolean;
+  /** The current suggestion of a category, or null without one. */
+  categorySuggestion: CategorySuggestionMark | null;
 };
 
 export type TransactionList = {
@@ -158,8 +168,14 @@ export type BankSourceTrace = {
   connectionDeletedAt: Date | null;
 };
 
-export type TransactionDetails = Omit<TransactionListItem, "parts" | "hasComment"> &
-  Pick<Transaction, "accountId" | "operationDate" | "personOverrideId" | "comment" | "origin"> & {
+export type TransactionDetails = Omit<
+  TransactionListItem,
+  "parts" | "hasComment" | "categorySuggestion"
+> &
+  Pick<
+    Transaction,
+    "accountId" | "operationDate" | "personOverrideId" | "comment" | "origin" | "counterpartyName"
+  > & {
     accountReportingScope: Account["reportingScope"];
     /** The person of the transaction: `personOverrideId` when set, else the person of its account. */
     personId: PersonId;
@@ -182,6 +198,8 @@ export type TransactionDetails = Omit<TransactionListItem, "parts" | "hasComment
      * and a write refuses any other.
      */
     version: string;
+    /** The current suggestion of a category with where it comes from, or null without one. */
+    categorySuggestion: CategorySuggestionDetails | null;
   };
 
 const parentCategories = alias(categories, "parent_categories");
@@ -331,15 +349,16 @@ const hasIncomeInExpense: SQL = exists(
 function filterConditions(filters: TransactionFilters): SQL | undefined {
   const conditions: SQL[] = [];
   if (filters.q !== undefined) {
-    // The description or the comment; both sides without diacritics, and ILIKE
-    // ignores case. A missing description or comment never matches. `\`, `%`
-    // and `_` are made literal after unaccent(), which turns their fullwidth
-    // forms (such as "％") into the ASCII pattern characters.
+    // The description, the comment or the name of the other party; both sides
+    // without diacritics, and ILIKE ignores case. A missing one never matches.
+    // `\`, `%` and `_` are made literal after unaccent(), which turns their
+    // fullwidth forms (such as "％") into the ASCII pattern characters.
     const pattern = sql`('%' || replace(replace(replace(unaccent(${filters.q}::text),
           '\\', '\\\\'), '%', '\\%'), '_', '\\_') || '%')`;
     conditions.push(
       sql`(unaccent(${transactions.description}) ILIKE ${pattern} ESCAPE '\\'
-        OR unaccent(${transactions.comment}) ILIKE ${pattern} ESCAPE '\\')`,
+        OR unaccent(${transactions.comment}) ILIKE ${pattern} ESCAPE '\\'
+        OR unaccent(${transactions.counterpartyName}) ILIKE ${pattern} ESCAPE '\\')`,
     );
   }
   if (filters.from !== undefined) {
@@ -382,6 +401,9 @@ function filterConditions(filters: TransactionFilters): SQL | undefined {
   }
   if (filters.state !== undefined) {
     conditions.push(sql`${classificationStateColumn} = ${filters.state}`);
+  }
+  if (filters.suggestion !== undefined) {
+    conditions.push(hasCurrentSuggestion(filters.suggestion));
   }
   return and(...conditions);
 }
@@ -445,7 +467,11 @@ export async function listTransactions(
     .offset((shown - 1) * TRANSACTIONS_PAGE_SIZE);
 
   const ids = rows.map((row) => row.id);
-  const [parts, pairs] = await Promise.all([readParts(db, ids), readPairs(db, ids)]);
+  const [parts, pairs, suggestions] = await Promise.all([
+    readParts(db, ids),
+    readPairs(db, ids),
+    readSuggestionMarks(db, ids),
+  ]);
 
   const partsByTransaction = new Map<TransactionId, typeof parts>();
   for (const part of parts) {
@@ -468,6 +494,7 @@ export async function listTransactions(
         parentCategoryName,
       })),
       hasPossibleDuplicate: paired.has(row.id),
+      categorySuggestion: suggestions.get(row.id) ?? null,
     };
   });
 
@@ -538,6 +565,7 @@ export async function getTransaction(
       personOverrideId: transactions.personOverrideId,
       comment: transactions.comment,
       origin: transactions.origin,
+      counterpartyName: transactions.counterpartyName,
       accountId: transactions.accountId,
       accountName: accounts.name,
       currency: accounts.currency,
@@ -580,7 +608,11 @@ export async function getTransaction(
     return null;
   }
 
-  const [parts, pairs] = await Promise.all([readPartDetails(db, id), readPairs(db, [id])]);
+  const [parts, pairs, categorySuggestion] = await Promise.all([
+    readPartDetails(db, id),
+    readPairs(db, [id]),
+    getCurrentCategorySuggestion(db, id),
+  ]);
   const otherIds = pairs.map((pair) =>
     pair.firstTransactionId === id ? pair.secondTransactionId : pair.firstTransactionId,
   );
@@ -679,7 +711,26 @@ export async function getTransaction(
     ),
     hasPossibleDuplicate: others.length > 0,
     possibleDuplicates: others,
+    categorySuggestion,
   };
+}
+
+/**
+ * Whether a rule can be made from the transaction ("Zapamiętaj jako regułę"):
+ * it is approved, with exactly one part, and its description is not blank
+ * once normalised, so the rule "opis jest równy" has a text to compare.
+ */
+export function canRememberAsRule(transaction: {
+  state: ClassificationState;
+  description: string | null;
+  parts: readonly unknown[];
+}): boolean {
+  return (
+    transaction.state === "approved" &&
+    transaction.parts.length === 1 &&
+    transaction.description !== null &&
+    normalizeText(transaction.description) !== ""
+  );
 }
 
 /**

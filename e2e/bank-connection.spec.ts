@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import type { APIRequestContext, Page } from "@playwright/test";
-import { eq, inArray } from "drizzle-orm";
+import { eq, inArray, like } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import pg from "pg";
 
@@ -10,6 +10,7 @@ import {
   bankConnections,
   bankHeldRecords,
   bankSyncRuns,
+  classificationRules,
   transactionBankSources,
   transactions,
 } from "../src/lib/db/schema.ts";
@@ -35,8 +36,13 @@ import { e2eDatabaseUrl } from "./global-setup";
 // bank and the sign-ins), so the other specs and the screenshots see the
 // fixtures only; the history entries stay, recorded today. The tests of the
 // operations to decide on give the fake other transactions of "konto 2" while
-// it runs, and every test takes those of its scenario back. Only correct
-// sign-ins here: the sign-in throttle is shared by the server.
+// it runs, and every test takes those of its scenario back. "Pobierz teraz"
+// runs the suggestions of categories for every transaction, so a download may
+// also give an operation a suggestion from the approved history of the
+// fixtures; the test of the suggestions counts only on the rule it adds
+// itself, for a description no fixture has, and deletes that rule afterwards
+// (the suggestions go with the transactions). Only correct sign-ins here: the
+// sign-in throttle is shared by the server.
 
 const BANK = "bank 2";
 /** The account of "bank 2" that the tests download onto "Dom". */
@@ -44,6 +50,8 @@ const BANK_ACCOUNT = "fake-bank-2-account-1";
 /** A transaction added by hand, unique among the fixtures and the other specs. */
 const MANUAL = "Ręczny wydatek przed bankiem";
 const CATEGORY = "Kategoria B / Podkategoria 1";
+/** The text of the rule of the suggestions test: unique among the fixtures and the other specs. */
+const RULE_TEXT = "Pobranie testowe e2e z regułą";
 const FAKE_BANK_URL = `http://127.0.0.1:${fakeBankPort(e2ePort())}`;
 // 43 characters of base64url, the shape of a state.
 const STATE = "A".repeat(42) + "_";
@@ -112,6 +120,7 @@ test.afterEach(async () => {
   await db.delete(bankConnections).where(eq(bankConnections.aspspName, BANK));
   // Its parts go with it.
   await db.delete(transactions).where(eq(transactions.description, MANUAL));
+  await db.delete(classificationRules).where(like(classificationRules.pattern, `${RULE_TEXT}%`));
 });
 
 async function signIn(page: Page): Promise<void> {
@@ -317,6 +326,50 @@ async function syncNow(page: Page, result: string): Promise<void> {
   await page.getByRole("button", { name: `Pobierz teraz: ${BANK}` }).click();
   await expect(page.getByTestId("sync-result")).toHaveText(result);
 }
+
+/** Adds the rule "opis zawiera `text`" into `CATEGORY` on the form of a new rule. */
+async function addRule(page: Page, text: string): Promise<void> {
+  await page.goto("/rules/new");
+  const form = page.getByRole("form", { name: "Nowa reguła" });
+  await form.getByLabel("Tekst", { exact: true }).fill(text);
+  await form.getByRole("combobox", { name: "Kategoria" }).click();
+  await page.getByRole("combobox", { name: "Szukaj kategorii" }).fill("podkategoria 1");
+  await page.getByRole("option", { name: CATEGORY, exact: true }).click();
+  await form.getByRole("button", { name: "Zapisz regułę" }).click();
+  await expect(page).toHaveURL("/rules");
+}
+
+test("a new operation of the bank gets the suggestion of a rule with the download", async ({
+  page,
+}) => {
+  await signIn(page);
+  await addRule(page, RULE_TEXT);
+  await bankGives([
+    fakeTransaction({
+      entryReference: "fake-bank-2-entry-suggested",
+      amount: { currency: "PLN", amount: "31.40" },
+      bookingDate: "2025-03-12",
+      remittanceInformation: [`${RULE_TEXT} 1`],
+    }),
+  ]);
+  await connectBank2(page);
+  await syncNow(page, "Pobrano: 1 nowa, 0 już było, 0 do decyzji, 0 pominiętych");
+  // At least the one of the rule; the history may suggest for others too.
+  await expect(page.getByTestId("sync-suggestions")).toHaveText(/^Nowe podpowiedzi: [1-9]\d*$/);
+
+  // The operation has the suggestion of the rule, without "Zastosuj reguły".
+  await page.goto("/transactions?from=2025-03-01&to=2025-03-31");
+  const link = page.getByRole("link", { name: `${RULE_TEXT} 1` }).filter({ visible: true });
+  await expect(link).toHaveCount(1);
+  await link.click();
+  const card = page
+    .getByRole("region", { name: "Części" })
+    .getByRole("region", { name: "Podpowiedź", exact: true });
+  await expect(card).toContainText(
+    `Podpowiedź z reguły: opis zawiera „${RULE_TEXT}” (priorytet 100)`,
+  );
+  await expect(card).toContainText(`Cel: ${CATEGORY}`);
+});
 
 /** The item of "Wymaga uwagi" of the home page for the operations to decide on, if any. */
 async function expectHeldOnOverview(page: Page, count: number): Promise<void> {

@@ -1,10 +1,14 @@
-// What a move of transactions to another account takes: the transactions
-// chosen on one page of the list, or every transaction of the filters of the
-// list. The list leads to the confirmation page with the selection in its
-// address (`transactionMoveHref` in `filters.ts`), the confirmation form sends
-// the same query back to the action, and both read it here, so the page and
-// the write see the same selection. After the move the list shows how many
-// were moved (`transactionsMovedHref`, read by `parseMoveNotice`).
+// What a decision about many transactions of the list takes: the
+// transactions chosen on one page of the list, or every transaction of the
+// filters of the list. A move to another account and the approval or the
+// rejection of their suggestions of categories share it. The list leads to
+// the confirmation page with the selection in its address
+// (`transactionMoveHref`, `transactionSuggestionsHref`), the confirmation form
+// sends the same query back to the action, and both read it here, so the page
+// and the write see the same selection. After the decision the list shows how
+// many were moved (`transactionsMovedHref`, read by `parseMoveNotice`) or
+// whose suggestions were decided (`transactionsSuggestionsDecidedHref`, read
+// by `parseSuggestionsNotice`).
 //
 // Loaded by the database tests and the browser, so it imports only packages
 // and relative `.ts` paths.
@@ -43,6 +47,14 @@ export function transactionMoveHref(
   filters: TransactionFilters,
   selection: { ids: readonly TransactionId[] } | "filter",
 ): string {
+  return `/transactions/move?${selectionParams(filters, selection).toString()}`;
+}
+
+/** The filters of the list, then the selection: `all=1`, or the `id` of each transaction chosen. */
+function selectionParams(
+  filters: TransactionFilters,
+  selection: { ids: readonly TransactionId[] } | "filter",
+): URLSearchParams {
   const params = new URLSearchParams(transactionsQuery(filters));
   if (selection === "filter") {
     params.append(MOVE_ALL_PARAM, "1");
@@ -51,7 +63,38 @@ export function transactionMoveHref(
       params.append(MOVE_ID_PARAM, id);
     }
   }
-  return `/transactions/move?${params.toString()}`;
+  return params;
+}
+
+/** What a confirmation of the suggestions of categories decides. */
+export const SUGGESTION_DECISIONS = ["approve", "reject"] as const;
+export type SuggestionDecision = (typeof SUGGESTION_DECISIONS)[number];
+
+/** The query string parameter of the decision about the suggestions. */
+export const SUGGESTION_DECISION_PARAM = "action";
+
+/**
+ * The address of the confirmation of a decision about the suggestions of
+ * categories of the transactions chosen on the page, or `"filter"` for every
+ * transaction of the filters: the filters of the list, which it leads back
+ * to, the selection, and the decision.
+ */
+export function transactionSuggestionsHref(
+  filters: TransactionFilters,
+  selection: { ids: readonly TransactionId[] } | "filter",
+  decision: SuggestionDecision,
+): string {
+  const params = selectionParams(filters, selection);
+  params.append(SUGGESTION_DECISION_PARAM, decision);
+  return `/transactions/suggestions?${params.toString()}`;
+}
+
+const SuggestionDecisionSchema = z.enum(SUGGESTION_DECISIONS);
+
+/** The decision in the query string, or null for none, a repeated one or another value. */
+export function parseSuggestionDecision(params: SearchParamValues): SuggestionDecision | null {
+  const parsed = SuggestionDecisionSchema.safeParse(params[SUGGESTION_DECISION_PARAM]);
+  return parsed.success ? parsed.data : null;
 }
 
 /** A value of the query string as a list: none, one or a repeated key. */
@@ -130,4 +173,37 @@ export function parseMoveNotice(params: SearchParamValues): MoveNotice | null {
     return null;
   }
   return { moved: parsed.data.moved, alreadyThere: parsed.data.skipped, accountId: parsed.data.movedTo };
+}
+
+/** How many suggestions of categories a decision about many approved or rejected. */
+export type SuggestionsNotice = { decision: SuggestionDecision; count: number };
+
+/** The query string parameter of the notice of each decision. */
+const SUGGESTIONS_NOTICE_PARAMS = {
+  approve: "suggestionsApproved",
+  reject: "suggestionsRejected",
+} as const satisfies Record<SuggestionDecision, string>;
+
+/**
+ * The list with the filters it was left with, on its first page, and the
+ * notice of the decision about the suggestions after its filters.
+ */
+export function transactionsSuggestionsDecidedHref(
+  filters: TransactionFilters,
+  notice: SuggestionsNotice,
+): string {
+  const params = new URLSearchParams(transactionsQuery(filters));
+  params.append(SUGGESTIONS_NOTICE_PARAMS[notice.decision], String(notice.count));
+  return `${transactionsHref({})}?${params.toString()}`;
+}
+
+/** The notice of a decision about suggestions in the query string, or null for none or a malformed one. */
+export function parseSuggestionsNotice(params: SearchParamValues): SuggestionsNotice | null {
+  for (const decision of SUGGESTION_DECISIONS) {
+    const parsed = CountSchema.safeParse(params[SUGGESTIONS_NOTICE_PARAMS[decision]]);
+    if (parsed.success) {
+      return { decision, count: parsed.data };
+    }
+  }
+  return null;
 }

@@ -28,6 +28,7 @@ import {
 } from "../db/schema.ts";
 import type { DbTransaction } from "../db/transaction.ts";
 import type { AccountId, CategoryId, PersonId } from "../ids.ts";
+import { countCategoryRules } from "../rules/queries.ts";
 import { type LabelProblem, normalizeLabel } from "../transactions/classification-approval.ts";
 import { labelKeySql } from "./label-sql.ts";
 import { chooseLabelSpelling, type LabelSpelling } from "./label-spelling.ts";
@@ -368,6 +369,8 @@ export type CategoryEditImpact = {
   planItems: PlanItemCounts;
   /** Its subcategories. */
   children: number;
+  /** The rules not deleted that suggest it: with any, it is not deleted. */
+  rules: number;
   /**
    * Every row that points at it (`CATEGORY_REFERENCES`): its parts, the old
    * categories it was made from, old classification results, items of
@@ -472,6 +475,7 @@ export async function categoryEditImpact(
     otherLabelPlanRows: sumOf("otherLabel"),
     planItems: await countPlanItems(db, id),
     children: children?.rows ?? 0,
+    rules: await countCategoryRules(db, id),
     references: await countReferences(db, CATEGORY_REFERENCES, id),
   };
 }

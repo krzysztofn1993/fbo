@@ -3,11 +3,18 @@ import { basename, dirname } from "node:path";
 
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
-import { and, eq, isNotNull } from "drizzle-orm";
+import { and, eq, isNotNull, like } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import pg from "pg";
 
-import { accounts, categories, transactionParts, transactions } from "../src/lib/db/schema.ts";
+import { applyCategorySuggestions } from "../src/lib/category-suggestions/apply-write.ts";
+import {
+  accounts,
+  categories,
+  classificationRules,
+  transactionParts,
+  transactions,
+} from "../src/lib/db/schema.ts";
 import type { TransactionId } from "../src/lib/ids.ts";
 import { password, username } from "./fixtures/test-account";
 import { e2eDatabaseUrl } from "./global-setup";
@@ -17,7 +24,9 @@ import { e2eDatabaseUrl } from "./global-setup";
 // the proposals also on their own), the chat with an empty conversation, the
 // proposals with none open (no spec leaves one open, so no count is in the
 // menu of any capture), the transaction list (also
-// filtered), the history (also of one transaction and of one batch), the month overview (with the plan of its month), the
+// filtered, and the confirmation of an approval of suggestions on two
+// transactions and a rule the test writes in a month no other spec opens and
+// deletes after), the history (also of one transaction and of one batch), the month overview (with the plan of its month), the
 // budget of a month (also with the editor of its plan open), the fixed items (their list with the occurrences of a month, the page of one, and the details of a transaction that paid one), the annual report (with its category matrices unfolded), the accounts (also the forms of a new and of an edited account, and the preview of a merge), the 404 of a transaction, an account, a category, a person and a fixed item, the people and the category tree (also the forms of a new and of an edited category, the labels of one with the preview of a rename, and the previews of a move and of a merge of a category) with the E2E data, on a desktop and on a phone, plus hover and keyboard focus (on the
 // category tree with a folded group), and at the narrowest tablet width (next
 // to the sidebar) the month overview and the parts table of the details; also
@@ -128,6 +137,45 @@ async function insertManualTransaction(pool: pg.Pool): Promise<TransactionId> {
   return row.id;
 }
 
+/** The description, and the pattern of the rule, of the transactions with a suggestion. */
+const SUGGESTED = "Kawiarnia zrzutu ekranu";
+
+/**
+ * Writes two expenses without parts on "bank 1", in a month no other spec
+ * opens, and a rule that suggests "Kategoria B / Podkategoria 1" for their
+ * description only, and runs the suggestions for these two alone.
+ */
+async function insertSuggestedTransactions(pool: pg.Pool): Promise<void> {
+  const db = drizzle({ client: pool });
+  const [account] = await db
+    .select({ id: accounts.id })
+    .from(accounts)
+    .where(eq(accounts.name, "bank 1"));
+  const [category] = await db
+    .select({ id: categories.id })
+    .from(categories)
+    .where(and(eq(categories.name, "Podkategoria 1"), isNotNull(categories.parentId)));
+  await db.insert(classificationRules).values({
+    kind: "description_pattern",
+    origin: "manual",
+    pattern: SUGGESTED,
+    categoryId: category.id,
+  });
+  const rows = await db
+    .insert(transactions)
+    .values(
+      [-1890n, -2340n].map((amountMinor, index) => ({
+        accountId: account.id,
+        bookingDate: `2024-11-1${index}`,
+        amountMinor,
+        description: `${SUGGESTED} ${index + 1}`,
+        origin: "manual" as const,
+      })),
+    )
+    .returning({ id: transactions.id });
+  await applyCategorySuggestions(db, { scope: rows.map((row) => row.id), trigger: "manual" });
+}
+
 /** Opens the details of a transaction on the first page of the list. */
 async function openDetails(page: Page, description: string): Promise<void> {
   await page.goto("/transactions");
@@ -161,9 +209,10 @@ for (const [name, viewport] of [
     }
 
     test("the kitchen sink shows every state", async ({ page }, testInfo) => {
-      // Up to some 25 tall slices, each allowed 20 s: more than the default
-      // 30 s of a test on a slow runner.
-      test.slow();
+      // Some 30 tall slices on a wide screen and 50 on a phone, each allowed
+      // 20 s, and longer while the baselines are written: more than three
+      // times the default 30 s of a test on a slow runner.
+      test.setTimeout(300_000);
       await signIn(page);
       await page.goto("/kitchen-sink");
       await settled(page, "Stany komponentów");
@@ -226,6 +275,73 @@ for (const [name, viewport] of [
       });
     });
 
+    // The rules of the fixtures (`e2e/fixtures/rules.ts`): every spec deletes
+    // the rules it adds, so these three are the list.
+    test("the rules", async ({ page }) => {
+      await signIn(page);
+      await page.goto("/rules");
+      await settled(page, "Reguły", "Reguły");
+      await expect(page.getByText("opis zawiera „sklep reguły testowej”").filter({ visible: true })).toBeVisible();
+      await expect(page).toHaveScreenshot(`rules-${name}.png`, { fullPage: true });
+    });
+
+    test("the rules to fix", async ({ page }) => {
+      await signIn(page);
+      await page.goto("/rules?problem=1");
+      await settled(page, "Reguły", "Reguły");
+      await expect(page.getByText("Tylko reguły do poprawy")).toBeVisible();
+      await expect(page).toHaveScreenshot(`rules-problem-${name}.png`, { fullPage: true });
+    });
+
+    // The proposals of rules out of the history of the fixtures.
+    test("the proposals of rules", async ({ page }) => {
+      await signIn(page);
+      await page.goto("/rules/proposals");
+      await settled(page, "Propozycje z historii", "Reguły");
+      await expect(page.getByRole("region", { name: "Propozycje reguł z historii" })).toBeVisible();
+      await expect(page).toHaveScreenshot(`rule-proposals-${name}.png`, { fullPage: true });
+    });
+
+    test("the form of a new rule", async ({ page }) => {
+      await signIn(page);
+      await page.goto("/rules/new");
+      await settled(page, "Nowa reguła", "Reguły");
+      await expect(page.getByRole("button", { name: "Zapisz regułę" })).toBeVisible();
+      await expect(page).toHaveScreenshot(`rule-new-${name}.png`, { fullPage: true });
+    });
+
+    // The states of the rules on made-up rules, apart from the slices of the
+    // whole page, so a change of them shows in its own baseline.
+    test("the states of the rules in the kitchen sink", async ({ page }) => {
+      await signIn(page);
+      await page.goto("/kitchen-sink");
+      await settled(page, "Stany komponentów");
+      const rules = page.getByRole("region", { name: "Reguły", exact: true });
+      await expect(
+        rules.getByRole("heading", { level: 3, name: "Historia zmian — karty filtra reguły" }),
+      ).toBeVisible();
+      await expect(rules).toHaveScreenshot(`kitchen-sink-rules-${name}.png`, { timeout: 20_000 });
+    });
+
+    // The suggestions of categories on made-up data (the card on the details,
+    // the list with its filter, "Zastosuj reguły", the history entry), apart
+    // from the slices of the whole page like the rules.
+    test("the states of the suggestions in the kitchen sink", async ({ page }) => {
+      await signIn(page);
+      await page.goto("/kitchen-sink");
+      await settled(page, "Stany komponentów");
+      const suggestions = page.getByRole("region", { name: "Podpowiedzi kategorii", exact: true });
+      await expect(
+        suggestions.getByRole("heading", {
+          level: 3,
+          name: "Historia zmian — zatwierdzenie z podpowiedzi",
+        }),
+      ).toBeVisible();
+      await expect(suggestions).toHaveScreenshot(`kitchen-sink-suggestions-${name}.png`, {
+        timeout: 20_000,
+      });
+    });
+
     // Every spec finishes the proposals it makes, so none is open here.
     test("the proposals with none open", async ({ page }) => {
       await signIn(page);
@@ -278,6 +394,28 @@ for (const [name, viewport] of [
         .selectOption({ label: "Cyfrowe konto — Wyłączone, osoba A" });
       await expect(page.getByText("Do przeniesienia", { exact: true })).toBeVisible();
       await expect(page).toHaveScreenshot(`transaction-move-${name}.png`, { fullPage: true });
+    });
+
+    // Every pending suggestion of a filter, with its target, count and sum.
+    test("the confirmation of an approval of suggestions", async ({ page }) => {
+      const pool = new pg.Pool({ connectionString: e2eDatabaseUrl(), max: 1 });
+      try {
+        await insertSuggestedTransactions(pool);
+        await signIn(page);
+        await page.goto(
+          "/transactions/suggestions?from=2024-11-01&to=2024-11-30&suggestion=pending&all=1&action=approve",
+        );
+        await settled(page, "Zatwierdzenie podpowiedzi", "Transakcje");
+        await expect(page.getByText("Wybrano 2 transakcje z podpowiedzią")).toBeVisible();
+        await expect(page).toHaveScreenshot(`transaction-suggestions-${name}.png`, {
+          fullPage: true,
+        });
+      } finally {
+        const db = drizzle({ client: pool });
+        await db.delete(transactions).where(like(transactions.description, `${SUGGESTED}%`));
+        await db.delete(classificationRules).where(eq(classificationRules.pattern, SUGGESTED));
+        await pool.end();
+      }
     });
 
     // A chosen state and a filter behind "more filters", which therefore starts open.

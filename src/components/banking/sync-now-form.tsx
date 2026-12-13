@@ -3,7 +3,9 @@
 // "Pobierz teraz" of a connection: the button that downloads the transactions
 // of its accounts now, and the result under it in numbers, with the skipped
 // transactions by reason in details that open and a line for each balance of
-// an account of the bank it did not keep, or why nothing was downloaded. The view takes its state as props, so the kitchen sink shows
+// an account of the bank it did not keep, or why nothing was downloaded;
+// under a download that went through, the number of new suggestions of
+// categories, or that they could not be counted. The view takes its state as props, so the kitchen sink shows
 // each result with a form that never submits.
 
 import { CircleAlert, CircleCheck, Download, Info, TriangleAlert } from "lucide-react";
@@ -18,12 +20,14 @@ import {
   BANK_SYNC_PSU_HEADERS_MISSING,
   BANK_SYNC_RUNNING,
   BANK_SYNC_SKIPPED_DETAILS,
+  BANK_SYNC_SUGGESTIONS_FAILED,
   bankBalanceWarningText,
   bankSkipReasonNames,
   bankSyncConflictText,
   bankSyncFailedText,
   bankSyncRateLimitedText,
   bankSyncResultText,
+  bankSyncSuggestionsText,
 } from "@/i18n/pl";
 import { initialSyncActionState, type SyncActionState } from "@/lib/banking/action-state";
 import { syncBankConnectionNow } from "@/lib/banking/actions";
@@ -119,33 +123,43 @@ function SyncResult({ state }: { state: SyncActionState }) {
         (reason) => state.counts.skipped[reason] > 0,
       );
       const balanceWarnings = state.balanceWarnings ?? [];
+      const { newSuggestions } = state.counts;
       return (
-        <Alert data-testid="sync-result">
-          <CircleCheck aria-hidden="true" />
-          <AlertTitle>{bankSyncResultText(state.counts)}</AlertTitle>
-          {(reasons.length > 0 || state.psuHeadersMissing || balanceWarnings.length > 0) && (
-            <AlertDescription>
-              {reasons.length > 0 && (
-                <details>
-                  <summary className="cursor-pointer">{BANK_SYNC_SKIPPED_DETAILS}</summary>
-                  <ul className="mt-1 flex flex-col gap-0.5">
-                    {reasons.map((reason) => (
-                      <li key={reason}>
-                        {bankSkipReasonNames[reason]}: {state.counts.skipped[reason]}
-                      </li>
-                    ))}
-                  </ul>
-                </details>
-              )}
-              {state.psuHeadersMissing && <p>{BANK_SYNC_PSU_HEADERS_MISSING}</p>}
-              {balanceWarnings.map((warning, index) => (
-                <p key={index} data-testid="balance-warning">
-                  {bankBalanceWarningText(warning)}
-                </p>
-              ))}
-            </AlertDescription>
+        <div className="flex flex-col gap-2">
+          <Alert data-testid="sync-result">
+            <CircleCheck aria-hidden="true" />
+            <AlertTitle>{bankSyncResultText(state.counts)}</AlertTitle>
+            {(reasons.length > 0 || state.psuHeadersMissing || balanceWarnings.length > 0) && (
+              <AlertDescription>
+                {reasons.length > 0 && (
+                  <details>
+                    <summary className="cursor-pointer">{BANK_SYNC_SKIPPED_DETAILS}</summary>
+                    <ul className="mt-1 flex flex-col gap-0.5">
+                      {reasons.map((reason) => (
+                        <li key={reason}>
+                          {bankSkipReasonNames[reason]}: {state.counts.skipped[reason]}
+                        </li>
+                      ))}
+                    </ul>
+                  </details>
+                )}
+                {state.psuHeadersMissing && <p>{BANK_SYNC_PSU_HEADERS_MISSING}</p>}
+                {balanceWarnings.map((warning, index) => (
+                  <p key={index} data-testid="balance-warning">
+                    {bankBalanceWarningText(warning)}
+                  </p>
+                ))}
+              </AlertDescription>
+            )}
+          </Alert>
+          {newSuggestions !== undefined && (
+            <p data-testid="sync-suggestions" className="text-sm text-muted-foreground">
+              {newSuggestions === null
+                ? BANK_SYNC_SUGGESTIONS_FAILED
+                : bankSyncSuggestionsText(newSuggestions)}
+            </p>
           )}
-        </Alert>
+        </div>
       );
     }
     case "rate_limited":

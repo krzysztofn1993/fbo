@@ -16,6 +16,11 @@
 // the move goes back to the list it came from, a transaction added goes to its
 // details and a deleted one to the list.
 //
+// A write that adds a transaction without a category or moves the version of
+// one (its settings, a move to another account) runs the suggestions of
+// categories for those transactions after it (`suggestForTransactions`), so
+// a suggestion stays current; that run never changes the outcome of the write.
+//
 // The ID of the transaction is bound by the form (`action.bind(null, id)`);
 // like every other argument it comes from the browser and is parsed here.
 // Nothing from the form is logged.
@@ -32,6 +37,7 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 
 import { verifySession } from "@/lib/auth/dal";
+import { suggestForTransactions } from "@/lib/category-suggestions/new-transactions";
 import { getDb } from "@/lib/db/client";
 import {
   reportingClass as reportingClassEnum,
@@ -423,6 +429,7 @@ export async function updateTransactionSettingsAction(
     return error(result.reason, result.currency);
   }
   if (!result.unchanged) {
+    await suggestForTransactions(db.db, [id.data], "settings");
     refreshPages();
   }
   return settingsSavedState(result.unchanged);
@@ -499,6 +506,7 @@ export async function moveTransactionsAction(
     return moveErrorState(result.reason);
   }
   if (result.moved > 0) {
+    await suggestForTransactions(db.db, result.movedIds, "account_move");
     refreshPages();
   }
   redirect(
@@ -592,6 +600,9 @@ export async function createManualTransactionAction(
   }
   if (!result.ok) {
     return newTransactionErrorState(result.reason, typed, result.currency);
+  }
+  if (category === null) {
+    await suggestForTransactions(db.db, [result.id], "manual_entry");
   }
   refreshPages();
   redirect(`/transactions/${result.id}`);

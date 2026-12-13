@@ -237,9 +237,26 @@ export async function updateAccount(
 }
 
 /**
- * Deletes the account `id` when no row points at it (`ACCOUNT_REFERENCES`):
- * no transaction, and no old account it was made from. Its entry keeps a
- * snapshot of its name.
+ * Deletes the rows of the columns of `ACCOUNT_REFERENCES` with `inUseWhen`
+ * that point at the account `id` and do not count as use (the deleted
+ * classification rules), before the account goes.
+ */
+async function deleteUnusedReferences(tx: DbTransaction, id: AccountId): Promise<void> {
+  for (const reference of ACCOUNT_REFERENCES) {
+    if (reference.rule === "repoint" && reference.inUseWhen !== undefined) {
+      await tx
+        .delete(reference.column.table)
+        .where(and(eq(reference.column, id), sql`(${reference.inUseWhen}) IS NOT TRUE`));
+    }
+  }
+}
+
+/**
+ * Deletes the account `id` when no row in use points at it
+ * (`ACCOUNT_REFERENCES`): no transaction, no old account it was made from, no
+ * rule not deleted narrowed to it. The rows that do not count as use (the
+ * deleted rules) are deleted with it, and its entry says nothing of them. Its
+ * entry keeps a snapshot of its name.
  */
 export async function deleteAccount(
   db: NodePgDatabase,
@@ -257,6 +274,7 @@ export async function deleteAccount(
     if ((await countReferences(tx, ACCOUNT_REFERENCES, input.id)) > 0) {
       return { ok: false, reason: "in-use" };
     }
+    await deleteUnusedReferences(tx, input.id);
     await tx.delete(accounts).where(eq(accounts.id, input.id));
     await appendHistoryEntry(tx, {
       kind: "account_deleted",

@@ -298,6 +298,7 @@ describe("categoryEditImpact and listCategoryLabelGroups", () => {
       otherLabelPlanRows: 0,
       planItems: { budgetItems: 0, fixedItems: 0 },
       children: 0,
+      rules: 0,
       references: 6,
     });
     expect(await categoryEditImpact(db, empty)).toEqual({
@@ -312,6 +313,7 @@ describe("categoryEditImpact and listCategoryLabelGroups", () => {
       otherLabelPlanRows: 0,
       planItems: { budgetItems: 0, fixedItems: 0 },
       children: 1,
+      rules: 0,
       references: 1,
     });
 

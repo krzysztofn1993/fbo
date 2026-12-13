@@ -20,7 +20,8 @@ export function PageHeader({ title, description, back, actions }: PageHeaderProp
         {back !== undefined && (
           <Link
             href={back.href}
-            className="w-fit text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+            // The touch target of a button: 44 px on a phone, 40 px from md.
+            className="inline-flex min-h-11 w-fit items-center text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline md:min-h-10"
           >
             {back.label}
           </Link>

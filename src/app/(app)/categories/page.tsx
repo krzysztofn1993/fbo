@@ -3,19 +3,25 @@ import Link from "next/link";
 import { Suspense } from "react";
 
 import { PageHeader } from "@/components/app-shell/page-header";
+import { newCategoryHref } from "@/components/categories/category-hrefs";
+import { CategorySuggestionsNoticeView } from "@/components/categories/category-suggestions-notice";
 import {
   CategoryTree,
   CategoryTreeSkeleton,
   NoCategories,
 } from "@/components/categories/category-tree";
-import { newCategoryHref } from "@/components/categories/category-hrefs";
 import { DatabaseNotConfigured } from "@/components/database-not-configured";
 import { Button } from "@/components/ui/button";
 import { verifySession } from "@/lib/auth/dal";
+import { readCategoriesNotice } from "@/lib/catalog/category-notice";
 import { listCategoryTree } from "@/lib/catalog/queries";
+import { readModelPassStatus } from "@/lib/category-suggestions/model-queries";
 import { getDb } from "@/lib/db/client";
+import { readModelConfig } from "@/lib/model/config";
 
-export default function CategoriesPage() {
+type SearchParams = PageProps<"/categories">["searchParams"];
+
+export default function CategoriesPage({ searchParams }: PageProps<"/categories">) {
   return (
     <>
       <PageHeader
@@ -32,13 +38,13 @@ export default function CategoriesPage() {
       />
       {/* The session and the data are read at request time, inside this boundary. */}
       <Suspense fallback={<CategoryTreeSkeleton />}>
-        <Categories />
+        <Categories searchParams={searchParams} />
       </Suspense>
     </>
   );
 }
 
-async function Categories() {
+async function Categories({ searchParams }: { searchParams: SearchParams }) {
   await verifySession();
 
   const result = getDb();
@@ -46,10 +52,29 @@ async function Categories() {
     return <DatabaseNotConfigured />;
   }
 
+  const notice = readCategoriesNotice(await searchParams);
+  const model = readModelConfig();
   // Kept in the order of the database: roots, then the subcategories of each.
-  const tree = await listCategoryTree(result.db);
+  const [tree, modelPass] = await Promise.all([
+    listCategoryTree(result.db),
+    notice?.status === "counted" && model.ok ? readModelPassStatus(result.db) : null,
+  ]);
+  const noticeView =
+    notice === null ? null : (
+      <CategorySuggestionsNoticeView notice={notice} modelWaiting={modelPass?.waiting ?? null} />
+    );
   if (tree.length === 0) {
-    return <NoCategories />;
+    return (
+      <div className="flex flex-col gap-6">
+        {noticeView}
+        <NoCategories />
+      </div>
+    );
   }
-  return <CategoryTree tree={tree} />;
+  return (
+    <div className="flex flex-col gap-6">
+      {noticeView}
+      <CategoryTree tree={tree} />
+    </div>
+  );
 }

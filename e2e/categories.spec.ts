@@ -122,15 +122,27 @@ function partCells(page: Page): Locator {
   return page.getByRole("table").filter({ visible: true }).locator("tbody tr").getByRole("cell");
 }
 
+/**
+ * The tree after a write that changed it: it says what the run of the
+ * suggestions after the change did.
+ */
+const TREE_AFTER_CHANGE = /\/categories\?suggestions=\d+&replaced=\d+&conflicts=\d+&withdrawn=\d+$/;
+
 /** Opens the menu of a category in the tree and follows one of its links. */
 async function openFromMenu(page: Page, category: string, link: string): Promise<void> {
   const trigger = button(page, `Działania: ${category}`);
-  // The tree is shown again once more after a save sent the browser to it, which
-  // closes a menu opened in between: then it is opened again.
+  // The tree is shown again once more after a save sent the browser to it,
+  // which closes a menu opened in between or scrolls the page back while it
+  // stays open (and locks the scrolling): then it is closed and opened again,
+  // with its button in the middle of the window, so the menu has room under
+  // it (a notice above the tree moves the last categories to the bottom edge).
   await expect(async () => {
-    if ((await trigger.getAttribute("aria-expanded")) !== "true") {
-      await trigger.click();
+    if ((await trigger.getAttribute("aria-expanded")) === "true") {
+      await page.keyboard.press("Escape");
+      await expect(trigger).toHaveAttribute("aria-expanded", "false");
     }
+    await trigger.evaluate((element) => element.scrollIntoView({ block: "center" }));
+    await trigger.click();
     await page.getByRole("link", { name: link, exact: true }).click({ timeout: 2000 });
   }).toPass();
 }
@@ -213,7 +225,12 @@ test("a root category and its subcategories are added, reordered and deleted", a
     await field(page, "Nazwa").fill("  Kategoria testowa ");
     await field(page, "Rodzaj").selectOption({ label: "Przychód" });
     await button(page, "Dodaj kategorię").click();
-    await expect(page).toHaveURL("/categories");
+    await expect(page).toHaveURL(TREE_AFTER_CHANGE);
+    // The suggestions were counted again after the change; a category of
+    // income lets the fake model be asked about the incomes of the fixtures.
+    const notice = page.getByRole("status").filter({ hasText: "Podpowiedzi policzone od nowa" });
+    await expect(notice).toContainText("Podpowiedzi policzone od nowa po zmianie kategorii: nowe 0.");
+    await expect(notice).toContainText(/Na model lokalny czek(a|ają) \d+ transakcj/);
     await expect(rootHeadings(page)).toHaveText([...FIXTURE_ROOTS, "Kategoria testowa"]);
     await expect(root(page, "Kategoria testowa")).toContainText("Przychód · Bez podkategorii");
   });
@@ -228,7 +245,7 @@ test("a root category and its subcategories are added, reordered and deleted", a
       await expect(field(page, "Rodzaj")).toHaveValue("income");
       await field(page, "Nazwa").fill(name);
       await button(page, "Dodaj kategorię").click();
-      await expect(page).toHaveURL("/categories");
+      await expect(page).toHaveURL(TREE_AFTER_CHANGE);
     }
     await expect(root(page, "Kategoria testowa").getByRole("listitem")).toHaveText([
       /^Podkategoria testowa 1\s*Przychód$/,
@@ -305,7 +322,7 @@ test("a root category and its subcategories are added, reordered and deleted", a
         page.getByText(`Usunąć kategorię „${name}”? Tego nie można cofnąć.`),
       ).toBeVisible();
       await button(page, "Tak, usuń kategorię").click();
-      await expect(page).toHaveURL("/categories");
+      await expect(page).toHaveURL(TREE_AFTER_CHANGE);
     }
     await expect(rootHeadings(page)).toHaveText(FIXTURE_ROOTS);
   });
@@ -327,7 +344,7 @@ test("turning the labels of a category on gives its parts a label, and off takes
     );
     await labeled.check();
     await button(page, "Zapisz").click();
-    await expect(page).toHaveURL("/categories");
+    await expect(page).toHaveURL(TREE_AFTER_CHANGE);
     await expect(root(page, "Kategoria do etykiet")).toContainText("Z etykietami");
 
     await page.goto(`/transactions/${transaction}`);
@@ -356,7 +373,7 @@ test("turning the labels of a category on gives its parts a label, and off takes
     );
     await labeled.uncheck();
     await button(page, "Zapisz").click();
-    await expect(page).toHaveURL("/categories");
+    await expect(page).toHaveURL(TREE_AFTER_CHANGE);
     await expect(root(page, "Kategoria do etykiet")).not.toContainText("Z etykietami");
 
     await page.goto(`/transactions/${transaction}`);
@@ -451,7 +468,7 @@ test("a category is moved under another root and back to the level of the roots"
         .filter({ visible: true }),
     ).toBeVisible();
     await button(page, "Przenieś kategorię").click();
-    await expect(page).toHaveURL("/categories");
+    await expect(page).toHaveURL(TREE_AFTER_CHANGE);
     await expect(rootHeadings(page)).toHaveText([...FIXTURE_ROOTS, "Kategoria nadrzędna testowa"]);
     await expect(root(page, "Kategoria nadrzędna testowa").getByRole("listitem")).toHaveText([
       /^Kategoria przenoszona testowa\s*Wydatek$/,
@@ -480,7 +497,7 @@ test("a category is moved under another root and back to the level of the roots"
       }),
     ).toBeVisible();
     await button(page, "Przenieś kategorię").click();
-    await expect(page).toHaveURL("/categories");
+    await expect(page).toHaveURL(TREE_AFTER_CHANGE);
     await expect(rootHeadings(page)).toHaveText([
       ...FIXTURE_ROOTS,
       "Kategoria nadrzędna testowa",
@@ -521,7 +538,7 @@ test("a category merged into a labeled one gives its parts its name as a label",
         .filter({ visible: true }),
     ).toBeVisible();
     await button(page, "Scal kategorie").click();
-    await expect(page).toHaveURL("/categories");
+    await expect(page).toHaveURL(TREE_AFTER_CHANGE);
     await expect(rootHeadings(page)).toHaveText([
       ...FIXTURE_ROOTS,
       "Kategoria docelowa z etykietami",
@@ -617,4 +634,27 @@ test("a root with an item of a budget takes no subcategory", async ({ page }) =>
       .filter({ hasText: "Ta kategoria ma w planie 1 pozycję budżetu" }),
   ).toBeVisible();
   await expect(button(page, "Dodaj kategorię")).toBeDisabled();
+});
+
+// The rule of the fixtures (`e2e/fixtures/rules.ts`) narrowed to "bank 1"
+// suggests "Kategoria B / Podkategoria 2": the delete names it and leads to
+// the rules of the category.
+test("a category a rule suggests is not deleted and leads to its rules", async ({ page }) => {
+  await signIn(page);
+  await page.goto("/categories");
+  await openFromMenu(page, "Podkategoria 2", "Edytuj");
+  await expect(field(page, "Nazwa")).toHaveValue("Podkategoria 2");
+  const remove = button(page, "Usuń");
+  await expect(remove).toBeDisabled();
+  await expect(remove).toHaveAccessibleDescription(
+    "Kategorię wskazuje 1 reguła, więc nie można jej usunąć. Najpierw usuń te reguły.",
+  );
+
+  await page.getByRole("link", { name: "Pokaż reguły", exact: true }).click();
+  await expect(page).toHaveURL(/\/rules\?category=[0-9a-f-]+$/);
+  await expect(page.getByText("Reguły kategorii: Kategoria B / Podkategoria 2")).toBeVisible();
+  const rules = page.getByRole("table").filter({ visible: true }).locator("tbody tr");
+  await expect(rules).toHaveCount(1);
+  await expect(rules.first()).toContainText("opis zawiera „sklep reguły testowej”");
+  await expect(rules.first()).toContainText("kierunek: wydatek · konto: bank 1");
 });

@@ -1,0 +1,2 @@
+ALTER TABLE "model_suggestion_attempts" ADD COLUMN "offered_categories_key" text;--> statement-breakpoint
+ALTER TABLE "model_suggestion_attempts" ADD CONSTRAINT "model_suggestion_attempts_offered_categories_key_check" CHECK ("model_suggestion_attempts"."offered_categories_key" IS NULL OR "model_suggestion_attempts"."offered_categories_key" ~ '^[0-9a-f]{64}$');

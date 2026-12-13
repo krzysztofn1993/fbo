@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { ModelQueue } from "@/lib/model/queue";
+import { type ModelGate, ModelGateTimeoutError, ModelQueue } from "@/lib/model/queue";
 
 /** A promise with its resolve function, to finish a job when the test says so. */
 function gate(): { promise: Promise<void>; open: () => void } {
@@ -100,5 +100,98 @@ describe("ModelQueue", () => {
     ).rejects.toBeDefined();
     expect(ran).toBe(false);
     expect(await queue.run(async () => "free")).toBe("free");
+  });
+
+});
+
+/**
+ * A gate held by one job of any queue at a time, in memory: the stand-in of
+ * the advisory lock, which `gpu-lock.db.test.ts` tests on the database.
+ */
+class MemoryGate implements ModelGate {
+  held = false;
+  releases = 0;
+  readonly #waiters: (() => void)[] = [];
+
+  async acquire(signal?: AbortSignal, onBusy?: () => void): Promise<() => Promise<void>> {
+    if (this.held) {
+      onBusy?.();
+      await new Promise<void>((resolve, reject) => {
+        this.#waiters.push(resolve);
+        signal?.addEventListener("abort", () => reject(signal.reason), { once: true });
+      });
+    }
+    this.held = true;
+    return async () => {
+      this.releases += 1;
+      this.held = false;
+      this.#waiters.shift()?.();
+    };
+  }
+}
+
+describe("ModelQueue with a gate across processes", () => {
+  it("never runs two jobs of two queues with one gate at once", async () => {
+    const gate = new MemoryGate();
+    const first = new ModelQueue();
+    const second = new ModelQueue();
+    const log: string[] = [];
+    let running = 0;
+    const job = (name: string) => async () => {
+      running += 1;
+      log.push(`${name} starts with ${running} running`);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      running -= 1;
+      return name;
+    };
+
+    const results = await Promise.all([
+      first.run(job("a"), { gate }),
+      second.run(job("b"), { gate, onGateBusy: () => log.push("b waits for the gate") }),
+      first.run(job("c"), { gate }),
+    ]);
+
+    expect(results).toEqual(["a", "b", "c"]);
+    expect(log.filter((line) => line.includes("starts"))).toEqual([
+      "a starts with 1 running",
+      "b starts with 1 running",
+      "c starts with 1 running",
+    ]);
+    expect(log).toContain("b waits for the gate");
+    expect(gate.releases).toBe(3);
+    expect(gate.held).toBe(false);
+  });
+
+  it("frees the gate after a job that fails", async () => {
+    const gate = new MemoryGate();
+    const queue = new ModelQueue();
+    await expect(
+      queue.run(
+        async () => {
+          throw new Error("Made-up failure.");
+        },
+        { gate },
+      ),
+    ).rejects.toThrow("Made-up failure.");
+    expect(gate.held).toBe(false);
+    expect(gate.releases).toBe(1);
+  });
+
+  it("does not run a job the gate refuses and goes on with the next one", async () => {
+    const refusing: ModelGate = {
+      acquire: () => Promise.reject(new ModelGateTimeoutError()),
+    };
+    const queue = new ModelQueue();
+    let ran = false;
+    await expect(
+      queue.run(
+        async () => {
+          ran = true;
+        },
+        { gate: refusing },
+      ),
+    ).rejects.toBeInstanceOf(ModelGateTimeoutError);
+    expect(ran).toBe(false);
+    expect(await queue.run(async () => "next")).toBe("next");
   });
 });

@@ -19,6 +19,7 @@ import {
   searchGroups,
   withEmptyOption,
 } from "@/lib/search-options";
+import { cn } from "@/lib/utils";
 
 // The value of the empty choice in the list; the form sends it as "".
 const EMPTY = "all";
@@ -114,11 +115,19 @@ function SearchList({
   );
 }
 
+/** The colour of the label of a choice field: as every form label, or muted in a bar of filters. */
+export type LabelTone = "default" | "muted";
+
 type SearchComboboxProps = SearchListTexts & {
   /** The name of the hidden form field. */
   name: string;
   /** The visible label of the field. */
   label: string;
+  /**
+   * The colour of the label: that of every other form label, or muted as the
+   * other labels of a bar of filters.
+   */
+  labelTone?: LabelTone;
   /** The options in their groups; a group without a heading is a plain list. */
   groups: readonly SearchGroup[];
   defaultValue?: string;
@@ -155,6 +164,7 @@ function allGroups(
 export function SearchCombobox({
   name,
   label,
+  labelTone = "default",
   groups,
   defaultValue,
   emptyLabel,
@@ -188,7 +198,11 @@ export function SearchCombobox({
 
   return (
     <div className="flex flex-col gap-2">
-      <Label id={`${id}-label`} htmlFor={id} className="leading-snug text-muted-foreground">
+      <Label
+        id={`${id}-label`}
+        htmlFor={id}
+        className={cn("leading-snug", labelTone === "muted" && "text-muted-foreground")}
+      >
         {label}
       </Label>
       <Popover open={open} onOpenChange={changeOpen}>

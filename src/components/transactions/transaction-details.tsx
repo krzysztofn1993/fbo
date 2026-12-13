@@ -1,6 +1,7 @@
-// The details of one transaction: a summary card with its person and comment
-// and the source trace of a migrated transaction, or of one downloaded from a
-// bank, folded under "Szczegóły techniczne", its parts (a table on wide screens, labelled rows on a phone),
+// The details of one transaction: a summary card with its person, the name of
+// the other party when there is one, its comment and the source trace of a
+// migrated transaction, or of one downloaded from a bank, folded under
+// "Szczegóły techniczne", its parts (a table on wide screens, labelled rows on a phone),
 // the occurrence of a fixed item it paid (a slot filled by the page with the
 // card "Stała pozycja"), its settings (a slot filled by the page with the
 // form) and the transactions it may duplicate.
@@ -11,9 +12,12 @@
 // too, not to a new page. The summary has no header for them. The header of
 // the parts card links to the history of the transaction and, when its latest
 // classification decision came from an applied proposal of the chat, says so
-// with the day of that decision and a link to the proposal.
+// with the day of that decision and a link to the proposal. An approved
+// transaction with one part and a description also links to the form of a
+// rule filled from it ("Zapamiętaj jako regułę", `canRememberAsRule`).
 
 import {
+  BookmarkPlus,
   ChevronDown,
   ChevronRight,
   ChevronUp,
@@ -60,6 +64,7 @@ import {
   BANK_SOURCE_DELETED_PREFIX,
   BANK_SOURCE_NAME,
   bankConnectionStatusNames,
+  COUNTERPARTY_FIELD_NAME,
   bankProviderName,
   bankSourceTraceFieldNames,
   LEGACY_TRACE_EMPTY,
@@ -67,6 +72,7 @@ import {
   possibleDuplicateName,
   proposalTexts,
   reportingClassNames,
+  ruleFromTransactionTexts,
   reportingScopeNames,
   sourceTraceFieldNames,
   transactionOriginNames,
@@ -75,13 +81,14 @@ import type { ChatApproval } from "@/lib/chat/proposal-queries";
 import { dayInWarsaw } from "@/lib/dates/day";
 import { historyHref } from "@/lib/history/filters";
 import { transactionDetailsHref, type TransactionFilters } from "@/lib/transactions/filters";
-import type {
-  BankSourceTrace,
-  PartCategory,
-  PossibleDuplicate,
-  SourceTrace,
-  TransactionDetails,
-  TransactionPartDetails,
+import {
+  type BankSourceTrace,
+  canRememberAsRule,
+  type PartCategory,
+  type PossibleDuplicate,
+  type SourceTrace,
+  type TransactionDetails,
+  type TransactionPartDetails,
 } from "@/lib/transactions/queries";
 
 import { PossibleDuplicateBadge, StateBadge } from "./badges";
@@ -315,6 +322,11 @@ function Summary({
             </span>
           </Field>
           <Field name="Źródło">{sourceName(transaction)}</Field>
+          {nonBlank(transaction.counterpartyName) !== null && (
+            <Field name={COUNTERPARTY_FIELD_NAME}>
+              <span className="break-words">{transaction.counterpartyName}</span>
+            </Field>
+          )}
           {transaction.comment !== null && (
             <Field name="Komentarz" className="col-span-full">
               <span className="break-words whitespace-pre-line">{transaction.comment}</span>
@@ -429,13 +441,18 @@ function ChatApprovalMarker({ approval }: { approval: ChatApproval }) {
   );
 }
 
+const headerLinkClassName =
+  "inline-flex min-h-11 items-center gap-2 text-sm font-medium text-foreground underline-offset-4 hover:text-primary hover:underline md:min-h-10";
+
 function Parts({
   transaction,
   classification,
+  categorySuggestion,
   chatApproval,
 }: {
   transaction: TransactionDetails;
   classification: ReactNode;
+  categorySuggestion: ReactNode;
   chatApproval: ChatApproval | null;
 }) {
   const { parts, currency } = transaction;
@@ -453,14 +470,17 @@ function Parts({
           <h2 id={headingId}>Części</h2>
         </CardTitle>
         {/* Always there: a transaction without entries leads to its empty history. */}
-        <CardAction>
-          <Link
-            href={historyHref({ transactionId: transaction.id })}
-            className="inline-flex min-h-11 items-center gap-2 text-sm font-medium text-foreground underline-offset-4 hover:text-primary hover:underline md:min-h-10"
-          >
+        <CardAction className="flex flex-wrap justify-end gap-x-6">
+          <Link href={historyHref({ transactionId: transaction.id })} className={headerLinkClassName}>
             <History aria-hidden="true" className="size-4 shrink-0" />
             Historia tej transakcji
           </Link>
+          {canRememberAsRule(transaction) && (
+            <Link href={`/rules/new?from=${transaction.id}`} className={headerLinkClassName}>
+              <BookmarkPlus aria-hidden="true" className="size-4 shrink-0" />
+              {ruleFromTransactionTexts.link}
+            </Link>
+          )}
         </CardAction>
         {chatApproval !== null && <ChatApprovalMarker approval={chatApproval} />}
       </CardHeader>
@@ -488,7 +508,16 @@ function Parts({
       {hasSlot && (
         <>
           <Separator />
-          <CardContent>{classification}</CardContent>
+          <CardContent>
+            {categorySuggestion === undefined ? (
+              classification
+            ) : (
+              <div className="flex flex-col gap-6">
+                {categorySuggestion}
+                {classification}
+              </div>
+            )}
+          </CardContent>
         </>
       )}
     </Card>
@@ -557,6 +586,7 @@ export function TransactionDetailsView({
   transaction,
   sourceTraceOpen = false,
   classification,
+  categorySuggestion,
   fixedPlan,
   settings,
   deletion,
@@ -568,6 +598,8 @@ export function TransactionDetailsView({
   sourceTraceOpen?: boolean;
   /** The approval of the classification, below the parts in their card. */
   classification?: ReactNode;
+  /** The current suggestion of a category, above the approval in the card of the parts. */
+  categorySuggestion?: ReactNode;
   /** The occurrence of a fixed item it paid, a card after the parts. */
   fixedPlan?: ReactNode;
   /** The settings of the transaction (person, scope, comment), a card after the parts. */
@@ -589,6 +621,7 @@ export function TransactionDetailsView({
       <Parts
         transaction={transaction}
         classification={classification}
+        categorySuggestion={categorySuggestion}
         chatApproval={chatApproval}
       />
       {fixedPlan}

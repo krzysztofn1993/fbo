@@ -30,12 +30,18 @@
 // added with an account, changed from a month (with a later change replaced
 // and a new name), its schedule changed, ended, an occurrence skipped and one
 // given another amount, and one deleted since, named by the name its entry
-// kept.
+// kept. Last, the classification rules: one added with a label and narrowed
+// to an account and a direction, and one deleted since.
 
 import type { CategoryPaths } from "@/components/history/entry-change";
 import type { PartSnapshot } from "@/lib/history/entries";
 import type { HistorySubject } from "@/lib/history/kinds";
-import type { HistoryBatch, HistoryListItem, HistoryTransaction } from "@/lib/history/queries";
+import type {
+  HistoryBatch,
+  HistoryListItem,
+  HistoryTransaction,
+  RuleSubjectName,
+} from "@/lib/history/queries";
 import {
   AccountIdSchema,
   BankConnectionAccountIdSchema,
@@ -44,6 +50,7 @@ import {
   BankSyncRunIdSchema,
   BudgetIdSchema,
   CategoryIdSchema,
+  ClassificationRuleIdSchema,
   FixedPlanItemIdSchema,
   HistoryBatchIdSchema,
   HistoryEntryIdSchema,
@@ -855,6 +862,10 @@ export const sampleLabelSpellingsHistoryItems: HistoryListItem[] = [
       skippedOccurrences: 3,
       pastOccurrencesMatched: 2,
       pastOccurrencesSkipped: 1,
+      rules: 9,
+      rulesDeleted: 2,
+      ruleLabelsDropped: 1,
+      counterparties: 120,
     },
     transactionId: null,
     transaction: null,
@@ -1875,6 +1886,131 @@ export const sampleFixedItemHistoryItems: HistoryListItem[] = [
       ],
     },
     transactionId: null,
+    transaction: null,
+  },
+];
+
+/** IDs of the entries about classification rules, apart from those above. */
+const ruleEntryId = (n: number) =>
+  HistoryEntryIdSchema.parse(`01900000-0000-7000-8000-0000000b00${String(n).padStart(2, "0")}`);
+
+const RULE = ClassificationRuleIdSchema.parse("01900000-0000-7000-8000-000000000e01");
+// Deleted since: hidden, so its row still names it by what it matched.
+const DELETED_RULE = ClassificationRuleIdSchema.parse("01900000-0000-7000-8000-000000000e02");
+
+/** A rule the entries below are about: "opis zawiera „Sklep 1”" in the labeled category. */
+export const sampleHistoryRule: HistorySubject = { kind: "classification_rule", id: RULE };
+
+/** What the rule matches and suggests, as its filter card names it. */
+export const sampleHistoryRuleName: RuleSubjectName = {
+  match: { mode: "contains", text: "Sklep 1" },
+  categoryId: LABELED,
+  label: "Etykieta 1",
+};
+
+const RULE_SUBJECT = {
+  kind: "classification_rule",
+  id: RULE,
+  name: sampleHistoryRuleName,
+} as const;
+
+/**
+ * The decisions about rules, newest first: a rule of an expression deleted,
+ * and one added with a label, the business class, a priority and narrowed to
+ * expenses of one account.
+ */
+export const sampleRuleHistoryItems: HistoryListItem[] = [
+  {
+    id: ruleEntryId(2),
+    batch: null,
+    subjects: [
+      {
+        kind: "classification_rule",
+        id: DELETED_RULE,
+        name: {
+          match: { mode: "regex", text: "^przelew .* czynsz$" },
+          categoryId: SUBCATEGORY_1,
+          label: null,
+        },
+      },
+      { kind: "category", id: SUBCATEGORY_1 },
+    ],
+    recordedAt: new Date("2026-04-02T08:30:00Z"),
+    kind: "rule_deleted",
+    source: "manual",
+    details: {
+      ruleId: DELETED_RULE,
+      kind: "description_pattern",
+      categoryId: SUBCATEGORY_1,
+      label: null,
+      reportingClass: "standard",
+      priority: 100,
+      direction: null,
+      accountId: null,
+      origin: "manual",
+    },
+    transactionId: null,
+    transaction: null,
+  },
+  {
+    id: ruleEntryId(1),
+    batch: null,
+    subjects: [RULE_SUBJECT, { kind: "category", id: LABELED }, FIXED_ACCOUNT_SUBJECT],
+    recordedAt: new Date("2026-04-01T10:00:00Z"),
+    kind: "rule_created",
+    source: "manual",
+    details: {
+      ruleId: RULE,
+      kind: "description_pattern",
+      categoryId: LABELED,
+      label: "Etykieta 1",
+      reportingClass: "business_expense",
+      priority: 50,
+      direction: "expense",
+      accountId: SAMPLE_ACCOUNT,
+      origin: "manual",
+    },
+    transactionId: null,
+    transaction: null,
+  },
+];
+
+/** Approvals taken from a suggestion: of a rule of the description, and of another source. */
+export const sampleSuggestionHistoryItems: HistoryListItem[] = [
+  {
+    id: ruleEntryId(4),
+    batch: null,
+    subjects: [],
+    recordedAt: new Date("2026-04-03T09:15:00Z"),
+    kind: "classification_assigned",
+    source: "manual",
+    details: {
+      before: [],
+      after: [part(SUBCATEGORY_1, -4590n)],
+      suggestion: { source: "description_rule" },
+    },
+    transactionId: transactionId(40),
+    transaction: {
+      id: transactionId(40),
+      bookingDate: "2026-04-02",
+      amountMinor: -4590n,
+      accountName: "bank 1",
+      currency: "PLN",
+    },
+  },
+  {
+    id: ruleEntryId(3),
+    batch: null,
+    subjects: [],
+    recordedAt: new Date("2026-04-03T09:10:00Z"),
+    kind: "classification_assigned",
+    source: "manual",
+    details: {
+      before: [],
+      after: [part(LABELED, -2000n, { label: "Etykieta 1" })],
+      suggestion: { source: "exact_history" },
+    },
+    transactionId: transactionId(41),
     transaction: null,
   },
 ];

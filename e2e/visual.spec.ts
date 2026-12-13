@@ -609,6 +609,17 @@ for (const [name, viewport] of [
       await expect(page).toHaveScreenshot(`budget-editor-${name}.png`, { fullPage: true });
     });
 
+    // A month no spec writes in, before every balance of the fixtures: both
+    // accounts of the pool show their field open at once.
+    test("the pool of the budget without opening balances", async ({ page }) => {
+      await signIn(page);
+      await page.goto("/budget?month=2024-12&currency=PLN");
+      await settled(page, "Budżet", "Budżet");
+      const pool = page.getByRole("region", { name: "Pula", exact: true });
+      await expect(pool.getByLabel("Saldo na 1. dzień miesiąca (PLN): Dom")).toBeVisible();
+      await expect(page).toHaveScreenshot(`budget-pool-missing-${name}.png`, { fullPage: true });
+    });
+
     // A fixed month: the default one follows the clock. The item of the
     // fixtures ended in the past with every occurrence skipped or paid, so
     // nothing here depends on the day; fixed-items.spec.ts deletes the item it

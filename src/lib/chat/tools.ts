@@ -13,7 +13,9 @@
 // Every input is parsed with the tool's Zod schema, which is also the JSON
 // schema the model is given; a refused input goes back to the model as an
 // error it can correct. The descriptions and results are English, for the
-// model; the events carry the evidence the page shows.
+// model, with every amount already written in the main unit of its currency
+// (`amounts.ts`); the events carry the evidence the page shows, with amounts
+// in minor units.
 //
 // Takes its pools and handles as parameters and imports only packages and
 // relative `.ts` paths, so tests and scripts load it directly.
@@ -26,6 +28,14 @@ import { CategoryIdSchema } from "../ids.ts";
 import type { ModelTool } from "../model/client.ts";
 import { MonthSchema } from "../reporting/month.ts";
 import { type MonthTotals, monthTotals, REPORTING_VIEWS } from "../reporting/month-totals.ts";
+import {
+  modelAmountText,
+  modelResultColumns,
+  modelResultRows,
+  TOTALS_AMOUNT_FIELDS,
+  totalsRangeSums,
+  unconvertibleAmountColumns,
+} from "./amounts.ts";
 import type { ChatEvent, ChatStepKind, ChatTotalsRow } from "./events.ts";
 import { CHAT_QUERY_MAX_LENGTH } from "./limits.ts";
 import { proposalTarget } from "./proposal-queries.ts";
@@ -116,13 +126,13 @@ export const CHAT_TOOLS: ModelTool[] = [
   {
     name: RUN_SQL,
     description:
-      "Runs one read-only PostgreSQL SELECT on the views of the schema chat and returns its columns and at most 200 rows. Errors come back as text; fix the query and try again.",
+      "Runs one read-only PostgreSQL SELECT on the views of the schema chat and returns its columns and at most 200 rows. Amounts of columns ending in _minor arrive as text in the main unit of the currency of their row, such as 1 234,56 zł; every query that selects such a column must also select currency, and an amount must be a whole number of minor units. Errors come back as text; fix the query and try again.",
     input_schema: inputSchema(RunSqlInputSchema),
   },
   {
     name: MONTH_TOTALS,
     description:
-      "Returns the totals of the reports for one month or a range of months: one row per month and currency with transactions, with income (and its refunds share), expense (and its business tax and savings/investment shares), net, and how many transactions are approved, need review or are unclassified. Amounts are integers in minor units, as text.",
+      "Returns the totals of the reports for one month or a range of months: one row per month and currency with transactions, with income (and its refunds share), expense (and its business tax and savings/investment shares), net, and how many transactions are approved, need review or are unclassified. Amounts arrive as text in the main unit of the currency, such as 1 234,56 zł. For a range of more than one month, rangeTotals gives the sum of every amount and count per view and currency over the range.",
     input_schema: inputSchema(MonthTotalsInputSchema),
   },
   {
@@ -132,6 +142,14 @@ export const CHAT_TOOLS: ModelTool[] = [
     input_schema: inputSchema(ProposeClassificationInputSchema),
   },
 ];
+
+/**
+ * The tools of a rewrite the check of an answer asks for (`loop.ts`): the
+ * reads only, so a rewrite never stores a proposal a second time.
+ */
+export const CHAT_READ_TOOLS: ModelTool[] = CHAT_TOOLS.filter(
+  (tool) => tool.name !== PROPOSE_CLASSIFICATION,
+);
 
 /** The step the page shows while a tool runs. */
 export function toolStep(name: string): ChatStepKind | undefined {
@@ -172,6 +190,17 @@ export function totalsRow(totals: MonthTotals): ChatTotalsRow {
   };
 }
 
+/** A totals row or range sum with every amount as the model reads it. */
+function forModelAmounts<
+  T extends Record<(typeof TOTALS_AMOUNT_FIELDS)[number], string> & { currency: string },
+>(row: T): T {
+  const converted: T = { ...row };
+  for (const field of TOTALS_AMOUNT_FIELDS) {
+    converted[field] = modelAmountText(BigInt(row[field]), row.currency) as T[typeof field];
+  }
+  return converted;
+}
+
 /** The `query` event of a query of the model, with its result or its error. */
 function queryEvent(sql: string, outcome: ChatQueryOutcome): ChatEvent {
   return "error" in outcome
@@ -191,7 +220,21 @@ async function runSql(
       isError: true,
     };
   }
-  const forModel = limitForModel(outcome);
+  const unconvertible = unconvertibleAmountColumns(outcome.columns, outcome.rows);
+  if (unconvertible.length > 0) {
+    const error = `The columns ${unconvertible.join(", ")} end in _minor but hold values that are not amounts: select the column currency next to the amounts, and round every amount to whole minor units in SQL (for example round(avg(expense_minor))::bigint).`;
+    return {
+      events: [queryEvent(input.query, { error })],
+      content: `The query cannot be used: ${error}`,
+      isError: true,
+    };
+  }
+  // Converted before the cut, which counts the characters the model gets.
+  const forModel = limitForModel({
+    ...outcome,
+    columns: modelResultColumns(outcome.columns),
+    rows: modelResultRows(outcome.columns, outcome.rows),
+  });
   const note = forModel.truncated
     ? " More rows exist than are shown; aggregate or filter in SQL to see everything."
     : "";
@@ -267,12 +310,16 @@ async function runMonthTotals(
     ...(input.currency == null ? {} : { currency: input.currency }),
   });
   const rows = totals.map(totalsRow);
+  const rangeTotals = totalsRangeSums(rows).map(forModelAmounts);
   return {
     events: [{ type: "totals", rows }],
     content:
       rows.length === 0
         ? "No transactions in this period, view and currency."
-        : JSON.stringify({ rows }),
+        : JSON.stringify({
+            rows: rows.map(forModelAmounts),
+            ...(rangeTotals.length === 0 ? {} : { rangeTotals }),
+          }),
     isError: false,
   };
 }

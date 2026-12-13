@@ -7,7 +7,7 @@ import type pg from "pg";
 import { describe, expect, it, vi } from "vitest";
 
 import { type ChatEvent, ChatEventSchema } from "@/lib/chat/events";
-import { CHAT_MAX_TOOL_CALLS } from "@/lib/chat/limits";
+import { CHAT_ANSWER_CHECK_RETRIES, CHAT_MAX_TOOL_CALLS } from "@/lib/chat/limits";
 import { type AnswerLoopOptions, runAnswerLoop, type ToolRunner } from "@/lib/chat/loop";
 import { type ChatToolOutcome, runChatTool, type OwnerDb } from "@/lib/chat/tools";
 import type {
@@ -23,7 +23,13 @@ type ScriptedTurn =
   | { text?: string[]; tools?: { name: string; input: unknown }[] }
   | ((request: ModelTurnRequest) => AsyncIterable<ModelTurnEvent>);
 
-type SeenRequest = { system: string; messages: ModelMessage[]; toolChoice?: string; signal?: AbortSignal };
+type SeenRequest = {
+  system: string;
+  messages: ModelMessage[];
+  tools: string[];
+  toolChoice?: string;
+  signal?: AbortSignal;
+};
 
 /** A model that plays its turns in order and remembers what it was sent. */
 class ScriptedClient implements ModelClient {
@@ -39,6 +45,7 @@ class ScriptedClient implements ModelClient {
     this.requests.push({
       system: request.system,
       messages: structuredClone(request.messages),
+      tools: request.tools.map((tool) => tool.name),
       toolChoice: request.toolChoice,
       signal: request.signal,
     });
@@ -136,7 +143,7 @@ const unusedContext = {
 };
 
 describe("runAnswerLoop", () => {
-  it("runs a query, then streams the answer", async () => {
+  it("runs a query, then sends the checked answer at once", async () => {
     const sql = "SELECT currency, sum(expense_minor) AS expense_minor FROM category_month_totals";
     const client = new ScriptedClient([
       { tools: [{ name: "run_sql", input: { query: sql } }] },
@@ -162,13 +169,14 @@ describe("runAnswerLoop", () => {
       "step:model",
       "step:answer",
       "text",
-      "text",
       "done",
     ]);
+    // The streamed pieces come as one text, once the check passed it.
     expect(events.filter((event) => event.type === "text").map((event) => event.delta)).toEqual([
-      "W marcu 2026 ",
-      "wydaliście 123,45 PLN.",
+      "W marcu 2026 wydaliście 123,45 PLN.",
     ]);
+    // A right answer is not sent back.
+    expect(client.requests).toHaveLength(2);
     expect(runTool).toHaveBeenCalledWith("run_sql", { query: sql }, expect.any(AbortSignal));
 
     const [first, second] = client.requests;
@@ -228,6 +236,9 @@ describe("runAnswerLoop", () => {
       [wrong, 'column "expense" does not exist'],
       [right, undefined],
     ]);
+    // The text of the later turn starts a new paragraph.
+    const text = events.flatMap((event) => (event.type === "text" ? [event.delta] : [])).join("");
+    expect(text).toBe("Poprawiam zapytanie.\n\nWydatki: 123,45 PLN.");
     expect(events.at(-1)).toEqual({ type: "done" });
     expect(lastUserContent(client.requests[1])).toEqual([
       {
@@ -328,12 +339,13 @@ describe("runAnswerLoop", () => {
       options(client, vi.fn<ToolRunner>(), { signal: controller.signal, queue }),
     )) {
       events.push(event);
-      if (event.type === "text") {
+      if (event.type === "step" && event.kind === "answer") {
         controller.abort();
       }
     }
 
-    expect(kinds(events)).toEqual(["step:model", "step:answer", "text"]);
+    // The text written so far never reaches the page.
+    expect(kinds(events)).toEqual(["step:model", "step:answer"]);
     expect(seenSignal?.aborted).toBe(true);
     // The queue is free again.
     expect(await queue.run(async () => "next")).toBe("next");
@@ -349,7 +361,7 @@ describe("runAnswerLoop", () => {
       },
     ]);
     for await (const event of runAnswerLoop(options(client, vi.fn<ToolRunner>()))) {
-      if (event.type === "text") {
+      if (event.type === "step" && event.kind === "answer") {
         break;
       }
     }
@@ -499,5 +511,265 @@ describe("runAnswerLoop with a gate across processes", () => {
     expect(events).toEqual([{ type: "busy" }, { type: "error", code: "model-unavailable" }]);
     expect(client.requests).toEqual([]);
     log.mockRestore();
+  });
+});
+
+describe("the validation stage of runAnswerLoop", () => {
+  const sql = "SELECT currency, sum(expense_minor) AS expense_minor FROM category_month_totals";
+  /** Made-up results: 123,45 zł and 42,00 €. */
+  const outcome = queryOutcome(sql, [
+    ["PLN", "12345"],
+    ["EUR", "4200"],
+  ]);
+  const runSql = () => vi.fn<ToolRunner>(async () => outcome);
+
+  function texts(events: ChatEvent[]): string[] {
+    return events.flatMap((event) => (event.type === "text" ? [event.delta] : []));
+  }
+
+  it("sends a wrong answer back once and gives the page only the rewrite", async () => {
+    const client = new ScriptedClient([
+      { tools: [{ name: "run_sql", input: { query: sql } }] },
+      // EUR written as zł.
+      { text: ["Wydatki: 123,45 zł i ", "42,00 zł."] },
+      { text: ["Wydatki: 123,45 zł i 42,00 €."] },
+    ]);
+
+    const events = await collect(runAnswerLoop(options(client, runSql())));
+
+    expect(kinds(events)).toEqual([
+      "step:model",
+      "step:query",
+      "query",
+      "step:model",
+      "step:answer",
+      "step:check",
+      "text",
+      "done",
+    ]);
+    expect(texts(events)).toEqual(["Wydatki: 123,45 zł i 42,00 €."]);
+    expect(JSON.stringify(events)).not.toContain("42,00 zł");
+
+    // The model gets its answer back with a hidden note naming the wrong amount.
+    const rewrite = client.requests[2];
+    expect(rewrite.toolChoice).toBe("auto");
+    // The rewrite only reads: it cannot store a proposal a second time.
+    expect(client.requests[0].tools).toContain("propose_classification");
+    expect(rewrite.tools).toEqual(["run_sql", "month_totals"]);
+    expect(rewrite.messages.at(-2)).toEqual({
+      role: "assistant",
+      content: [{ type: "text", text: "Wydatki: 123,45 zł i 42,00 zł." }],
+    });
+    const note = lastUserContent(rewrite) as { type: string; text: string }[];
+    expect(note).toHaveLength(1);
+    expect(note[0].text).toContain("these amounts are not in the results of your tools with that unit: 42,00 zł.");
+    expect(note[0].text).toContain("Rewrite the whole answer.");
+    expect(note[0].text).toContain("run a query if you need a sum");
+    expect(note[0].text).toContain("without mentioning this check");
+    expect(note[0].text).not.toContain("123,45 zł");
+  });
+
+  it("flags a sum the model computed", async () => {
+    const client = new ScriptedClient([
+      { tools: [{ name: "run_sql", input: { query: sql } }] },
+      { text: ["Razem 246,90 zł."] },
+      { text: ["Wydatki: 123,45 zł."] },
+    ]);
+    const events = await collect(runAnswerLoop(options(client, runSql())));
+    expect(texts(events)).toEqual(["Wydatki: 123,45 zł."]);
+    expect(JSON.stringify(client.requests[2].messages.at(-1))).toContain("246,90 zł");
+  });
+
+  it("sends the last rewrite as it is after two wrong ones", async () => {
+    const client = new ScriptedClient([
+      { tools: [{ name: "run_sql", input: { query: sql } }] },
+      { text: ["Wydatki: 12 345,00 zł."] },
+      { text: ["Wydatki: 1 234,50 zł."] },
+      { text: ["Wydatki: 12,34 zł."] },
+    ]);
+
+    const events = await collect(runAnswerLoop(options(client, runSql())));
+
+    expect(CHAT_ANSWER_CHECK_RETRIES).toBe(2);
+    expect(client.requests).toHaveLength(2 + CHAT_ANSWER_CHECK_RETRIES);
+    expect(texts(events)).toEqual(["Wydatki: 12,34 zł."]);
+    expect(events.at(-1)).toEqual({ type: "done" });
+    // The rewrites run at the step `check`.
+    expect(kinds(events).slice(-5)).toEqual(["step:answer", "step:check", "step:check", "text", "done"]);
+  });
+
+  it("lets a rewrite run a query, and checks against its results too", async () => {
+    const sumSql = "SELECT currency, sum(expense_minor) AS expense_minor FROM category_month_totals GROUP BY currency";
+    const client = new ScriptedClient([
+      { tools: [{ name: "run_sql", input: { query: sql } }] },
+      { text: ["Razem 999,99 zł."] },
+      { tools: [{ name: "run_sql", input: { query: sumSql } }] },
+      { text: ["Razem 999,99 zł."] },
+    ]);
+    const runTool = vi.fn<ToolRunner>(async (_, input) =>
+      (input as { query: string }).query === sumSql ? queryOutcome(sumSql, [["PLN", "99999"]]) : outcome,
+    );
+
+    const events = await collect(runAnswerLoop(options(client, runTool)));
+
+    expect(kinds(events)).toEqual([
+      "step:model",
+      "step:query",
+      "query",
+      "step:model",
+      "step:answer",
+      "step:check",
+      "step:query",
+      "query",
+      "step:check",
+      "text",
+      "done",
+    ]);
+    expect(texts(events)).toEqual(["Razem 999,99 zł."]);
+    expect(client.requests).toHaveLength(4);
+  });
+
+  it("checks the texts of all turns of an answer together", async () => {
+    const client = new ScriptedClient([
+      { text: ["Sprawdzam 500,00 zł."], tools: [{ name: "run_sql", input: { query: sql } }] },
+      { text: ["Wydatki: 123,45 zł."] },
+      { text: ["Sprawdziłem.", ""] },
+      { text: ["Wydatki: 123,45 zł."] },
+    ]);
+    const events = await collect(runAnswerLoop(options(client, runSql())));
+    // The first answer had 500,00 zł in its first turn.
+    expect(JSON.stringify(client.requests[2].messages.at(-1))).toContain("500,00 zł");
+    // Its rewrite writes no amount, so the page gets the answer before it.
+    expect(texts(events)).toEqual(["Sprawdzam 500,00 zł.\n\nWydatki: 123,45 zł."]);
+  });
+
+  it("replaces both turns of an answer with a rewrite that has its amounts", async () => {
+    const client = new ScriptedClient([
+      { text: ["Sprawdzam 500,00 zł."], tools: [{ name: "run_sql", input: { query: sql } }] },
+      { text: ["Wydatki: 123,45 zł."] },
+      { text: ["Wydatki w marcu: 123,45 zł."] },
+    ]);
+    const events = await collect(runAnswerLoop(options(client, runSql())));
+    expect(texts(events)).toEqual(["Wydatki w marcu: 123,45 zł."]);
+  });
+
+  it("passes the amounts of the question and of the history", async () => {
+    const client = new ScriptedClient([{ text: ["Było 77,00 zł, teraz 88,00 €."] }]);
+    const events = await collect(
+      runAnswerLoop(
+        options(client, vi.fn<ToolRunner>(), {
+          question: "A wcześniej 88,00 €?",
+          history: [
+            { role: "user", text: "Pytanie 1" },
+            { role: "assistant", text: "Wydatki: 77,00 zł." },
+          ],
+        }),
+      ),
+    );
+    expect(texts(events)).toEqual(["Było 77,00 zł, teraz 88,00 €."]);
+    expect(client.requests).toHaveLength(1);
+  });
+
+  it("sends the answer before an empty rewrite", async () => {
+    const client = new ScriptedClient([
+      { tools: [{ name: "run_sql", input: { query: sql } }] },
+      { text: ["Wydatki: 5,00 zł."] },
+      { text: [] },
+    ]);
+    const events = await collect(runAnswerLoop(options(client, runSql())));
+    expect(texts(events)).toEqual(["Wydatki: 5,00 zł."]);
+    expect(events.at(-1)).toEqual({ type: "done" });
+  });
+
+  it("sends only the text back when the final turn after the limit calls a tool", async () => {
+    const call = { name: "run_sql", input: { query: sql } };
+    const client = new ScriptedClient([
+      { tools: [call, call, call, call] },
+      { tools: [call, call, call, call] },
+      { text: ["Wydatki: 5,00 zł."], tools: [call] },
+      { text: ["Wydatki: 123,45 zł."] },
+    ]);
+    const events = await collect(runAnswerLoop(options(client, runSql())));
+    expect(client.requests[3].toolChoice).toBe("none");
+    expect(client.requests[3].messages.at(-2)).toEqual({
+      role: "assistant",
+      content: [{ type: "text", text: "Wydatki: 5,00 zł." }],
+    });
+    // With the tools off, the note offers no query.
+    const note = JSON.stringify(client.requests[3].messages.at(-1));
+    expect(note).not.toContain("run a query");
+    expect(note).toContain("leave out a sum the results do not give");
+    expect(texts(events)).toEqual(["Wydatki: 123,45 zł."]);
+  });
+
+  it("sends the answer before a rewrite the model fails", async () => {
+    const client = new ScriptedClient([
+      { tools: [{ name: "run_sql", input: { query: sql } }] },
+      { text: ["Wydatki: 5,00 zł."] },
+      async function* () {
+        yield* [];
+        throw new Error("Made-up failure of the model.");
+      },
+    ]);
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const events = await collect(runAnswerLoop(options(client, runSql())));
+    expect(kinds(events).slice(-3)).toEqual(["step:check", "text", "done"]);
+    expect(texts(events)).toEqual(["Wydatki: 5,00 zł."]);
+    expect(log).toHaveBeenCalledWith("Chat answer rewrite failed: failed");
+    expect(JSON.stringify(log.mock.calls)).not.toContain("5,00");
+    log.mockRestore();
+  });
+
+  it("sends the answer before a rewrite cut by the time limit", async () => {
+    const client = new ScriptedClient([
+      { tools: [{ name: "run_sql", input: { query: sql } }] },
+      { text: ["Wydatki: 5,00 zł."] },
+      async function* (request) {
+        yield { type: "text", delta: "Poprawiam" };
+        await new Promise((_, reject) => {
+          request.signal?.addEventListener("abort", () => reject(new Error("Made-up abort.")));
+        });
+      },
+    ]);
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const events = await collect(
+      runAnswerLoop(options(client, runSql(), { timeLimitMs: 200 })),
+    );
+    expect(kinds(events).slice(-3)).toEqual(["step:check", "text", "done"]);
+    expect(texts(events)).toEqual(["Wydatki: 5,00 zł."]);
+    expect(log).toHaveBeenCalledWith("Chat answer rewrite failed: time-limit");
+    log.mockRestore();
+  });
+
+  it("ends without a further event when the signal aborts during a rewrite", async () => {
+    const controller = new AbortController();
+    const client = new ScriptedClient([
+      { tools: [{ name: "run_sql", input: { query: sql } }] },
+      { text: ["Wydatki: 5,00 zł."] },
+      async function* (request) {
+        yield { type: "text", delta: "Poprawiam" };
+        await new Promise((_, reject) => {
+          if (request.signal?.aborted === true) {
+            reject(new Error("Made-up abort."));
+          }
+          request.signal?.addEventListener("abort", () => reject(new Error("Made-up abort.")));
+        });
+      },
+    ]);
+    const events: ChatEvent[] = [];
+    let checks = 0;
+    for await (const event of runAnswerLoop(
+      options(client, runSql(), { signal: controller.signal }),
+    )) {
+      events.push(event);
+      if (event.type === "step" && event.kind === "check") {
+        // The model starts its rewrite; the page stops reading at once.
+        checks += 1;
+        controller.abort();
+      }
+    }
+    expect(checks).toBe(1);
+    expect(kinds(events).slice(-2)).toEqual(["step:answer", "step:check"]);
+    expect(texts(events)).toEqual([]);
   });
 });

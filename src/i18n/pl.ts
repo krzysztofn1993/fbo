@@ -304,6 +304,88 @@ export function computedFromMonthText(month: string): string {
   return `${/^[szśźżw][^aąeęioóuy]/.test(name) ? "ze" : "z"} ${name}`;
 }
 
+/**
+ * The read-only part of the row of an account's opening balance, on the
+ * month overview and in the pool of the budget.
+ */
+export const openingBalanceRowTexts = {
+  /** In place of the amount of an account without a balance. */
+  missingAmount: "brak",
+  computed: "Wyliczone:",
+  difference: "różnica:",
+  differenceKept: "Różnica zostawiona.",
+  differenceWaiting: "Różnica czeka na decyzję.",
+  possibleDuplicates: (count: number) =>
+    `Transakcje z możliwym duplikatem w okresie wyliczenia: ${count}`,
+  showDuplicates: "Pokaż duplikaty z okresu wyliczenia",
+} as const;
+
+/** The section "Salda otwarcia" of the month overview, read only. */
+export const openingBalancesSectionTexts = {
+  title: "Salda otwarcia",
+  description:
+    "Saldo każdego konta tej waluty i ujęcia na 1. dzień miesiąca: zapisane albo wyliczone z wcześniejszego salda i transakcji konta.",
+  noAccounts: "Brak kont w tej walucie i ujęciu — nie ma sald do pokazania.",
+  total: "Suma sald na 1. dzień",
+  accounts: "Konta",
+  editInBudget: "Edytuj salda w budżecie",
+} as const;
+
+/**
+ * The items of the opening balances in "Wymaga uwagi" of the month overview,
+ * which lead to the pool of the budget.
+ */
+export const balanceAttentionTexts = {
+  missing: "Brak salda otwarcia",
+  enterInBudget: "Wpisz w budżecie",
+  stored: "zapisane",
+  computed: "wyliczone",
+  decideInBudget: (accountName: string) => `Rozstrzygnij w budżecie: ${accountName}`,
+} as const;
+
+/** The forms of an opening balance: entering, correcting, deleting, and the decision about a difference. */
+export const openingBalanceFormTexts = {
+  /** The name of a button or form with the account it is for: "Popraw: bank 1". */
+  forAccount: (name: string, accountName: string) => `${name}: ${accountName}`,
+  formName: (accountName: string) => `Saldo otwarcia: ${accountName}`,
+  amountLabel: (currency: string) => `Saldo na 1. dzień miesiąca (${currency})`,
+  amountNote: "Salda wyliczone kolejnych miesięcy liczą się od tego salda.",
+  save: "Zapisz",
+  saving: "Zapisywanie…",
+  cancel: "Anuluj",
+  enter: "Wpisz saldo",
+  correct: "Popraw",
+  askDelete: "Usuń saldo",
+  deleteQuestion: "Usunąć wpisane saldo?",
+  afterDeleteNone: "Konto będzie bez salda.",
+  afterDeleteComputed: (computedFrom: string) => `Saldo będzie wyliczane ${computedFrom}.`,
+  delete: "Usuń",
+  deleting: "Usuwanie…",
+  accept: "Przyjmij wyliczone",
+  keep: "Zostaw wpisane",
+} as const;
+
+/** The messages of the opening balance actions, for their forms. */
+export const balanceActionMessages = {
+  saved: {
+    set: "Zapisano saldo otwarcia.",
+    accept: "Przyjęto wyliczone saldo.",
+    keep: "Zostawiono wpisane saldo.",
+    delete: "Usunięto wpisane saldo otwarcia.",
+  },
+  unchanged: "Bez zmian: saldo jest już takie.",
+  amountInvalid: "Wpisz kwotę salda, np. 1 234,56 albo -250,00.",
+  amountTooPrecise: "Kwota ma za dużo miejsc po przecinku.",
+  amountOutOfRange: "Kwota salda jest za duża.",
+  stale: "Wyliczone saldo zmieniło się — odśwież stronę.",
+  currencyChanged: "Waluta konta zmieniła się — odśwież stronę i wpisz saldo jeszcze raz.",
+  accountNotFound: "Nie ma już tego konta.",
+  noStored: "To konto nie ma już zapisanego salda w tym miesiącu — odśwież stronę.",
+  noComputed: "To konto nie ma wyliczonego salda w tym miesiącu — odśwież stronę.",
+  migrated: "Saldo przeniesione ze starej wersji można poprawić, ale nie usunąć.",
+  formInvalid: "Nie udało się odczytać formularza — odśwież stronę.",
+} as const;
+
 /** What happened to the comment of a transaction, as the history says it. */
 export const commentChangeNames: Record<CommentChange, string> = {
   added: "Dodano komentarz",
@@ -1050,10 +1132,10 @@ export const budgetPoolTexts = {
   plannedExpense: "Plan wydatków",
   toAllocate: "Do rozdzielenia",
   unknown: "—",
-  unknownNote: "Do rozdzielenia da się policzyć, gdy każde konto ma saldo na 1. dzień.",
+  unknownNote:
+    "Do rozdzielenia da się policzyć, gdy każde konto ma saldo na 1. dzień. Wpisz saldo konta powyżej.",
   negative: "Plan ponad pulę",
   draftUnread: "Kwot szkicu, których nie da się odczytać, nie ma w planie.",
-  showBalances: "Pokaż salda otwarcia",
 } as const;
 
 /**
@@ -1082,7 +1164,7 @@ export function unresolvedBalanceDifferenceText(count: number): string {
 
 /** What the pool counts from while a difference waits, under the warning. */
 export const unresolvedBalanceDifferenceNote =
-  "Pula liczy z zapisanego salda. Różnicę rozstrzyga się w „Saldach otwarcia” na pulpicie.";
+  "Pula liczy z zapisanego salda. Zdecyduj przy koncie powyżej: przyjmij wyliczone albo zostaw wpisane.";
 
 /** How a suggestion sums up the months of history, in its list. */
 export const suggestionMethodNames: Record<SuggestionMethod, string> = {
@@ -1891,12 +1973,79 @@ export const chatTexts = {
     approved: "Zatwierdzone",
   },
   approvedOf: (approved: number, total: number) => `${approved} z ${total}`,
+  /** The row of the totals of a range of months, per view and currency. */
+  totalsRangeRow: "Razem",
+  showSql: "Pokaż SQL",
+  hideSql: "Ukryj SQL",
+  /** Above a table of "Jak policzono" wider than its box. */
+  tableScrolls: "Tabela jest szersza niż ekran — przesuń ją w bok, by zobaczyć resztę kolumn.",
+  /** The warning under an answer whose amounts are not in its results. */
+  amountMismatch: "Liczby w odpowiedzi różnią się od wyników:",
+  amountMismatchHint: "sprawdź „Jak policzono”.",
   sessionExpired: "Sesja wygasła — zaloguj się ponownie",
   signIn: "Zaloguj się",
   notConfiguredTitle: "Czat nie jest skonfigurowany",
   notConfiguredDescription:
     "Ustaw te zmienne środowiska serwera i uruchom go ponownie, żeby włączyć czat:",
 } as const;
+
+/**
+ * The Polish headings of the columns of a query result in "Jak policzono":
+ * every column of the views of `chat` and the aliases of the examples of the
+ * system prompt. A column missing here is shown as the model named it.
+ */
+export const chatColumnNames: Readonly<Record<string, string>> = {
+  id: "ID",
+  name: "Nazwa",
+  type: "Typ",
+  currency: "Waluta",
+  reporting_scope: "Zakres",
+  person_id: "ID osoby",
+  person_name: "Osoba",
+  person: "Osoba",
+  parent_id: "ID nadrzędnej",
+  path: "Ścieżka",
+  kind: "Rodzaj",
+  selectable: "Do wyboru",
+  is_refunds: "Zwroty",
+  account_id: "ID konta",
+  account_name: "Konto",
+  account: "Konto",
+  booking_date: "Data księgowania",
+  operation_date: "Data operacji",
+  month: "Miesiąc",
+  amount_minor: "Kwota",
+  description: "Opis",
+  effective_scope: "Zakres",
+  effective_person_id: "ID osoby",
+  effective_person_name: "Osoba",
+  classification_state: "Stan klasyfikacji",
+  part_count: "Liczba części",
+  has_possible_duplicate: "Możliwy duplikat",
+  transaction_id: "ID transakcji",
+  category_id: "ID kategorii",
+  category_path: "Kategoria",
+  category_kind: "Rodzaj kategorii",
+  label: "Etykieta",
+  label_key: "Klucz etykiety",
+  counted_label: "Etykieta w raportach",
+  reporting_class: "Klasa",
+  approved: "Zatwierdzona",
+  transaction_approved: "Transakcja zatwierdzona",
+  income_minor: "Przychody",
+  expense_minor: "Wydatki",
+  refunds_income_minor: "Zwroty",
+  business_tax_minor: "Podatek firmowy",
+  savings_investment_minor: "Oszczędności i inwestycje",
+  view: "Ujęcie",
+  root_id: "ID kategorii głównej",
+  root_name: "Kategoria główna",
+  transaction_count: "Transakcje",
+  approved_count: "Zatwierdzone",
+  needs_review_count: "Do przeglądu",
+  unclassified_count: "Niesklasyfikowane",
+  pending_amount_minor: "Kwota niezatwierdzonych",
+};
 
 /** Example questions of an empty conversation; one of them asks about people. */
 export const chatExampleQuestions: readonly string[] = [
@@ -1923,6 +2072,8 @@ export function chatProgressText(progress: ChatProgress): string {
       return "Liczę";
     case "answer":
       return "Model pisze odpowiedź";
+    case "check":
+      return "Sprawdzam kwoty i waluty odpowiedzi";
   }
 }
 

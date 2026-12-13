@@ -46,18 +46,18 @@ describe("balanceErrorState", () => {
     });
   });
 
-  it("asks to refresh the overview when the computed balance changed", () => {
+  it("asks to refresh the page when the computed balance changed", () => {
     expect(balanceErrorState("stale")).toEqual({
       status: "error",
-      message: "Wyliczone saldo zmieniło się — odśwież pulpit.",
+      message: "Wyliczone saldo zmieniło się — odśwież stronę.",
     });
-    expect(BALANCE_STALE_MESSAGE).toBe("Wyliczone saldo zmieniło się — odśwież pulpit.");
+    expect(BALANCE_STALE_MESSAGE).toBe("Wyliczone saldo zmieniło się — odśwież stronę.");
   });
 
-  it("asks to refresh the overview and enter the balance again when the currency changed", () => {
+  it("asks to refresh the page and enter the balance again when the currency changed", () => {
     expect(balanceErrorState("currency_changed", { amount: "1 234,56" })).toEqual({
       status: "error",
-      message: "Waluta konta zmieniła się — odśwież pulpit i wpisz saldo jeszcze raz.",
+      message: "Waluta konta zmieniła się — odśwież stronę i wpisz saldo jeszcze raz.",
       amount: "1 234,56",
     });
   });

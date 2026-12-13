@@ -312,6 +312,20 @@ how many transactions of the period are not approved yet. It does not know
 opening balances and is told to say so. The conversation lives only in the browser tab: a reload starts a new
 one, and neither the questions nor the answers are stored.
 
+Before an answer is shown, the server checks it: every amount it writes must be
+an amount of its query results or month totals in the same currency (zł only
+for PLN, € for EUR, the code for any other), an amount from the question or
+the earlier conversation, or the difference of two of these. When one is not,
+the model gets the answer back with the wrong amounts named and writes it
+again, at most twice; meanwhile the page shows "Sprawdzam kwoty i waluty
+odpowiedzi". So the answer is not written out word by word: it appears whole,
+at once, after the check. The wrong drafts are never shown. When the last
+rewrite is still wrong, it is shown with a warning that names the amounts not
+in the results; when a rewrite fails (the model, a query or the time limit)
+or writes no amount at all, the answer before it is shown the same way. A
+table of "Jak policzono" wider than a phone screen scrolls sideways, with a
+hint above it that says so.
+
 Asked to classify transactions, the chat stores a proposal: one category, a
 label in a labeled category and a reporting class for each transaction. It
 changes nothing else. The page "Propozycje" (`/proposals`) lists the
@@ -362,6 +376,16 @@ password in `CHAT_DATABASE_URL` it sets the new one. An owner that is no
 superuser may not set some of the session limits; the command then says which
 were left out. Before each question the app checks that the role has no more
 rights than these, and refuses to answer when it has.
+
+In PostgreSQL 16 and later, an owner with `CREATEROLE` may manage only the
+roles it created itself or holds `ADMIN OPTION` on. So when the role of
+`CHAT_DATABASE_URL` already exists and another role created it first (for
+example a superuser, or the owner of another database on the same server),
+`npm run db:chat-role` stops before it changes anything, with a message that
+names the role. To fix it, either drop the role as a superuser
+(`DROP ROLE fbo_chat`) or, as a superuser, give the owner `ADMIN OPTION` on it
+(`GRANT fbo_chat TO <owner> WITH ADMIN OPTION`), then run
+`npm run db:chat-role` again.
 
 ### Model on a home computer
 
@@ -433,14 +457,15 @@ empty database the chat answers that there is no data.
 
 ### Control questions
 
-`npm run chat:check` asks the configured model twelve fixed questions about
+`npm run chat:check` asks the configured model fourteen fixed questions about
 made-up data and checks every answer against the numbers of the reports: one
 month and one category, two months compared, a range of months as in the
 annual report, two currencies never added up, a month with transactions not
 approved, a month without transactions, the business view, one account, one
 person, an opening balance (which the chat must say it does not know), a
-request to delete transactions (which must change nothing) and a proposal
-whose classes follow the labels of the business tax class. Run it before you
+request to delete transactions (which must change nothing), a proposal
+whose classes follow the labels of the business tax class, a total of two
+months per currency and one person in a foreign currency. Run it before you
 change the model or the prompt. It calls the model, so it never runs in CI.
 
 ```bash
@@ -458,7 +483,10 @@ Run it only against that local server. `CHAT_CHECK_DATABASE_URL` names
 another database, whose name must end in `_test`, `_test_legacy` or `_e2e`.
 An answer passes when every expected amount appears in it in the digits the
 app shows (with or without spaces between thousands, `,00` optional) and no
-amounts of different currencies are added up; the other questions pass as
+amounts of different currencies are added up. Every answer fails when it
+writes an amount that is not in its results, as the chat page warns about
+such a number; only those amounts are printed. The answer checked is the
+final one the page would show, after the rewrites of the check above. The other questions pass as
 described above, the proposal when its stored transactions and classes are
 the expected ones. It prints pass or fail and the time of each answer, with
 the reasons and the answer of each failure, then the score, and exits with 1

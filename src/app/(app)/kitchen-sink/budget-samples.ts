@@ -16,8 +16,11 @@
 // opening balances of the pool above the plan: every account with one, an
 // account without one, a difference that waits for a decision, balances too
 // low for the plan (what is left to share out below zero), and no account.
+// And the forms of the balances in the pool, one account in each state, with
+// the made-up states of its forms.
 
 import type { PlanSeed } from "@/components/budget/budget-editor";
+import type { OpeningBalancePreviews } from "@/components/budget/opening-balance-form";
 import type { BudgetPending } from "@/components/budget/budget-view";
 import {
   type BudgetPlanActionState,
@@ -25,6 +28,7 @@ import {
   budgetPlanInvalidState,
 } from "@/lib/budget/budget-action-state";
 import type { BudgetFixedOccurrence, BudgetLine, MonthBudget } from "@/lib/budget/month-budget";
+import { balanceErrorState, balanceSavedState } from "@/lib/balances/balance-action-state";
 import type { CategoryHistory } from "@/lib/budget/suggestion-history";
 import type {
   OpeningBalanceRow,
@@ -412,6 +416,16 @@ export const samplePoolMissingBalances: OpeningBalancesSummary = balances([
   balance(7, "Oszczędności osoby A z długą nazwą, która na telefonie się zawija", "missing", null),
 ]);
 
+/**
+ * The balances of the open editor: an account without a balance, whose field
+ * is open in the pool of the draft, so what is left to share out is unknown.
+ */
+export const samplePoolEditorBalances: OpeningBalancesSummary = balances([
+  balance(1, "bank 1", "migrated", 975000n, { computed: 971710n, kept: true }),
+  balance(4, "Dom", "computed", 122940n),
+  balance(5, "Gotówka w portfelu", "missing", null),
+]);
+
 /** A balance entered by hand that differs from the computed one, without a decision. */
 export const samplePoolUnresolvedBalances: OpeningBalancesSummary = balances([
   balance(1, "bank 1", "manual", 1600000n, { computed: 1500000n, kept: false }),
@@ -426,3 +440,34 @@ export const samplePoolNegativeBalances: OpeningBalancesSummary = balances([
 
 /** A currency whose accounts are all excluded from the reports. */
 export const samplePoolNoAccounts: OpeningBalancesSummary = balances([]);
+
+/**
+ * The balances of the pool with their forms, one account in each state:
+ * without a balance (its field open), without one and its amount refused,
+ * moved over with a kept difference and its correction just saved, computed
+ * with possible duplicates in its period, entered by hand with its form open
+ * and the question before a deletion, and entered by hand with a difference
+ * that waits, its "Przyjmij wyliczone" refused as the computed balance
+ * changed.
+ */
+export const samplePoolFormBalances: OpeningBalancesSummary = balances([
+  balance(5, "Gotówka w portfelu", "missing", null),
+  balance(3, "Cyfrowe konto", "missing", null),
+  balance(1, "bank 1", "migrated", 975000n, { computed: 971710n, kept: true }),
+  { ...balance(4, "Dom", "computed", 122940n), possibleDuplicateCount: 2 },
+  balance(6, "Karta kredytowa", "manual", -125000n),
+  balance(7, "Oszczędności osoby A z długą nazwą, która na telefonie się zawija", "manual", 1200000n, {
+    computed: 1150000n,
+    kept: false,
+  }),
+]);
+
+/** The made-up states of the forms of `samplePoolFormBalances`, by account. */
+export const samplePoolFormPreviews: OpeningBalancePreviews = {
+  editors: {
+    [accountId(3)]: { saveState: balanceErrorState("amount-invalid", { amount: "12,34,56" }) },
+    [accountId(1)]: { saveState: balanceSavedState("set", "saved") },
+    [accountId(6)]: { open: true, confirmingDelete: true },
+  },
+  decisions: { [accountId(7)]: balanceErrorState("stale") },
+};

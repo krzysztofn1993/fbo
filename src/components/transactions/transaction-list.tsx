@@ -5,9 +5,11 @@
 // and the bar above the rows moves the chosen transactions, or every one of
 // the filters, to another account (`bulk-move-bar.tsx`). A row that can be
 // approved from the list and has a pending suggestion shows its target and
-// "Zatwierdź podpowiedź" under its category (`quick-approval.tsx`, which also
-// holds the notice above the rows after an approval). Takes the data as props
-// and reads nothing, so the kitchen sink can show it with made-up rows.
+// "Zatwierdź podpowiedź" under its category, and every row that can be
+// approved from the list "Zatwierdź", which opens the sheet of the manual
+// approval (`quick-approval.tsx`, which also holds the notice above the rows
+// after an approval). Takes the data as props and reads nothing, so the
+// kitchen sink can show it with made-up rows.
 
 import { ChevronLeft, ChevronRight, CircleCheck, Inbox, SearchX } from "lucide-react";
 import Link from "next/link";
@@ -42,6 +44,7 @@ import {
   type TransactionFilters,
   transactionsHref,
 } from "@/lib/transactions/filters";
+import type { CategoryApprovalOption } from "@/lib/catalog/category-options";
 import type { CategorySuggestionMark } from "@/lib/category-suggestions/queries";
 import type { SuggestionActionState } from "@/lib/category-suggestions/suggestion-action-state";
 import type { TransactionId } from "@/lib/ids";
@@ -68,6 +71,7 @@ import {
   type QuickApprovalNotice,
   type QuickApprovalRowState,
   QuickApprovalProvider,
+  QuickApprovalSheet,
   QuickSuggestionApproval,
 } from "./quick-approval";
 import { TransactionFiltersSkeleton } from "./transaction-filters";
@@ -171,7 +175,11 @@ function Marks({ item }: { item: TransactionListItem }) {
   );
 }
 
-/** The quick approval of the suggestion of a row, or nothing when it has none. */
+/**
+ * The quick approval of a row: its pending suggestion with "Zatwierdź
+ * podpowiedź", then "Zatwierdź", which opens the sheet of the manual approval;
+ * nothing on a row that cannot be approved from the list.
+ */
 function RowQuickApproval({
   item,
   index,
@@ -183,21 +191,42 @@ function RowQuickApproval({
   errors: QuickApprovalErrors | undefined;
   className?: string;
 }) {
-  const suggestion = quickSuggestion(item);
-  if (suggestion === null) {
+  if (item.quickApproval === null) {
     return null;
   }
+  const suggestion = quickSuggestion(item);
+  const rowKey = quickApprovalRowKey(item);
+  const rowName = selectionName(item);
   return (
-    <QuickSuggestionApproval
-      transactionId={item.id}
-      index={index}
-      rowKey={quickApprovalRowKey(item)}
-      rowName={selectionName(item)}
-      version={item.version}
-      suggestion={suggestion}
-      className={className}
-      initialState={errors?.[item.id]}
-    />
+    <div className={cn("flex flex-col items-start gap-2", className)}>
+      {suggestion !== null && (
+        <QuickSuggestionApproval
+          transactionId={item.id}
+          index={index}
+          rowKey={rowKey}
+          rowName={rowName}
+          version={item.version}
+          suggestion={suggestion}
+          initialState={errors?.[item.id]}
+        />
+      )}
+      <QuickApprovalSheet
+        transaction={{
+          id: item.id,
+          description: item.description,
+          bookingDate: item.bookingDate,
+          accountName: item.accountName,
+          amountMinor: item.amountMinor,
+          currency: item.currency,
+          version: item.version,
+          approval: item.quickApproval,
+          suggestion,
+        }}
+        index={index}
+        rowKey={rowKey}
+        rowName={rowName}
+      />
+    </div>
   );
 }
 
@@ -357,6 +386,7 @@ function PageLink({
  * For the kitchen sink, `selection` chooses rows from the start,
  * `quickApprovalNotice` shows the notice of an approval from a row and
  * `quickApprovalErrors` the refusal next to the control of a row.
+ * `approvalOptions` and `taxLabels` serve the manual approval of a row.
  */
 export function TransactionList({
   items,
@@ -365,10 +395,16 @@ export function TransactionList({
   pageCount,
   filters,
   selection,
+  approvalOptions,
+  taxLabels,
   quickApprovalNotice,
   quickApprovalErrors,
 }: TransactionPage & {
   filters: TransactionFilters;
+  /** The categories a transaction can be approved in (`categoryApprovalOptions`). */
+  approvalOptions: readonly CategoryApprovalOption[];
+  /** The labels with the business tax class in their category (`listTaxLabels`). */
+  taxLabels: readonly string[];
   selection?: TransactionSelectionState;
   quickApprovalNotice?: QuickApprovalNotice;
   quickApprovalErrors?: QuickApprovalErrors;
@@ -385,7 +421,13 @@ export function TransactionList({
   const listKey = transactionsHref(filters, page);
   return (
     <Card className="gap-0 py-0">
-      <QuickApprovalProvider key={listKey} rows={rows} initialNotice={quickApprovalNotice}>
+      <QuickApprovalProvider
+        key={listKey}
+        rows={rows}
+        options={approvalOptions}
+        taxLabels={taxLabels}
+        initialNotice={quickApprovalNotice}
+      >
         <TransactionSelection
           key={listKey}
           pageIds={pageIds}

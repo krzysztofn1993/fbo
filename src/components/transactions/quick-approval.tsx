@@ -20,8 +20,17 @@
 // refreshed the page stays next to the row's control while the row still has
 // one; when the row is gone, the notice shows the message as a warning and
 // takes the focus.
+//
+// Every row that can be approved from the list also has "Zatwierdź", which
+// opens a sheet (`QuickApprovalSheet`) with a summary of the transaction, the
+// suggestion again when it has one, and the manual choice of a category, label
+// and class (`CategoryApprovalForm`, the form of the details), starting at the
+// only part, else at what an occurrence of a fixed item it paid plans. A
+// refusal stays in the sheet next to its field; an approval closes the sheet
+// and goes to the provider like one from the row, and the sheet then gives the
+// focus back to no trigger, since the provider moves it.
 
-import { Check, CircleAlert, CircleCheck } from "lucide-react";
+import { Check, CircleAlert, CircleCheck, ListChecks } from "lucide-react";
 import {
   createContext,
   type ReactNode,
@@ -35,10 +44,26 @@ import {
   useState,
 } from "react";
 
+import { Amount } from "@/components/amount";
+import { DateText } from "@/components/date-text";
 import { Spinner } from "@/components/form-field";
+import {
+  CategoryApprovalForm,
+  type CategoryApprovalPreset,
+} from "@/components/transactions/category-approval-form";
 import { FieldError } from "@/components/transactions/split-editor";
+import { Alert, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+  SheetTrigger,
+} from "@/components/ui/sheet";
 import { categorySuggestionSourceNames, quickApprovalTexts, reportingClassNames } from "@/i18n/pl";
+import type { CategoryApprovalOption } from "@/lib/catalog/category-options";
 import { approveCategorySuggestionAction } from "@/lib/category-suggestions/actions";
 import type { CategorySuggestionMark } from "@/lib/category-suggestions/queries";
 import {
@@ -46,6 +71,12 @@ import {
   type SuggestionActionState,
 } from "@/lib/category-suggestions/suggestion-action-state";
 import type { TransactionId } from "@/lib/ids";
+import { approveCategoryAction } from "@/lib/transactions/actions";
+import {
+  type ApprovalActionState,
+  initialApprovalActionState,
+} from "@/lib/transactions/approval-action-state";
+import type { QuickApprovalRow, TransactionListItem } from "@/lib/transactions/queries";
 import { cn } from "@/lib/utils";
 
 /** What the notice above the rows says: the last approval, or a refusal whose row is gone. */
@@ -77,6 +108,10 @@ type Decision = {
 type QuickApprovalContext = {
   approved: (row: RowRef, rowName: string) => void;
   refused: (row: RowRef, message: string) => void;
+  /** The categories of the manual approval, once for the page (`categoryApprovalOptions`). */
+  options: readonly CategoryApprovalOption[];
+  /** The labels with the business tax class in their category (`listTaxLabels`). */
+  taxLabels: readonly string[];
 };
 
 /** Where a decision comes from: the row, its position and its key when it was sent. */
@@ -102,15 +137,20 @@ function controlAt(container: HTMLElement, index: number): HTMLElement | null {
 
 /**
  * Wraps the bar and the rows of one page of the list. `rows` are the rows
- * shown, in order. `initialNotice` shows a notice from the start, for the
- * kitchen sink.
+ * shown, in order; `options` and `taxLabels` serve the manual approval of
+ * every row. `initialNotice` shows a notice from the start, for the kitchen
+ * sink.
  */
 export function QuickApprovalProvider({
   rows,
+  options,
+  taxLabels,
   initialNotice = null,
   children,
 }: {
   rows: readonly QuickApprovalRowState[];
+  options: readonly CategoryApprovalOption[];
+  taxLabels: readonly string[];
   initialNotice?: QuickApprovalNotice | null;
   children: ReactNode;
 }) {
@@ -155,7 +195,10 @@ export function QuickApprovalProvider({
     sequence.current += 1;
     setDecision({ kind: "refused", ...row, message, sequence: sequence.current });
   }, []);
-  const context = useMemo(() => ({ approved, refused }), [approved, refused]);
+  const context = useMemo(
+    () => ({ approved, refused, options, taxLabels }),
+    [approved, refused, options, taxLabels],
+  );
 
   return (
     <Context.Provider value={context}>
@@ -196,7 +239,9 @@ type PendingSuggestion = Extract<CategorySuggestionMark, { status: "pending" }>;
  * The target of the pending suggestion of a row and "Zatwierdź podpowiedź",
  * which approves it. `index` is the position of the row on the page, `rowKey`
  * its key in the provider, `rowName` how it is named (its description and
- * date). `initialState` shows a refusal from the start, for the kitchen sink.
+ * date). `onSuccess` runs before the provider hears of an approval, as the
+ * sheet closes itself. `initialState` shows a refusal from the start, for the
+ * kitchen sink.
  */
 export function QuickSuggestionApproval({
   transactionId,
@@ -206,6 +251,7 @@ export function QuickSuggestionApproval({
   version,
   suggestion,
   className,
+  onSuccess,
   initialState = initialSuggestionActionState,
 }: {
   transactionId: TransactionId;
@@ -215,6 +261,7 @@ export function QuickSuggestionApproval({
   version: string;
   suggestion: PendingSuggestion;
   className?: string;
+  onSuccess?: () => void;
   initialState?: SuggestionActionState;
 }) {
   const quick = useQuickApproval();
@@ -224,6 +271,7 @@ export function QuickSuggestionApproval({
     async (previous: SuggestionActionState, formData: FormData) => {
       const result = await approveCategorySuggestionAction(suggestion.id, previous, formData);
       if (result.status === "saved") {
+        onSuccess?.();
         quick.approved(row, rowName);
       } else if (result.status === "error" && result.refreshed === true) {
         quick.refused(row, result.message);
@@ -265,5 +313,211 @@ export function QuickSuggestionApproval({
       </form>
       {error !== null && <FieldError id={errorId}>{error}</FieldError>}
     </div>
+  );
+}
+
+/** What the sheet of a row needs of its transaction. */
+export type QuickApprovalTransaction = Pick<
+  TransactionListItem,
+  "id" | "description" | "bookingDate" | "accountName" | "amountMinor" | "currency" | "version"
+> & {
+  approval: QuickApprovalRow;
+  /** The pending suggestion, repeated in the sheet; null without one. */
+  suggestion: PendingSuggestion | null;
+};
+
+/**
+ * Where the manual form starts: the only part, else what the occurrence of a
+ * fixed item plans (with its note), else nothing.
+ */
+function manualPreset(approval: QuickApprovalRow): {
+  preset: CategoryApprovalPreset | undefined;
+  hinted: boolean;
+} {
+  if (approval.part !== null) {
+    return { preset: { ...approval.part, approved: false }, hinted: false };
+  }
+  if (approval.fixedPlanHint !== null) {
+    return { preset: { ...approval.fixedPlanHint, approved: false }, hinted: true };
+  }
+  return { preset: undefined, hinted: false };
+}
+
+/**
+ * The content of the sheet: a summary of the transaction, its pending
+ * suggestion with "Zatwierdź podpowiedź", and the manual approval bound to
+ * `approveCategoryAction` with its own state. `onApproved` runs before the
+ * provider hears of an approval by either form, as the sheet closes itself.
+ * `initialState` shows a refusal from the start, for the kitchen sink, which
+ * renders the panel inline in place of the sheet.
+ */
+export function QuickApprovalPanel({
+  transaction,
+  index,
+  rowKey,
+  rowName,
+  onApproved,
+  initialState = initialApprovalActionState,
+}: {
+  transaction: QuickApprovalTransaction;
+  index: number;
+  rowKey: string;
+  rowName: string;
+  onApproved?: () => void;
+  initialState?: ApprovalActionState;
+}) {
+  const quick = useQuickApproval();
+  const row: RowRef = { transactionId: transaction.id, index, rowKey };
+  const [state, action, pending] = useActionState(
+    async (previous: ApprovalActionState, formData: FormData) => {
+      const result = await approveCategoryAction(transaction.id, previous, formData);
+      if (result.status === "saved") {
+        onApproved?.();
+        quick.approved(row, rowName);
+      }
+      return result;
+    },
+    initialState,
+  );
+  // A refusal from before a new submit would be stale while it runs.
+  const error = !pending && state.status === "error" ? state : null;
+  const generalError = error !== null && error.field === undefined ? error.message : null;
+  const { preset, hinted } = manualPreset(transaction.approval);
+
+  return (
+    <div className="flex flex-col gap-5">
+      <section aria-label={quickApprovalTexts.summaryName}>
+        <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-sm">
+          <dt className="text-muted-foreground">{quickApprovalTexts.summaryDescription}</dt>
+          <dd className="fbo-label font-medium">
+            {transaction.description ?? quickApprovalTexts.noDescription}
+          </dd>
+          <dt className="text-muted-foreground">{quickApprovalTexts.summaryDate}</dt>
+          <dd>
+            <DateText value={transaction.bookingDate} />
+          </dd>
+          <dt className="text-muted-foreground">{quickApprovalTexts.summaryAccount}</dt>
+          <dd className="fbo-label">{transaction.accountName}</dd>
+          <dt className="text-muted-foreground">{quickApprovalTexts.summaryAmount}</dt>
+          <dd>
+            <Amount amountMinor={transaction.amountMinor} currency={transaction.currency} />
+          </dd>
+        </dl>
+      </section>
+      {transaction.suggestion !== null && (
+        <section className="flex flex-col gap-3 border-t pt-5">
+          <h3 className="font-heading text-base font-medium">
+            {quickApprovalTexts.suggestionHeading}
+          </h3>
+          <QuickSuggestionApproval
+            transactionId={transaction.id}
+            index={index}
+            rowKey={rowKey}
+            rowName={rowName}
+            version={transaction.version}
+            suggestion={transaction.suggestion}
+            onSuccess={onApproved}
+          />
+        </section>
+      )}
+      <section className="flex flex-col gap-4 border-t pt-5">
+        <h3 className="font-heading text-base font-medium">{quickApprovalTexts.manualHeading}</h3>
+        {generalError !== null && (
+          <Alert variant="destructive">
+            <CircleAlert aria-hidden="true" />
+            <AlertTitle>{generalError}</AlertTitle>
+          </Alert>
+        )}
+        <CategoryApprovalForm
+          // Starts again when the row changes, so a choice never outlives it.
+          key={rowKey}
+          amountMinor={transaction.amountMinor}
+          version={transaction.version}
+          preset={preset}
+          hinted={hinted}
+          options={quick.options}
+          taxLabels={quick.taxLabels}
+          binding={{ action }}
+          pending={pending}
+          disabled={pending}
+          error={error}
+        />
+      </section>
+    </div>
+  );
+}
+
+/**
+ * "Zatwierdź" of a row and the sheet it opens with `QuickApprovalPanel`. The
+ * button carries the position of the row, so the provider can move the focus
+ * to it after an approval of another row. An approval closes the sheet without
+ * giving the focus back to this button, which usually leaves with its row:
+ * the provider moves the focus once the refreshed rows are rendered.
+ */
+export function QuickApprovalSheet({
+  transaction,
+  index,
+  rowKey,
+  rowName,
+  className,
+}: {
+  transaction: QuickApprovalTransaction;
+  index: number;
+  rowKey: string;
+  rowName: string;
+  className?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const approved = useRef(false);
+  return (
+    <Sheet
+      open={open}
+      onOpenChange={(next) => {
+        if (next) {
+          approved.current = false;
+        }
+        setOpen(next);
+      }}
+    >
+      {/* A trigger, so closing the sheet without an approval gives the focus back to it. */}
+      <SheetTrigger asChild>
+        <Button
+          type="button"
+          variant="outline"
+          data-quick-approval-index={index}
+          aria-label={quickApprovalTexts.approveName(rowName)}
+          className={className}
+        >
+          <ListChecks aria-hidden="true" data-icon="inline-start" />
+          {quickApprovalTexts.approve}
+        </Button>
+      </SheetTrigger>
+      <SheetContent
+        side="right"
+        className="overflow-y-auto data-[side=right]:w-full data-[side=right]:sm:max-w-md"
+        onCloseAutoFocus={(event) => {
+          if (approved.current) {
+            event.preventDefault();
+          }
+        }}
+      >
+        <SheetHeader className="pr-12">
+          <SheetTitle>{quickApprovalTexts.sheetTitle}</SheetTitle>
+          <SheetDescription>{quickApprovalTexts.sheetDescription}</SheetDescription>
+        </SheetHeader>
+        <div className="px-4 pb-4">
+          <QuickApprovalPanel
+            transaction={transaction}
+            index={index}
+            rowKey={rowKey}
+            rowName={rowName}
+            onApproved={() => {
+              approved.current = true;
+              setOpen(false);
+            }}
+          />
+        </div>
+      </SheetContent>
+    </Sheet>
   );
 }

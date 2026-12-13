@@ -126,6 +126,11 @@ import {
 import { LabelInputPreview } from "@/components/transactions/label-input";
 import { TransactionFiltersView } from "@/components/transactions/transaction-filters";
 import {
+  QuickApprovalPanel,
+  QuickApprovalProvider,
+  type QuickApprovalTransaction,
+} from "@/components/transactions/quick-approval";
+import {
   MixedCurrencies,
   MoveConfirmationSkeleton,
   MoveTransactionsFormPreview,
@@ -223,6 +228,7 @@ import {
   approvalSavedState,
   withdrawalSavedState,
 } from "@/lib/transactions/approval-action-state";
+import { formatDate } from "@/lib/dates/format";
 import type { TransactionFilters } from "@/lib/transactions/filters";
 import {
   deleteTransactionErrorState,
@@ -505,6 +511,89 @@ const sampleQuickApprovalItems: TransactionListItem[] = [
   sampleSuggestionItems[1],
   sampleItems[1],
 ];
+
+// The content of the sheet of a manual approval from the list: an
+// unclassified row with a pending suggestion (an empty form), a row in review
+// (the form at its part), a row that paid an occurrence of a fixed item (at
+// what it plans, with the note), and a refused empty label in a labeled
+// category.
+function quickPanelTransaction(item: TransactionListItem): QuickApprovalTransaction {
+  return {
+    id: item.id,
+    description: item.description,
+    bookingDate: item.bookingDate,
+    accountName: item.accountName,
+    amountMinor: item.amountMinor,
+    currency: item.currency,
+    version: item.version,
+    approval: item.quickApproval ?? { part: null, fixedPlanHint: null },
+    suggestion: item.categorySuggestion?.status === "pending" ? item.categorySuggestion : null,
+  };
+}
+
+const sampleQuickPanelSuggested = quickPanelTransaction(sampleSuggestionItems[0]);
+
+const sampleQuickPanelReview: QuickApprovalTransaction = {
+  ...quickPanelTransaction(sampleItems[2]),
+  description: "Do sprawdzenia",
+  amountMinor: -4500n,
+  currency: "PLN",
+  approval: {
+    part: {
+      categoryId: sampleNeedsReviewClassification.parts[0].categoryId,
+      label: null,
+      reportingClass: "standard",
+    },
+    fixedPlanHint: null,
+  },
+};
+
+const sampleQuickPanelFixed: QuickApprovalTransaction = {
+  ...quickPanelTransaction(sampleItems[2]),
+  description: "Abonament 1",
+  amountMinor: -12000n,
+  currency: "PLN",
+  approval: {
+    part: null,
+    fixedPlanHint: {
+      categoryId: SAMPLE_LABELED_CATEGORY,
+      label: "Etykieta 1",
+      reportingClass: "standard",
+    },
+  },
+};
+
+const sampleQuickPanelLabelError: QuickApprovalTransaction = {
+  ...sampleQuickPanelReview,
+  description: "Do sprawdzenia, bez etykiety",
+  approval: {
+    part: { categoryId: SAMPLE_LABELED_CATEGORY, label: null, reportingClass: "standard" },
+    fixedPlanHint: null,
+  },
+};
+
+/** The panel of the sheet inline, framed at the width of the sheet. */
+function QuickPanelSample({
+  transaction,
+  initialState,
+}: Pick<Parameters<typeof QuickApprovalPanel>[0], "transaction" | "initialState">) {
+  return (
+    <div className="max-w-md rounded-lg border bg-popover p-4 text-popover-foreground">
+      <QuickApprovalProvider rows={[]} options={sampleApprovalOptions} taxLabels={sampleTaxLabels}>
+        <QuickApprovalPanel
+          transaction={transaction}
+          index={0}
+          rowKey={transaction.id}
+          rowName={quickApprovalTexts.rowName(
+            transaction.description,
+            formatDate(transaction.bookingDate),
+          )}
+          initialState={initialState}
+        />
+      </QuickApprovalProvider>
+    </div>
+  );
+}
 
 // Made-up month totals with work left and a negative result.
 const sampleMonthTotals: MonthTotals = {
@@ -1406,12 +1495,22 @@ export default function KitchenSinkPage() {
 
       <Section title="Lista transakcji">
         <FilteredList filters={{}}>
-          <TransactionList items={sampleItems} total={54} page={1} pageCount={2} filters={{}} />
+          <TransactionList
+            items={sampleItems}
+            total={54}
+            page={1}
+            pageCount={2}
+            filters={{}}
+            approvalOptions={sampleApprovalOptions}
+            taxLabels={sampleTaxLabels}
+          />
         </FilteredList>
       </Section>
 
       <Section title="Lista transakcji — zaznaczone wiersze">
         <TransactionList
+          approvalOptions={sampleApprovalOptions}
+          taxLabels={sampleTaxLabels}
           items={sampleItems}
           total={54}
           page={1}
@@ -1425,6 +1524,8 @@ export default function KitchenSinkPage() {
         <div className="flex flex-col gap-4">
           <MovedNotice moved={12} alreadyThere={2} accountName="bank 1" />
           <TransactionList
+            approvalOptions={sampleApprovalOptions}
+            taxLabels={sampleTaxLabels}
             items={sampleItems.slice(0, 2)}
             total={54}
             page={1}
@@ -1437,6 +1538,8 @@ export default function KitchenSinkPage() {
 
       <Section title="Lista transakcji — zatwierdzenie podpowiedzi z wiersza">
         <TransactionList
+          approvalOptions={sampleApprovalOptions}
+          taxLabels={sampleTaxLabels}
           items={sampleQuickApprovalItems}
           total={sampleQuickApprovalItems.length}
           page={1}
@@ -1447,6 +1550,8 @@ export default function KitchenSinkPage() {
 
       <Section title="Lista transakcji — po zatwierdzeniu podpowiedzi z wiersza">
         <TransactionList
+          approvalOptions={sampleApprovalOptions}
+          taxLabels={sampleTaxLabels}
           items={sampleQuickApprovalItems.slice(1)}
           total={2}
           page={1}
@@ -1461,6 +1566,8 @@ export default function KitchenSinkPage() {
 
       <Section title="Lista transakcji — podpowiedź zmieniła się, wiersz został">
         <TransactionList
+          approvalOptions={sampleApprovalOptions}
+          taxLabels={sampleTaxLabels}
           items={sampleQuickApprovalItems.slice(0, 1)}
           total={1}
           page={1}
@@ -1477,6 +1584,8 @@ export default function KitchenSinkPage() {
 
       <Section title="Lista transakcji — odmowa, wiersza już nie ma na liście">
         <TransactionList
+          approvalOptions={sampleApprovalOptions}
+          taxLabels={sampleTaxLabels}
           items={sampleQuickApprovalItems.slice(1, 2)}
           total={1}
           page={1}
@@ -1484,6 +1593,26 @@ export default function KitchenSinkPage() {
           filters={{}}
           quickApprovalNotice={{ kind: "refused", message: categorySuggestionErrors.notPending }}
         />
+      </Section>
+
+      <Section title="Lista transakcji — arkusz zatwierdzenia z wiersza">
+        <div className="grid items-start gap-6 lg:grid-cols-2">
+          <State title="Bez kategorii, z podpowiedzią">
+            <QuickPanelSample transaction={sampleQuickPanelSuggested} />
+          </State>
+          <State title="Do sprawdzenia, formularz z części">
+            <QuickPanelSample transaction={sampleQuickPanelReview} />
+          </State>
+          <State title="Ze stałej pozycji">
+            <QuickPanelSample transaction={sampleQuickPanelFixed} />
+          </State>
+          <State title="Brak etykiety w kategorii z etykietami">
+            <QuickPanelSample
+              transaction={sampleQuickPanelLabelError}
+              initialState={approvalErrorState("approve-category", "label-required", "")}
+            />
+          </State>
+        </div>
       </Section>
 
       <Section title="Przeniesienie na inne konto — wybrane konto">
@@ -1533,6 +1662,8 @@ export default function KitchenSinkPage() {
       <Section title="Lista transakcji — filtry">
         <FilteredList filters={sampleFilters}>
           <TransactionList
+            approvalOptions={sampleApprovalOptions}
+            taxLabels={sampleTaxLabels}
             items={sampleItems.slice(1, 2)}
             total={1}
             page={1}
@@ -1545,6 +1676,8 @@ export default function KitchenSinkPage() {
       <Section title="Lista transakcji — filtr etykiety">
         <FilteredList filters={sampleLabelFilters}>
           <TransactionList
+            approvalOptions={sampleApprovalOptions}
+            taxLabels={sampleTaxLabels}
             items={sampleItems.slice(0, 1)}
             total={1}
             page={1}
@@ -1557,6 +1690,8 @@ export default function KitchenSinkPage() {
       <Section title="Lista transakcji — ostatnia strona">
         <FilteredList filters={{}}>
           <TransactionList
+            approvalOptions={sampleApprovalOptions}
+            taxLabels={sampleTaxLabels}
             items={sampleItems.slice(0, 1)}
             total={51}
             page={2}
@@ -4094,6 +4229,8 @@ export default function KitchenSinkPage() {
         <State title="Lista — filtr podpowiedzi, wiersz z podpowiedzią i z konfliktem">
           <FilteredList filters={{ suggestion: "pending" }}>
             <TransactionList
+              approvalOptions={sampleApprovalOptions}
+              taxLabels={sampleTaxLabels}
               items={sampleSuggestionItems}
               total={sampleSuggestionItems.length}
               page={1}
@@ -4106,6 +4243,8 @@ export default function KitchenSinkPage() {
           <div className="flex flex-col gap-4">
             <SuggestionsDecidedNotice decision="approve" count={12} />
             <TransactionList
+              approvalOptions={sampleApprovalOptions}
+              taxLabels={sampleTaxLabels}
               items={sampleSuggestionItems}
               total={16}
               page={1}
@@ -4119,6 +4258,8 @@ export default function KitchenSinkPage() {
           <div className="flex flex-col gap-4">
             <SuggestionsDecidedNotice decision="reject" count={1} />
             <TransactionList
+              approvalOptions={sampleApprovalOptions}
+              taxLabels={sampleTaxLabels}
               items={sampleSuggestionItems.slice(0, 1)}
               total={1}
               page={1}

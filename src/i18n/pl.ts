@@ -2584,6 +2584,19 @@ export const quickApprovalTexts = {
   approveSuggestionName: (rowName: string, target: string) =>
     `Zatwierdź podpowiedź: ${rowName} → ${target}`,
   approved: (rowName: string) => `Zatwierdzono: ${rowName}`,
+  /** The button of a row that opens the sheet of the manual approval. */
+  approve: "Zatwierdź",
+  approveName: (rowName: string) => `Zatwierdź: ${rowName}`,
+  sheetTitle: "Zatwierdź transakcję",
+  sheetDescription: "Zatwierdź podpowiedź albo wybierz kategorię, etykietę i klasę.",
+  /** The summary of the transaction at the top of the sheet. */
+  summaryName: "Transakcja",
+  summaryDescription: "Opis",
+  summaryDate: "Data",
+  summaryAccount: "Konto",
+  summaryAmount: "Kwota",
+  suggestionHeading: "Podpowiedź",
+  manualHeading: "Wybierz kategorię",
 } as const;
 
 /**

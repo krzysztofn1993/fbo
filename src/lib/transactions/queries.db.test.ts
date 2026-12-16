@@ -727,31 +727,24 @@ describe("listTransactions with filters", () => {
     expect(await listed({ currency: "USD" })).toEqual([]);
   });
 
-  it("places a transaction in a view by its override, else by its account", async () => {
+  it("places a transaction in a view by its override, else by its account, and lists both scopes in the view all", async () => {
     const personal = await insertAccount(db, { name: "konto 1", reportingScope: "personal" });
     const business = await insertAccount(db, { name: "konto 2", reportingScope: "business" });
-    const excluded = await insertAccount(db, { name: "konto 3", reportingScope: "excluded" });
     const category = await insertRoot();
     const onPersonal = await insertOn(personal, category, "2026-03-05");
     const onBusiness = await insertOn(business, category, "2026-03-04");
-    const onExcluded = await insertOn(excluded, category, "2026-03-03");
     const movedToBusiness = await insertOn(personal, category, "2026-03-02", {
       reportingScopeOverride: "business",
     });
-    const movedOut = await insertOn(business, category, "2026-03-01", {
-      reportingScopeOverride: "excluded",
+    const movedToPersonal = await insertOn(business, category, "2026-03-01", {
+      reportingScopeOverride: "personal",
     });
 
-    expect(await listed({ scope: "personal" })).toEqual([onPersonal]);
+    expect(await listed({ scope: "personal" })).toEqual([onPersonal, movedToPersonal]);
     expect(await listed({ scope: "business" })).toEqual([onBusiness, movedToBusiness]);
-    expect(await listed({ scope: "all" })).toEqual([onPersonal, onBusiness, movedToBusiness]);
-    expect(await listed({})).toEqual([
-      onPersonal,
-      onBusiness,
-      onExcluded,
-      movedToBusiness,
-      movedOut,
-    ]);
+    const everyOne = [onPersonal, onBusiness, movedToBusiness, movedToPersonal];
+    expect(await listed({ scope: "all" })).toEqual(everyOne);
+    expect(await listed({})).toEqual(everyOne);
   });
 
   it("keeps the transactions in a possible duplicate pair, on either side", async () => {

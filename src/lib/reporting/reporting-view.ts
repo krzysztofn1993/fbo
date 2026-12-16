@@ -1,5 +1,5 @@
 // The reporting views a report counts in: `all` is `personal` together with
-// `business`, and `excluded` belongs to none (`view-sql.ts`). Apart from the
+// `business`, so every transaction (`view-sql.ts`). Apart from the
 // month totals query, so that a module read in the browser (the events of the
 // chat) can name the views without the SQL of the reports.
 //

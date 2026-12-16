@@ -7,8 +7,8 @@
 //
 // The rules:
 // - The accounts are those in the currency whose reporting scope belongs to
-//   the view (`all` is `personal` together with `business`; `excluded`
-//   belongs to no view). A scope set by hand on a transaction plays no part:
+//   the view (`all` is `personal` together with `business`, so every
+//   account). A scope set by hand on a transaction plays no part:
 //   a balance belongs to the account.
 // - The computed balance follows the chain rule of
 //   `opening-balance-chain-sql.ts`: the nearest stored balance before the

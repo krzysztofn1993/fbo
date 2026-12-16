@@ -96,7 +96,6 @@ describe("readMonthBudget", () => {
   it("joins the items and the execution of the month by category and label key", async () => {
     const personal = await insertAccount(db, { name: "bank 1", reportingScope: "personal" });
     const business = await insertAccount(db, { name: "bank 2", reportingScope: "business" });
-    const excluded = await insertAccount(db, { name: "bank 3", reportingScope: "excluded" });
     const euro = await insertAccount(db, { name: "bank 4", currency: "EUR" });
 
     const income = await insertRootCategory(db, { name: "Kategoria 1", kind: "income" });
@@ -138,14 +137,13 @@ describe("readMonthBudget", () => {
     await insertTransaction(business, [part(car, -250n, { label: "Serwis" })]);
     await insertTransaction(personal, [part(car, -40n)]);
     await insertTransaction(personal, [part(unplanned, -90n)]);
-    // None of these counts: a transfer, a transaction not approved, an
-    // account outside every view, another currency, another month.
+    // None of these counts: a transfer, a transaction not approved, another
+    // currency, another month.
     await insertTransaction(personal, [part(transfer, -1_000n)]);
     await insertTransaction(personal, [
       part(homeFood, -5n),
       part(homeFood, -6n, { approved: false }),
     ]);
-    await insertTransaction(excluded, [part(homeFood, -9_000n)]);
     await insertTransaction(euro, [part(homeFood, -77n)]);
     await insertTransaction(personal, [part(homeFood, -33n)], "2026-04-02");
 

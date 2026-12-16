@@ -231,7 +231,7 @@ function FilterFields({
             </Field>
             <Field label="Ujęcie" className={WIDE_ON_PHONE}>
               <NativeSelect name="scope" defaultValue={filters.scope ?? ""} className="w-full">
-                <NativeSelectOption value="">Wszystkie, także wyłączone</NativeSelectOption>
+                <NativeSelectOption value="">Wszystkie</NativeSelectOption>
                 {REPORTING_VIEWS.map((view) => (
                   <NativeSelectOption key={view} value={view}>
                     {reportingViewNames[view]}

@@ -56,6 +56,7 @@ import type {
   BankConnectionRenewedDetails,
   BankHeldDecision,
   CommentChange,
+  HistoryReportingScope,
 } from "@/lib/history/entries";
 import type { AnnualAmounts } from "@/lib/reporting/annual";
 import type { ApplySuggestionsSummary } from "@/lib/category-suggestions/apply-write";
@@ -97,6 +98,14 @@ export const accountTypeNames: Record<EnumValue<typeof accountType>, string> = {
 export const reportingScopeNames: Record<EnumValue<typeof reportingScope>, string> = {
   personal: "Prywatne",
   business: "Firmowe",
+};
+
+/**
+ * The names of the reporting scopes an entry of the history may hold: those
+ * above, plus the retired scope that old entries still name.
+ */
+export const historyReportingScopeNames: Record<HistoryReportingScope, string> = {
+  ...reportingScopeNames,
   excluded: "Wyłączone",
 };
 
@@ -1126,7 +1135,7 @@ export const budgetPoolTexts = {
     "Saldo kont tej waluty na 1. dzień miesiąca, prywatnych i firmowych razem, plus plan wpływów, minus plan wydatków.",
   draftNote: "Liczona ze szkicu: zmienia się w trakcie pisania, zanim plan zostanie zapisany.",
   accounts: "Salda kont na 1. dzień",
-  noAccounts: "Brak kont w tej walucie poza wyłączonymi z raportów: saldo na 1. dzień to 0.",
+  noAccounts: "Brak kont w tej walucie: saldo na 1. dzień to 0.",
   openingTotal: "Saldo na 1. dzień",
   plannedIncome: "Plan wpływów",
   plannedExpense: "Plan wydatków",

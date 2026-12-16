@@ -3,14 +3,7 @@
 // page. Takes the data as props and reads nothing, so the kitchen sink can
 // show it with made-up rows.
 
-import {
-  BriefcaseBusiness,
-  EyeOff,
-  type LucideIcon,
-  Pencil,
-  User,
-  WalletCards,
-} from "lucide-react";
+import { BriefcaseBusiness, type LucideIcon, Pencil, User, WalletCards } from "lucide-react";
 import Link from "next/link";
 
 import { Badge } from "@/components/ui/badge";
@@ -30,24 +23,16 @@ import type { AccountListItem } from "@/lib/catalog/queries";
 
 type ReportingScope = AccountListItem["reportingScope"];
 
-const scopeBadges: Record<
-  ReportingScope,
-  { variant: "info" | "outline"; icon: LucideIcon; className?: string }
-> = {
-  personal: { variant: "info", icon: User },
-  business: { variant: "info", icon: BriefcaseBusiness },
-  excluded: { variant: "outline", icon: EyeOff, className: "text-muted-foreground" },
+const scopeIcons: Record<ReportingScope, LucideIcon> = {
+  personal: User,
+  business: BriefcaseBusiness,
 };
 
-/**
- * The reporting scope as a badge: an icon and the full name, the reported
- * scopes in the info colour, an excluded account muted, as it counts in no
- * report.
- */
+/** The reporting scope as a badge in the info colour: an icon and the full name. */
 function ScopeBadge({ scope }: { scope: ReportingScope }) {
-  const { variant, icon: Icon, className } = scopeBadges[scope];
+  const Icon = scopeIcons[scope];
   return (
-    <Badge variant={variant} className={className}>
+    <Badge variant="info">
       <Icon aria-hidden="true" />
       {reportingScopeNames[scope]}
     </Badge>

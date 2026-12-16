@@ -110,7 +110,9 @@ function PlaceForm({
   const errorId = `${id}-error`;
   const subcategory = source.parentId !== null;
   // Only a root that takes the category is the value of the field: one named
-  // in the address that does not leaves it empty, next to the refusal.
+  // in the address that does not leaves it empty, next to the refusal. For a
+  // subcategory the empty field is "Poziom główny", so its preview would be
+  // the move to the level of the roots, as before the list showed that root.
   const chosenParent = parents.find(
     (parent) => parent.id === chosen && parent.blockedBy.length === 0,
   );

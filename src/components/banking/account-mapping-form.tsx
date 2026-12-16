@@ -88,11 +88,19 @@ export function AccountMappingForm({
   );
   const statusRef = useRef<HTMLDivElement>(null);
   const alertRef = useRef<HTMLDivElement>(null);
+  // The answer that last took the focus: the page is kept hidden after a
+  // navigation away and runs its effects again when shown, with the same
+  // answer, which must not take the focus, and the scroll, a second time.
+  const focusedState = useRef(state);
   // After the render that shows the answer: the status box is hidden while
   // empty, so it cannot take the focus before. Each answer is a new state, so
   // a repeat of the same message takes the focus again. A refusal tied to one
   // account is said at its row and moves nothing.
   useEffect(() => {
+    if (state === focusedState.current) {
+      return;
+    }
+    focusedState.current = state;
     if (state.status === "saved") {
       statusRef.current?.focus();
     } else if (state.status === "error" && state.connectionAccountId === undefined) {

@@ -97,17 +97,35 @@ function SearchList({
         {/* Without a match the list keeps its one empty group, as a plain list always has. */}
         {(shown.length === 0 ? [{ options: [] }] : shown).map((group, index) => (
           <CommandGroup key={group.heading ?? index} heading={group.heading}>
-            {group.options.map((option) => (
-              <CommandItem
-                key={option.value}
-                value={option.value}
-                data-checked={option.value === (value ?? EMPTY)}
-                onSelect={onSelect}
-                className="fbo-label"
-              >
-                {option.label}
-              </CommandItem>
-            ))}
+            {group.options.map((option) =>
+              option.unavailable === undefined ? (
+                <CommandItem
+                  key={option.value}
+                  value={option.value}
+                  data-checked={option.value === (value ?? EMPTY)}
+                  onSelect={onSelect}
+                  className="fbo-label"
+                >
+                  {option.label}
+                </CommandItem>
+              ) : (
+                // Listed but never chosen: the command menu sends no select for it
+                // and its arrow keys skip it. The reason is a second line, and part
+                // of the name a screen reader announces.
+                <CommandItem
+                  key={option.value}
+                  value={option.value}
+                  disabled
+                  aria-label={`${option.label}: ${option.unavailable}`}
+                  className="fbo-label"
+                >
+                  <span className="flex min-w-0 flex-col">
+                    <span>{option.label}</span>
+                    <span className="text-xs text-muted-foreground">{option.unavailable}</span>
+                  </span>
+                </CommandItem>
+              ),
+            )}
           </CommandGroup>
         ))}
       </CommandList>
@@ -130,6 +148,7 @@ type SearchComboboxProps = SearchListTexts & {
   labelTone?: LabelTone;
   /** The options in their groups; a group without a heading is a plain list. */
   groups: readonly SearchGroup[];
+  /** The value the field starts with; an unavailable option leaves it empty. */
   defaultValue?: string;
   /** What the field shows without a choice: "all categories" in a filter. */
   emptyLabel: string;
@@ -176,7 +195,10 @@ export function SearchCombobox({
 }: SearchComboboxProps) {
   const id = useId();
   const [open, setOpen] = useState(false);
-  const [value, setValue] = useState<string | undefined>(defaultValue);
+  // An unavailable option is never the value, not even the one the field starts with.
+  const [value, setValue] = useState<string | undefined>(() =>
+    findSearchOption(groups, defaultValue)?.unavailable === undefined ? defaultValue : undefined,
+  );
   const [search, setSearch] = useState("");
 
   const chosen = findSearchOption(groups, value);
@@ -191,6 +213,9 @@ export function SearchCombobox({
 
   function select(option: string) {
     const picked = findSearchOption(groups, option);
+    if (picked?.unavailable !== undefined) {
+      return;
+    }
     setValue(picked?.value);
     onValueChange?.(picked?.value);
     changeOpen(false);

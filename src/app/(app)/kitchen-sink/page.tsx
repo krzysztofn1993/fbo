@@ -63,7 +63,11 @@ import {
   CategoryNotMergeable,
   CategoryPlaceSkeleton,
 } from "@/components/categories/category-merge";
-import { CategoryMoveFormPreview, CategoryNotMovable } from "@/components/categories/category-move";
+import {
+  CategoryMoveFormPreview,
+  CategoryMoveListPreview,
+  CategoryNotMovable,
+} from "@/components/categories/category-move";
 import { CategoryOrderButtonsPreview } from "@/components/categories/category-row-actions";
 import { CategorySuggestionsNoticeView } from "@/components/categories/category-suggestions-notice";
 import { ChatNotConfigured, ChatProblem } from "@/components/chat/chat-states";
@@ -1125,7 +1129,19 @@ const sampleMoveCategory = {
   parentId: categoryId(1),
   path: "Kategoria A / Podkategoria 1",
 };
-const sampleMoveParents = [{ id: categoryId(5), label: "Kategoria C" }];
+const sampleMoveParents = [{ id: categoryId(5), label: "Kategoria C", blockedBy: [] }];
+// The list of places of "Podkategoria 1" open, in the order of the tree: the
+// labeled "Kategoria B" with every reason, "Kategoria C", which takes it, and
+// a made-up "Kategoria D" with items of the plan only.
+const sampleMoveListParents = [
+  {
+    id: categoryId(4),
+    label: "Kategoria B",
+    blockedBy: ["labeled", "has-parts", "has-plan-items"],
+  },
+  { id: categoryId(5), label: "Kategoria C", blockedBy: [] },
+  { id: categoryId(8), label: "Kategoria D", blockedBy: ["has-plan-items"] },
+] as const;
 const sampleMoveCategoryDetails = {
   id: categoryId(2),
   name: "Podkategoria 1",
@@ -2946,10 +2962,17 @@ export default function KitchenSinkPage() {
         />
       </Section>
 
+      <Section title="Przenoszenie kategorii — lista miejsc z niedostępnymi">
+        {/* The list open under the field of a subcategory: the roots that take
+            no subcategory are listed muted, with their reasons, and never chosen. */}
+        <CategoryMoveListPreview parents={sampleMoveListParents} />
+      </Section>
+
       <Section title="Przenoszenie kategorii — nie można przenieść">
         <div className="flex flex-col gap-4">
           <CategoryNotMovable reason="builtin" />
           <CategoryNotMovable reason="has-children" />
+          <CategoryNotMovable reason="no-places" />
         </div>
       </Section>
 

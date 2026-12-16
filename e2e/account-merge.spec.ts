@@ -118,7 +118,6 @@ test("an account merged into another leaves its transactions and its history to 
     await expect(target.locator("option")).toHaveText([
       "Wybierz konto…",
       "bank 1 — Prywatne, osoba A",
-      "Cyfrowe konto — Wyłączone, osoba A",
       "Dom — Prywatne, Wspólne",
       `${TARGET} — Prywatne, osoba B`,
     ]);

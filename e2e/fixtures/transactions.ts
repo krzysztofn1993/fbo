@@ -139,13 +139,6 @@ const cases: FixtureTransaction[] = [
     parts: [{ category: "Kategoria C / Podkategoria 3", amountMinor: 250000n, approved: false }],
   },
   {
-    description: null,
-    account: "Cyfrowe konto",
-    bookingDate: "2026-03-12",
-    amountMinor: -999n,
-    parts: [],
-  },
-  {
     description: "Wydatek w euro",
     account: "Ćwiczebne konto",
     bookingDate: "2026-03-05",

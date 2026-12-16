@@ -273,9 +273,8 @@ test("the form changes the currency and the links the month", async ({ page }) =
 });
 
 // The pool of the month: the opening balances of "bank 1" and "Dom" (the
-// accounts of PLN in both views; "Cyfrowe konto" is excluded) from
-// e2e/fixtures/balances.ts, as the month overview shows them, plus the
-// planned income, minus the planned expense.
+// accounts of PLN in both views) from e2e/fixtures/balances.ts, as the month
+// overview shows them, plus the planned income, minus the planned expense.
 
 function pool(page: Page): Locator {
   return budget(page).getByRole("region", { name: "Pula", exact: true });

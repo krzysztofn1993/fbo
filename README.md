@@ -395,7 +395,7 @@ home network with a graphics card, for example one with 24 GB of memory (an
 RTX 4090). The app speaks to it in the Anthropic Messages format, which Ollama
 understands. Every request carries the temperature of `MODEL_TEMPERATURE`
 (0.2 by default), so the answers do not depend on the default of the model
-server (1.0 on llama.cpp); 0.2 keeps the answers of the chat and the
+server (often 1.0); 0.2 keeps the answers of the chat and the
 suggestions of categories stable. A provider that refuses the field
 `temperature` (Anthropic's API) is out of reach anyway, since the app refuses
 every public address of `MODEL_BASE_URL`.

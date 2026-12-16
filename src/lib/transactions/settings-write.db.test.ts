@@ -184,7 +184,7 @@ describe("updateTransactionSettings", () => {
     await updateTransactionSettings(db, {
       ...(await asAccount(id)),
       personOverrideId: person,
-      scopeOverride: "excluded",
+      scopeOverride: "business",
       comment: "pierwsza",
     });
     const before = (await historyOf()).length;
@@ -193,7 +193,7 @@ describe("updateTransactionSettings", () => {
       await updateTransactionSettings(db, {
         ...(await asAccount(id)),
         personOverrideId: person,
-        scopeOverride: "excluded",
+        scopeOverride: "business",
         comment: "druga",
       }),
     ).toEqual({ ok: true, unchanged: false });
@@ -217,7 +217,7 @@ describe("updateTransactionSettings", () => {
       }),
       expect.objectContaining({
         kind: "transaction_scope_changed",
-        details: { before: "excluded", after: null },
+        details: { before: "business", after: null },
       }),
       expect.objectContaining({
         kind: "transaction_comment_changed",

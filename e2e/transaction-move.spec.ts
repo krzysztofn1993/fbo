@@ -97,7 +97,6 @@ test("transactions chosen on the list, then every one of the filter, move to ano
     await expect(target.locator("option")).toHaveText([
       "Wybierz konto…",
       "bank 1 — Prywatne, osoba A",
-      "Cyfrowe konto — Wyłączone, osoba A",
       "Dom — Prywatne, Wspólne",
     ]);
     await target.selectOption({ label: "bank 1 — Prywatne, osoba A" });
@@ -200,7 +199,7 @@ test("one transaction moves to another account in its settings", async ({ page }
 
   try {
     // Only the accounts of its currency; "Jak konto" follows the account chosen.
-    await expect(account.locator("option")).toHaveText(["bank 1", "Cyfrowe konto", "Dom"]);
+    await expect(account.locator("option")).toHaveText(["bank 1", "Dom"]);
     await account.selectOption({ label: "bank 1" });
     await expect(
       settings(page).getByLabel("Osoba", { exact: true }).locator("option").first(),

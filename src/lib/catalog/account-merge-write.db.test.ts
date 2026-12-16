@@ -47,7 +47,7 @@ afterAll(async () => {
   await pool.end();
 });
 
-type ReportingScope = "personal" | "business" | "excluded";
+type ReportingScope = "personal" | "business";
 
 /**
  * A transaction of -12,50 on the account, with a scope and person set by hand
@@ -282,7 +282,7 @@ describe("mergeAccounts", () => {
     });
     const other = await insertAccount(db, { name: "bank 3" });
     const following = await insertTransaction(source, { approved: true });
-    const ownScope = await insertTransaction(source, { scope: "excluded" });
+    const ownScope = await insertTransaction(source, { scope: "personal" });
     const ownPerson = await insertTransaction(source, { person: personA });
     const onTarget = await insertTransaction(target);
     const onOther = await insertTransaction(other);
@@ -327,7 +327,7 @@ describe("mergeAccounts", () => {
         {
           id: ownScope,
           accountId: target,
-          reportingScopeOverride: "excluded",
+          reportingScopeOverride: "personal",
           personOverrideId: null,
         },
         {

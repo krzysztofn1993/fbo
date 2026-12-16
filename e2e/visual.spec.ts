@@ -391,7 +391,7 @@ for (const [name, viewport] of [
       await settled(page, "Przeniesienie na inne konto", "Transakcje");
       await page
         .getByLabel("Konto docelowe")
-        .selectOption({ label: "Cyfrowe konto — Wyłączone, osoba A" });
+        .selectOption({ label: "bank 1 — Prywatne, osoba A" });
       await expect(page.getByText("Do przeniesienia", { exact: true })).toBeVisible();
       await expect(page).toHaveScreenshot(`transaction-move-${name}.png`, { fullPage: true });
     });

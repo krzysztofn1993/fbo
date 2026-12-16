@@ -21,6 +21,7 @@ import {
   readFixedItem,
   readItemOccurrences,
   readMonthOccurrences,
+  readFixedPlanHints,
   readNewestOverdueOccurrences,
   termProblem,
 } from "@/lib/fixed-plan/queries";
@@ -424,5 +425,25 @@ describe("the matches and candidates of the occurrences", () => {
       bookingDate: "2026-02-03",
     });
     expect(await getTransactionFixedPlanMatch(db, other)).toBeNull();
+  });
+
+  it("give the frozen target of the occurrence each of several transactions paid, in one read", async () => {
+    const catalog = await insertCatalog();
+    const rent = await create(catalog, { startDate: "2026-01-02" });
+    const january = await insertTransaction(catalog, "2026-01-03", -100_000n);
+    const february = await insertTransaction(catalog, "2026-02-03", -100_000n);
+    const unmatched = await insertTransaction(catalog, "2026-02-04", -1_000n);
+    await confirmMatch(db, { itemId: rent, dueDate: "2026-01-02", transactionId: january });
+    await confirmMatch(db, { itemId: rent, dueDate: "2026-02-02", transactionId: february });
+
+    const hint = { categoryId: catalog.rent, label: null, reportingClass: "standard" };
+    expect(await readFixedPlanHints(db, [january, february, unmatched])).toEqual(
+      new Map([
+        [january, hint],
+        [february, hint],
+      ]),
+    );
+    expect(await readFixedPlanHints(db, [unmatched])).toEqual(new Map());
+    expect(await readFixedPlanHints(db, [])).toEqual(new Map());
   });
 });

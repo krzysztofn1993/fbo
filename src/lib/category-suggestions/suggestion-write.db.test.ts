@@ -267,6 +267,56 @@ describe("approveCategorySuggestion", () => {
   });
 });
 
+describe("approveCategorySuggestion with the target the page showed", () => {
+  it("approves when the expected target is the stored one, the label by its key", async () => {
+    const labeled = await insertRootCategory(db, { name: "Kategoria C", kind: "expense", type: "labeled" });
+    const { transactionId, suggestionId, version } = await suggested(labeled, "Etykieta A");
+
+    expect(
+      await approveCategorySuggestion(db, {
+        suggestionId,
+        version,
+        expected: { categoryId: labeled, label: " etykieta a ", reportingClass: "standard" },
+      }),
+    ).toEqual({ ok: true });
+
+    expect(await partsOf(transactionId)).toMatchObject([
+      { categoryId: labeled, label: "Etykieta A", reportingClass: "standard", approved: true },
+    ]);
+    expect(await statusesOf(transactionId)).toEqual(["approved"]);
+    expect(await transactionEntries()).toMatchObject([
+      {
+        kind: "classification_assigned",
+        source: "manual",
+        transactionId,
+        details: { suggestion: { source: "description_rule" } },
+      },
+    ]);
+  });
+
+  it("refuses another category, label or class as target-changed without writing", async () => {
+    const labeled = await insertRootCategory(db, { name: "Kategoria C", kind: "expense", type: "labeled" });
+    const { transactionId, suggestionId, version } = await suggested(labeled, "Etykieta A");
+
+    for (const expected of [
+      { categoryId: categoryA, label: "Etykieta A", reportingClass: "standard" },
+      { categoryId: labeled, label: "Etykieta B", reportingClass: "standard" },
+      { categoryId: labeled, label: null, reportingClass: "standard" },
+      { categoryId: labeled, label: "Etykieta A", reportingClass: "business_tax" },
+    ] as const) {
+      expect(await approveCategorySuggestion(db, { suggestionId, version, expected })).toEqual({
+        ok: false,
+        reason: "target-changed",
+      });
+    }
+
+    expect(await partsOf(transactionId)).toEqual([]);
+    expect(await versionOf(transactionId)).toBe(version);
+    expect(await statusesOf(transactionId)).toEqual(["pending"]);
+    expect(await transactionEntries()).toEqual([]);
+  });
+});
+
 describe("rejectCategorySuggestion", () => {
   it("rejects without a part, a new version or an entry", async () => {
     const { transactionId, suggestionId, version } = await suggested();
@@ -379,7 +429,15 @@ describe("the reads of the current suggestion", () => {
       new Map([
         [
           transactionId,
-          { status: "pending", source: "description_rule", categoryPath: "Kategoria A", label: null },
+          {
+            status: "pending",
+            id: suggestionId,
+            source: "description_rule",
+            categoryId: categoryA,
+            categoryPath: "Kategoria A",
+            label: null,
+            reportingClass: "standard",
+          },
         ],
       ]),
     );

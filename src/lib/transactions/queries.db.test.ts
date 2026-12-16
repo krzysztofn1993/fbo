@@ -16,6 +16,8 @@ import {
 } from "@/lib/db/schema";
 import { testDatabaseUrl, truncateTables } from "@/lib/db/test-database";
 import { updateAccount } from "@/lib/catalog/account-write";
+import { createFixedItem } from "@/lib/fixed-plan/fixed-item-write";
+import { confirmMatch } from "@/lib/fixed-plan/match-write";
 import {
   insertAccount,
   insertPerson,
@@ -155,6 +157,11 @@ describe("listTransactions", () => {
       ],
     );
 
+    const [{ version }] = await db
+      .select({ version: transactionVersion })
+      .from(transactions)
+      .where(eq(transactions.id, id));
+
     const { items } = await listTransactions(db, {}, 1);
     expect(items).toEqual([
       {
@@ -173,7 +180,113 @@ describe("listTransactions", () => {
         ],
         hasPossibleDuplicate: false,
         categorySuggestion: null,
+        version,
+        quickApproval: null,
       },
+    ]);
+  });
+
+  it("offers a quick approval only to an unclassified row and a review row of one part", async () => {
+    const account = await insertAccount(db);
+    const category = await insertCategory({ name: "Kategoria A", kind: "expense" });
+    const labeled = await insertCategory({ name: "Kategoria B", kind: "expense", type: "labeled" });
+    const unclassified = await insertTransaction(account, category, {
+      bookingDate: "2026-05-05",
+      amountMinor: -500n,
+    });
+    const reviewOnePart = await insertTransaction(
+      account,
+      labeled,
+      { bookingDate: "2026-05-04", amountMinor: -500n },
+      [{ amountMinor: -500n, approved: false, label: "Etykieta 1", reportingClass: "business_tax" }],
+    );
+    const reviewSplit = await insertTransaction(
+      account,
+      category,
+      { bookingDate: "2026-05-03", amountMinor: -500n },
+      [
+        { amountMinor: -300n, approved: true },
+        { amountMinor: -200n, approved: false },
+      ],
+    );
+    const approvedOnePart = await insertTransaction(
+      account,
+      category,
+      { bookingDate: "2026-05-02", amountMinor: -500n },
+      [{ amountMinor: -500n, approved: true }],
+    );
+    const versions = await db
+      .select({ id: transactions.id, version: transactionVersion })
+      .from(transactions);
+
+    const { items } = await listTransactions(db, {}, 1);
+    expect(items.map((item) => [item.id, item.quickApproval])).toEqual([
+      [unclassified, { part: null, fixedPlanHint: null }],
+      [
+        reviewOnePart,
+        {
+          part: { categoryId: labeled, label: "Etykieta 1", reportingClass: "business_tax" },
+          fixedPlanHint: null,
+        },
+      ],
+      [reviewSplit, null],
+      [approvedOnePart, null],
+    ]);
+    expect(new Map(items.map((item) => [item.id, item.version]))).toEqual(
+      new Map(versions.map((row) => [row.id, row.version])),
+    );
+  });
+
+  it("gives a row without parts the target of the fixed item occurrence it paid", async () => {
+    const account = await insertAccount(db, { currency: "PLN" });
+    const category = await insertCategory({ name: "Kategoria A", kind: "expense" });
+    const created = await createFixedItem(
+      db,
+      {
+        name: "Pozycja 1",
+        direction: "expense",
+        currency: "PLN",
+        schedule: { frequency: "monthly", interval: 1, startDate: "2026-01-02", endDate: null },
+        note: null,
+        terms: {
+          amountMinor: 500n,
+          categoryId: category,
+          label: null,
+          reportingClass: "savings_investment",
+          accountId: account,
+        },
+      },
+      new Date("2025-12-15T12:00:00Z"),
+    );
+    if (!created.ok) {
+      throw new Error("The fixed item was not created.");
+    }
+    const paid = await insertTransaction(account, category, {
+      bookingDate: "2026-02-03",
+      amountMinor: -500n,
+      origin: "manual",
+    });
+    const other = await insertTransaction(account, category, {
+      bookingDate: "2026-02-01",
+      amountMinor: -500n,
+    });
+    const matched = await confirmMatch(db, {
+      itemId: created.itemId,
+      dueDate: "2026-02-02",
+      transactionId: paid,
+    });
+    expect(matched.ok).toBe(true);
+
+    const { items } = await listTransactions(db, {}, 1);
+    expect(items.map((item) => [item.id, item.quickApproval])).toEqual([
+      [
+        paid,
+        {
+          part: null,
+          fixedPlanHint: { categoryId: category, label: null, reportingClass: "savings_investment" },
+        },
+      ],
+      [other, { part: null, fixedPlanHint: null }],
     ]);
   });
 
@@ -737,8 +850,20 @@ describe("listTransactions with filters", () => {
     expect(await listed({ suggestion: "pending", state: "unclassified" })).toEqual([pending]);
 
     const { items } = await listTransactions(db, {}, 1);
+    const [{ id: pendingSuggestion }] = await db
+      .select({ id: categorySuggestions.id })
+      .from(categorySuggestions)
+      .where(eq(categorySuggestions.transactionId, pending));
     expect(items.map((item) => item.categorySuggestion)).toEqual([
-      { status: "pending", source: "description_rule", categoryPath: "Kategoria A", label: null },
+      {
+        status: "pending",
+        id: pendingSuggestion,
+        source: "description_rule",
+        categoryId: category,
+        categoryPath: "Kategoria A",
+        label: null,
+        reportingClass: "standard",
+      },
       { status: "conflict", source: "description_rule" },
       null,
       null,

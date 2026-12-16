@@ -20,6 +20,7 @@ import { QueryBuilder } from "drizzle-orm/pg-core";
 import { categorySuggestions, transactionParts, transactions } from "../db/schema.ts";
 import type { DbTransaction } from "../db/transaction.ts";
 import type { CategorySuggestionId, TransactionId } from "../ids.ts";
+import { sameTarget, type Target } from "../rules/target.ts";
 import {
   type ApprovalFailure,
   approveCategoryInTx,
@@ -31,17 +32,25 @@ export type ApproveSuggestionInput = {
   suggestionId: CategorySuggestionId;
   /** The version of the transaction the details were shown with; any other is stale. */
   version: string;
+  /**
+   * The target the page showed (the list does); a suggestion with another
+   * target (`sameTarget`) is refused as `target-changed`. Without it, the
+   * stored target is approved, as on the details.
+   */
+  expected?: Target;
 };
 
 /**
  * Why an approval of a suggestion wrote nothing: the suggestion is gone, it
  * or its transaction changed since the page was shown (`stale`), it is
- * decided or a conflict (`not-pending`), its category no longer takes its
- * label (`category-changed`), or the approval refused.
+ * decided or a conflict (`not-pending`), its target is not the one the page
+ * showed (`target-changed`), its category no longer takes its label
+ * (`category-changed`), or the approval refused.
  */
 export type ApproveSuggestionFailure =
   | ApprovalFailure
   | "not-pending"
+  | "target-changed"
   | "category-changed";
 
 export type ApproveSuggestionResult =
@@ -89,7 +98,8 @@ async function hasParts(tx: DbTransaction, transactionId: TransactionId): Promis
  * writing nothing, when the suggestion is not there (`not-found`), is no
  * longer pending (`not-pending`), when the transaction is at another version
  * than `version`, the suggestion was written at another one or the
- * transaction has parts (`stale`), or the target no longer fits its category.
+ * transaction has parts (`stale`), its target is not `expected` when given
+ * (`target-changed`), or the target no longer fits its category.
  */
 export async function approveCategorySuggestion(
   db: NodePgDatabase,
@@ -125,6 +135,17 @@ export async function approveCategorySuggestion(
     if (suggestion.categoryId === null || suggestion.reportingClass === null) {
       // A pending suggestion always has a target (`category_suggestions_target_check`).
       throw new Error("A pending suggestion has no target.");
+    }
+    if (
+      input.expected !== undefined &&
+      !sameTarget(input.expected, {
+        categoryId: suggestion.categoryId,
+        label: suggestion.label,
+        reportingClass: suggestion.reportingClass,
+      })
+    ) {
+      // The suggestion changed since the page showed it: approve only what was seen.
+      return { ok: false, reason: "target-changed" };
     }
 
     // 3. The category, locked, with the label in its spelling.

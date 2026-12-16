@@ -118,7 +118,8 @@ test("transactions chosen on the list, then every one of the filter, move to ano
 
     // Back on the list with its filter, saying what was moved.
     await expect(page).toHaveURL(/\/transactions\?q=.*&moved=2&skipped=0&movedTo=[0-9a-f-]{36}$/);
-    await expect(page.getByRole("status")).toHaveText(
+    // The move notice; the notice box of a quick approval above the rows is empty.
+    await expect(page.getByRole("status").filter({ hasText: "Przeniesiono" })).toHaveText(
       "Przeniesiono 2 transakcje na konto „bank 1”.",
     );
     await expect(rowAccount(page, EARLIER)).toHaveText("bank 1");
@@ -135,7 +136,8 @@ test("transactions chosen on the list, then every one of the filter, move to ano
 
     // Every transaction of the filter goes back.
     await moveAllOfFilter(page, SAME_DAY_LIST, BACK_HOME);
-    await expect(page.getByRole("status")).toHaveText(
+    // The move notice; the notice box of a quick approval above the rows is empty.
+    await expect(page.getByRole("status").filter({ hasText: "Przeniesiono" })).toHaveText(
       "Przeniesiono 2 transakcje na konto „Dom”.",
     );
     await expect(rowAccount(page, EARLIER)).toHaveText("Dom");

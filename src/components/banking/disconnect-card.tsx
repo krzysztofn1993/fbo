@@ -5,8 +5,9 @@
 // and their categories stay, and only "Tak, usuń połączenie" removes, while
 // "Nie usuwaj" takes the question back. The question takes the focus to its
 // confirming button and gives it back to "Usuń połączenie" when it goes away
-// unanswered. A connection whose consent the intermediary did not confirm the
-// end of (`revocation_failed`) shows that state instead, with "Spróbuj
+// unanswered, by "Nie usuwaj" or by Escape inside the question. A connection
+// whose consent the intermediary did not confirm the end of
+// (`revocation_failed`) shows that state instead, with "Spróbuj
 // ponownie", which asks the intermediary again without another question, and
 // takes the focus when a removal sent from this card failed and took it from
 // the page; a page that opens in that state leaves the focus, and the scroll,
@@ -207,7 +208,18 @@ function AskRemoval({
     );
   }
   return (
-    <div role="group" aria-labelledby={questionId} className="flex flex-col gap-3">
+    <div
+      role="group"
+      aria-labelledby={questionId}
+      // Escape takes the question back as "Nie usuwaj" does, but not while a removal runs.
+      onKeyDown={(event) => {
+        if (event.key === "Escape" && !pending) {
+          event.preventDefault();
+          ask(false);
+        }
+      }}
+      className="flex flex-col gap-3"
+    >
       <p id={questionId} className="fbo-label text-sm font-medium">
         {texts.question(bankName)}
       </p>

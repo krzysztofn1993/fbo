@@ -9,7 +9,7 @@ import {
   matchesSearch,
 } from "@/lib/catalog/category-options";
 import type { RootCategoryNode } from "@/lib/catalog/queries";
-import { CategoryIdSchema } from "@/lib/ids";
+import { type CategoryId, CategoryIdSchema } from "@/lib/ids";
 
 const categoryId = (n: number) =>
   CategoryIdSchema.parse(`01900000-0000-7000-8000-0000000002${String(n).padStart(2, "0")}`);
@@ -137,35 +137,74 @@ describe("categoryApprovalOptions", () => {
 });
 
 describe("categoryMoveParentOptions", () => {
-  it("offers the other roots without labels or parts to a subcategory", () => {
+  const none = { withParts: new Set<CategoryId>(), withPlanItems: new Set<CategoryId>() };
+  // The tree with a fourth root after the others, standard and empty.
+  const roots: RootCategoryNode[] = [
+    ...tree,
+    { id: categoryId(7), name: "Kategoria D", kind: "expense", type: "standard", children: [] },
+  ];
+
+  it("leaves out the category itself and the root it is under now", () => {
+    const options = categoryMoveParentOptions(
+      roots,
+      { id: categoryId(2), parentId: categoryId(1) },
+      none,
+    );
+    expect(options.map((option) => option.id)).not.toContain(categoryId(1));
     expect(
-      categoryMoveParentOptions(tree, { id: categoryId(2), parentId: categoryId(1) }, new Set()),
-    ).toEqual([{ id: categoryId(5), label: "Kategoria C" }]);
-    expect(
-      categoryMoveParentOptions(
-        tree,
-        { id: categoryId(2), parentId: categoryId(1) },
-        new Set([categoryId(5)]),
+      categoryMoveParentOptions(roots, { id: categoryId(7), parentId: null }, none).map(
+        (option) => option.id,
       ),
-    ).toEqual([]);
+    ).not.toContain(categoryId(7));
   });
 
-  it("offers a root every other root that takes subcategories, never itself", () => {
-    const roots: RootCategoryNode[] = [
-      ...tree,
-      {
-        id: categoryId(7),
-        name: "Kategoria D",
-        kind: "expense",
-        type: "standard",
-        children: [],
-      },
-    ];
+  it("lists every other root in the order of the tree, an available one with no reason", () => {
     expect(
-      categoryMoveParentOptions(roots, { id: categoryId(7), parentId: null }, new Set()),
+      categoryMoveParentOptions(roots, { id: categoryId(2), parentId: categoryId(1) }, none),
     ).toEqual([
-      { id: categoryId(1), label: "Kategoria B" },
-      { id: categoryId(5), label: "Kategoria C" },
+      { id: categoryId(4), label: "Kategoria A", blockedBy: ["labeled"] },
+      { id: categoryId(5), label: "Kategoria C", blockedBy: [] },
+      { id: categoryId(7), label: "Kategoria D", blockedBy: [] },
+    ]);
+    expect(
+      categoryMoveParentOptions(roots, { id: categoryId(7), parentId: null }, none),
+    ).toEqual([
+      { id: categoryId(1), label: "Kategoria B", blockedBy: [] },
+      { id: categoryId(4), label: "Kategoria A", blockedBy: ["labeled"] },
+      { id: categoryId(5), label: "Kategoria C", blockedBy: [] },
+    ]);
+  });
+
+  it("gives each reason alone", () => {
+    const options = categoryMoveParentOptions(
+      roots,
+      { id: categoryId(2), parentId: categoryId(1) },
+      { withParts: new Set([categoryId(5)]), withPlanItems: new Set([categoryId(7)]) },
+    );
+    expect(options).toEqual([
+      { id: categoryId(4), label: "Kategoria A", blockedBy: ["labeled"] },
+      { id: categoryId(5), label: "Kategoria C", blockedBy: ["has-parts"] },
+      { id: categoryId(7), label: "Kategoria D", blockedBy: ["has-plan-items"] },
+    ]);
+  });
+
+  it("gives every reason of a root in the order labeled, parts, plan items", () => {
+    const options = categoryMoveParentOptions(
+      roots,
+      { id: categoryId(7), parentId: null },
+      {
+        withParts: new Set([categoryId(4)]),
+        withPlanItems: new Set([categoryId(4), categoryId(5)]),
+      },
+    );
+    expect(options).toEqual([
+      { id: categoryId(1), label: "Kategoria B", blockedBy: [] },
+      {
+        id: categoryId(4),
+        label: "Kategoria A",
+        blockedBy: ["labeled", "has-parts", "has-plan-items"],
+      },
+      { id: categoryId(5), label: "Kategoria C", blockedBy: ["has-plan-items"] },
     ]);
   });
 });

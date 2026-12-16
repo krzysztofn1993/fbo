@@ -10,7 +10,11 @@ import {
 } from "../transactions/classification-approval.ts";
 import type { RootCategoryNode } from "./queries.ts";
 
-export type CategoryOption = { id: CategoryId; label: string };
+/**
+ * A category as an option of a choice field. With `unavailable`, the reason
+ * it cannot be chosen, the field lists it with that reason and never takes it.
+ */
+export type CategoryOption = { id: CategoryId; label: string; unavailable?: string };
 
 /**
  * A category a part can be approved in, with its type (a `labeled` one needs a
@@ -72,27 +76,47 @@ export function categoryApprovalOptions(
   });
 }
 
+/** Why a root cannot take a subcategory, as the move of a category lists it. */
+export type CategoryMoveBlock = "labeled" | "has-parts" | "has-plan-items";
+
 /**
- * The roots the category `category` can move under, as options in the order
- * of the tree: every root but itself and the root it is under now, leaving out
- * a labeled root (a labeled category takes labels, not subcategories) and a
- * root that holds parts (`rootsWithParts`: its parts could no longer be
- * chosen). The level of the roots is no option here; the move page offers it
- * apart, to a subcategory.
+ * A root as a place of a move, with every reason it cannot take a
+ * subcategory, always in the order labeled → has-parts → has-plan-items;
+ * empty when it can.
+ */
+export type CategoryMoveParentOption = CategoryOption & {
+  blockedBy: readonly CategoryMoveBlock[];
+};
+
+/**
+ * The roots the category `category` could move under, as options in the order
+ * of the tree: every root but itself and the root it is under now. A root that
+ * cannot take a subcategory stays in the list with its reasons: it is labeled
+ * (a labeled category takes labels, not subcategories), it holds parts
+ * (`blocked.withParts`: its parts could no longer be chosen), or it holds items
+ * of the plan (`blocked.withPlanItems`, items of a budget or terms of a fixed
+ * item, which could no longer be chosen either). The level of the roots is no
+ * option here; the move page offers it apart, to a subcategory.
  */
 export function categoryMoveParentOptions(
   tree: readonly RootCategoryNode[],
   category: { id: CategoryId; parentId: CategoryId | null },
-  rootsWithParts: ReadonlySet<CategoryId>,
-): CategoryOption[] {
-  return tree.flatMap((root) =>
-    root.id === category.id ||
-    root.id === category.parentId ||
-    root.type === "labeled" ||
-    rootsWithParts.has(root.id)
-      ? []
-      : [{ id: root.id, label: root.name }],
-  );
+  blocked: {
+    withParts: ReadonlySet<CategoryId>;
+    withPlanItems: ReadonlySet<CategoryId>;
+  },
+): CategoryMoveParentOption[] {
+  return tree.flatMap((root) => {
+    if (root.id === category.id || root.id === category.parentId) {
+      return [];
+    }
+    const blockedBy: CategoryMoveBlock[] = [
+      ...(root.type === "labeled" ? (["labeled"] as const) : []),
+      ...(blocked.withParts.has(root.id) ? (["has-parts"] as const) : []),
+      ...(blocked.withPlanItems.has(root.id) ? (["has-plan-items"] as const) : []),
+    ];
+    return [{ id: root.id, label: root.name, blockedBy }];
+  });
 }
 
 /**

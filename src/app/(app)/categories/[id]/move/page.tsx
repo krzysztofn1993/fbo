@@ -81,15 +81,17 @@ async function MoveCategory({
   if (category.type === "labeled") {
     return <CategoryNotMovable reason="labeled" />;
   }
-  // A root with parts or items of the plan takes no subcategory.
+  // A root with parts or items of the plan takes no subcategory; the list
+  // shows it with its reason, so the two sets stay apart.
   const rootIds = tree.map((root) => root.id);
   const [withParts, withPlanItems] = await Promise.all([
     rootsWithParts(db, rootIds),
     categoriesWithPlanItems(db, rootIds),
   ]);
-  const parents = categoryMoveParentOptions(tree, category, new Set([...withParts, ...withPlanItems]));
+  const parents = categoryMoveParentOptions(tree, category, { withParts, withPlanItems });
   const subcategory = category.parentId !== null;
-  if (parents.length === 0 && !subcategory) {
+  // A root needs a root that takes it; a subcategory can always go to the level of the roots.
+  if (!parents.some((parent) => parent.blockedBy.length === 0) && !subcategory) {
     return <CategoryNotMovable reason="no-places" />;
   }
 

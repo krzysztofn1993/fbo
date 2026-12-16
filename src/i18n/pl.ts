@@ -9,6 +9,7 @@ import type { SkipReason } from "@/lib/banking/entries";
 import type { SyncErrorKind } from "@/lib/banking/sync-error";
 import type { ChatProgress, ChatTurnProblem } from "@/lib/chat/conversation";
 import { UNLABELED_PART_LABEL } from "@/lib/catalog/labels";
+import type { CategoryMoveBlock } from "@/lib/catalog/category-options";
 import { formatDateTime, formatMonthGenitiveName } from "@/lib/dates/format";
 import type {
   accountType,
@@ -1563,6 +1564,53 @@ export function moveParentHasPlanItemsText(counts: {
 }): string {
   return `Wybrana kategoria główna ma w planie ${planItemsAccusative(counts)}, więc nie może mieć podkategorii. Wybierz inne miejsce albo najpierw zmień kategorię tych pozycji na stronach „Budżet” i „Stałe pozycje”.`;
 }
+
+/** What each reason a root takes no subcategory names, in the list of places of a move. */
+const moveParentBlockNames: Record<CategoryMoveBlock, string> = {
+  labeled: "etykiety",
+  "has-parts": "własne transakcje",
+  "has-plan-items": "pozycje planu",
+};
+
+/** The fixed order of the reasons in the text. */
+const moveParentBlockOrder: readonly CategoryMoveBlock[] = [
+  "labeled",
+  "has-parts",
+  "has-plan-items",
+];
+
+/**
+ * Why a root in the list of places of a move cannot take the category, under
+ * its name: "ma etykiety", "ma etykiety i własne transakcje", "ma etykiety,
+ * własne transakcje i pozycje planu", the reasons always in that order; empty
+ * for a root that can.
+ */
+export function moveParentUnavailableText(blocks: readonly CategoryMoveBlock[]): string {
+  const names = moveParentBlockOrder
+    .filter((block) => blocks.includes(block))
+    .map((block) => moveParentBlockNames[block]);
+  if (names.length === 0) {
+    return "";
+  }
+  const list =
+    names.length === 1 ? names[0] : `${names.slice(0, -1).join(", ")} i ${names[names.length - 1]}`;
+  return `ma ${list}`;
+}
+
+/** The texts of the move of a category that name what keeps a root from taking it. */
+export const categoryMoveTexts = {
+  /** The empty choice of a subcategory: the level of the roots. */
+  rootLevel: "Poziom główny",
+  /** The note under the field "Nowe miejsce" of a subcategory. */
+  subcategoryNote:
+    "„Poziom główny” robi z niej kategorię główną. Pod kategorią główną z etykietami, z własnymi transakcjami albo z pozycjami planu nie może być podkategorii.",
+  /** The note under the field "Nowe miejsce" of a root. */
+  rootNote:
+    "Kategorie główne bez etykiet, bez własnych transakcji i bez pozycji planu: tylko pod nimi mogą być podkategorie.",
+  /** Why a root with no place to go cannot move. */
+  noPlacesDescription:
+    "Podkategorie mogą być tylko pod kategorią główną bez etykiet, bez własnych transakcji i bez pozycji planu. Dodaj taką kategorię albo wróć do listy kategorii.",
+} as const;
 
 /**
  * The names of the columns of other areas that hold labels of a category

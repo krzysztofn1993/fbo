@@ -12,18 +12,14 @@
 // the forms below the message, and the message must outlast them. The split
 // editor opens in place of the forms and closes once a split is saved.
 
-import { ChevronDown, ChevronUp, CircleAlert, CircleCheck, Loader2, Split } from "lucide-react";
-import { type FormEvent, type ReactNode, useActionState, useId, useState } from "react";
+import { ChevronDown, ChevronUp, CircleAlert, CircleCheck, Split } from "lucide-react";
+import { type FormEvent, type ReactNode, useActionState, useState } from "react";
 
 import { Alert, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
-import { LabelInput } from "@/components/transactions/label-input";
-import { Label } from "@/components/ui/label";
-import { fixedMatchTexts } from "@/i18n/pl";
 import type { CategoryApprovalOption } from "@/lib/catalog/category-options";
 import type { CategoryId } from "@/lib/ids";
-import { cn } from "@/lib/utils";
 import {
   approveCategoryAction,
   approvePartsAction,
@@ -36,14 +32,11 @@ import {
   initialApprovalActionState,
   NOT_REAPPROVABLE_MESSAGE,
 } from "@/lib/transactions/approval-action-state";
-import { pickClass, startClassChoice, suggestClass } from "@/lib/transactions/class-choice";
 import {
   approvalActions,
   approveAsIsProblem,
   LABEL_MAX_LENGTH,
   type LabelProblem,
-  refundWarning,
-  suggestsBusinessTax,
 } from "@/lib/transactions/classification-approval";
 import type { ReportingClass } from "@/lib/transactions/filters";
 import type { TransactionDetails, TransactionPartDetails } from "@/lib/transactions/queries";
@@ -52,14 +45,8 @@ import {
   type SplitActionState,
 } from "@/lib/transactions/split-action-state";
 
-import { CategoryCombobox } from "./category-combobox";
-import {
-  FieldError,
-  FieldWarning,
-  REFUND_WARNING,
-  ReportingClassSelect,
-  SplitEditor,
-} from "./split-editor";
+import { CategoryApprovalForm, SubmitButton } from "./category-approval-form";
+import { SplitEditor } from "./split-editor";
 
 /** What the form needs of a transaction. */
 export type ClassificationTransaction = Pick<
@@ -357,8 +344,22 @@ function ClassificationFormView({
       {parts.length >= 2 ? "Zmień podział" : "Podziel"}
     </Button>
   );
+  // The only part, or what the fixed item plans for a transaction without parts.
+  const hint = parts.length === 0 ? suggestion : undefined;
+  const only = parts.length === 1 ? parts[0] : undefined;
+  const preset =
+    only !== undefined
+      ? {
+          categoryId: only.categoryId,
+          label: only.label,
+          reportingClass: only.reportingClass,
+          approved: only.approved,
+        }
+      : hint === undefined
+        ? undefined
+        : { ...hint, approved: false };
   const categoryForm = (primary: boolean, extra?: ReactNode) => (
-    <CategoryForm
+    <CategoryApprovalForm
       // Starts again when a match of a fixed item comes or goes, so a choice
       // it preset never stays as if the user had made it.
       key={
@@ -366,14 +367,17 @@ function ClassificationFormView({
           ? "no-suggestion"
           : `${suggestion.categoryId}:${suggestion.label ?? ""}:${suggestion.reportingClass}`
       }
-      transaction={transaction}
-      suggestion={suggestion}
+      amountMinor={transaction.amountMinor}
+      version={transaction.version}
+      preset={preset}
+      hinted={hint !== undefined}
       options={options}
       taxLabels={taxLabels}
       binding={forms["approve-category"]}
-      pending={pending}
+      pending={pending === "approve-category"}
+      disabled={pending !== null}
       error={categoryOutcome}
-      primary={primary}
+      variant={primary ? "default" : "outline"}
       extra={extra}
     />
   );
@@ -476,43 +480,6 @@ function ClassificationFormView({
   );
 }
 
-function SubmitButton({
-  pending,
-  disabled,
-  variant = "default",
-  pendingText = "Zatwierdzanie…",
-  className,
-  children,
-}: {
-  /** This form's action is running. */
-  pending: boolean;
-  /** Some action is running. */
-  disabled: boolean;
-  variant?: "default" | "outline";
-  /** The label while this form's action is running. */
-  pendingText?: string;
-  className?: string;
-  children: ReactNode;
-}) {
-  return (
-    <Button
-      type="submit"
-      variant={variant}
-      disabled={disabled}
-      className={cn("w-full sm:w-auto", className)}
-    >
-      {pending && (
-        <Loader2
-          aria-hidden="true"
-          data-icon="inline-start"
-          className="animate-spin motion-reduce:animate-none"
-        />
-      )}
-      {pending ? pendingText : children}
-    </Button>
-  );
-}
-
 function categoryPath({
   categoryName,
   parentCategoryName,
@@ -593,162 +560,6 @@ function WithdrawForm({
       >
         Cofnij zatwierdzenie
       </SubmitButton>
-    </form>
-  );
-}
-
-/**
- * "Approve category": the whole amount in the chosen category, with a label
- * for a labeled one and a reporting class. Starts at the category, label and
- * class of the only part when its category can be chosen. The label is checked
- * by the server only, so its message reaches the field; a refused label comes
- * back in `error`, as React empties the fields after an action. An inflow in an
- * expense category gets the refund warning, and a label with the business tax
- * class in its category suggests that class until a class is picked. A
- * transaction without parts that paid an occurrence of a fixed item starts at
- * what the occurrence plans (`suggestion`), with a note saying where it comes
- * from; it is saved only by "Zatwierdź kategorię", as any choice.
- */
-function CategoryForm({
-  transaction,
-  suggestion,
-  options,
-  taxLabels,
-  binding,
-  pending,
-  error,
-  primary,
-  extra,
-}: {
-  transaction: ClassificationTransaction;
-  suggestion?: ClassificationSuggestion;
-  options: readonly CategoryApprovalOption[];
-  taxLabels: readonly string[];
-  binding: FormBinding;
-  pending: FormKind | null;
-  /** The refusal of the last "approve category", if that was the last action. */
-  error: Extract<ApprovalActionState, { status: "error" }> | null;
-  /** The main action of the card; otherwise next to "Approve". */
-  primary: boolean;
-  /** Next to the submit button, such as the button that opens the split editor. */
-  extra?: ReactNode;
-}) {
-  const id = useId();
-  const hint = transaction.parts.length === 0 ? suggestion : undefined;
-  // The only part, or what the fixed item plans for a transaction without parts.
-  const only =
-    transaction.parts.length === 1
-      ? transaction.parts[0]
-      : hint === undefined
-        ? undefined
-        : { ...hint, approved: false };
-  const preset = options.find((option) => option.id === only?.categoryId);
-  const hinted = hint !== undefined && preset !== undefined;
-  const [chosen, setChosen] = useState<CategoryApprovalOption | undefined>(preset);
-  // The label as typed, for the class suggestion; the field itself is reset
-  // by React after an action and shows `error.label` then.
-  const [label, setLabel] = useState(error?.label ?? only?.label ?? "");
-  const taxLabelSet = new Set(taxLabels);
-  const suggests = (option: CategoryApprovalOption | undefined, text: string) =>
-    suggestsBusinessTax(taxLabelSet, option?.id ?? null, option?.type === "labeled" ? text : null);
-  // A part not yet approved takes the suggestion from the start; an approved
-  // one keeps the class it was approved with, as picked (`startClassChoice`).
-  const [reportingClass, setReportingClass] = useState(() =>
-    startClassChoice(only?.reportingClass ?? "standard", {
-      approved: only?.approved ?? false,
-      suggests: only !== undefined && suggests(preset, only.label ?? ""),
-    }),
-  );
-
-  const categoryErrorId = `${id}-category-error`;
-  const labelId = `${id}-label`;
-  const labelErrorId = `${id}-label-error`;
-  const classId = `${id}-class`;
-  const classErrorId = `${id}-class-error`;
-  const categoryError = error?.field === "categoryId" ? error.message : null;
-  const labelError = error?.field === "label" ? error.message : null;
-  const classError = error?.field === "reportingClass" ? error.message : null;
-
-  return (
-    <form
-      action={binding.action}
-      onSubmit={binding.onSubmit}
-      aria-busy={pending === "approve-category"}
-      className="flex flex-col gap-4"
-    >
-      <div className="grid items-start gap-4 sm:grid-cols-2">
-        <div className="flex min-w-0 flex-col gap-2">
-          <CategoryCombobox
-            name="categoryId"
-            label="Kategoria"
-            // Muted, as the labels "Etykieta" and "Klasa" next to it.
-            labelTone="muted"
-            options={options}
-            defaultValue={preset?.id}
-            emptyLabel="Wybierz kategorię"
-            emptyChoosable={false}
-            invalid={categoryError !== null}
-            describedBy={categoryError !== null ? categoryErrorId : undefined}
-            onValueChange={(option) => {
-              setChosen(option);
-              setReportingClass((current) => suggestClass(current, suggests(option, label)));
-            }}
-          />
-          {hinted && (
-            <p className="text-sm text-muted-foreground">{fixedMatchTexts.classificationHint}</p>
-          )}
-          {categoryError !== null && <FieldError id={categoryErrorId}>{categoryError}</FieldError>}
-          {chosen !== undefined && refundWarning(transaction.amountMinor, chosen.kind) && (
-            <FieldWarning>{REFUND_WARNING}</FieldWarning>
-          )}
-        </div>
-        {chosen?.type === "labeled" && (
-          <div className="flex min-w-0 flex-col gap-2">
-            <Label htmlFor={labelId} className="leading-snug text-muted-foreground">
-              Etykieta
-            </Label>
-            <LabelInput
-              id={labelId}
-              name="label"
-              maxLength={LABEL_MAX_LENGTH}
-              labels={chosen.labels}
-              defaultValue={error?.label ?? only?.label ?? ""}
-              onValueChange={(text) => {
-                setLabel(text);
-                setReportingClass((current) => suggestClass(current, suggests(chosen, text)));
-              }}
-              aria-invalid={labelError !== null || undefined}
-              aria-describedby={labelError !== null ? labelErrorId : undefined}
-            />
-            {labelError !== null && <FieldError id={labelErrorId}>{labelError}</FieldError>}
-          </div>
-        )}
-        <div className="flex min-w-0 flex-col gap-2">
-          <Label htmlFor={classId} className="leading-snug text-muted-foreground">
-            Klasa
-          </Label>
-          <ReportingClassSelect
-            id={classId}
-            name="reportingClass"
-            value={reportingClass.reportingClass}
-            onValueChange={(value) => setReportingClass(pickClass(value))}
-            invalid={classError !== null}
-            describedBy={classError !== null ? classErrorId : undefined}
-          />
-          {classError !== null && <FieldError id={classErrorId}>{classError}</FieldError>}
-        </div>
-      </div>
-      <input type="hidden" name="version" value={transaction.version} />
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-        <SubmitButton
-          pending={pending === "approve-category"}
-          disabled={pending !== null}
-          variant={primary ? "default" : "outline"}
-        >
-          Zatwierdź kategorię
-        </SubmitButton>
-        {extra}
-      </div>
     </form>
   );
 }

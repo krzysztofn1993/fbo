@@ -2558,8 +2558,59 @@ export const categorySuggestionErrors = {
     "Transakcja albo podpowiedź zmieniła się od otwarcia strony. Odśwież stronę i sprawdź podpowiedź.",
   notFound: "Tej podpowiedzi już nie ma. Odśwież stronę.",
   notPending: "Ta podpowiedź jest już rozstrzygnięta. Odśwież stronę.",
+  targetChanged:
+    "Podpowiedź zmieniła się od wczytania listy. Sprawdź nową podpowiedź i zatwierdź ją jeszcze raz.",
   categoryChanged:
     "Kategoria podpowiedzi zmieniła się i nie przyjmuje już jej celu. Wybierz kategorię ręcznie.",
+} as const;
+
+/**
+ * The approval of a transaction or of its suggestion straight from a row of
+ * the transaction list, and the notice above the list after it. A row is
+ * named by its description (or `noDescription`) and its date, like its
+ * checkbox, so two rows with one description still differ.
+ */
+/**
+ * The manual approval of a category for the whole amount, on the details of a
+ * transaction and in the sheet of the list (`category-approval-form.tsx`).
+ */
+export const categoryApprovalFormTexts = {
+  /** The label of a submit while its action runs. */
+  pending: "Zatwierdzanie…",
+  category: "Kategoria",
+  chooseCategory: "Wybierz kategorię",
+  label: "Etykieta",
+  reportingClass: "Klasa",
+  submit: "Zatwierdź kategorię",
+} as const;
+
+export const quickApprovalTexts = {
+  noDescription: "Bez opisu",
+  /** `date` is already written as the page shows a date. */
+  rowName: (description: string | null, date: string) =>
+    `${description ?? "Bez opisu"} (${date})`,
+  /** The category of a suggestion with its label. */
+  target: (path: string, label: string | null) =>
+    `${path}${label === null ? "" : ` (${label})`}`,
+  /** The class and the source of a suggestion, under its target. */
+  suggestionDetails: (reportingClass: string, source: string) => `${reportingClass} · ${source}`,
+  approveSuggestion: "Zatwierdź podpowiedź",
+  approveSuggestionName: (rowName: string, target: string) =>
+    `Zatwierdź podpowiedź: ${rowName} → ${target}`,
+  approved: (rowName: string) => `Zatwierdzono: ${rowName}`,
+  /** The button of a row that opens the sheet of the manual approval. */
+  approve: "Zatwierdź",
+  approveName: (rowName: string) => `Zatwierdź: ${rowName}`,
+  sheetTitle: "Zatwierdź transakcję",
+  sheetDescription: "Zatwierdź podpowiedź albo wybierz kategorię, etykietę i klasę.",
+  /** The summary of the transaction at the top of the sheet. */
+  summaryName: "Transakcja",
+  summaryDescription: "Opis",
+  summaryDate: "Data",
+  summaryAccount: "Konto",
+  summaryAmount: "Kwota",
+  suggestionHeading: "Podpowiedź",
+  manualHeading: "Wybierz kategorię",
 } as const;
 
 /**

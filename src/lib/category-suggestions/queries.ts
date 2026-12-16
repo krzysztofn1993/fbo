@@ -42,10 +42,14 @@ function categoryPath(name: string, parentName: string | null): string {
 export type CategorySuggestionMark =
   | {
       status: "pending";
+      /** The suggestion, which a quick approval of the list approves. */
+      id: CategorySuggestionId;
       source: SuggestionSource;
+      categoryId: CategoryId;
       /** "Root / Subcategory", or the name of a root. */
       categoryPath: string;
       label: string | null;
+      reportingClass: ReportingClass;
     }
   | { status: "conflict"; source: SuggestionSource };
 
@@ -60,10 +64,13 @@ export async function readSuggestionMarks(
   }
   const rows = await db
     .select({
+      id: categorySuggestions.id,
       transactionId: categorySuggestions.transactionId,
       status: categorySuggestions.status,
       source: categorySuggestions.source,
+      categoryId: categorySuggestions.categoryId,
       label: categorySuggestions.label,
+      reportingClass: categorySuggestions.reportingClass,
       categoryName: categories.name,
       parentName: parentCategories.name,
     })
@@ -75,12 +82,18 @@ export async function readSuggestionMarks(
   for (const row of rows) {
     marks.set(
       row.transactionId,
-      row.status === "pending" && row.categoryName !== null
+      row.status === "pending" &&
+        row.categoryId !== null &&
+        row.reportingClass !== null &&
+        row.categoryName !== null
         ? {
             status: "pending",
+            id: row.id,
             source: row.source,
+            categoryId: row.categoryId,
             categoryPath: categoryPath(row.categoryName, row.parentName),
             label: row.label,
+            reportingClass: row.reportingClass,
           }
         : { status: "conflict", source: row.source },
     );

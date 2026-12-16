@@ -8,14 +8,19 @@ import { SuggestionsDecidedNotice } from "@/components/transactions/suggestion-c
 import { TransactionFiltersView } from "@/components/transactions/transaction-filters";
 import {
   MovedNotice,
-  NoMatchingTransactions,
   NoTransactions,
   TransactionList,
   TransactionListSkeleton,
 } from "@/components/transactions/transaction-list";
 import { Button } from "@/components/ui/button";
 import { verifySession } from "@/lib/auth/dal";
-import { listAccounts, listCategoryTree, listPeople } from "@/lib/catalog/queries";
+import { categoryApprovalOptions } from "@/lib/catalog/category-options";
+import {
+  listAccounts,
+  listCategoryTree,
+  listLabeledCategoryLabels,
+  listPeople,
+} from "@/lib/catalog/queries";
 import { getDb } from "@/lib/db/client";
 import { listReportingCurrencies } from "@/lib/reporting/month-totals";
 import {
@@ -25,7 +30,7 @@ import {
   type TransactionFilters,
 } from "@/lib/transactions/filters";
 import { parseMoveNotice, parseSuggestionsNotice } from "@/lib/transactions/move-selection";
-import { listTransactions } from "@/lib/transactions/queries";
+import { listTaxLabels, listTransactions } from "@/lib/transactions/queries";
 
 type SearchParams = PageProps<"/transactions">["searchParams"];
 
@@ -67,11 +72,14 @@ async function Transactions({ searchParams }: { searchParams: SearchParams }) {
   const requested = parseTransactionsPage(params);
   const parsed = parseTransactionFilters(params);
 
-  const [accounts, people, categories, currencies] = await Promise.all([
+  // The labels and the tax labels serve the manual approval of a row.
+  const [accounts, people, categories, currencies, labels, taxLabels] = await Promise.all([
     listAccounts(db),
     listPeople(db),
     listCategoryTree(db),
     listReportingCurrencies(db),
+    listLabeledCategoryLabels(db),
+    listTaxLabels(db),
   ]);
 
   // An account, person, category or currency the form does not offer is no filter, so
@@ -125,11 +133,14 @@ async function Transactions({ searchParams }: { searchParams: SearchParams }) {
         categories={categories}
         currencies={currencies}
       />
-      {list.total === 0 ? (
-        <NoMatchingTransactions />
-      ) : (
-        <TransactionList {...list} filters={filters} />
-      )}
+      {/* Shows the empty state itself, so a notice of its last approval stays. */}
+      <TransactionList
+        {...list}
+        filters={filters}
+        requestedPage={requested}
+        approvalOptions={categoryApprovalOptions(categories, labels)}
+        taxLabels={taxLabels}
+      />
     </div>
   );
 }

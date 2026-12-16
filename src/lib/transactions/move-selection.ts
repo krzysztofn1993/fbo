@@ -66,6 +66,39 @@ function selectionParams(
   return params;
 }
 
+/**
+ * What the list has chosen: transactions of the page shown, or every
+ * transaction of the filters.
+ */
+export type ChosenTransactions = ReadonlySet<TransactionId> | "filter";
+
+/**
+ * The choice of the list once its rows changed without a new page or new
+ * filters (a row approved from the list may leave them): a chosen transaction
+ * no longer on the page drops out and the others stay chosen. Every
+ * transaction of the filters stays as it is. Gives `chosen` itself when
+ * nothing dropped.
+ */
+export function pruneSelection(
+  chosen: ReadonlySet<TransactionId>,
+  pageIds: readonly TransactionId[],
+): ReadonlySet<TransactionId>;
+export function pruneSelection(
+  chosen: ChosenTransactions,
+  pageIds: readonly TransactionId[],
+): ChosenTransactions;
+export function pruneSelection(
+  chosen: ChosenTransactions,
+  pageIds: readonly TransactionId[],
+): ChosenTransactions {
+  if (chosen === "filter") {
+    return chosen;
+  }
+  const shown = new Set(pageIds);
+  const kept = [...chosen].filter((id) => shown.has(id));
+  return kept.length === chosen.size ? chosen : new Set(kept);
+}
+
 /** What a confirmation of the suggestions of categories decides. */
 export const SUGGESTION_DECISIONS = ["approve", "reject"] as const;
 export type SuggestionDecision = (typeof SUGGESTION_DECISIONS)[number];

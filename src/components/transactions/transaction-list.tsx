@@ -3,8 +3,13 @@
 // with a comment has a mark after its description (never the comment itself),
 // and one with a reporting scope set by hand a badge. Every row has a checkbox,
 // and the bar above the rows moves the chosen transactions, or every one of
-// the filters, to another account (`bulk-move-bar.tsx`). Takes the data as
-// props and reads nothing, so the kitchen sink can show it with made-up rows.
+// the filters, to another account (`bulk-move-bar.tsx`). A row that can be
+// approved from the list and has a pending suggestion shows its target and
+// "Zatwierdź podpowiedź" under its category, and every row that can be
+// approved from the list "Zatwierdź", which opens the sheet of the manual
+// approval (`quick-approval.tsx`, which also holds the notice above the rows
+// after an approval). Takes the data as props and reads nothing, so the
+// kitchen sink can show it with made-up rows.
 
 import { ChevronLeft, ChevronRight, CircleCheck, Inbox, SearchX } from "lucide-react";
 import Link from "next/link";
@@ -15,7 +20,7 @@ import { Amount } from "@/components/amount";
 import { DateText } from "@/components/date-text";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { transactionCountName } from "@/i18n/pl";
+import { quickApprovalTexts, transactionCountName } from "@/i18n/pl";
 import { formatDate } from "@/lib/dates/format";
 import {
   Empty,
@@ -39,6 +44,10 @@ import {
   type TransactionFilters,
   transactionsHref,
 } from "@/lib/transactions/filters";
+import type { CategoryApprovalOption } from "@/lib/catalog/category-options";
+import type { CategorySuggestionMark } from "@/lib/category-suggestions/queries";
+import type { SuggestionActionState } from "@/lib/category-suggestions/suggestion-action-state";
+import type { TransactionId } from "@/lib/ids";
 import type {
   PartCategory,
   TransactionList as TransactionPage,
@@ -58,6 +67,14 @@ import {
   ScopeOverriddenBadge,
   StateBadge,
 } from "./badges";
+import {
+  type QuickApprovalNotice,
+  type QuickApprovalRowState,
+  QuickApprovalNoticeArea,
+  QuickApprovalProvider,
+  QuickApprovalSheet,
+  QuickSuggestionApproval,
+} from "./quick-approval";
 import { TransactionFiltersSkeleton } from "./transaction-filters";
 
 /** One part: "root / subcategory" or the root name; several: "split (N)"; none: a dash. */
@@ -72,10 +89,44 @@ function categoryLabel(parts: readonly PartCategory[]): string {
   return parentCategoryName === null ? categoryName : `${parentCategoryName} / ${categoryName}`;
 }
 
-/** How a checkbox names its transaction: the description and the date. */
+/**
+ * How a checkbox and a quick approval name their transaction: the description
+ * and the date.
+ */
 function selectionName(item: TransactionListItem): string {
-  return `${item.description ?? "Bez opisu"} (${formatDate(item.bookingDate)})`;
+  return quickApprovalTexts.rowName(item.description, formatDate(item.bookingDate));
 }
+
+/**
+ * The pending suggestion a row approves with one click: only on a row that
+ * can be approved from the list. None for a conflict.
+ */
+function quickSuggestion(
+  item: TransactionListItem,
+): Extract<CategorySuggestionMark, { status: "pending" }> | null {
+  return item.quickApproval !== null && item.categorySuggestion?.status === "pending"
+    ? item.categorySuggestion
+    : null;
+}
+
+/**
+ * What a quick approval follows of a row: it changes with the version and
+ * with the suggestion and its target, so the list knows when the answer of an
+ * approval or a refusal is rendered.
+ */
+function quickApprovalRowKey(item: TransactionListItem): string {
+  const mark = item.categorySuggestion;
+  const suggestion =
+    mark === null
+      ? "none"
+      : mark.status === "pending"
+        ? [mark.id, mark.categoryId, mark.label ?? "", mark.reportingClass].join("|")
+        : mark.status;
+  return `${item.id}:${item.version}:${suggestion}`;
+}
+
+/** Refusals of quick approvals shown from the start, by row, for the kitchen sink. */
+type QuickApprovalErrors = Partial<Record<TransactionId, SuggestionActionState>>;
 
 /** The filters and the page of the list shown, which a details link carries. */
 type ListPosition = { filters: TransactionFilters; page: number };
@@ -102,7 +153,7 @@ function DescriptionLink({
         stretched && "after:absolute after:inset-0",
       )}
     >
-      {item.description ?? "Bez opisu"}
+      {item.description ?? quickApprovalTexts.noDescription}
     </Link>
   );
 }
@@ -125,12 +176,69 @@ function Marks({ item }: { item: TransactionListItem }) {
   );
 }
 
+/**
+ * The quick approval of a row: its pending suggestion with "Zatwierdź
+ * podpowiedź", then "Zatwierdź", which opens the sheet of the manual approval;
+ * nothing on a row that cannot be approved from the list.
+ */
+function RowQuickApproval({
+  item,
+  index,
+  errors,
+  className,
+}: {
+  item: TransactionListItem;
+  index: number;
+  errors: QuickApprovalErrors | undefined;
+  className?: string;
+}) {
+  if (item.quickApproval === null) {
+    return null;
+  }
+  const suggestion = quickSuggestion(item);
+  const rowKey = quickApprovalRowKey(item);
+  const rowName = selectionName(item);
+  return (
+    <div className={cn("flex flex-col items-start gap-2", className)}>
+      {suggestion !== null && (
+        <QuickSuggestionApproval
+          transactionId={item.id}
+          index={index}
+          rowKey={rowKey}
+          rowName={rowName}
+          version={item.version}
+          suggestion={suggestion}
+          initialState={errors?.[item.id]}
+        />
+      )}
+      <QuickApprovalSheet
+        transaction={{
+          id: item.id,
+          description: item.description,
+          bookingDate: item.bookingDate,
+          accountName: item.accountName,
+          amountMinor: item.amountMinor,
+          currency: item.currency,
+          version: item.version,
+          approval: item.quickApproval,
+          suggestion,
+        }}
+        index={index}
+        rowKey={rowKey}
+        rowName={rowName}
+      />
+    </div>
+  );
+}
+
 function TransactionTable({
   items,
   position,
+  errors,
 }: {
   items: readonly TransactionListItem[];
   position: ListPosition;
+  errors: QuickApprovalErrors | undefined;
 }) {
   return (
     <Table className="hidden md:table">
@@ -152,7 +260,7 @@ function TransactionTable({
         </TableRow>
       </TableHeader>
       <TableBody>
-        {items.map((item) => (
+        {items.map((item, index) => (
           <TableRow key={item.id}>
             <TableCell className="py-0">
               <SelectTransaction id={item.id} name={selectionName(item)} />
@@ -170,7 +278,12 @@ function TransactionTable({
               </div>
             </TableCell>
             <TableCell className="text-muted-foreground">{item.accountName}</TableCell>
-            <TableCell>{categoryLabel(item.parts)}</TableCell>
+            <TableCell>
+              <div className="flex flex-col items-start gap-2">
+                {categoryLabel(item.parts)}
+                <RowQuickApproval item={item} index={index} errors={errors} />
+              </div>
+            </TableCell>
             <TableCell className="text-right">
               <Amount amountMinor={item.amountMinor} currency={item.currency} />
             </TableCell>
@@ -187,13 +300,15 @@ function TransactionTable({
 function TransactionCards({
   items,
   position,
+  errors,
 }: {
   items: readonly TransactionListItem[];
   position: ListPosition;
+  errors: QuickApprovalErrors | undefined;
 }) {
   return (
     <ul aria-label="Transakcje" className="divide-y md:hidden">
-      {items.map((item) => (
+      {items.map((item, index) => (
         <li key={item.id} className="relative flex flex-col gap-3 px-4 py-4 hover:bg-muted/50">
           <div className="flex items-center justify-between gap-4">
             {/* Above the link that covers the card, so a touch here chooses the row. */}
@@ -221,6 +336,8 @@ function TransactionCards({
               <StateBadge state={item.state} />
             </dd>
           </dl>
+          {/* Above the link that covers the card, like the checkbox. */}
+          <RowQuickApproval item={item} index={index} errors={errors} className="relative z-10" />
           <Marks item={item} />
         </li>
       ))}
@@ -267,7 +384,14 @@ function PageLink({
 
 /**
  * One page of the list; the page links and the details links keep `filters`.
- * `selection` chooses rows from the start, for the kitchen sink.
+ * `requestedPage` is the page the address asked for, which may be past the
+ * last one: the list keeps its notice and its choice under it while the page
+ * shown moves back. Without a row (every one left the filters after an
+ * approval), it shows `NoMatchingTransactions` with the notice above.
+ * For the kitchen sink, `selection` chooses rows from the start,
+ * `quickApprovalNotice` shows the notice of an approval from a row and
+ * `quickApprovalErrors` the refusal next to the control of a row.
+ * `approvalOptions` and `taxLabels` serve the manual approval of a row.
  */
 export function TransactionList({
   items,
@@ -275,44 +399,93 @@ export function TransactionList({
   page,
   pageCount,
   filters,
+  requestedPage = page,
   selection,
-}: TransactionPage & { filters: TransactionFilters; selection?: TransactionSelectionState }) {
+  approvalOptions,
+  taxLabels,
+  quickApprovalNotice,
+  quickApprovalErrors,
+}: TransactionPage & {
+  filters: TransactionFilters;
+  requestedPage?: number;
+  /** The categories a transaction can be approved in (`categoryApprovalOptions`). */
+  approvalOptions: readonly CategoryApprovalOption[];
+  /** The labels with the business tax class in their category (`listTaxLabels`). */
+  taxLabels: readonly string[];
+  selection?: TransactionSelectionState;
+  quickApprovalNotice?: QuickApprovalNotice;
+  quickApprovalErrors?: QuickApprovalErrors;
+}) {
   const position: ListPosition = { filters, page };
   const pageIds = items.map((item) => item.id);
-  return (
-    <Card className="gap-0 py-0">
-      {/* A new page or new filters start with nothing chosen. */}
-      <TransactionSelection
-        key={`${page}:${pageIds.join(",")}`}
-        pageIds={pageIds}
-        filters={filters}
-        total={total}
-        initial={selection}
+  const rows: QuickApprovalRowState[] = items.map((item) => ({
+    id: item.id,
+    key: quickApprovalRowKey(item),
+    hasControl: quickSuggestion(item) !== null,
+  }));
+  // A new page or new filters start with nothing chosen and no notice; a
+  // refresh of the same list (after an approval from a row) keeps both, also
+  // when the approval emptied the last page, so the page shown moved back, or
+  // emptied the list. The provider stays at the root of both returns.
+  const listKey = transactionsHref(filters, requestedPage);
+  if (items.length === 0) {
+    return (
+      <QuickApprovalProvider
+        key={listKey}
+        rows={rows}
+        options={approvalOptions}
+        taxLabels={taxLabels}
+        initialNotice={quickApprovalNotice}
       >
-        <BulkMoveBar />
-        <TransactionTable items={items} position={position} />
-        <TransactionCards items={items} position={position} />
-      </TransactionSelection>
-      <div className="flex flex-col gap-3 border-t px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
-        <p className="text-sm text-muted-foreground">Liczba transakcji: {total}</p>
-        {/* On a phone the counter takes its own row and the buttons half of the next each. */}
-        <nav aria-label="Strony" className="grid grid-cols-2 items-center gap-3 sm:flex">
-          <p className="col-span-2 text-center text-sm tabular-nums sm:order-2">
-            Strona {page} z {pageCount}
-          </p>
-          <div className="grid sm:order-1">
-            <PageLink filters={filters} direction="previous" page={page > 1 ? page - 1 : null} />
-          </div>
-          <div className="grid sm:order-3">
-            <PageLink
-              filters={filters}
-              direction="next"
-              page={page < pageCount ? page + 1 : null}
-            />
-          </div>
-        </nav>
-      </div>
-    </Card>
+        <div>
+          <QuickApprovalNoticeArea className="pb-4" />
+          <NoMatchingTransactions />
+        </div>
+      </QuickApprovalProvider>
+    );
+  }
+  return (
+    <QuickApprovalProvider
+      key={listKey}
+      rows={rows}
+      options={approvalOptions}
+      taxLabels={taxLabels}
+      initialNotice={quickApprovalNotice}
+    >
+      <Card className="gap-0 py-0">
+        <QuickApprovalNoticeArea className="border-b px-4 py-3" />
+        <TransactionSelection
+          key={listKey}
+          pageIds={pageIds}
+          filters={filters}
+          total={total}
+          initial={selection}
+        >
+          <BulkMoveBar />
+          <TransactionTable items={items} position={position} errors={quickApprovalErrors} />
+          <TransactionCards items={items} position={position} errors={quickApprovalErrors} />
+        </TransactionSelection>
+        <div className="flex flex-col gap-3 border-t px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+          <p className="text-sm text-muted-foreground">Liczba transakcji: {total}</p>
+          {/* On a phone the counter takes its own row and the buttons half of the next each. */}
+          <nav aria-label="Strony" className="grid grid-cols-2 items-center gap-3 sm:flex">
+            <p className="col-span-2 text-center text-sm tabular-nums sm:order-2">
+              Strona {page} z {pageCount}
+            </p>
+            <div className="grid sm:order-1">
+              <PageLink filters={filters} direction="previous" page={page > 1 ? page - 1 : null} />
+            </div>
+            <div className="grid sm:order-3">
+              <PageLink
+                filters={filters}
+                direction="next"
+                page={page < pageCount ? page + 1 : null}
+              />
+            </div>
+          </nav>
+        </div>
+      </Card>
+    </QuickApprovalProvider>
   );
 }
 

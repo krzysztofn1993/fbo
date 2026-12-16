@@ -38,11 +38,13 @@ import {
   SUGGESTION_APPROVED_STATE,
   SUGGESTION_REJECTED_STATE,
   suggestionErrorState,
+  suggestionProblemMessage,
 } from "@/lib/category-suggestions/suggestion-action-state";
 import {
   approveCategorySuggestion,
   rejectCategorySuggestion,
 } from "@/lib/category-suggestions/suggestion-write";
+import { readExpectedTarget } from "@/lib/category-suggestions/expected-target";
 import { getDb } from "@/lib/db/client";
 import { CategorySuggestionIdSchema } from "@/lib/ids";
 import { parseTransactionFilters } from "@/lib/transactions/filters";
@@ -68,6 +70,7 @@ const OUTDATED_PAGE: ReadonlySet<SuggestionActionProblem> = new Set<SuggestionAc
   "not-found",
   "not-pending",
   "stale",
+  "target-changed",
   "category-changed",
   "category-not-found",
   "category-not-selectable",
@@ -79,13 +82,17 @@ const OUTDATED_PAGE: ReadonlySet<SuggestionActionProblem> = new Set<SuggestionAc
 function refused(problem: SuggestionActionProblem): SuggestionActionState {
   if (OUTDATED_PAGE.has(problem)) {
     refreshPages();
+    return { status: "error", message: suggestionProblemMessage(problem), refreshed: true };
   }
   return suggestionErrorState(problem);
 }
 
 /**
- * Approves the suggestion `suggestionId`. Field: `version`, the version of
- * the transaction the page was shown with.
+ * Approves the suggestion `suggestionId`. Fields: `version`, the version of
+ * the transaction the page was shown with, and optionally the target the page
+ * showed, `expectedCategoryId`, `expectedLabel` (empty for none) and
+ * `expectedReportingClass`, all three or none: a suggestion with another
+ * target, or a target that does not parse, is refused as `target-changed`.
  */
 export async function approveCategorySuggestionAction(
   suggestionId: string,
@@ -99,12 +106,16 @@ export async function approveCategorySuggestionAction(
     return refused("not-found");
   }
   const { version } = ApproveFormSchema.parse({ version: formData.get("version") });
+  const expected = readExpectedTarget(formData);
+  if (expected === null) {
+    return refused("target-changed");
+  }
   const db = getDb();
   if (!db.ok) {
     return refused("database-not-configured");
   }
   const result = await tryWrite(
-    () => approveCategorySuggestion(db.db, { suggestionId: id.data, version }),
+    () => approveCategorySuggestion(db.db, { suggestionId: id.data, version, expected }),
     "Approving a suggestion failed:",
   );
   if (result === null) {

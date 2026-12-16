@@ -15,7 +15,7 @@ export type FixtureAccount = {
   name: string;
   type: "bank" | "cash" | "investment" | "liability" | "other";
   currency: string;
-  reportingScope: "personal" | "business" | "excluded";
+  reportingScope: "personal" | "business";
   /** A person of `fixturePeople`; the starter person when left out. */
   person?: string;
 };

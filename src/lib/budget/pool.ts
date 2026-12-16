@@ -6,8 +6,8 @@
 // place of the items saved.
 //
 // The rules:
-// - The balances are those of `openingBalances` in the view `all`, so the
-//   excluded accounts are already left out. A stored balance counts as it is
+// - The balances are those of `openingBalances` in the view `all`, so every
+//   account of the currency. A stored balance counts as it is
 //   stored, also with a difference from the computed one that waits for a
 //   decision (the month overview counts it the same way); the pool then only
 //   counts how many accounts have one.

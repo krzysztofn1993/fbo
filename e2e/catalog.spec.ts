@@ -203,7 +203,7 @@ test("an account is added from the list, shown with its fields and deleted when 
   await field(page, "Osoba").selectOption({ label: "osoba C" });
   await field(page, "Typ").selectOption({ label: "Gotówka" });
   await field(page, "Waluta").fill("eur");
-  await field(page, "Zakres").selectOption({ label: "Wyłączone" });
+  await field(page, "Zakres").selectOption({ label: "Firmowe" });
   await page.getByRole("button", { name: "Dodaj konto" }).click();
 
   await expect(page).toHaveURL("/accounts");
@@ -212,7 +212,7 @@ test("an account is added from the list, shown with its fields and deleted when 
     "osoba C",
     "Gotówka",
     "EUR",
-    "Wyłączone",
+    "Firmowe",
     "Edytuj",
   ]);
 

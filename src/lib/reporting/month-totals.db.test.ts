@@ -329,24 +329,21 @@ describe("monthTotals", () => {
     );
   });
 
-  it("places a transaction by its scope override, and leaves excluded ones out of every view", async () => {
+  it("places a transaction by its scope override, and counts every one in the view all", async () => {
     const personal = await insertAccount(db, { name: "bank 1", reportingScope: "personal" });
     const business = await insertAccount(db, { name: "bank 2", reportingScope: "business" });
-    const excluded = await insertAccount(db, { name: "bank 3", reportingScope: "excluded" });
     const expense = await insertCategory("expense");
     await insertApproved(personal, expense, -100n);
     await insertApproved(personal, expense, -200n, { reportingScopeOverride: "business" });
     await insertApproved(business, expense, -400n, { reportingScopeOverride: "personal" });
     await insertApproved(business, expense, -800n);
-    await insertApproved(excluded, expense, -1600n);
-    await insertApproved(personal, expense, -3200n, { reportingScopeOverride: "excluded" });
-    await insertApproved(excluded, expense, -6400n, { reportingScopeOverride: "personal" });
+    await insertApproved(business, expense, -1600n, { reportingScopeOverride: "business" });
 
     const rows = await monthTotals(db, { month: "2026-03", currency: "PLN" });
     expect(rows.map((row) => [row.view, row.expense, row.transactionCount])).toEqual([
-      ["all", 7900n, 5],
-      ["personal", 6900n, 3],
-      ["business", 1000n, 2],
+      ["all", 3100n, 5],
+      ["personal", 500n, 2],
+      ["business", 2600n, 3],
     ]);
   });
 
@@ -612,8 +609,6 @@ describe("countTransactionsWithPossibleDuplicate", () => {
 
   it("places each transaction in its own view and currency, as the list does", async () => {
     const personal = await insertAccount(db, { name: "bank 1", reportingScope: "personal" });
-    const business = await insertAccount(db, { name: "bank 2", reportingScope: "business" });
-    const excluded = await insertAccount(db, { name: "bank 3", reportingScope: "excluded" });
     const personalEur = await insertAccount(db, { name: "bank 4", currency: "EUR" });
     // Across views: the second one moved to business by its override.
     await insertPair(
@@ -624,11 +619,6 @@ describe("countTransactionsWithPossibleDuplicate", () => {
     await insertPair(
       await insertTransaction(personal, -300n),
       await insertTransaction(personal, -300n),
-    );
-    // Both excluded, by account and by override.
-    await insertPair(
-      await insertTransaction(excluded, -900n),
-      await insertTransaction(business, -900n, [], { reportingScopeOverride: "excluded" }),
     );
     // Across currencies.
     await insertPair(
@@ -645,11 +635,11 @@ describe("countTransactionsWithPossibleDuplicate", () => {
 });
 
 describe("listReportingCurrencies", () => {
-  it("lists the currency of every account once, alphabetically, excluded accounts too", async () => {
+  it("lists the currency of every account once, alphabetically, whatever its scope", async () => {
     expect(await listReportingCurrencies(db)).toEqual([]);
 
     await insertAccount(db, { name: "bank 1", currency: "PLN" });
-    await insertAccount(db, { name: "bank 2", currency: "USD", reportingScope: "excluded" });
+    await insertAccount(db, { name: "bank 2", currency: "USD", reportingScope: "personal" });
     await insertAccount(db, { name: "bank 3", currency: "EUR", reportingScope: "business" });
     await insertAccount(db, { name: "bank 4", currency: "PLN", reportingScope: "business" });
 

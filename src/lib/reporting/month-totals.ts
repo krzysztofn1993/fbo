@@ -7,9 +7,8 @@
 // The rules:
 // - A transaction belongs to the month of its booking date and to the
 //   currency of its account. Its effective scope is its override, else the
-//   scope of its account; `excluded` belongs to no view, and `all` is
-//   `personal` together with `business` (`view-sql.ts`, shared with the
-//   transaction list).
+//   scope of its account, and `all` is `personal` together with `business`
+//   (`view-sql.ts`, shared with the transaction list).
 // - Every transaction in a selection counts in its classification state
 //   (`classification-state-sql.ts`); only `approved` ones add to the amounts.
 // - A part adds by the kind of its own category, never by the kind of the
@@ -266,8 +265,8 @@ export async function countTransactionsWithPossibleDuplicate(
 }
 
 /**
- * The currencies of all accounts, each once, alphabetically. Excluded
- * accounts count too: an override can move their transactions into a view.
+ * The currencies of all accounts, each once, alphabetically: every account
+ * counts in the view `all`, so each currency can have totals.
  */
 export async function listReportingCurrencies(db: NodePgDatabase): Promise<string[]> {
   const rows = await db

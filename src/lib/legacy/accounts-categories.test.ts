@@ -137,14 +137,20 @@ describe("accounts", () => {
 
   it("accepts every account type and reporting scope of the old version", () => {
     const types = ["bank", "cash", "investment", "liability", "other"];
-    const scopes = ["personal", "business", "excluded"];
+    const scopes = ["personal", "business"];
     const rows = [
       ...types.map((type) => account({ type })),
       ...scopes.map((reportingScope) => account({ reportingScope })),
     ];
     const { plan } = translated(input({ accounts: rows }));
-    expect(plan.accounts.map((a) => a.type)).toEqual([...types, "bank", "bank", "bank"]);
+    expect(plan.accounts.map((a) => a.type)).toEqual([...types, "bank", "bank"]);
     expect(plan.accounts.slice(types.length).map((a) => a.reportingScope)).toEqual(scopes);
+  });
+
+  it("rejects the old reporting scope excluded, which the app no longer has", () => {
+    const problems = problemsOf(input({ accounts: [account({ reportingScope: "excluded" })] }));
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toContain('unknown reporting scope "excluded"');
   });
 
   it("skips an inactive account that nothing refers to and counts it", () => {

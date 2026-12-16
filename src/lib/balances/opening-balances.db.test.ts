@@ -231,7 +231,7 @@ describe("openingBalances", () => {
     await db
       .insert(transactionParts)
       .values({ transactionId: toReview, categoryId: expense, amountMinor: -20n, approved: false });
-    await book(account, "2026-01-08", -3n, { reportingScopeOverride: "excluded" });
+    await book(account, "2026-01-08", -3n, { reportingScopeOverride: "personal" });
     await book(account, "2026-01-09", -4n, { reportingScopeOverride: "business" });
 
     expect((await rowOf(account, "2026-02"))?.amountMinor).toBe(-1_127n);
@@ -241,9 +241,8 @@ describe("openingBalances", () => {
   it("takes the accounts of the view by their own scope and of the currency only", async () => {
     const personal = await insertAccount(db, { name: "bank 1", reportingScope: "personal" });
     const business = await insertAccount(db, { name: "bank 2", reportingScope: "business" });
-    const excluded = await insertAccount(db, { name: "bank 3", reportingScope: "excluded" });
     const euro = await insertAccount(db, { name: "bank 4", currency: "EUR" });
-    for (const account of [personal, business, excluded, euro]) {
+    for (const account of [personal, business, euro]) {
       await store(account, "2026-01", { amountMinor: 100n });
     }
 

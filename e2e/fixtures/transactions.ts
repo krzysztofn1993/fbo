@@ -46,7 +46,7 @@ export type FixtureTransaction = {
   bookingDate: string;
   operationDate?: string;
   amountMinor: bigint;
-  reportingScopeOverride?: "personal" | "business" | "excluded";
+  reportingScopeOverride?: "personal" | "business";
   /** A person of `catalog.ts` set by hand in place of the person of the account. */
   person?: string;
   comment?: string;

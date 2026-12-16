@@ -195,9 +195,7 @@ function totalsText(counts: AccountMergeCounts, target: AccountMergeSide): strin
     return "Sumy zatwierdzonych miesięcy się nie zmienią: żadna zatwierdzona transakcja nie zmieni zakresu.";
   }
   const changed = `Zatwierdzone transakcje, które przyjmą zakres konta „${target.name}” (${counts.approvedScopeChanges})`;
-  return target.reportingScope === "excluded"
-    ? `Sumy miesięcy się zmienią. ${changed}, przestaną być liczone w przeglądzie miesiąca.`
-    : `Sumy miesięcy się zmienią. ${changed}, będą liczone w widoku „${reportingScopeNames[target.reportingScope]}”.`;
+  return `Sumy miesięcy się zmienią. ${changed}, będą liczone w widoku „${reportingScopeNames[target.reportingScope]}”.`;
 }
 
 /** A refusal of the merge, above its button. */

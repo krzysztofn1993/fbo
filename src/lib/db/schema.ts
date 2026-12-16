@@ -82,7 +82,7 @@ export const accountType = pgEnum("account_type", [
   "other",
 ]);
 
-export const reportingScope = pgEnum("reporting_scope", ["personal", "business", "excluded"]);
+export const reportingScope = pgEnum("reporting_scope", ["personal", "business"]);
 
 export const categoryKind = pgEnum("category_kind", ["income", "expense", "transfer"]);
 

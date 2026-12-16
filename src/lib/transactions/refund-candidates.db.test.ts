@@ -114,14 +114,11 @@ describe("countRefundCandidates", () => {
       { categoryId: expenseChild, amountMinor: 300n },
     ]);
     await insertTransaction(business, 500n, [{ categoryId: expense, amountMinor: 500n }]);
-    // Another month, currency or view.
+    // Another month or currency.
     await insertTransaction(personal, 150n, [{ categoryId: expense, amountMinor: 150n }], {
       bookingDate: "2026-04-01",
     });
     await insertTransaction(euro, 150n, [{ categoryId: expense, amountMinor: 150n }]);
-    await insertTransaction(personal, 150n, [{ categoryId: expense, amountMinor: 150n }], {
-      reportingScopeOverride: "excluded",
-    });
     // Not counted: an expense, income, a refund in the refunds category, no parts.
     await insertTransaction(personal, -700n, [{ categoryId: expense, amountMinor: -700n }]);
     await insertTransaction(personal, 900n, [{ categoryId: income, amountMinor: 900n }]);

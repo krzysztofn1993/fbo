@@ -245,7 +245,7 @@ test("the details show the fields and the parts of a transaction", async ({ page
   await expect(page.getByRole("table").locator("tbody tr").getByRole("cell")).toHaveText([
     "Kategoria A",
     `-1${NBSP}234,56${NBSP}zł`,
-    "etykieta 1",
+    "Etykieta 1",
     "Zwykła",
     "tak",
   ]);

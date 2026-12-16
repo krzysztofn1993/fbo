@@ -125,8 +125,8 @@ export const fixtureHistoryEntries: FixtureHistoryEntry[] = [
     source: "manual",
     transaction: "Wypłata z etykietą",
     recordedAt: "2026-01-16T16:05:00Z",
-    before: [{ category: "Kategoria A", amountMinor: -123456n, label: "etykieta 2", approved: true }],
-    after: [{ category: "Kategoria A", amountMinor: -123456n, label: "etykieta 1", approved: true }],
+    before: [{ category: "Kategoria A", amountMinor: -123456n, label: "Etykieta 2", approved: true }],
+    after: [{ category: "Kategoria A", amountMinor: -123456n, label: "Etykieta 1", approved: true }],
   },
   {
     kind: "classification_changed",

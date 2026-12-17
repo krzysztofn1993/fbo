@@ -13,6 +13,7 @@ import {
   transactions,
 } from "../src/lib/db/schema.ts";
 import type { TransactionId } from "../src/lib/ids.ts";
+import { expectEscapeTakesBack } from "./delete-question";
 import { password, username } from "./fixtures/test-account";
 import { e2eDatabaseUrl } from "./global-setup";
 
@@ -226,12 +227,16 @@ test("a rule is added after its preview, refused when unsafe, and deleted", asyn
 
   await test.step("the rule is deleted after a confirmation and shows in its history", async () => {
     const match = `opis zawiera „${TEXT}”`;
-    await page.getByRole("button", { name: `Usuń regułę: ${match}` }).filter({ visible: true }).click();
-    await page
-      .getByRole("form", { name: `Usuń regułę: ${match}` })
-      .filter({ visible: true })
-      .getByRole("button", { name: "Usuń regułę", exact: true })
-      .click();
+    const ask = page.getByRole("button", { name: `Usuń regułę: ${match}` }).filter({ visible: true });
+    const question = page.getByRole("form", { name: `Usuń regułę: ${match}` }).filter({ visible: true });
+    await expectEscapeTakesBack({
+      page,
+      ask,
+      takeBack: question.getByRole("button", { name: "Anuluj" }),
+      question,
+    });
+    await ask.click();
+    await question.getByRole("button", { name: "Usuń regułę", exact: true }).click();
     await expect(ruleRows(page).filter({ hasText: match })).toHaveCount(0);
 
     const [rule] = await database()

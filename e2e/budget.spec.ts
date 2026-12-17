@@ -15,7 +15,7 @@ import { e2eDatabaseUrl } from "./global-setup";
 // write only in months no other spec or screenshot opens (February, March
 // and May 2025, May 2026; April 2025 is the fixture the copy reads); the
 // budgets of 2026 are only read, the one of March 2026 opened in the editor
-// without a save. The suggestions work on the history the fixtures already
+// without a save, as the empty draft of December 2024. The suggestions work on the history the fixtures already
 // have: the fillers of January and February 2026 in "Kategoria B /
 // Podkategoria 2" and the approved parts of March 2026. The budgets those tests save are deleted with their items after the
 // file, since a preview of a merge of categories in the screenshots counts
@@ -563,16 +563,21 @@ test("the editor suggests amounts from the history of the months before", async 
 
   // Income first ("Kategoria C / Podkategoria 3"), then the expense in the
   // order of the page: "Kategoria B / Podkategoria 1", "Kategoria A" twice.
-  // Nothing was executed in them before March: the suggestions are 0, and the
-  // fixed item of "Podkategoria 1" plans nothing in March (skipped).
+  // Nothing was executed in them before March: the suggestions are 0 with a
+  // note, and the fixed item of "Podkategoria 1" plans nothing in March
+  // (skipped).
   await expect(suggestion(item(page, 2))).toHaveText(
-    `Podpowiedź: ${zl("0,00")} (historia ${zl("0,00")} − stałe ${zl("0,00")})`,
+    `Podpowiedź: ${zl("0,00")} (historia ${zl("0,00")} − stałe ${zl("0,00")}), brak historii w wybranym okresie`,
   );
-  // A labeled category learns the suggestion of the whole category, with nothing to apply.
-  await expect(suggestion(item(page, 3))).toContainText(
-    `Podpowiedź dla całej kategorii: ${zl("0,00")}`,
-  );
-  await expect(item(page, 3).getByRole("button", { name: /^Zastosuj/ })).toHaveCount(0);
+  // Each label of a labeled category has its own suggestion, to apply as any other.
+  for (const number of [3, 4]) {
+    await expect(suggestion(item(page, number))).toHaveText(
+      `Podpowiedź: ${zl("0,00")} (historia ${zl("0,00")} − stałe ${zl("0,00")}), brak historii w wybranym okresie`,
+    );
+    await expect(
+      item(page, number).getByRole("button", { name: `Zastosuj podpowiedź: Pozycja ${number}` }),
+    ).toBeVisible();
+  }
 
   // "Kategoria B / Podkategoria 2" spent 380,50 zł in January and 173,00 zł
   // in February 2026, nothing in the ten months before.
@@ -597,15 +602,28 @@ test("the editor suggests amounts from the history of the months before", async 
   await item(page, 5).getByLabel("Kwota planu").fill("50,00");
   await expect(item(page, 5)).toContainText("Po zmianie kwoty pozycja będzie wpisana ręcznie.");
 
-  // Every item without a label takes its suggestion; the labeled ones keep their amounts.
+  // Every item with history in the period takes its suggestion; the four
+  // without any keep their amounts, and the report under the button says so.
   await period.selectOption("3");
-  await editor(page).getByRole("button", { name: "Zastosuj do wszystkich" }).click();
-  await expect(item(page, 1).getByLabel("Kwota planu")).toHaveValue("0,00");
-  await expect(item(page, 2).getByLabel("Kwota planu")).toHaveValue("0,00");
+  const applyAll = editor(page).getByRole("button", { name: "Zastosuj do wszystkich" });
+  const report = editor(page).getByRole("status").filter({ hasText: /^Zmieniono/ });
+  await applyAll.click();
   await expect(item(page, 5).getByLabel("Kwota planu")).toHaveValue("184,50");
   await expect(item(page, 5)).toContainText("Sposób: średnia z 3 mies.");
+  await expect(item(page, 1).getByLabel("Kwota planu")).toHaveValue("8000,00");
+  await expect(item(page, 2).getByLabel("Kwota planu")).toHaveValue("1200,00");
   await expect(item(page, 3).getByLabel("Kwota planu")).toHaveValue("1000,00");
   await expect(item(page, 4).getByLabel("Kwota planu")).toHaveValue("150,00");
+  await expect(report).toHaveText("Zmieniono 1 pozycję. Pominięto 4: brak historii (4).");
+  await expect(applyAll).toBeFocused();
+  // Again: the item already holds its suggestion.
+  await applyAll.click();
+  await expect(report).toHaveText(
+    "Zmieniono 0 pozycji. Bez zmian, bo kwota już jest równa podpowiedzi: 1. Pominięto 4: brak historii (4).",
+  );
+  // Another period makes the counts untrue: the report goes.
+  await period.selectOption("6");
+  await expect(report).toHaveCount(0);
 
   // Only the draft changed: nothing is saved.
   await editor(page).getByRole("button", { name: "Anuluj" }).click();
@@ -617,6 +635,21 @@ test("the editor suggests amounts from the history of the months before", async 
     zl("984,00"),
     zl("216,00"),
   ]);
+});
+
+test('an empty draft says so after "Zastosuj do wszystkich"', async ({ page }) => {
+  await signIn(page);
+  // Neither December nor November 2024 has a plan, so there is nothing to copy.
+  await page.goto("/budget?month=2024-12&currency=PLN");
+  await expect(budget(page).getByRole("button", { name: /^Skopiuj z/ })).toHaveCount(0);
+  await budget(page).getByRole("button", { name: "Zaplanuj" }).click();
+
+  await editor(page).getByRole("button", { name: "Zastosuj do wszystkich" }).click();
+  await expect(
+    editor(page)
+      .getByRole("status")
+      .filter({ hasText: "Szkic nie ma pozycji. Dodaj pozycje, a potem zastosuj podpowiedzi." }),
+  ).toBeVisible();
 });
 
 test("a suggestion applied is saved with its method and months", async ({ page }) => {

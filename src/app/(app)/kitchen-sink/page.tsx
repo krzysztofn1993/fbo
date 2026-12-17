@@ -342,6 +342,8 @@ import {
   sampleSharedMonthPlan,
 } from "./month-plan-samples";
 import {
+  sampleAppliedDraft,
+  sampleAppliedReport,
   sampleBudget,
   sampleBudgetEmpty,
   sampleBudgetHistory,
@@ -3516,7 +3518,7 @@ export default function KitchenSinkPage() {
         <BudgetSkeleton />
       </Section>
 
-      <Section title="Budżet — edytor planu z podpowiedziami (mediana z 12 miesięcy), pozycją z historii i pozycjami do poprawy, pula szkicu z polem salda konta bez salda">
+      <Section title="Budżet — edytor planu z podpowiedzią każdej pozycji (mediana z 12 miesięcy), także z etykietą i bez historii, pozycją z historii i pozycjami do poprawy, pula szkicu z polem salda konta bez salda">
         <BudgetView
           month="2026-03"
           currency="PLN"
@@ -3535,7 +3537,7 @@ export default function KitchenSinkPage() {
         />
       </Section>
 
-      <Section title="Budżet — edytor z odmową przy polach, pula szkicu z nierozstrzygniętą różnicą salda">
+      <Section title="Budżet — edytor z odmową przy polach, pozycja z etykietą jeszcze bez etykiety (bez podpowiedzi), pula szkicu z nierozstrzygniętą różnicą salda">
         <BudgetView
           month="2026-03"
           currency="PLN"
@@ -3610,7 +3612,7 @@ export default function KitchenSinkPage() {
         </div>
       </Section>
 
-      <Section title="Budżet — plan ze stałymi pozycjami, podpowiedzi ze średniej z 3 miesięcy, pula poniżej zera">
+      <Section title="Budżet — plan ze stałymi pozycjami po „Zastosuj do wszystkich” ze średniej z 3 miesięcy, z raportem pod przyciskiem, pula poniżej zera">
         <BudgetView
           month="2026-03"
           currency="PLN"
@@ -3624,7 +3626,31 @@ export default function KitchenSinkPage() {
             options: sampleBudgetOptions,
             previous: null,
             history: sampleBudgetHistory,
-            preview: { editing: true, suggestion: { method: "average", months: 3 } },
+            preview: {
+              editing: true,
+              seeds: sampleAppliedDraft,
+              suggestion: { method: "average", months: 3 },
+              applyAllReport: sampleAppliedReport,
+            },
+          }}
+        />
+      </Section>
+
+      <Section title="Budżet — pusty szkic po „Zastosuj do wszystkich”">
+        <BudgetView
+          month="2026-05"
+          currency="EUR"
+          currencies={sampleCurrencies}
+          budget={sampleBudgetEmpty}
+          tree={sampleTree}
+          pending={sampleBudgetNothingPending}
+          balances={samplePoolNoAccounts}
+          balancePreviews={{}}
+          editor={{
+            options: sampleBudgetOptions,
+            previous: null,
+            history: sampleBudgetHistory,
+            preview: { editing: true, applyAllReport: "empty" },
           }}
         />
       </Section>

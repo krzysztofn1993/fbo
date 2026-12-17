@@ -30,7 +30,7 @@ import {
   labelReferenceTableName,
   openingBalanceSourceNames,
   reportingClassNames,
-  reportingScopeNames,
+  historyReportingScopeNames,
   ruleDirectionText,
   ruleKindNames,
   ruleOriginNames,
@@ -296,7 +296,7 @@ function accountFieldTexts(
     ...(fields.type !== undefined && { type: accountTypeNames[fields.type] }),
     ...(fields.currency !== undefined && { currency: fields.currency }),
     ...(fields.reportingScope !== undefined && {
-      reportingScope: reportingScopeNames[fields.reportingScope],
+      reportingScope: historyReportingScopeNames[fields.reportingScope],
     }),
     ...(fields.personId !== undefined && {
       personId: subjectName(context, "person", fields.personId),
@@ -381,7 +381,7 @@ function transactionPersonText(id: string | null, context: ChangeContext): strin
 function transactionScopeText(
   scope: HistoryDetails<"transaction_scope_changed">["before"],
 ): string {
-  return scope === null ? asAccountName : reportingScopeNames[scope];
+  return scope === null ? asAccountName : historyReportingScopeNames[scope];
 }
 
 /**

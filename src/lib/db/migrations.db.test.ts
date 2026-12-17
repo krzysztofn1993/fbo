@@ -9,6 +9,8 @@ import { afterAll, beforeEach, describe, expect, it } from "vitest";
 
 import {
   applyMigrations,
+  chatRoleUrlOn,
+  prepareChatRole,
   prepareTestDatabase,
   testDatabaseUrl,
   truncateTables,
@@ -953,5 +955,200 @@ describe("the migration of the key of the categories offered to the model", () =
     await expect(setKey("a".repeat(63))).rejects.toThrow(
       /model_suggestion_attempts_offered_categories_key_check/,
     );
+  });
+});
+
+/** The last migration before the reporting scope without `excluded`. */
+const BEFORE_REPORTING_SCOPE = "0049_model_attempt_offered_categories";
+
+/** The views of chat that read the reporting scope, which that migration drops and recreates. */
+const SCOPE_CHAT_VIEWS = [
+  "accounts",
+  "category_month_totals",
+  "month_status",
+  "transaction_parts",
+  "transactions",
+];
+
+describe("the migration of the reporting scope without excluded", () => {
+  it("keeps the scopes, recreates the views of chat with their comments, and the chat role reads them", async () => {
+    const disconnect = async () => {
+      await pool?.end();
+      pool = undefined;
+    };
+    await prepareTestDatabase(url, { untilMigration: BEFORE_REPORTING_SCOPE });
+    // As on a database where `npm run db:chat-role` ran before the update.
+    const chatUrl = chatRoleUrlOn(url);
+    await prepareChatRole(url, chatUrl);
+    const db = connect();
+    await db.query("INSERT INTO persons (name) VALUES ('Osoba A')");
+    await db.query(
+      "INSERT INTO accounts (name, type, currency, reporting_scope, person_id)" +
+        " SELECT account.name, 'bank', 'PLN', account.scope::reporting_scope, p.id" +
+        " FROM (VALUES ('bank 1', 'personal'), ('bank 2', 'business')) AS account (name, scope)," +
+        " persons p WHERE p.name = 'Osoba A'",
+    );
+    await db.query(
+      "INSERT INTO categories (name, kind, type, position)" +
+        " SELECT 'Kategoria A', 'expense', 'standard', coalesce(max(position) + 1, 0)" +
+        " FROM categories WHERE parent_id IS NULL",
+    );
+    // On the business account: one set to personal by hand, one taking its scope.
+    await db.query(
+      "INSERT INTO transactions" +
+        " (account_id, booking_date, amount_minor, description, reporting_scope_override, origin)" +
+        " SELECT a.id, '2026-03-01', t.amount, t.description, t.override::reporting_scope, 'manual'" +
+        " FROM (VALUES (-1000, 'opis 1', 'personal'), (-250, 'opis 2', NULL))" +
+        " AS t (amount, description, override), accounts a WHERE a.name = 'bank 2'",
+    );
+    await db.query(
+      "INSERT INTO transaction_parts (transaction_id, category_id, amount_minor, approved)" +
+        " SELECT t.id, c.id, t.amount_minor, true FROM transactions t, categories c" +
+        " WHERE c.name = 'Kategoria A'",
+    );
+    await disconnect();
+
+    await applyMigrations(url);
+
+    const read = async (query: string) => (await connect().query(query)).rows;
+    expect(await read("SELECT enum_range(NULL::reporting_scope)::text AS scopes")).toEqual([
+      { scopes: "{personal,business}" },
+    ]);
+    expect(
+      await read(
+        "SELECT table_name, column_name, udt_name FROM information_schema.columns" +
+          " WHERE table_schema = 'public'" +
+          " AND column_name IN ('reporting_scope', 'reporting_scope_override') ORDER BY table_name",
+      ),
+    ).toEqual([
+      { table_name: "accounts", column_name: "reporting_scope", udt_name: "reporting_scope" },
+      {
+        table_name: "transactions",
+        column_name: "reporting_scope_override",
+        udt_name: "reporting_scope",
+      },
+    ]);
+    expect(await read("SELECT name, reporting_scope::text AS scope FROM accounts ORDER BY name")).toEqual([
+      { name: "bank 1", scope: "personal" },
+      { name: "bank 2", scope: "business" },
+    ]);
+    expect(
+      await read(
+        "SELECT description, reporting_scope_override::text AS override FROM transactions" +
+          " ORDER BY description",
+      ),
+    ).toEqual([
+      { description: "opis 1", override: "personal" },
+      { description: "opis 2", override: null },
+    ]);
+
+    // Every view and column of the recreated views has its comment again, and
+    // no comment of chat names the retired scope.
+    const comments = await connect().query<{ name: string; comment: string }>(
+      "SELECT c.relname || coalesce('.' || a.attname, '') AS name," +
+        " coalesce(CASE WHEN a.attnum IS NULL THEN obj_description(c.oid, 'pg_class')" +
+        "   ELSE col_description(c.oid, a.attnum) END, '') AS comment" +
+        " FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace" +
+        " CROSS JOIN LATERAL (" +
+        "   SELECT NULL::name AS attname, NULL::smallint AS attnum" +
+        "   UNION ALL SELECT attname, attnum FROM pg_attribute" +
+        "   WHERE attrelid = c.oid AND attnum > 0 AND NOT attisdropped" +
+        " ) a" +
+        " WHERE n.nspname = 'chat' AND c.relname = ANY($1::name[])" +
+        " ORDER BY 1",
+      [SCOPE_CHAT_VIEWS],
+    );
+    // The five views and their 65 columns.
+    expect(comments.rows).toHaveLength(70);
+    expect(comments.rows.filter((row) => row.comment === "").map((row) => row.name)).toEqual([]);
+    const named = await read(
+      "SELECT d.description FROM pg_description d" +
+        " JOIN pg_class c ON d.classoid = 'pg_class'::regclass AND d.objoid = c.oid" +
+        " JOIN pg_namespace n ON n.oid = c.relnamespace" +
+        " WHERE n.nspname = 'chat' AND d.description ILIKE '%excluded%'" +
+        " UNION ALL SELECT obj_description(oid, 'pg_namespace') FROM pg_namespace" +
+        " WHERE nspname = 'chat' AND obj_description(oid, 'pg_namespace') ILIKE '%excluded%'",
+    );
+    expect(named).toEqual([]);
+    await disconnect();
+
+    // Read as the chat role: the default privileges granted the recreated views.
+    const chat = new pg.Pool({ connectionString: chatUrl, max: 1 });
+    try {
+      const asChat = async (query: string) => (await chat.query(query)).rows;
+      expect(await asChat("SELECT name, reporting_scope FROM chat.accounts ORDER BY name")).toEqual([
+        { name: "bank 1", reporting_scope: "personal" },
+        { name: "bank 2", reporting_scope: "business" },
+      ]);
+      expect(
+        await asChat("SELECT description, effective_scope FROM chat.transactions ORDER BY description"),
+      ).toEqual([
+        { description: "opis 1", effective_scope: "personal" },
+        { description: "opis 2", effective_scope: "business" },
+      ]);
+      expect(
+        await asChat(
+          "SELECT effective_scope, expense_minor::text AS expense FROM chat.transaction_parts" +
+            " ORDER BY effective_scope",
+        ),
+      ).toEqual([
+        { effective_scope: "business", expense: "250" },
+        { effective_scope: "personal", expense: "1000" },
+      ]);
+      // The view all sums both scopes, each scope its own.
+      expect(
+        await asChat(
+          "SELECT view, expense_minor::text AS expense FROM chat.category_month_totals" +
+            " WHERE month = '2026-03' ORDER BY view",
+        ),
+      ).toEqual([
+        { view: "all", expense: "1250" },
+        { view: "business", expense: "250" },
+        { view: "personal", expense: "1000" },
+      ]);
+      expect(
+        await asChat(
+          "SELECT view, transaction_count::int AS count, approved_count::int AS approved" +
+            " FROM chat.month_status WHERE month = '2026-03' ORDER BY view",
+        ),
+      ).toEqual([
+        { view: "all", count: 2, approved: 2 },
+        { view: "business", count: 1, approved: 1 },
+        { view: "personal", count: 1, approved: 1 },
+      ]);
+    } finally {
+      await chat.end();
+    }
+  });
+
+  it("refuses an account that still has excluded and leaves the database as it was", async () => {
+    await prepareTestDatabase(url, { untilMigration: BEFORE_REPORTING_SCOPE });
+    await connect().query(
+      "INSERT INTO accounts (name, type, currency, reporting_scope, person_id)" +
+        " SELECT 'bank 1', 'bank', 'PLN', 'excluded', id FROM persons LIMIT 1",
+    );
+    const applied = async () =>
+      (await connect().query("SELECT hash FROM drizzle.__drizzle_migrations ORDER BY id")).rows;
+    const before = await applied();
+    await pool?.end();
+    pool = undefined;
+
+    // The cast of the recreated type fails on the value; Drizzle wraps the error.
+    await expect(applyMigrations(url)).rejects.toMatchObject({
+      cause: { code: "22P02", message: expect.stringContaining('"excluded"') },
+    });
+
+    // One transaction: nothing of the three migrations went in.
+    expect(await applied()).toEqual(before);
+    const read = async (query: string) => (await connect().query(query)).rows;
+    expect(await read("SELECT enum_range(NULL::reporting_scope)::text AS scopes")).toEqual([
+      { scopes: "{personal,business,excluded}" },
+    ]);
+    expect(await read("SELECT name, reporting_scope::text AS scope FROM accounts")).toEqual([
+      { name: "bank 1", scope: "excluded" },
+    ]);
+    expect(await read("SELECT name, reporting_scope FROM chat.accounts")).toEqual([
+      { name: "bank 1", reporting_scope: "excluded" },
+    ]);
   });
 });

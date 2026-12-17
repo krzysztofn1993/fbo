@@ -5,7 +5,7 @@
 // has; "osoba C" has no account, so it can be deleted.
 //
 // Accounts are listed out of order on purpose: the page sorts them by name in
-// Polish ("Ć" after "C", before "D"). Category positions differ from the
+// Polish ("Ć" before "D"). Category positions differ from the
 // alphabetical order, and the global setup inserts the roots alphabetically,
 // so only an order by position gives the expected tree. Root positions count
 // from the first root after the built-in refunds category ("Zwroty"), which
@@ -15,7 +15,7 @@ export type FixtureAccount = {
   name: string;
   type: "bank" | "cash" | "investment" | "liability" | "other";
   currency: string;
-  reportingScope: "personal" | "business" | "excluded";
+  reportingScope: "personal" | "business";
   /** A person of `fixturePeople`; the starter person when left out. */
   person?: string;
 };
@@ -45,13 +45,6 @@ export const fixtureAccounts: FixtureAccount[] = [
     person: "osoba B",
   },
   { name: "bank 1", type: "bank", currency: "PLN", reportingScope: "personal", person: "osoba A" },
-  {
-    name: "Cyfrowe konto",
-    type: "liability",
-    currency: "PLN",
-    reportingScope: "excluded",
-    person: "osoba A",
-  },
 ];
 
 export const fixtureCategories: FixtureRootCategory[] = [

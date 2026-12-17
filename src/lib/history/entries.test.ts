@@ -578,6 +578,30 @@ describe("parseHistoryDetails", () => {
     ).toThrow("after: invalid_value");
   });
 
+  it("reads old entries that hold the retired reporting scope excluded", () => {
+    const accountId = "019a1b2c-3d4e-7f00-8a00-0000000000a1";
+    const personId = "019a1b2c-3d4e-7f00-8a00-0000000000e1";
+    const created = {
+      accountId,
+      type: "liability",
+      currency: "PLN",
+      reportingScope: "excluded",
+      personId,
+    };
+    expect(parseHistoryDetails("account_created", created)).toEqual(created);
+
+    const updated = {
+      accountId,
+      nameChanged: false,
+      before: { reportingScope: "personal" },
+      after: { reportingScope: "excluded" },
+    };
+    expect(parseHistoryDetails("account_updated", updated)).toEqual(updated);
+
+    const scope = { before: "business", after: "excluded" };
+    expect(parseHistoryDetails("transaction_scope_changed", scope)).toEqual(scope);
+  });
+
   it("reads only what happened to a comment, never its text", () => {
     for (const change of ["added", "changed", "removed"]) {
       expect(parseHistoryDetails("transaction_comment_changed", { change })).toEqual({ change });

@@ -438,7 +438,7 @@ export const samplePoolNegativeBalances: OpeningBalancesSummary = balances([
   balance(6, "Karta kredytowa", "manual", -900000n),
 ]);
 
-/** A currency whose accounts are all excluded from the reports. */
+/** A currency without accounts. */
 export const samplePoolNoAccounts: OpeningBalancesSummary = balances([]);
 
 /**

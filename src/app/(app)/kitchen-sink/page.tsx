@@ -771,7 +771,7 @@ const sampleAccounts: AccountListItem[] = [
     name: "Cyfrowe konto",
     type: "liability",
     currency: "PLN",
-    reportingScope: "excluded",
+    reportingScope: "business",
     personId: personId(2),
     personName: "osoba B",
   },
@@ -918,7 +918,7 @@ const sampleMixedMoveGroups: MoveGroup[] = [
 const sampleMoveTargets = sampleAccounts.filter((account) => account.currency === "PLN");
 
 // Made-up merges of "Dom": the accounts it can go into (the other accounts in
-// PLN), and previews of a merge into an excluded account of another person,
+// PLN), and previews of a merge into a business account of another person,
 // which changes the totals, and into an account of the same scope where both
 // accounts have opening balances: summed in two months, deleted in one.
 const sampleMergeSource = sampleAccounts[3];
@@ -933,7 +933,7 @@ const mergeSide = (account: AccountListItem) => ({
   personId: account.personId,
   personName: account.personName,
 });
-const sampleMergeIntoExcluded: AccountMergePreview = {
+const sampleMergeIntoOtherScope: AccountMergePreview = {
   ok: true,
   source: mergeSide(sampleMergeSource),
   target: mergeSide(sampleAccounts[2]),
@@ -2662,7 +2662,7 @@ export default function KitchenSinkPage() {
           source={sampleMergeSource}
           targets={sampleMergeTargets}
           chosenId={sampleAccounts[2].id}
-          preview={sampleMergeIntoExcluded}
+          preview={sampleMergeIntoOtherScope}
         />
       </Section>
 

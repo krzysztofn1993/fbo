@@ -46,7 +46,7 @@ export type FixtureTransaction = {
   bookingDate: string;
   operationDate?: string;
   amountMinor: bigint;
-  reportingScopeOverride?: "personal" | "business" | "excluded";
+  reportingScopeOverride?: "personal" | "business";
   /** A person of `catalog.ts` set by hand in place of the person of the account. */
   person?: string;
   comment?: string;
@@ -137,13 +137,6 @@ const cases: FixtureTransaction[] = [
     amountMinor: 250000n,
     sourceKind: "manual",
     parts: [{ category: "Kategoria C / Podkategoria 3", amountMinor: 250000n, approved: false }],
-  },
-  {
-    description: null,
-    account: "Cyfrowe konto",
-    bookingDate: "2026-03-12",
-    amountMinor: -999n,
-    parts: [],
   },
   {
     description: "Wydatek w euro",

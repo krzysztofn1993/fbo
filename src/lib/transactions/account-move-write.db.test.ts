@@ -45,7 +45,7 @@ type NewTransaction = {
   account: AccountId;
   amountMinor?: bigint;
   approved?: boolean;
-  reportingScopeOverride?: "personal" | "business" | "excluded";
+  reportingScopeOverride?: "personal" | "business";
   personOverrideId?: (typeof transactions.$inferInsert)["personOverrideId"];
 };
 
@@ -131,7 +131,7 @@ describe("moveTransactionsToAccount", () => {
     const follows = await insertTransaction({ account: source });
     const own = await insertTransaction({
       account: source,
-      reportingScopeOverride: "excluded",
+      reportingScopeOverride: "personal",
       personOverrideId: personC,
     });
     const there = await insertTransaction({ account: target });
@@ -165,7 +165,7 @@ describe("moveTransactionsToAccount", () => {
       accountId: target,
       personId: personC,
       personOverrideId: personC,
-      reportingScopeOverride: "excluded",
+      reportingScopeOverride: "personal",
     });
 
     const history = await historyOf();

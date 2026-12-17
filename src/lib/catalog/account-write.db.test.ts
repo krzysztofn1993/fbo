@@ -78,7 +78,7 @@ async function entries() {
 /** A transaction of 12,50 on the account, with its scope set by hand when given. */
 async function insertTransaction(
   accountId: AccountId,
-  reportingScopeOverride: "personal" | "business" | "excluded" | null = null,
+  reportingScopeOverride: "personal" | "business" | null = null,
   personOverrideId: PersonId | null = null,
 ) {
   await db.insert(transactions).values({
@@ -237,7 +237,7 @@ describe("updateAccount", () => {
         ...fields,
         type: "investment",
         currency: "usd",
-        reportingScope: "excluded",
+        reportingScope: "business",
         personId: person,
       }),
     ).toEqual({ ok: true, changed: true });
@@ -248,7 +248,7 @@ describe("updateAccount", () => {
         name: "bank 1",
         type: "investment",
         currency: "USD",
-        reportingScope: "excluded",
+        reportingScope: "business",
         personId: person,
       },
     ]);
@@ -275,7 +275,7 @@ describe("updateAccount", () => {
           accountId: id,
           nameChanged: false,
           before: { currency: "PLN", reportingScope: "personal", personId: starter },
-          after: { currency: "USD", reportingScope: "excluded", personId: person },
+          after: { currency: "USD", reportingScope: "business", personId: person },
         },
         subjects: [
           { subjectKind: "account", subjectId: id },

@@ -65,7 +65,7 @@ export async function selectModelSuggestionsNow(
   now: number,
   schedule: (ids: TransactionId[]) => void,
 ): Promise<ModelNowSelection> {
-  const pending = pendingModelSuggestions();
+  const pending = pendingModelSuggestions(now);
   const allowed = scope === "all" ? Math.max(0, limit - pending.length) : limit;
   if (allowed <= 0 || (scope !== "all" && scope.length === 0)) {
     return NOTHING;

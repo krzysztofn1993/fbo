@@ -45,6 +45,11 @@ export default function CategoriesPage({ searchParams }: PageProps<"/categories"
   );
 }
 
+/** The transactions the app is asking the local model about right now, read at request time. */
+function pendingNow() {
+  return pendingModelSuggestions(Date.now());
+}
+
 async function Categories({ searchParams }: { searchParams: SearchParams }) {
   await verifySession();
 
@@ -60,7 +65,7 @@ async function Categories({ searchParams }: { searchParams: SearchParams }) {
     listCategoryTree(result.db),
     // Those sent to the model just now are not counted as waiting.
     notice?.status === "counted" && model.ok
-      ? readModelPassStatus(result.db, { exclude: pendingModelSuggestions() })
+      ? readModelPassStatus(result.db, { exclude: pendingNow() })
       : null,
   ]);
   const noticeView =

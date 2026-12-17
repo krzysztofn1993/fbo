@@ -876,13 +876,13 @@ for (const [name, viewport] of [
       await page.getByRole("button", { name: "Działania: Kategoria A", exact: true }).click();
       await page.getByRole("link", { name: "Etykiety" }).click();
       await settled(page, "Etykiety", "Kategorie");
-      await page.getByRole("link", { name: "Zmień nazwę: etykieta 1" }).click();
+      await page.getByRole("link", { name: "Zmień nazwę: Etykieta 1" }).click();
       const to = page.getByLabel("Nowa nazwa", { exact: true }).filter({ visible: true });
       await to.fill("Etykieta 2");
       await page.getByRole("button", { name: "Pokaż skutki" }).filter({ visible: true }).click();
       // Nothing is renamed: the screenshot is of the preview only.
       await expect(
-        page.getByText("„etykieta 1” → „Etykieta 2”: 1 część").filter({ visible: true }),
+        page.getByText("„Etykieta 1” → „Etykieta 2”: 1 część · 1 pozycja planu").filter({ visible: true }),
       ).toBeVisible();
       await expect(page).toHaveScreenshot(`category-labels-${name}.png`, { fullPage: true });
     });

@@ -5,6 +5,7 @@
 
 import type { OpeningBalanceStatus } from "@/lib/balances/opening-balances";
 import type { BankBalanceWarningItem, BankSyncResultCounts } from "@/lib/banking/action-state";
+import type { ApplyAllCounts } from "@/lib/budget/apply-suggestions";
 import type { SkipReason } from "@/lib/banking/entries";
 import type { SyncErrorKind } from "@/lib/banking/sync-error";
 import type { ChatProgress, ChatTurnProblem } from "@/lib/chat/conversation";
@@ -1115,19 +1116,52 @@ export const budgetEditorTexts = {
 /** The texts of the suggestions of the editor of the plan, from the history of execution. */
 export const budgetSuggestionTexts = {
   title: "Podpowiedzi z historii",
-  note: "Średnia albo mediana wykonania z pełnych miesięcy przed miesiącem planu; miesiąc bez transakcji liczy się jako 0. Od wyniku odejmowane są stałe pozycje tej kategorii w tym miesiącu.",
+  note: "Podpowiedź to mediana albo średnia wykonania z wybranych pełnych miesięcy przed miesiącem planu, osobno dla każdej kategorii, a w kategorii z etykietami dla każdej etykiety; miesiąc bez transakcji liczy się jako 0. Od wyniku odejmowane są stałe pozycje tej samej kategorii i etykiety w tym miesiącu, nigdy poniżej zera.",
+  example:
+    "Przykład: mediana z 6 miesięcy 410, 380, 0, 450, 400, 395 zł to 397,50 zł; minus stałe 100,00 zł daje 297,50 zł.",
   method: "Metoda",
   period: "Okres",
   applyAll: "Zastosuj do wszystkich",
   applyAllNote:
-    "„Zastosuj do wszystkich” wpisuje podpowiedź w pozycjach bez etykiety. W kategorii z etykietami podpowiedź jest tylko informacją dla całej kategorii.",
+    "„Zastosuj do wszystkich” wpisuje podpowiedź w każdej pozycji, także z etykietą. Pomija pozycje bez historii w wybranym okresie, bez kategorii, bez etykiety i do poprawy. Potem pod przyciskiem widać, ile pozycji zmieniono, ile zostało bez zmian i ile pominięto.",
   apply: "Zastosuj",
   suggestion: "Podpowiedź",
-  categorySuggestion: "Podpowiedź dla całej kategorii",
   history: "historia",
   fixed: "stałe",
-  labeledNote: "Historia nie jest dzielona na etykiety: wpisz kwotę etykiety ręcznie.",
+  noHistory: "brak historii w wybranym okresie",
+  labelNeeded: "Wpisz etykietę, aby zobaczyć podpowiedź.",
+  emptyDraft: "Szkic nie ma pozycji. Dodaj pozycje, a potem zastosuj podpowiedzi.",
 } as const;
+
+/** Why "Zastosuj do wszystkich" skipped items, in the order of its report. */
+const applyAllSkipNames: Record<keyof ApplyAllCounts["skipped"], string> = {
+  noHistory: "brak historii",
+  noLabel: "bez etykiety",
+  noCategory: "bez kategorii",
+  toFix: "do poprawy",
+};
+
+/**
+ * What "Zastosuj do wszystkich" did: "Zmieniono 24 pozycje. Bez zmian, bo
+ * kwota już jest równa podpowiedzi: 3. Pominięto 6: brak historii (4), bez
+ * etykiety (1), do poprawy (1)." The parts without items are left out, but
+ * the changed ones always say their number.
+ */
+export function applyAllReportText(counts: ApplyAllCounts): string {
+  const parts = [`Zmieniono ${pluralForm(counts.changed, "pozycję", "pozycje", "pozycji")}.`];
+  if (counts.unchanged > 0) {
+    parts.push(`Bez zmian, bo kwota już jest równa podpowiedzi: ${counts.unchanged}.`);
+  }
+  const reasons = (["noHistory", "noLabel", "noCategory", "toFix"] as const).filter(
+    (reason) => counts.skipped[reason] > 0,
+  );
+  const skipped = reasons.reduce((sum, reason) => sum + counts.skipped[reason], 0);
+  if (skipped > 0) {
+    const named = reasons.map((reason) => `${applyAllSkipNames[reason]} (${counts.skipped[reason]})`);
+    parts.push(`Pominięto ${skipped}: ${named.join(", ")}.`);
+  }
+  return parts.join(" ");
+}
 
 /** The texts of the pool of the budget page, "Pula", above the plan. */
 export const budgetPoolTexts = {

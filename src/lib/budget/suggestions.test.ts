@@ -5,7 +5,9 @@ import {
   divideRounded,
   manualSuggestion,
   suggestAmount,
+  suggestionLineKey,
 } from "@/lib/budget/suggestions";
+import { CategoryIdSchema } from "@/lib/ids";
 
 // The suggestions of the editor of the plan on made-up amounts in minor units.
 
@@ -91,23 +93,23 @@ describe("categorySuggestion", () => {
   it("takes the last months of the history", () => {
     expect(
       categorySuggestion({ monthly, historyMonths: 12, months: 3, method: "average", fixed: 0n }),
-    ).toEqual({ history: 600n, fixed: 0n, amount: 600n });
+    ).toEqual({ history: 600n, fixed: 0n, amount: 600n, hasHistory: true });
     expect(
       categorySuggestion({ monthly, historyMonths: 12, months: 6, method: "median", fixed: 0n }),
-    ).toEqual({ history: 150n, fixed: 0n, amount: 150n });
+    ).toEqual({ history: 150n, fixed: 0n, amount: 150n, hasHistory: true });
     // 1 900 / 12 = 158,33
     expect(
       categorySuggestion({ monthly, historyMonths: 12, months: 12, method: "average", fixed: 0n }),
-    ).toEqual({ history: 158n, fixed: 0n, amount: 158n });
+    ).toEqual({ history: 158n, fixed: 0n, amount: 158n, hasHistory: true });
   });
 
   it("subtracts the fixed items and keeps both numbers", () => {
     expect(
       categorySuggestion({ monthly, historyMonths: 12, months: 3, method: "median", fixed: 250n }),
-    ).toEqual({ history: 600n, fixed: 250n, amount: 350n });
+    ).toEqual({ history: 600n, fixed: 250n, amount: 350n, hasHistory: true });
     expect(
       categorySuggestion({ monthly, historyMonths: 12, months: 3, method: "median", fixed: 800n }),
-    ).toEqual({ history: 600n, fixed: 800n, amount: 0n });
+    ).toEqual({ history: 600n, fixed: 800n, amount: 0n, hasHistory: true });
   });
 
   it("counts a category without execution as zeros", () => {
@@ -119,6 +121,60 @@ describe("categorySuggestion", () => {
         method: "average",
         fixed: 0n,
       }),
-    ).toEqual({ history: 0n, fixed: 0n, amount: 0n });
+    ).toEqual({ history: 0n, fixed: 0n, amount: 0n, hasHistory: false });
+  });
+
+  it("has history when any month of the period taken is not 0", () => {
+    // Spent only before the last 3 months.
+    const early = [0n, 0n, 0n, 0n, 0n, 0n, 0n, 0n, 4000n, 0n, 0n, 0n];
+    const suggest = (months: 3 | 6 | 12) =>
+      categorySuggestion({ monthly: early, historyMonths: 12, months, method: "median", fixed: 0n });
+    expect(suggest(3).hasHistory).toBe(false);
+    expect(suggest(6).hasHistory).toBe(true);
+    expect(suggest(12).hasHistory).toBe(true);
+  });
+
+  it("has history in a month of refunds that brings the spending below zero", () => {
+    expect(
+      categorySuggestion({
+        monthly: [...Array.from({ length: 11 }, () => 0n), -3000n],
+        historyMonths: 12,
+        months: 3,
+        method: "average",
+        fixed: 0n,
+      }),
+    ).toEqual({ history: -1000n, fixed: 0n, amount: 0n, hasHistory: true });
+  });
+
+  it("has no history when the months of the period sum to 0 each", () => {
+    expect(
+      categorySuggestion({
+        monthly: Array.from({ length: 12 }, () => 0n),
+        historyMonths: 12,
+        months: 12,
+        method: "median",
+        fixed: 500n,
+      }),
+    ).toEqual({ history: 0n, fixed: 500n, amount: 0n, hasHistory: false });
+  });
+});
+
+describe("suggestionLineKey", () => {
+  const first = CategoryIdSchema.parse("01900000-0000-7000-8000-000000000101");
+  const second = CategoryIdSchema.parse("01900000-0000-7000-8000-000000000102");
+
+  it("tells a category without labels from each of its labels", () => {
+    expect(suggestionLineKey(first, null)).not.toBe(suggestionLineKey(first, "paliwo"));
+    expect(suggestionLineKey(first, "paliwo")).not.toBe(suggestionLineKey(first, "serwis"));
+    expect(suggestionLineKey(first, "")).not.toBe(suggestionLineKey(first, null));
+  });
+
+  it("tells one category from another with the same label", () => {
+    expect(suggestionLineKey(first, "paliwo")).not.toBe(suggestionLineKey(second, "paliwo"));
+    expect(suggestionLineKey(first, null)).not.toBe(suggestionLineKey(second, null));
+  });
+
+  it("is the same for the same category and label key", () => {
+    expect(suggestionLineKey(first, "bez etykiety")).toBe(suggestionLineKey(first, "bez etykiety"));
   });
 });

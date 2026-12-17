@@ -1,15 +1,17 @@
 // The suggestions of the editor of the plan of a month: an amount for an item
-// worked out from the execution of its category in the full months before
-// the month of the budget, as an average or a median of the last 3, 6 or 12
-// of them (a median of 12 unless the user chooses otherwise). A month without
-// execution counts as 0. The history of a category is its execution as the
-// budget counts it (`categoryMonthTotals`): income the sum of its approved
-// parts, expense minus that sum, so money spent is above zero on both sides,
-// and a refund in an expense category lowers it.
+// worked out from the execution of its line in the full months before the
+// month of the budget, as an average or a median of the last 3, 6 or 12 of
+// them (a median of 12 unless the user chooses otherwise). A month without
+// execution counts as 0. A line is a category, and in a labeled category one
+// of its labels (`suggestionLineKey`), as the budget joins its plan and its
+// execution; a label without history suggests 0. The history of a line is
+// its execution as the budget counts it (`categoryMonthTotals`): income the
+// sum of its approved parts, expense minus that sum, so money spent is above
+// zero on both sides, and a refund in an expense category lowers it.
 //
 // What the items planned by hand should add to the plan is the suggestion of
-// the history minus what the fixed items of that category already plan in
-// the month, never below zero (`manualSuggestion`): an item has no sign.
+// the history minus what the fixed items of that line already plan in the
+// month, never below zero (`manualSuggestion`): an item has no sign.
 //
 // Amounts are `bigint` in minor units; a division rounds a half away from
 // zero (`divideRounded`), so 1,5 grosza is 2 and −1,5 is −2.
@@ -17,6 +19,7 @@
 // Pure, and loaded by the browser and by the tests, so it imports only
 // relative `.ts` paths.
 
+import type { CategoryId } from "../ids.ts";
 import type { BudgetPlanningMethod } from "./month-budget.ts";
 
 /** How a suggestion sums up the months of history. */
@@ -46,6 +49,17 @@ export const suggestionPlanningMethod: Record<
   average: "historical_average",
   median: "historical_median",
 };
+
+/**
+ * The key of the line of a category and label key (`labelKey`, null outside a
+ * labeled category) in the history and the fixed plan of the suggestions. Its
+ * form is its own, so it is never mistaken for another key of the budget.
+ */
+export function suggestionLineKey(categoryId: CategoryId, labelKey: string | null): string {
+  return labelKey === null
+    ? `suggestion:${categoryId}`
+    : `suggestion:${categoryId}:label:${labelKey}`;
+}
 
 /** `dividend / divisor` rounded to the nearest whole number, a half away from zero; `divisor > 0`. */
 export function divideRounded(dividend: bigint, divisor: bigint): bigint {
@@ -92,7 +106,7 @@ export function manualSuggestion(history: bigint, fixedInMonth: bigint): bigint 
   return rest > 0n ? rest : 0n;
 }
 
-/** The suggestion of a category, with both numbers it comes from, as the editor shows them. */
+/** The suggestion of a line, with both numbers it comes from, as the editor shows them. */
 export type CategorySuggestion = {
   /** The average or the median of its history. */
   history: bigint;
@@ -100,12 +114,14 @@ export type CategorySuggestion = {
   fixed: bigint;
   /** `manualSuggestion(history, fixed)`. */
   amount: bigint;
+  /** Whether any month of the period taken is not 0. */
+  hasHistory: boolean;
 };
 
 /**
- * The suggestion of a category from its execution in the months of history
- * `monthly` (oldest first; none for a category without execution), of which
- * it takes the last `months`, and what its fixed items plan in the month.
+ * The suggestion of a line from its execution in the months of history
+ * `monthly` (oldest first; none for a line without execution), of which it
+ * takes the last `months`, and what its fixed items plan in the month.
  */
 export function categorySuggestion({
   monthly,
@@ -125,5 +141,10 @@ export function categorySuggestion({
   const amounts = monthly?.slice(-taken) ?? [];
   const padded = [...Array.from({ length: taken - amounts.length }, () => 0n), ...amounts];
   const history = suggestAmount(padded, method);
-  return { history, fixed, amount: manualSuggestion(history, fixed) };
+  return {
+    history,
+    fixed,
+    amount: manualSuggestion(history, fixed),
+    hasHistory: padded.some((amount) => amount !== 0n),
+  };
 }

@@ -7,6 +7,7 @@ import {
   accountPersonImpactText,
   accountScopeImpactText,
   accountsWithoutBalanceText,
+  applyAllReportText,
   categoryKindMixedSplitsText,
   categoryMoveTexts,
   categorySuggestionsTexts,
@@ -252,5 +253,48 @@ describe("categoryMoveTexts", () => {
     expect(categoryMoveTexts.noPlacesDescription).toContain(
       "bez etykiet, bez własnych transakcji i bez pozycji planu",
     );
+  });
+});
+
+describe("applyAllReportText", () => {
+  const none = { noHistory: 0, noLabel: 0, noCategory: 0, toFix: 0 };
+
+  it("names what changed, what stayed and what was skipped, with the reasons in order", () => {
+    expect(
+      applyAllReportText({
+        changed: 24,
+        unchanged: 3,
+        skipped: { noHistory: 4, noLabel: 1, noCategory: 0, toFix: 1 },
+      }),
+    ).toBe(
+      "Zmieniono 24 pozycje. Bez zmian, bo kwota już jest równa podpowiedzi: 3. Pominięto 6: brak historii (4), bez etykiety (1), do poprawy (1).",
+    );
+    expect(
+      applyAllReportText({
+        changed: 2,
+        unchanged: 0,
+        skipped: { noHistory: 1, noLabel: 1, noCategory: 1, toFix: 1 },
+      }),
+    ).toBe(
+      "Zmieniono 2 pozycje. Pominięto 4: brak historii (1), bez etykiety (1), bez kategorii (1), do poprawy (1).",
+    );
+  });
+
+  it("leaves out the parts without items", () => {
+    expect(
+      applyAllReportText({ changed: 1, unchanged: 0, skipped: { ...none, noHistory: 4 } }),
+    ).toBe("Zmieniono 1 pozycję. Pominięto 4: brak historii (4).");
+    expect(applyAllReportText({ changed: 0, unchanged: 5, skipped: none })).toBe(
+      "Zmieniono 0 pozycji. Bez zmian, bo kwota już jest równa podpowiedzi: 5.",
+    );
+  });
+
+  it.each([
+    [1, "Zmieniono 1 pozycję."],
+    [2, "Zmieniono 2 pozycje."],
+    [5, "Zmieniono 5 pozycji."],
+    [22, "Zmieniono 22 pozycje."],
+  ])("says %i changed in its plural form", (changed, text) => {
+    expect(applyAllReportText({ changed, unchanged: 0, skipped: none })).toBe(text);
   });
 });

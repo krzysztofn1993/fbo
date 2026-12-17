@@ -39,9 +39,9 @@ import type { BudgetLine, MonthBudget } from "@/lib/budget/month-budget";
 import { NEW_BUDGET_VERSION } from "@/lib/budget/plan-rules";
 import { budgetPool } from "@/lib/budget/pool";
 import type { CategoryHistory } from "@/lib/budget/suggestion-history";
+import { suggestionLineKey } from "@/lib/budget/suggestions";
 import type { CategoryApprovalOption } from "@/lib/catalog/category-options";
 import type { CategoryTreeRoot } from "@/lib/catalog/queries";
-import type { CategoryId } from "@/lib/ids";
 import { formatMonthName } from "@/lib/dates/format";
 import { formatAmountInput } from "@/lib/money/parse";
 import { type Month, monthBounds, monthLastDay } from "@/lib/reporting/month";
@@ -142,12 +142,17 @@ function planSeeds(sections: BudgetSections, currency: string): PlanSeed[] {
   ];
 }
 
-/** What the occurrences of fixed items plan in the month, by category, its labels summed. */
-function fixedByCategory(lines: readonly BudgetLine[]): Map<CategoryId, bigint> {
-  const fixed = new Map<CategoryId, bigint>();
+/**
+ * What the occurrences of fixed items plan in the month, by line of the
+ * suggestions (`suggestionLineKey`): a category, and in a labeled category
+ * each label, so a suggestion subtracts only the fixed items of its own line.
+ */
+function fixedByLine(lines: readonly BudgetLine[]): Map<string, bigint> {
+  const fixed = new Map<string, bigint>();
   for (const line of lines) {
     if (line.plannedFixed !== 0n) {
-      fixed.set(line.categoryId, (fixed.get(line.categoryId) ?? 0n) + line.plannedFixed);
+      const key = suggestionLineKey(line.categoryId, line.labelKey);
+      fixed.set(key, (fixed.get(key) ?? 0n) + line.plannedFixed);
     }
   }
   return fixed;
@@ -302,7 +307,7 @@ export function BudgetView({
               month: editor.previous.month,
               seeds: planSeeds(budgetSections(editor.previous.budget.lines, tree), currency),
             },
-      suggestions: { history: editor.history, fixed: fixedByCategory(budget.lines) },
+      suggestions: { history: editor.history, fixed: fixedByLine(budget.lines) },
     };
     planArea =
       editor.preview === undefined ? (

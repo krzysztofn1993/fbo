@@ -243,6 +243,7 @@ import type { MoveGroup } from "@/lib/transactions/move-impact";
 import type { TransactionListItem } from "@/lib/transactions/queries";
 import { settingsErrorState, settingsSavedState } from "@/lib/transactions/settings-action-state";
 import { splitProblemsState, splitSavedState } from "@/lib/transactions/split-action-state";
+import { rootFoldKey } from "@/lib/budget/folds";
 import { plannableCategoryOptions } from "@/lib/budget/plan-rules";
 
 import {
@@ -3502,7 +3503,34 @@ export default function KitchenSinkPage() {
         />
       </Section>
 
-      <Section title="Budżet — miesiąc bez planu z wykonaniem, pula bez salda kont">
+      <Section title="Budżet — plan ze stałymi pozycjami: nad planem „Ukryj stałe pozycje pod wierszami”, pod wierszami ich wystąpienia, grupy kategorii głównych rozwinięte nazwą">
+        <BudgetView
+          month="2026-03"
+          currency="PLN"
+          currencies={sampleCurrencies}
+          budget={sampleBudgetWithFixed}
+          tree={sampleTree}
+          pending={sampleBudgetNothingPending}
+          balances={samplePoolBalances}
+          balancePreviews={{}}
+        />
+      </Section>
+
+      <Section title="Budżet — grupa „Kategoria B” zwinięta z sumami w nagłówku, stałe pozycje pod wierszami ukryte („Pokaż stałe pozycje pod wierszami”), kwoty „Stałe” i „Ręcznie” zostają">
+        <BudgetView
+          month="2026-03"
+          currency="PLN"
+          currencies={sampleCurrencies}
+          budget={sampleBudgetWithFixed}
+          tree={sampleTree}
+          pending={sampleBudgetNothingPending}
+          balances={samplePoolBalances}
+          balancePreviews={{}}
+          folds={{ folded: [rootFoldKey(categoryId(4)), "fixed"], remember: false }}
+        />
+      </Section>
+
+      <Section title="Budżet — miesiąc bez planu z wykonaniem, wpływ na samej kategorii głównej (grupa bez nagłówka i bez zwijania), pula bez salda kont">
         <BudgetView
           month="2026-04"
           currency="PLN"

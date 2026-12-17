@@ -17,11 +17,11 @@
 // what is shown, and is written as any other.
 //
 // The pool and the read-only plan also render on the server, where React has
-// no context: they never call `useBudgetFold` and place `FoldToggle` and
-// `FoldRegion` around the parts they fold. Outside a provider every part is
-// open and a toggle does nothing.
+// no context: they never call `useBudgetFold` and place `FoldToggle`,
+// `FoldNameToggle`, `FixedListsToggle` and `FoldRegion` around the parts they
+// fold. Outside a provider every part is open and a toggle does nothing.
 
-import { ChevronDown, ChevronUp } from "lucide-react";
+import { ChevronDown, ChevronRight, ChevronUp } from "lucide-react";
 import {
   createContext,
   type ReactNode,
@@ -34,6 +34,7 @@ import { BUDGET_POOL_ID } from "@/components/month-overview/month-plan";
 import { Button } from "@/components/ui/button";
 import { budgetFoldTexts } from "@/i18n/pl";
 import { type BudgetFoldKey, budgetFoldsCookie } from "@/lib/budget/folds";
+import { cn } from "@/lib/utils";
 
 type BudgetFolds = {
   isOpen: (key: BudgetFoldKey) => boolean;
@@ -148,6 +149,67 @@ export function FoldToggle({
     >
       <Icon aria-hidden="true" data-icon="inline-start" />
       {verb}
+    </Button>
+  );
+}
+
+/**
+ * The name of a root category group as the button that folds and unfolds its
+ * rows, as the roots of the annual report: a ghost button whose text is the
+ * name alone, so the row header or the heading that holds it still reads as
+ * the name, with a chevron down while open and right while folded. Of the
+ * touch height, and never a submit.
+ */
+export function FoldNameToggle({
+  foldKey,
+  name,
+  controls,
+}: {
+  foldKey: BudgetFoldKey;
+  name: string;
+  /** The ID of the region of the rows it shows and hides. */
+  controls: string;
+}) {
+  const { open, toggle } = useBudgetFold(foldKey);
+  const Icon = open ? ChevronDown : ChevronRight;
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      aria-expanded={open}
+      aria-controls={controls}
+      onClick={toggle}
+      // The group says it is unfolded by the rows below it, not by a fill.
+      className={cn(
+        "-ml-2 h-auto min-h-11 justify-start px-2 py-1 text-left whitespace-normal",
+        "aria-expanded:bg-transparent aria-expanded:hover:bg-muted md:h-auto md:min-h-10",
+      )}
+    >
+      <Icon aria-hidden="true" data-icon="inline-start" />
+      <span className="fbo-label">{name}</span>
+    </Button>
+  );
+}
+
+/**
+ * The one button that shows or hides every list of fixed occurrences under the
+ * rows of the plan: "Ukryj stałe pozycje pod wierszami" while they show,
+ * "Pokaż stałe pozycje pod wierszami" while they are hidden.
+ */
+export function FixedListsToggle() {
+  const { open, toggle } = useBudgetFold("fixed");
+  const Icon = open ? ChevronUp : ChevronDown;
+  return (
+    <Button
+      type="button"
+      variant="outline"
+      // The card fill also while expanded, as `FoldToggle`.
+      className="bg-card aria-expanded:bg-card"
+      aria-expanded={open}
+      onClick={toggle}
+    >
+      <Icon aria-hidden="true" data-icon="inline-start" />
+      {open ? budgetFoldTexts.hideFixed : budgetFoldTexts.showFixed}
     </Button>
   );
 }

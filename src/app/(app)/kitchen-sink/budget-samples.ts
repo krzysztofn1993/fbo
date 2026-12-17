@@ -4,7 +4,8 @@
 // history with a class other than standard, execution outside the plan (also
 // on a root next to its subcategories), and the items to fix: one in a
 // transfer, one without the label its category needs. Then a month without a
-// plan whose execution is all outside it, and the transactions of a month
+// plan whose execution is all outside it, its income booked on a root alone (a
+// group without a header, so without a fold), and the transactions of a month
 // that are not approved. Last, for the editor of the plan: the labels its
 // label fields suggest, a draft refused at two fields, and the answer to a
 // save from a plan changed meanwhile. And the same month with fixed items:
@@ -251,11 +252,14 @@ export const sampleBudgetWithFixed: MonthBudget = {
   ],
 };
 
-/** A month without a plan: its execution is all outside the plan. */
+/**
+ * A month without a plan: its execution is all outside the plan, its income on
+ * the root "Kategoria C" alone, a group of one row without a header.
+ */
 export const sampleBudgetWithoutPlan: MonthBudget = {
   budget: null,
   lines: [
-    line({ category: 6, root: 5, kind: "income", planned: null, executed: 800000n }),
+    line({ category: 5, root: 5, kind: "income", planned: null, executed: 800000n }),
     line({ category: 2, root: 1, kind: "expense", planned: null, executed: 45000n }),
   ],
 };

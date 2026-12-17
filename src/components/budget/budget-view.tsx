@@ -8,9 +8,11 @@
 // as outside the plan. With the data of the editor, the plan can be edited in
 // place, or a month without one planned or copied from the month before
 // (`budget-editor.tsx`), with suggestions from the execution of the months
-// before. The pool and the suggestions card fold, and the page remembers
-// them (`budget-folds.tsx`): the folded parts come as a prop, read by the page
-// from the cookie, and without it nothing is folded and nothing is written.
+// before. The pool, the suggestions card, the root category groups of the
+// plan and, by one toggle above the plan, the lists of fixed occurrences under
+// its rows fold, and the page remembers them (`budget-folds.tsx`): the folded
+// parts come as a prop, read by the page from the cookie, and without it
+// nothing is folded and nothing is written.
 // Takes the data as props and reads nothing, so the kitchen sink can show it
 // with made-up numbers.
 
@@ -59,7 +61,7 @@ import {
   type BudgetPlanPreview,
   type PlanSeed,
 } from "./budget-editor";
-import { BudgetFoldsProvider } from "./budget-folds";
+import { BudgetFoldsProvider, FixedListsToggle } from "./budget-folds";
 import { BudgetSectionCard, BudgetToFix } from "./budget-lines";
 import { BudgetPool } from "./budget-pool";
 import type { OpeningBalancePreviews } from "./opening-balance-form";
@@ -271,8 +273,15 @@ export function BudgetView({
   const shown = [sections.income, sections.expense].filter(
     (section) => sections.hasPlan || section.groups.length > 0,
   );
+  // The read-only plan, so the toggle of the fixed lists is not in the editor.
   const plan = (
     <>
+      {sections.hasFixedPlan && (
+        <div>
+          <FixedListsToggle />
+        </div>
+      )}
+
       {!sections.hasPlan && <NoPlan month={month} hasExecution={hasExecution} />}
 
       {shown.map((section) => (

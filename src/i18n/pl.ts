@@ -1231,11 +1231,15 @@ export function suggestionChoiceText(method: SuggestionMethod, months: number): 
 
 /**
  * The toggles that fold and unfold a part of the budget page (the pool, the
- * suggestions card); a screen reader hears the name of the part after the verb.
+ * suggestions card), where a screen reader hears the name of the part after
+ * the verb, and the one that hides or shows the lists of fixed occurrences
+ * under the rows of the plan.
  */
 export const budgetFoldTexts = {
   collapse: "Zwiń",
   expand: "Rozwiń",
+  hideFixed: "Ukryj stałe pozycje pod wierszami",
+  showFixed: "Pokaż stałe pozycje pod wierszami",
 } as const;
 
 /** The button that applies the suggestion of one item: "Zastosuj podpowiedź: Pozycja 3". */

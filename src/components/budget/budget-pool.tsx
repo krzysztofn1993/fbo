@@ -255,7 +255,11 @@ export function BudgetPool({
         <FoldRegion foldKey="pool" show="folded">
           <dl className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
             <dt className="text-muted-foreground">{budgetPoolTexts.toAllocate}</dt>
-            <dd className="flex flex-wrap items-center gap-2">
+            {/* Announced while the draft's pool is folded, as the copy in its body when open. */}
+            <dd
+              className="flex flex-wrap items-center gap-2"
+              role={draft !== null ? "status" : undefined}
+            >
               <ToAllocateValue
                 toAllocate={toAllocate}
                 currency={currency}

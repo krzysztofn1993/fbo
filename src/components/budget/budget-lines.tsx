@@ -15,7 +15,7 @@
 
 import { TriangleAlert } from "lucide-react";
 import Link from "next/link";
-import { Fragment, type ReactNode } from "react";
+import { type ReactNode, useId } from "react";
 
 import { cn } from "@/lib/utils";
 
@@ -50,7 +50,7 @@ import type {
 import { rootFoldKey } from "@/lib/budget/folds";
 import type { BudgetLine } from "@/lib/budget/month-budget";
 
-import { FoldNameToggle, FoldRegion } from "./budget-folds";
+import { FoldNameToggle, FoldRegion, FoldRow } from "./budget-folds";
 
 /** The name of a row in its group: the subcategory, the label, or the root itself. */
 function rowName(row: BudgetRow, group: BudgetGroup): string {
@@ -104,11 +104,12 @@ function RowMarks({ row }: { row: BudgetRow }) {
  * per side and layout, as both layouts are on the page.
  */
 function groupRowsId(
+  idBase: string,
   side: BudgetSection["side"],
   layout: "tabela" | "karty",
   group: BudgetGroup,
 ): string {
-  return `budzet-${side}-${layout}-${group.rootCategoryId}`;
+  return `${idBase}-${side}-${layout}-${group.rootCategoryId}`;
 }
 
 /**
@@ -253,10 +254,13 @@ function SectionTable({
   section,
   currency,
   showFixed,
+  idBase,
 }: {
   section: BudgetSection;
   currency: string;
   showFixed: boolean;
+  /** Unique to the section on the page, for the IDs of its rows. */
+  idBase: string;
 }) {
   const amountColumn = showFixed ? "w-32 text-right" : "w-36 text-right";
   return (
@@ -288,10 +292,13 @@ function SectionTable({
       {section.groups.map((group) => {
         const sole = isSoleRow(group);
         const sums = sumAmounts(group, section.side, currency);
-        const rows = group.rows.map((row) => {
+        const foldKey = rootFoldKey(group.rootCategoryId);
+        const rowsId = groupRowsId(idBase, section.side, "tabela", group);
+        const rowIds = group.rows.map((_, index) => `${rowsId}-${index}`);
+        const rows = group.rows.map((row, index) => {
           const amounts = rowAmounts(row, currency);
-          return (
-            <TableRow key={`${row.line.categoryId}-${row.line.labelKey ?? ""}`}>
+          const cells = (
+            <>
               <TableHead
                 scope="row"
                 // The name of a root alone lines up with the names of the
@@ -302,35 +309,35 @@ function SectionTable({
                   sole ? "pl-9 font-medium" : "pl-14 font-normal",
                 )}
               >
-                <span className="flex flex-col gap-1">
+                <div className="flex flex-col gap-1">
                   <span className="fbo-label">{rowName(row, group)}</span>
                   <RowMarks row={row} />
                   <FixedOccurrenceList line={row.line} currency={currency} />
-                </span>
+                </div>
               </TableHead>
               <PlanCells amounts={amounts} showFixed={showFixed} />
               <TableCell className="text-right">
                 <PlainAmount amountMinor={row.line.executed} currency={currency} />
               </TableCell>
               <TableCell className="text-right">{amounts.left}</TableCell>
-            </TableRow>
+            </>
+          );
+          const key = `${row.line.categoryId}-${row.line.labelKey ?? ""}`;
+          // A row of a group hides while the group is folded, as the rows of
+          // the annual report; a root alone has nothing to fold.
+          return sole ? (
+            <TableRow key={key}>{cells}</TableRow>
+          ) : (
+            <FoldRow key={key} foldKey={foldKey} id={rowIds[index]}>
+              {cells}
+            </FoldRow>
           );
         });
-        if (sole) {
-          return (
-            <TableBody key={group.rootCategoryId} className="border-b last:border-b-0">
-              {rows}
-            </TableBody>
-          );
-        }
-        const foldKey = rootFoldKey(group.rootCategoryId);
-        const rowsId = groupRowsId(section.side, "tabela", group);
-        // The header in a body of its own, whose border parts it from the rows
-        // as the border of its row did, and the rows in a second body that the
-        // fold hides; folded, the border of the header ends the group.
+        // One body per group, so the header (`rowgroup`) heads its rows for a
+        // screen reader also while they can fold.
         return (
-          <Fragment key={group.rootCategoryId}>
-            <TableBody className="border-b">
+          <TableBody key={group.rootCategoryId} className="border-b last:border-b-0">
+            {!sole && (
               <TableRow className="bg-muted/50 hover:bg-muted/50">
                 <TableHead
                   scope="rowgroup"
@@ -339,7 +346,7 @@ function SectionTable({
                   <FoldNameToggle
                     foldKey={foldKey}
                     name={group.rootName ?? budgetTexts.unknownCategory}
-                    controls={rowsId}
+                    controls={rowIds.join(" ")}
                   />
                 </TableHead>
                 <PlanCells amounts={sums} showFixed={showFixed} className="font-medium" />
@@ -348,17 +355,9 @@ function SectionTable({
                 </TableCell>
                 <TableCell className="text-right font-medium">{sums.left}</TableCell>
               </TableRow>
-            </TableBody>
-            <FoldRegion
-              foldKey={foldKey}
-              as="tbody"
-              id={rowsId}
-              // The classes of `TableBody`, which is a client component of its own.
-              className="border-b last:border-b-0 [&_tr:last-child]:border-0"
-            >
-              {rows}
-            </FoldRegion>
-          </Fragment>
+            )}
+            {rows}
+          </TableBody>
         );
       })}
       <TableFooter>
@@ -413,17 +412,20 @@ function SectionCards({
   section,
   currency,
   showFixed,
+  idBase,
 }: {
   section: BudgetSection;
   currency: string;
   showFixed: boolean;
+  /** Unique to the section on the page, for the IDs of its lists. */
+  idBase: string;
 }) {
   return (
     <div className="flex flex-col md:hidden">
       {section.groups.map((group) => {
         const sole = isSoleRow(group);
         const foldKey = rootFoldKey(group.rootCategoryId);
-        const rowsId = groupRowsId(section.side, "karty", group);
+        const rowsId = groupRowsId(idBase, section.side, "karty", group);
         const list = (
           <ul
             aria-label={group.rootName ?? budgetTexts.unknownCategory}
@@ -500,6 +502,8 @@ export function BudgetSectionCard({
   showFixed?: boolean;
 }) {
   const titleId = `budzet-${section.side}`;
+  // The kitchen sink shows several budgets of one made-up tree on a page.
+  const idBase = useId();
   return (
     <Card role="region" aria-labelledby={titleId} className="gap-0 pb-0">
       <CardHeader className="border-b">
@@ -511,8 +515,18 @@ export function BudgetSectionCard({
         <CardContent className="py-4 text-muted-foreground">{budgetTexts.noLines}</CardContent>
       ) : (
         <>
-          <SectionTable section={section} currency={currency} showFixed={showFixed} />
-          <SectionCards section={section} currency={currency} showFixed={showFixed} />
+          <SectionTable
+            section={section}
+            currency={currency}
+            showFixed={showFixed}
+            idBase={idBase}
+          />
+          <SectionCards
+            section={section}
+            currency={currency}
+            showFixed={showFixed}
+            idBase={idBase}
+          />
         </>
       )}
     </Card>

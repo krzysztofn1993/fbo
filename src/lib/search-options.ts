@@ -14,6 +14,12 @@ export type SearchOption = {
   searchText?: string;
   /** What the field shows once the option is chosen; the label when left out. */
   chosenLabel?: string;
+  /**
+   * Why the option cannot be chosen. With it, the list shows the option with
+   * this reason under its label, and the field never takes it; a search does
+   * not match the reason.
+   */
+  unavailable?: string;
 };
 
 /** Options under a heading, or without one. */
@@ -38,7 +44,8 @@ export function withEmptyOption(
  * The options that contain `query` anywhere in their search text, without
  * case or Polish diacritics (`matchesSearch`), in their groups; a group with
  * no such option is left out with its heading. An empty query keeps every
- * option.
+ * option. An unavailable option is matched like any other, by its search
+ * text, never by its reason.
  */
 export function searchGroups(groups: readonly SearchGroup[], query: string): SearchGroup[] {
   return groups.flatMap((group) => {

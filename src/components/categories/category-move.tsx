@@ -1,8 +1,9 @@
 "use client";
 
 // The move of a category to another place in the tree, on its own page: the
-// choice of the root it goes under (only roots that take subcategories: not
-// labeled, without parts of their own), or the level of the roots for a
+// choice of the root it goes under (every other root, and those that take no
+// subcategory, labeled, with parts of their own or with items of the plan,
+// listed with their reasons but never chosen), or the level of the roots for a
 // subcategory, sent in the address so the server checks it; the preview of
 // where it goes; and "Przenieś kategorię". A category that cannot move (the
 // built-in one, a root with subcategories, a labeled root, or one with no
@@ -10,14 +11,20 @@
 //
 // `CategoryMoveForm` holds the action state, `CategoryMoveFormPreview` shows
 // made-up states in the kitchen sink and never submits, and both render the
-// same view. The rest takes its data as props and reads nothing.
+// same view; `CategoryMoveListPreview` shows the list of places open. The rest
+// takes its data as props and reads nothing.
 
 import { ArrowRightLeft, CircleAlert, Eye, FolderTree, Loader2 } from "lucide-react";
 import Form from "next/form";
 import Link from "next/link";
 import { type FormEvent, useActionState, useId } from "react";
 
-import { CategoryCombobox } from "@/components/transactions/category-combobox";
+import { SearchListPreview } from "@/components/search-combobox";
+import {
+  CategoryCombobox,
+  categoryListTexts,
+  categorySearchGroups,
+} from "@/components/transactions/category-combobox";
 import { Alert, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -29,7 +36,7 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "@/components/ui/empty";
-import { categoryKindNames } from "@/i18n/pl";
+import { categoryKindNames, categoryMoveTexts, moveParentUnavailableText } from "@/i18n/pl";
 import { moveCategoryToParentAction } from "@/lib/catalog/category-actions";
 import {
   type CategoryPlaceActionState,
@@ -41,7 +48,7 @@ import type {
   CategoryMoveRefusal,
   CategoryPlace,
 } from "@/lib/catalog/category-move-queries";
-import type { CategoryOption } from "@/lib/catalog/category-options";
+import type { CategoryMoveParentOption, CategoryOption } from "@/lib/catalog/category-options";
 import type { CategoryDetails } from "@/lib/catalog/queries";
 
 import { categoryMoveHref } from "./category-hrefs";
@@ -65,7 +72,20 @@ const preventSubmit: Submit = {
 };
 
 /** What the field shows for the level of the roots, a choice of a subcategory. */
-const ROOT_LEVEL = "Poziom główny";
+const ROOT_LEVEL = categoryMoveTexts.rootLevel;
+
+/** The places as options of the field: one that takes no subcategory says why. */
+function placeOptions(parents: readonly CategoryMoveParentOption[]): CategoryOption[] {
+  return parents.map((parent) =>
+    parent.blockedBy.length === 0
+      ? { id: parent.id, label: parent.label }
+      : {
+          id: parent.id,
+          label: parent.label,
+          unavailable: moveParentUnavailableText(parent.blockedBy),
+        },
+  );
+}
 
 /** A place in the tree, as the preview says where a category goes from or to. */
 function placeText(place: CategoryPlace): string {
@@ -80,7 +100,7 @@ function PlaceForm({
   refusal,
 }: {
   source: CategoryMoveSource;
-  parents: readonly CategoryOption[];
+  parents: readonly CategoryMoveParentOption[];
   /** The root chosen, "" for the level of the roots, null for no choice yet. */
   chosen: string | null;
   refusal: CategoryMoveRefusal | null;
@@ -89,7 +109,13 @@ function PlaceForm({
   const noteId = `${id}-note`;
   const errorId = `${id}-error`;
   const subcategory = source.parentId !== null;
-  const chosenParent = parents.find((parent) => parent.id === chosen);
+  // Only a root that takes the category is the value of the field: one named
+  // in the address that does not leaves it empty, next to the refusal. For a
+  // subcategory the empty field is "Poziom główny", so its preview would be
+  // the move to the level of the roots, as before the list showed that root.
+  const chosenParent = parents.find(
+    (parent) => parent.id === chosen && parent.blockedBy.length === 0,
+  );
   return (
     <Card>
       <CardHeader>
@@ -114,7 +140,7 @@ function PlaceForm({
             <CategoryCombobox
               name="parent"
               label="Nowe miejsce"
-              options={parents}
+              options={placeOptions(parents)}
               defaultValue={chosenParent?.id}
               emptyLabel={subcategory ? ROOT_LEVEL : "Wybierz kategorię główną…"}
               emptyChoosable={subcategory}
@@ -124,9 +150,7 @@ function PlaceForm({
                 .join(" ")}
             />
             <p id={noteId} className="text-sm text-muted-foreground">
-              {subcategory
-                ? `„${ROOT_LEVEL}” robi z niej kategorię główną. Pod kategorią główną z etykietami albo z własnymi transakcjami nie może być podkategorii.`
-                : "Kategorie główne bez etykiet i bez własnych transakcji: tylko pod nimi mogą być podkategorie."}
+              {subcategory ? categoryMoveTexts.subcategoryNote : categoryMoveTexts.rootNote}
             </p>
           </div>
           <Button type="submit" variant="outline" className="w-full sm:w-fit">
@@ -227,8 +251,8 @@ function PreviewCard({
 /** What the page shows: the choice, and the preview once a place is chosen. */
 type MoveViewProps = {
   source: CategoryMoveSource;
-  /** The roots it can go under. */
-  parents: readonly CategoryOption[];
+  /** The other roots, each with the reasons it cannot take the category, if any. */
+  parents: readonly CategoryMoveParentOption[];
   /** The place chosen in the address: a root, "" for the level of the roots, null for none. */
   chosen: string | null;
   /** The preview of the move to the chosen place; null for none chosen. */
@@ -280,6 +304,25 @@ export function CategoryMoveFormPreview({
   return <CategoryMoveView {...props} state={state} pending={false} submit={preventSubmit} />;
 }
 
+/**
+ * The list of places of a subcategory shown open in the page, as it opens
+ * under the field: "Poziom główny" first, then the roots, those that cannot
+ * take it with their reasons. For the kitchen sink; it chooses nothing.
+ */
+export function CategoryMoveListPreview({
+  parents,
+}: {
+  parents: readonly CategoryMoveParentOption[];
+}) {
+  return (
+    <SearchListPreview
+      groups={categorySearchGroups(placeOptions(parents))}
+      emptyLabel={ROOT_LEVEL}
+      {...categoryListTexts}
+    />
+  );
+}
+
 /** Why a category cannot move, in place of the form. */
 export type CategoryNotMovableReason = "builtin" | "has-children" | "labeled" | "no-places";
 
@@ -301,8 +344,7 @@ const notMovableTexts: Record<CategoryNotMovableReason, { title: string; descrip
   },
   "no-places": {
     title: "Nie ma kategorii głównej, pod którą można ją przenieść",
-    description:
-      "Podkategorie mogą być tylko pod kategorią główną bez etykiet i bez własnych transakcji. Dodaj taką kategorię albo wróć do listy kategorii.",
+    description: categoryMoveTexts.noPlacesDescription,
   },
 };
 

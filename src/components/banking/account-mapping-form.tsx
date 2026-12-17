@@ -10,13 +10,15 @@
 // no longer has ("Brak w banku"), which keeps its choice for a later one.
 // Each account shows its last balance from the bank ("W banku: …"), read at a
 // download started by the user, when there is one. One
-// button saves all the choices; a connection whose bank gave no account shows
-// that instead of an empty form. The view takes its
-// state as props, so the kitchen sink shows it with made-up rows and a form
-// that never submits.
+// button saves all the choices; its answer at the top of the form (saved,
+// unchanged or a refusal not tied to one account) takes the focus, so on a
+// phone, where the button is far below, the answer scrolls into view. A
+// connection whose bank gave no account shows that instead of an empty form.
+// The view takes its state as props, so the kitchen sink shows it with
+// made-up rows and a form that never submits, and moves no focus.
 
 import { BriefcaseBusiness, CircleAlert, CircleCheck, Save, Unlink } from "lucide-react";
-import { type FormEvent, useActionState, useState } from "react";
+import { type FormEvent, type Ref, useActionState, useEffect, useRef, useState } from "react";
 
 import { formatDate } from "@/lib/dates/format";
 import { Amount } from "@/components/amount";
@@ -84,7 +86,37 @@ export function AccountMappingForm({
     saveAccountMapping.bind(null, connectionId),
     initialMappingActionState,
   );
-  return <AccountMappingFormView {...props} state={state} pending={pending} submit={{ action }} />;
+  const statusRef = useRef<HTMLDivElement>(null);
+  const alertRef = useRef<HTMLDivElement>(null);
+  // The answer that last took the focus: the page is kept hidden after a
+  // navigation away and runs its effects again when shown, with the same
+  // answer, which must not take the focus, and the scroll, a second time.
+  const focusedState = useRef(state);
+  // After the render that shows the answer: the status box is hidden while
+  // empty, so it cannot take the focus before. Each answer is a new state, so
+  // a repeat of the same message takes the focus again. A refusal tied to one
+  // account is said at its row and moves nothing.
+  useEffect(() => {
+    if (state === focusedState.current) {
+      return;
+    }
+    focusedState.current = state;
+    if (state.status === "saved") {
+      statusRef.current?.focus();
+    } else if (state.status === "error" && state.connectionAccountId === undefined) {
+      alertRef.current?.focus();
+    }
+  }, [state]);
+  return (
+    <AccountMappingFormView
+      {...props}
+      state={state}
+      pending={pending}
+      submit={{ action }}
+      statusRef={statusRef}
+      alertRef={alertRef}
+    />
+  );
 }
 
 /** The form with made-up rows and state; it never submits. */
@@ -103,7 +135,16 @@ function AccountMappingFormView({
   state,
   pending,
   submit,
-}: FormProps & { state: MappingActionState; pending: boolean; submit: Submit }) {
+  statusRef,
+  alertRef,
+}: FormProps & {
+  state: MappingActionState;
+  pending: boolean;
+  submit: Submit;
+  /** The status box and the general refusal, which the live form focuses after an answer. */
+  statusRef?: Ref<HTMLDivElement>;
+  alertRef?: Ref<HTMLDivElement>;
+}) {
   // A message from before a new submit would be stale while it runs.
   const shown = pending ? initialMappingActionState : state;
   const general = shown.status === "error" && shown.connectionAccountId === undefined;
@@ -121,7 +162,7 @@ function AccountMappingFormView({
       aria-busy={pending}
       className="flex flex-col gap-4"
     >
-      <div role="status" className="empty:hidden">
+      <div ref={statusRef} tabIndex={-1} role="status" className="outline-none empty:hidden">
         {shown.status === "saved" && (
           <p className="flex items-start gap-2 rounded-lg bg-success px-4 py-3 text-sm font-medium text-success-foreground">
             <CircleCheck aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
@@ -130,7 +171,7 @@ function AccountMappingFormView({
         )}
       </div>
       {general && (
-        <Alert variant="destructive">
+        <Alert ref={alertRef} tabIndex={-1} variant="destructive" className="outline-none">
           <CircleAlert aria-hidden="true" />
           <AlertTitle>{shown.message}</AlertTitle>
         </Alert>

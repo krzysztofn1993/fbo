@@ -322,6 +322,63 @@ async function connectBank2(page: Page): Promise<string> {
   return page.url();
 }
 
+test.describe("on a phone", () => {
+  // Short enough that the top of the form is above the screen when its button is on it.
+  test.use({ viewport: { width: 390, height: 500 }, hasTouch: true, isMobile: true });
+
+  test("each answer of the save of the assignment takes the focus and comes into view", async ({
+    page,
+  }) => {
+    await signIn(page);
+    await page.goto("/bank-connections");
+    await connect(page, "2", BANK);
+    await expect(page).toHaveURL(/\/bank-connections\/[0-9a-f-]{36}$/);
+    const pln = page.getByRole("listitem").filter({ hasText: "konto 2" });
+    const eur = page.getByRole("listitem").filter({ hasText: "konto 3" });
+    await pln.getByLabel("Pobieraj na konto").selectOption({ label: "Dom" });
+    await pln.getByLabel("Pobieraj od").fill("2025-03-01");
+    await eur.getByLabel("Pobieraj na konto").selectOption({ label: "Nie pobieraj" });
+
+    const save = page.getByRole("button", { name: "Zapisz przypisanie" });
+    const form = page.locator("form").filter({ has: save });
+    /** Scrolls to the button, checks that the top of the form is out of view, and taps. */
+    async function tapSave(): Promise<void> {
+      await save.scrollIntoViewIfNeeded();
+      const box = await form.boundingBox();
+      expect(box).not.toBeNull();
+      expect(box?.y ?? 0).toBeLessThan(0);
+      await save.tap();
+    }
+    const status = page.getByRole("status");
+
+    await tapSave();
+    await expect(status).toHaveText("Zapisano przypisanie kont.");
+    await expect(status).toBeFocused();
+    await expect(status).toBeInViewport();
+
+    // Nothing changed: the other answer, in the same place.
+    await tapSave();
+    await expect(status).toHaveText("Nic się nie zmieniło.");
+    await expect(status).toBeFocused();
+    await expect(status).toBeInViewport();
+
+    // An account of the bank that is no ID: a refusal of the whole form, at its top.
+    await page
+      .locator('input[type="hidden"][name="connectionAccountId"]')
+      .first()
+      .evaluate((input: HTMLInputElement) => {
+        input.value = "not-an-id";
+      });
+    await tapSave();
+    const refusal = page
+      .getByRole("alert")
+      .filter({ hasText: "Nie ma już tego konta. Odśwież stronę i wybierz jeszcze raz." });
+    await expect(refusal).toBeVisible();
+    await expect(refusal).toBeFocused();
+    await expect(refusal).toBeInViewport();
+  });
+});
+
 async function syncNow(page: Page, result: string): Promise<void> {
   await page.getByRole("button", { name: `Pobierz teraz: ${BANK}` }).click();
   await expect(page.getByTestId("sync-result")).toHaveText(result);
@@ -539,6 +596,12 @@ test("removes a connection after a question in its card, and the trace keeps the
   await expect(card.getByRole("group", { name: `Usunąć połączenie z bankiem „${BANK}”?` })).toBeVisible();
   await expect(confirm).toHaveAccessibleDescription("Transakcje i ich kategorie zostaną.");
   await card.getByRole("button", { name: "Nie usuwaj" }).click();
+  await expect(confirm).toHaveCount(0);
+  await expect(ask).toBeFocused();
+  // Escape takes it back too.
+  await ask.click();
+  await expect(confirm).toBeFocused();
+  await page.keyboard.press("Escape");
   await expect(confirm).toHaveCount(0);
   await expect(ask).toBeFocused();
 

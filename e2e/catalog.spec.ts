@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
 
+import { expectEscapeTakesBack } from "./delete-question";
 import { password, username } from "./fixtures/test-account";
 
 // The data comes from e2e/fixtures/catalog.ts, written by the global setup.
@@ -221,7 +222,16 @@ test("an account is added from the list, shown with its fields and deleted when 
   await expect(page.getByRole("heading", { level: 1, name: "Konto" })).toBeVisible();
   await expect(field(page, "Nazwa")).toHaveValue("Portfel");
   await expect(field(page, "Waluta")).toBeEnabled();
-  await page.getByRole("button", { name: "Usuń", exact: true }).filter({ visible: true }).click();
+  const ask = page.getByRole("button", { name: "Usuń", exact: true }).filter({ visible: true });
+  await expectEscapeTakesBack({
+    page,
+    ask,
+    takeBack: page.getByRole("button", { name: "Nie usuwaj" }).filter({ visible: true }),
+    question: page
+      .getByRole("group", { name: "Usunąć konto „Portfel”? Tego nie można cofnąć." })
+      .filter({ visible: true }),
+  });
+  await ask.click();
   await expect(page.getByText("Usunąć konto „Portfel”? Tego nie można cofnąć.")).toBeVisible();
   await page.getByRole("button", { name: "Tak, usuń konto" }).click();
 

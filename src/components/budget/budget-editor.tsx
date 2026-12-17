@@ -46,7 +46,10 @@
 // click or a change of the method or the period. The rule is the pure
 // `apply-suggestions.ts`; this file only renders it. The page reads the 12
 // months once; the shorter periods are their end, worked out here, so a
-// change of the method or the period keeps the address and the draft.
+// change of the method or the period keeps the address and the draft. The
+// card folds (the key `suggestions`, remembered as the pool, `budget-folds.tsx`):
+// folded, it keeps its title, the toggle and the chosen method and period,
+// and the suggestions of the items stay in the sections.
 //
 // `BudgetPlanAreaPreview` shows made-up states in the kitchen sink and never
 // submits.
@@ -65,6 +68,7 @@ import {
 import { flushSync } from "react-dom";
 
 import { Amount } from "@/components/amount";
+import { FoldRegion, FoldToggle } from "@/components/budget/budget-folds";
 import { BudgetPool } from "@/components/budget/budget-pool";
 import type { OpeningBalancePreviews } from "@/components/budget/opening-balance-form";
 import { keepChoice, Spinner, useFieldIds } from "@/components/form-field";
@@ -92,6 +96,7 @@ import {
   budgetTexts,
   copyPlanFromText,
   planItemName,
+  suggestionChoiceText,
   suggestionMethodNames,
   suggestionPeriodText,
 } from "@/i18n/pl";
@@ -658,7 +663,8 @@ type BudgetEditorProps = {
  * wszystkich" and its report, in a region that is always there, so a screen
  * reader announces each new text while the focus stays on the button. The
  * lists keep their choice when React resets the form after a refused save
- * (`keepChoice`); they send nothing.
+ * (`keepChoice`); they send nothing. Folded, only the title, the toggle and
+ * the chosen method and period show.
  */
 function SuggestionControls({
   choice,
@@ -686,77 +692,92 @@ function SuggestionControls({
       aria-labelledby={`${id}-title`}
       className="flex flex-col gap-4 rounded-lg border bg-card p-4"
     >
-      <div className="flex flex-col gap-1">
-        <h3 id={`${id}-title`} className="flex items-center gap-2 font-medium">
-          <Lightbulb aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
-          {budgetSuggestionTexts.title}
-        </h3>
+      <div className="flex items-start justify-between gap-3">
+        <div className="flex min-w-0 flex-col gap-1">
+          <h3 id={`${id}-title`} className="flex items-center gap-2 font-medium">
+            <Lightbulb aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+            {budgetSuggestionTexts.title}
+          </h3>
+          <FoldRegion foldKey="suggestions" show="folded">
+            <p className="text-sm text-muted-foreground">
+              {suggestionChoiceText(choice.method, choice.months)}
+            </p>
+          </FoldRegion>
+        </div>
+        <FoldToggle
+          foldKey="suggestions"
+          name={budgetSuggestionTexts.title}
+          controls={`${id}-body`}
+        />
+      </div>
+      {/* Hidden while folded: the gap of the card skips it. */}
+      <FoldRegion foldKey="suggestions" id={`${id}-body`} className="flex flex-col gap-4">
         <p className="text-sm text-muted-foreground">
           {budgetSuggestionTexts.note} {budgetSuggestionTexts.example}
         </p>
-      </div>
-      <div className="grid grid-cols-2 items-end gap-3 sm:flex sm:flex-wrap">
-        <div className="flex min-w-0 flex-col gap-2">
-          <Label htmlFor={`${id}-method`} className="text-muted-foreground">
-            {budgetSuggestionTexts.method}
-          </Label>
-          <NativeSelect
-            id={`${id}-method`}
-            value={choice.method}
-            onChange={(event) => {
-              keepChoice(event);
-              const method = SUGGESTION_METHODS.find((value) => value === event.target.value);
-              if (method !== undefined) onChoice({ ...choice, method });
-            }}
-            className="w-full sm:w-36"
+        <div className="grid grid-cols-2 items-end gap-3 sm:flex sm:flex-wrap">
+          <div className="flex min-w-0 flex-col gap-2">
+            <Label htmlFor={`${id}-method`} className="text-muted-foreground">
+              {budgetSuggestionTexts.method}
+            </Label>
+            <NativeSelect
+              id={`${id}-method`}
+              value={choice.method}
+              onChange={(event) => {
+                keepChoice(event);
+                const method = SUGGESTION_METHODS.find((value) => value === event.target.value);
+                if (method !== undefined) onChoice({ ...choice, method });
+              }}
+              className="w-full sm:w-36"
+            >
+              {SUGGESTION_METHODS.map((method) => (
+                <NativeSelectOption key={method} value={method}>
+                  {suggestionMethodNames[method]}
+                </NativeSelectOption>
+              ))}
+            </NativeSelect>
+          </div>
+          <div className="flex min-w-0 flex-col gap-2">
+            <Label htmlFor={`${id}-period`} className="text-muted-foreground">
+              {budgetSuggestionTexts.period}
+            </Label>
+            <NativeSelect
+              id={`${id}-period`}
+              value={String(choice.months)}
+              onChange={(event) => {
+                keepChoice(event);
+                const months = SUGGESTION_PERIODS.find(
+                  (value) => String(value) === event.target.value,
+                );
+                if (months !== undefined) onChoice({ ...choice, months });
+              }}
+              className="w-full sm:w-40"
+            >
+              {SUGGESTION_PERIODS.map((months) => (
+                <NativeSelectOption key={months} value={String(months)}>
+                  {suggestionPeriodText(months)}
+                </NativeSelectOption>
+              ))}
+            </NativeSelect>
+          </div>
+          <Button
+            type="button"
+            variant="outline"
+            className="col-span-2 w-full sm:w-auto"
+            disabled={pending}
+            aria-describedby={`${id}-apply-note`}
+            onClick={onApplyAll}
           >
-            {SUGGESTION_METHODS.map((method) => (
-              <NativeSelectOption key={method} value={method}>
-                {suggestionMethodNames[method]}
-              </NativeSelectOption>
-            ))}
-          </NativeSelect>
+            {budgetSuggestionTexts.applyAll}
+          </Button>
         </div>
-        <div className="flex min-w-0 flex-col gap-2">
-          <Label htmlFor={`${id}-period`} className="text-muted-foreground">
-            {budgetSuggestionTexts.period}
-          </Label>
-          <NativeSelect
-            id={`${id}-period`}
-            value={String(choice.months)}
-            onChange={(event) => {
-              keepChoice(event);
-              const months = SUGGESTION_PERIODS.find(
-                (value) => String(value) === event.target.value,
-              );
-              if (months !== undefined) onChoice({ ...choice, months });
-            }}
-            className="w-full sm:w-40"
-          >
-            {SUGGESTION_PERIODS.map((months) => (
-              <NativeSelectOption key={months} value={String(months)}>
-                {suggestionPeriodText(months)}
-              </NativeSelectOption>
-            ))}
-          </NativeSelect>
-        </div>
-        <Button
-          type="button"
-          variant="outline"
-          className="col-span-2 w-full sm:w-auto"
-          disabled={pending}
-          aria-describedby={`${id}-apply-note`}
-          onClick={onApplyAll}
-        >
-          {budgetSuggestionTexts.applyAll}
-        </Button>
-      </div>
-      <p role="status" className="text-sm font-medium empty:hidden">
-        {reportText}
-      </p>
-      <p id={`${id}-apply-note`} className="text-sm text-muted-foreground">
-        {budgetSuggestionTexts.applyAllNote}
-      </p>
+        <p role="status" className="text-sm font-medium empty:hidden">
+          {reportText}
+        </p>
+        <p id={`${id}-apply-note`} className="text-sm text-muted-foreground">
+          {budgetSuggestionTexts.applyAllNote}
+        </p>
+      </FoldRegion>
     </section>
   );
 }

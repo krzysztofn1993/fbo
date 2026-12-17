@@ -8,13 +8,16 @@
 // budgets use, for a month without a plan the budget of the month before,
 // which it can copy, and the execution of each category in the 12 months
 // before, which its suggestions are worked out from (once; the shorter
-// periods are worked out in the browser). This part reads the data; the view itself is in
-// src/components/budget/.
+// periods are worked out in the browser), and the parts of the page the
+// browser remembers folded (the cookie of `src/lib/budget/folds.ts`), so the
+// first render already shows them folded. This part reads the data; the view
+// itself is in src/components/budget/.
 //
-// Render it inside a <Suspense> boundary: it reads the session, the query
-// string, the clock and the database at request time.
+// Render it inside a <Suspense> boundary: it reads the session, the cookies,
+// the query string, the clock and the database at request time.
 
 import { io } from "next/cache";
+import { cookies } from "next/headers";
 import { z } from "zod";
 
 import { BudgetView } from "@/components/budget/budget-view";
@@ -22,6 +25,7 @@ import { DatabaseNotConfigured } from "@/components/database-not-configured";
 import { NoAccounts } from "@/components/no-accounts";
 import { verifySession } from "@/lib/auth/dal";
 import { openingBalances } from "@/lib/balances/opening-balances";
+import { BUDGET_FOLDS_COOKIE, parseBudgetFolds } from "@/lib/budget/folds";
 import { readMonthBudget } from "@/lib/budget/month-budget";
 import { plannableCategoryOptions } from "@/lib/budget/plan-rules";
 import { listPlanLabels, mergeLabelSuggestions } from "@/lib/budget/queries";
@@ -57,6 +61,9 @@ export function MonthBudget({ searchParams }: { searchParams: SearchParams }) {
 
 async function MonthBudgetContent({ searchParams }: { searchParams: SearchParams }) {
   await verifySession();
+  // Interface state written by the browser: checked entry by entry, and
+  // nothing folded when malformed.
+  const folded = parseBudgetFolds((await cookies()).get(BUDGET_FOLDS_COOKIE)?.value);
 
   const result = getDb();
   if (!result.ok) {
@@ -124,6 +131,7 @@ async function MonthBudgetContent({ searchParams }: { searchParams: SearchParams
         previous,
         history,
       }}
+      folds={{ folded, remember: true }}
     />
   );
 }

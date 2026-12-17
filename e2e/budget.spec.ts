@@ -371,6 +371,60 @@ test("a month without opening balances shows no pool to share out and the fields
   }
 });
 
+// The folds of the page live in a cookie of the browser; every test starts in
+// a fresh context, so nothing is folded at its start.
+
+/** The accounts of the pool, which fold away with its body. */
+function poolAccounts(page: Page): Locator {
+  return pool(page).getByRole("list", { name: "Salda kont na 1. dzień", exact: true });
+}
+
+test("the pool folds and stays folded after a reload", async ({ page }) => {
+  await signIn(page);
+  await page.goto("/budget?month=2026-03&currency=PLN");
+  await expect(poolAccounts(page)).toBeVisible();
+
+  await pool(page).getByRole("button", { name: "Zwiń: Pula", exact: true }).click();
+  await expect(poolAccounts(page)).toBeHidden();
+  // The header keeps what is left to share out.
+  await expect(poolValue(page, "Do rozdzielenia")).toHaveText(zl("16 629,40"));
+  const unfold = pool(page).getByRole("button", { name: "Rozwiń: Pula", exact: true });
+  await expect(unfold).toHaveAttribute("aria-expanded", "false");
+
+  await page.reload();
+  await expect(unfold).toBeVisible();
+  await expect(poolAccounts(page)).toBeHidden();
+  await expect(poolValue(page, "Do rozdzielenia")).toHaveText(zl("16 629,40"));
+
+  await unfold.click();
+  await expect(poolAccounts(page)).toBeVisible();
+  await page.reload();
+  await expect(poolAccounts(page)).toBeVisible();
+  await expect(
+    pool(page).getByRole("button", { name: "Zwiń: Pula", exact: true }),
+  ).toHaveAttribute("aria-expanded", "true");
+});
+
+test("a link to the pool unfolds a folded pool for that visit only", async ({ page }) => {
+  await signIn(page);
+  await page.goto("/budget?month=2026-03&currency=PLN");
+  await pool(page).getByRole("button", { name: "Zwiń: Pula", exact: true }).click();
+  await expect(poolAccounts(page)).toBeHidden();
+
+  // A new visit by the link of the month overview, which promises the balance forms.
+  await page.goto("/");
+  await page.goto("/budget?month=2026-03&currency=PLN#pula");
+  await expect(poolAccounts(page)).toBeVisible();
+  await expect(
+    pool(page).getByRole("button", { name: "Zwiń: Pula", exact: true }),
+  ).toHaveAttribute("aria-expanded", "true");
+
+  // The choice remembered stays: without the hash the pool is folded again.
+  await page.goto("/budget?month=2026-03&currency=PLN");
+  await expect(pool(page).getByRole("button", { name: "Rozwiń: Pula", exact: true })).toBeVisible();
+  await expect(poolAccounts(page)).toBeHidden();
+});
+
 /** The amount field of an account in the pool, named with the account. */
 function balanceField(page: Page, account: string): Locator {
   return pool(page).getByLabel(`Saldo na 1. dzień miesiąca (PLN): ${account}`, { exact: true });
@@ -684,4 +738,46 @@ test("a suggestion applied is saved with its method and months", async ({ page }
   await expect(entry).toContainText(
     `Dodano: Kategoria B / Podkategoria 1 · średnia z 3 mies. ${zl("328,00")}`,
   );
+});
+
+test("the suggestions card folds and stays folded after a reload", async ({ page }) => {
+  await signIn(page);
+  // Only opened: nothing is saved, so the budget of the screenshots stays.
+  await page.goto("/budget?month=2026-03&currency=PLN");
+  await budget(page).getByRole("button", { name: "Edytuj plan" }).click();
+  const method = editor(page).getByLabel("Metoda", { exact: true });
+  const applyAll = editor(page).getByRole("button", { name: "Zastosuj do wszystkich" });
+  const choice = editor(page).getByText("Mediana, 12 miesięcy", { exact: true });
+  await expect(method).toBeVisible();
+  await expect(choice).toBeHidden();
+
+  // Inside the form of the editor the toggle saves nothing.
+  await editor(page)
+    .getByRole("button", { name: "Zwiń: Podpowiedzi z historii", exact: true })
+    .click();
+  await expect(method).toBeHidden();
+  await expect(applyAll).toBeHidden();
+  await expect(choice).toBeVisible();
+  await expect(editor(page)).toBeVisible();
+  // The items keep their own suggestions.
+  await expect(suggestion(item(page, 2))).toBeVisible();
+  await expect(
+    item(page, 2).getByRole("button", { name: "Zastosuj podpowiedź: Pozycja 2" }),
+  ).toBeVisible();
+
+  await page.reload();
+  await budget(page).getByRole("button", { name: "Edytuj plan" }).click();
+  await expect(choice).toBeVisible();
+  await expect(method).toBeHidden();
+  const unfold = editor(page).getByRole("button", {
+    name: "Rozwiń: Podpowiedzi z historii",
+    exact: true,
+  });
+  await expect(unfold).toHaveAttribute("aria-expanded", "false");
+
+  await unfold.click();
+  await expect(method).toBeVisible();
+  await expect(applyAll).toBeVisible();
+  await expect(choice).toBeHidden();
+  await editor(page).getByRole("button", { name: "Anuluj" }).click();
 });

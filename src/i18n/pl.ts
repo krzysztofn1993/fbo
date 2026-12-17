@@ -1123,7 +1123,7 @@ export const budgetSuggestionTexts = {
   period: "Okres",
   applyAll: "Zastosuj do wszystkich",
   applyAllNote:
-    "„Zastosuj do wszystkich” wpisuje podpowiedź w każdej pozycji, także z etykietą. Pomija pozycje bez historii w wybranym okresie, bez kategorii, bez etykiety i do poprawy. Potem pod przyciskiem widać, ile pozycji zmieniono, ile zostało bez zmian i ile pominięto.",
+    "„Zastosuj do wszystkich” wpisuje podpowiedź w każdej pozycji, także z etykietą. Pomija pozycje bez historii w wybranym okresie, bez kategorii, z pustą etykietą i do poprawy. Potem pod przyciskiem widać, ile pozycji zmieniono, ile zostało bez zmian i ile pominięto.",
   apply: "Zastosuj",
   suggestion: "Podpowiedź",
   history: "historia",
@@ -1136,15 +1136,15 @@ export const budgetSuggestionTexts = {
 /** Why "Zastosuj do wszystkich" skipped items, in the order of its report. */
 const applyAllSkipNames: Record<keyof ApplyAllCounts["skipped"], string> = {
   noHistory: "brak historii",
-  noLabel: "bez etykiety",
+  noLabel: "pusta etykieta",
   noCategory: "bez kategorii",
   toFix: "do poprawy",
 };
 
 /**
  * What "Zastosuj do wszystkich" did: "Zmieniono 24 pozycje. Bez zmian, bo
- * kwota już jest równa podpowiedzi: 3. Pominięto 6: brak historii (4), bez
- * etykiety (1), do poprawy (1)." The parts without items are left out, but
+ * kwota już jest równa podpowiedzi: 3. Pominięto 6: brak historii (4), pusta
+ * etykieta (1), do poprawy (1)." The parts without items are left out, but
  * the changed ones always say their number.
  */
 export function applyAllReportText(counts: ApplyAllCounts): string {

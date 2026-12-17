@@ -267,7 +267,7 @@ describe("applyAllReportText", () => {
         skipped: { noHistory: 4, noLabel: 1, noCategory: 0, toFix: 1 },
       }),
     ).toBe(
-      "Zmieniono 24 pozycje. Bez zmian, bo kwota już jest równa podpowiedzi: 3. Pominięto 6: brak historii (4), bez etykiety (1), do poprawy (1).",
+      "Zmieniono 24 pozycje. Bez zmian, bo kwota już jest równa podpowiedzi: 3. Pominięto 6: brak historii (4), pusta etykieta (1), do poprawy (1).",
     );
     expect(
       applyAllReportText({
@@ -276,7 +276,7 @@ describe("applyAllReportText", () => {
         skipped: { noHistory: 1, noLabel: 1, noCategory: 1, toFix: 1 },
       }),
     ).toBe(
-      "Zmieniono 2 pozycje. Pominięto 4: brak historii (1), bez etykiety (1), bez kategorii (1), do poprawy (1).",
+      "Zmieniono 2 pozycje. Pominięto 4: brak historii (1), pusta etykieta (1), bez kategorii (1), do poprawy (1).",
     );
   });
 

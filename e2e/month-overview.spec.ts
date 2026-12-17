@@ -460,8 +460,7 @@ for (const { item, link, filter, rows } of ATTENTION_LINKS) {
 }
 
 // The opening balances. "Dom" and "bank 1" are the accounts of PLN in the
-// personal view; "Ćwiczebne konto" is the one of EUR, business; "Cyfrowe
-// konto" is excluded from every view.
+// personal view; "Ćwiczebne konto" is the one of EUR, business.
 
 function balances(page: Page): Locator {
   return overview(page).getByRole("region", { name: "Salda otwarcia" });
@@ -501,9 +500,7 @@ test("March 2026: the balances of the accounts, a moved-over difference kept out
   await expect(balances(page).getByRole("listitem")).toHaveCount(2);
   await expectBalance(page, "bank 1", "przeniesione", zl("9 750,00"));
   await expectBalance(page, "Dom", "wyliczone ze stycznia 2025", zl("1 229,40"));
-  for (const account of ["Cyfrowe konto", "Ćwiczebne konto"]) {
-    await expect(balances(page).getByText(account, { exact: true })).toHaveCount(0);
-  }
+  await expect(balances(page).getByText("Ćwiczebne konto", { exact: true })).toHaveCount(0);
 
   // The difference of the balance moved over shows in the section only.
   await expect(balanceRow(page, "bank 1")).toContainText(

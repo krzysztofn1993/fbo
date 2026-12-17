@@ -44,7 +44,6 @@ test("the accounts page lists the accounts by name with their person and Polish 
 
   const expected = [
     ["bank 1", "osoba A", "Konto bankowe", "PLN", "Prywatne", "Edytuj"],
-    ["Cyfrowe konto", "osoba A", "Zobowiązanie", "PLN", "Wyłączone", "Edytuj"],
     ["Ćwiczebne konto", "osoba B", "Inwestycje", "EUR", "Firmowe", "Edytuj"],
     ["Dom", "Wspólne", "Gotówka", "PLN", "Prywatne", "Edytuj"],
   ];
@@ -204,7 +203,7 @@ test("an account is added from the list, shown with its fields and deleted when 
   await field(page, "Osoba").selectOption({ label: "osoba C" });
   await field(page, "Typ").selectOption({ label: "Gotówka" });
   await field(page, "Waluta").fill("eur");
-  await field(page, "Zakres").selectOption({ label: "Wyłączone" });
+  await field(page, "Zakres").selectOption({ label: "Firmowe" });
   await page.getByRole("button", { name: "Dodaj konto" }).click();
 
   await expect(page).toHaveURL("/accounts");
@@ -213,7 +212,7 @@ test("an account is added from the list, shown with its fields and deleted when 
     "osoba C",
     "Gotówka",
     "EUR",
-    "Wyłączone",
+    "Firmowe",
     "Edytuj",
   ]);
 
@@ -227,7 +226,7 @@ test("an account is added from the list, shown with its fields and deleted when 
   await page.getByRole("button", { name: "Tak, usuń konto" }).click();
 
   await expect(page).toHaveURL("/accounts");
-  await expect(accountRows(page)).toHaveCount(4);
+  await expect(accountRows(page)).toHaveCount(3);
   await expect(accountRows(page).filter({ hasText: "Portfel" })).toHaveCount(0);
 });
 

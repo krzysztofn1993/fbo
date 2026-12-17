@@ -56,7 +56,6 @@ describe("categoryHistory", () => {
   it("gives the execution of each category in each of the 12 months before the month", async () => {
     const personal = await insertAccount(db, { name: "bank 1", reportingScope: "personal" });
     const business = await insertAccount(db, { name: "bank 2", reportingScope: "business" });
-    const excluded = await insertAccount(db, { name: "bank 3", reportingScope: "excluded" });
     const euro = await insertAccount(db, { name: "bank 4", currency: "EUR" });
 
     const income = await insertRootCategory(db, { name: "Kategoria 1", kind: "income" });
@@ -83,13 +82,11 @@ describe("categoryHistory", () => {
     ]);
     await insertTransaction(personal, "2025-12-06", [part(car, -25n)]);
     // None of these counts: before the history, in the month itself, a
-    // transfer, a part not approved, an account outside every view, another
-    // currency.
+    // transfer, a part not approved, another currency.
     await insertTransaction(personal, "2025-02-28", [part(homeFood, -7n)]);
     await insertTransaction(personal, "2026-03-01", [part(homeFood, -7n)]);
     await insertTransaction(personal, "2026-01-15", [part(transfer, -7n)]);
     await insertTransaction(personal, "2026-01-15", [part(homeFood, -7n, { approved: false })]);
-    await insertTransaction(excluded, "2026-01-15", [part(homeFood, -7n)]);
     await insertTransaction(euro, "2026-01-15", [part(homeFood, -7n)]);
 
     const history = await categoryHistory(db, { currency: "PLN", month: "2026-03" });

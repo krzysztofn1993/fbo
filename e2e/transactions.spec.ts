@@ -129,16 +129,6 @@ test("the first page lists 50 transactions, newest first, with Polish states and
       exact: true,
     }),
   ).toBeVisible();
-  await expect(rowOf(page, "Bez opisu").getByRole("cell")).toHaveText([
-    "",
-    "12.03.2026",
-    "Bez opisu",
-    "Cyfrowe konto",
-    // An unclassified row offers its quick approval under the category.
-    "—Zatwierdź",
-    `-9,99${NBSP}zł`,
-    "Niesklasyfikowana",
-  ]);
   await expect(rowOf(page, "Wydatek w euro").getByRole("cell")).toHaveText([
     "",
     "05.03.2026",
@@ -264,12 +254,6 @@ test("the details show the fields and the parts of a transaction", async ({ page
   await expect(page.getByRole("table").locator("tbody tr").getByRole("cell").last()).toHaveText(
     "nie",
   );
-
-  await page.goto("/transactions");
-  await page.getByRole("link", { name: "Bez opisu", exact: true }).click();
-  await expect(field(page, "Opis")).toHaveText("Bez opisu");
-  await expect(field(page, "Stan")).toHaveText("Niesklasyfikowana");
-  await expect(page.getByText("Transakcja nie ma części.")).toBeVisible();
 });
 
 test("a possible duplicate is marked on the list and links to the other transaction", async ({

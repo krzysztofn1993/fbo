@@ -149,6 +149,15 @@ export const PersonDeletedDetailsSchema = z.strictObject({
 const CurrencySchema = z.string().regex(/^[A-Z]{3}$/);
 
 /**
+ * The reporting scopes an entry may hold: those of the schema, plus the
+ * retired `excluded`, which entries written while it existed still hold.
+ * Entries never change, so the history reads them with it; writes take their
+ * values from the schema, which no longer has it.
+ */
+export const HISTORY_REPORTING_SCOPES = [...reportingScope.enumValues, "excluded"] as const;
+export type HistoryReportingScope = (typeof HISTORY_REPORTING_SCOPES)[number];
+
+/**
  * An account added: its fields except the name, which the history shows as
  * the account has it now, with no history of names.
  */
@@ -156,7 +165,7 @@ export const AccountCreatedDetailsSchema = z.strictObject({
   accountId: AccountIdSchema,
   type: z.enum(accountType.enumValues),
   currency: CurrencySchema,
-  reportingScope: z.enum(reportingScope.enumValues),
+  reportingScope: z.enum(HISTORY_REPORTING_SCOPES),
   personId: PersonIdSchema,
 });
 
@@ -164,7 +173,7 @@ export const AccountCreatedDetailsSchema = z.strictObject({
 const AccountFieldChangesSchema = z.strictObject({
   type: z.enum(accountType.enumValues).optional(),
   currency: CurrencySchema.optional(),
-  reportingScope: z.enum(reportingScope.enumValues).optional(),
+  reportingScope: z.enum(HISTORY_REPORTING_SCOPES).optional(),
   personId: PersonIdSchema.optional(),
 });
 
@@ -201,8 +210,8 @@ export const TransactionPersonChangedDetailsSchema = z.strictObject({
  * null is none, the transaction taking the scope of its account.
  */
 export const TransactionScopeChangedDetailsSchema = z.strictObject({
-  before: z.enum(reportingScope.enumValues).nullable(),
-  after: z.enum(reportingScope.enumValues).nullable(),
+  before: z.enum(HISTORY_REPORTING_SCOPES).nullable(),
+  after: z.enum(HISTORY_REPORTING_SCOPES).nullable(),
 });
 
 /** What happened to the comment of a transaction. */

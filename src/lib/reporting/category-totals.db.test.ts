@@ -88,7 +88,6 @@ describe("categoryMonthTotals", () => {
   it("adds up, in each view and month, to the income and expense of the month totals", async () => {
     const personal = await insertAccount(db, { name: "bank 1", reportingScope: "personal" });
     const business = await insertAccount(db, { name: "bank 2", reportingScope: "business" });
-    const excluded = await insertAccount(db, { name: "bank 3", reportingScope: "excluded" });
     const euro = await insertAccount(db, { name: "bank 4", currency: "EUR" });
 
     const salary = await insertRootCategory(db, { name: "Kategoria 1", kind: "income" });
@@ -126,11 +125,6 @@ describe("categoryMonthTotals", () => {
       await insertTransaction(business, [part(salary, 3000n)], {
         bookingDate,
         reportingScopeOverride: "personal",
-      });
-      await insertTransaction(excluded, [part(home, -9000n)], { bookingDate });
-      await insertTransaction(personal, [part(homeFood, -8000n)], {
-        bookingDate,
-        reportingScopeOverride: "excluded",
       });
       await insertTransaction(euro, [part(homeFood, -77n)], { bookingDate });
       // Not approved: one part not approved.
@@ -173,7 +167,7 @@ describe("categoryMonthTotals", () => {
     ]);
     // The refund lowers the cell: 750 of expense less 500.
     expect(march.find((row) => row.categoryId === homeFood)?.amountMinor).toBe(250n);
-    // Transfers, excluded and unapproved transactions add nothing.
+    // Transfers and unapproved transactions add nothing.
     expect(march.some((row) => row.categoryId === transfer)).toBe(false);
     expect(march.find((row) => row.categoryId === home)?.amountMinor).toBe(300n);
   });

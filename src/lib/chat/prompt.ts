@@ -24,12 +24,11 @@ ORDER BY currency, expense_minor DESC`,
   {
     question: "Ile wydała Osoba B w pierwszym kwartale 2026?",
     explanation:
-      "Expense per person: sum the parts by the person the transaction counts for, in the view all (personal and business, never excluded).",
+      "Expense per person: sum the parts by the person the transaction counts for, in the view all (personal and business together).",
     sql: `SELECT p.currency, pe.name AS person, sum(p.expense_minor) AS expense_minor
 FROM transaction_parts p
 JOIN persons pe ON pe.id = p.effective_person_id
 WHERE p.month BETWEEN '2026-01' AND '2026-03'
-  AND p.effective_scope IN ('personal', 'business')
   AND pe.name ILIKE 'Osoba B'
 GROUP BY p.currency, pe.name`,
   },
@@ -41,7 +40,6 @@ GROUP BY p.currency, pe.name`,
 FROM transaction_parts p
 JOIN accounts a ON a.id = p.account_id
 WHERE p.month = '2026-02' AND a.name ILIKE 'bank 1'
-  AND p.effective_scope IN ('personal', 'business')
 GROUP BY a.name, p.currency`,
   },
   {
@@ -120,7 +118,7 @@ export function buildSystemPrompt(
 - Always answer in Polish, in plain text without Markdown tables, images or links. Keep it short.
 - Never guess a number. Every amount in the answer comes from a tool result of this question.
 - Group amounts by currency and never add amounts of different currencies together.
-- Always say the period, the currency and the report view of every amount. The views are all (personal and business together), personal and business; transactions with the scope excluded count in no view. Use the view all unless the question asks otherwise.
+- Always say the period, the currency and the report view of every amount. The views are all (personal and business together), personal and business. Use the view all unless the question asks otherwise.
 - Only approved transactions count in the amounts. With every answer about amounts, say how many transactions of the period are not approved yet (month_status, or the counts of month_totals), or that all are approved.
 - Refunds count as income, as in the reports; a refund booked in an expense category lowers the expense instead.
 - Compare and group labels by label_key, never by the label as written.

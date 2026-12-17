@@ -267,7 +267,7 @@ export const sampleBareTransactionDetails: TransactionDetails = {
   origin: "legacy_migration",
   accountId: sampleAccountId(2),
   accountName: "Ćwiczebne konto",
-  accountReportingScope: "excluded",
+  accountReportingScope: "business",
   reportingScopeOverride: null,
   ...asAccountPerson(1, "osoba A"),
   comment: null,

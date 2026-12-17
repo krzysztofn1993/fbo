@@ -665,6 +665,7 @@ export const sampleTransactionSettingsHistoryItems: HistoryListItem[] = [
     transactionId: sampleHistoryTransaction.id,
     transaction: sampleHistoryTransaction,
   },
+  // An old entry with the retired scope `excluded`, which the history still reads.
   {
     id: entryId(63),
     batch: null,

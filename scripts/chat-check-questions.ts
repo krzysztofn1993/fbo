@@ -90,7 +90,7 @@ export type CheckTransaction = {
   account: string;
   bookingDate: string;
   amountMinor: bigint;
-  reportingScopeOverride?: "personal" | "business" | "excluded";
+  reportingScopeOverride?: "personal" | "business";
   part?: {
     /** "Root" or "Root / Subcategory", as in `e2e/fixtures/catalog.ts`. */
     category: string;

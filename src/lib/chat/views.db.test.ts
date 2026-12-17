@@ -87,10 +87,10 @@ type Fixtures = {
 
 /**
  * Made-up data with every case a view repeats a rule for: every kind and
- * class, a scope and a person set by hand, an excluded account, transactions
- * that are not approved, a split, the refunds category with a subcategory, a
- * labeled category with two spellings of one label and a part without a
- * label, two currencies and two people.
+ * class, a scope and a person set by hand, transactions that are not
+ * approved, a split, the refunds category with a subcategory, a labeled
+ * category with two spellings of one label and a part without a label, two
+ * currencies and two people.
  */
 async function insertFixtures(): Promise<Fixtures> {
   const personA = await starterPersonId(db);
@@ -101,7 +101,7 @@ async function insertFixtures(): Promise<Fixtures> {
     reportingScope: "business",
     personId: personB,
   });
-  const bank3 = await insertAccount(db, { name: "bank 3", reportingScope: "excluded" });
+  const bank3 = await insertAccount(db, { name: "bank 3", reportingScope: "business" });
   const bank4 = await insertAccount(db, {
     name: "bank 4",
     currency: "EUR",
@@ -296,7 +296,7 @@ function sortTotals(totals: CategoryMonthTotal[]): CategoryMonthTotal[] {
 /** The view rule as the model would write it over `chat.transaction_parts`. */
 const PART_VIEWS =
   "JOIN (VALUES ('all'), ('personal'), ('business')) AS v (view)" +
-  " ON (v.view = 'all' AND p.effective_scope <> 'excluded') OR v.view = p.effective_scope";
+  " ON v.view = 'all' OR v.view = p.effective_scope";
 
 describe("the views of chat", () => {
   it("have the reviewed columns, and none of the comment or the origin of a transaction", async () => {
@@ -585,15 +585,15 @@ describe("the views of chat", () => {
     const result = await chatPool.query<{ person: PersonId; expense: string }>(
       "SELECT effective_person_id AS person, sum(expense_minor) AS expense" +
         " FROM chat.transaction_parts" +
-        " WHERE currency = 'PLN' AND effective_scope <> 'excluded'" +
+        " WHERE currency = 'PLN'" +
         " GROUP BY effective_person_id",
     );
-    // Person A: 45 000 (split) + 3 000 + 1 500 (excluded account, scope set by
-    // hand) + 2 000 + 50 000 − 300 (refund in expense) + 100; the transfer,
-    // the excluded transaction and those not approved count nothing.
+    // Person A: 45 000 (split) + 3 000 + 7 000 (business account bank 3) +
+    // 1 500 (bank 3, scope set by hand) + 2 000 + 50 000 − 300 (refund in
+    // expense) + 100; the transfer and those not approved count nothing.
     // Person B: 25 000 (business account) + 8 000 (person set by hand).
     expect(Object.fromEntries(result.rows.map((row) => [row.person, row.expense]))).toEqual({
-      [personA]: "101300",
+      [personA]: "108300",
       [personB]: "33000",
     });
   });

@@ -259,7 +259,7 @@ describe("selectModelSuggestionsNow", () => {
     );
     expect(selection).toEqual({ ids: [d5, d4, d3], more: true });
     expect(scheduled).toEqual([[d5, d4, d3]]);
-    expect(pendingModelSuggestions().sort()).toEqual([d3, d4, d5].sort());
+    expect(pendingModelSuggestions(NOW).sort()).toEqual([d3, d4, d5].sort());
 
     // Exactly the limit: no more.
     resetRegistry();
@@ -304,7 +304,7 @@ describe("selectModelSuggestionsNow", () => {
     markModelPending([d5, d1], NOW);
     const first = await selectModelSuggestionsNow(db, "all", MODEL_NOW_LIMIT, NOW, () => {});
     expect(first).toEqual({ ids: [d4], more: true });
-    expect(pendingModelSuggestions().sort()).toEqual([d1, d4, d5].sort());
+    expect(pendingModelSuggestions(NOW).sort()).toEqual([d1, d4, d5].sort());
 
     // Three in flight: none more, and no read.
     expect(
@@ -327,7 +327,7 @@ describe("selectModelSuggestionsNow", () => {
       throw new Error("Made-up failure of after().");
     });
     expect(selection).toEqual({ ids: [], more: false });
-    expect(pendingModelSuggestions()).toEqual([]);
+    expect(pendingModelSuggestions(Date.now())).toEqual([]);
     expect(modelSuggestionState(d1, NOW)).toBe("none");
   });
 
@@ -344,7 +344,7 @@ describe("selectModelSuggestionsNow", () => {
     ) as NodePgDatabase;
     const id = "01900000-0000-7000-8000-00000000000a" as TransactionId;
     expect(await selectModelSuggestionsNow(failing, [id], 1, NOW, () => {})).toEqual({ ids: [], more: false });
-    expect(pendingModelSuggestions()).toEqual([]);
+    expect(pendingModelSuggestions(Date.now())).toEqual([]);
     expect(console.error).toHaveBeenCalledWith("Selecting transactions for the model failed: code=57P01");
   });
 });
@@ -363,7 +363,7 @@ describe("runModelSuggestionsNow", () => {
     });
     expect(client.asked).toEqual(["Usługa 02", "Usługa 01"]);
     expect(await attemptCount()).toBe(2);
-    expect(pendingModelSuggestions()).toEqual([]);
+    expect(pendingModelSuggestions(Date.now())).toEqual([]);
     expect(modelSuggestionState(d1, Date.now())).toBe("none");
   });
 
@@ -376,7 +376,7 @@ describe("runModelSuggestionsNow", () => {
       stopped: "model-unavailable",
     });
     expect(await attemptCount()).toBe(0);
-    expect(pendingModelSuggestions()).toEqual([]);
+    expect(pendingModelSuggestions(Date.now())).toEqual([]);
     expect(modelSuggestionState(d1, Date.now())).toBe("failed");
     expect(modelSuggestionState(d2, Date.now())).toBe("failed");
   });
@@ -433,7 +433,7 @@ describe("runModelSuggestionsNow", () => {
     });
     expect(client.asked).toEqual([]);
     expect(modelSuggestionState(d1, NOW)).toBe("none");
-    expect(pendingModelSuggestions()).toEqual([]);
+    expect(pendingModelSuggestions(Date.now())).toEqual([]);
   });
 
   it("clears a transaction approved before it ran at once, and marks only the waiting ones failed", async () => {

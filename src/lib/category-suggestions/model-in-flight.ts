@@ -78,12 +78,18 @@ export function modelSuggestionState(id: TransactionId, now: number): ModelSugge
   return entry.state;
 }
 
-/** The transactions pending now. */
-export function pendingModelSuggestions(): TransactionId[] {
+/**
+ * The transactions pending at `now`. It also forgets every failure whose time
+ * is up, so the notes of transactions nobody opens do not pile up.
+ */
+export function pendingModelSuggestions(now: number): TransactionId[] {
+  const entries = registry();
   const pending: TransactionId[] = [];
-  for (const [id, entry] of registry()) {
+  for (const [id, entry] of entries) {
     if (entry.state === "pending") {
       pending.push(id);
+    } else if (entry.until <= now) {
+      entries.delete(id);
     }
   }
   return pending;

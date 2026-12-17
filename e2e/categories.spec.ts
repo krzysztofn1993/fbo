@@ -232,10 +232,12 @@ test("a root category and its subcategories are added, reordered and deleted", a
     // The suggestions were counted again after the change; a category of
     // income lets the fake model be asked about the incomes of the fixtures:
     // at most 3 of them at once, right after the change, and the others wait
-    // (none when no more than 3 waited).
+    // (none when no more than 3 waited). At least one of the two lines shows,
+    // since the change makes transactions wait for the model again.
     const notice = page.getByRole("status").filter({ hasText: "Podpowiedzi policzone od nowa" });
     await expect(notice).toContainText("Podpowiedzi policzone od nowa po zmianie kategorii: nowe 0.");
     const noticeText = await notice.innerText();
+    expect(noticeText).toMatch(/Do modelu lokalnego wysłano teraz|Na model lokalny czek/);
     if (noticeText.includes("Do modelu lokalnego")) {
       expect(noticeText).toMatch(/Do modelu lokalnego wysłano teraz: [0-3]\./);
     }

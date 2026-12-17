@@ -243,6 +243,7 @@ import type { MoveGroup } from "@/lib/transactions/move-impact";
 import type { TransactionListItem } from "@/lib/transactions/queries";
 import { settingsErrorState, settingsSavedState } from "@/lib/transactions/settings-action-state";
 import { splitProblemsState, splitSavedState } from "@/lib/transactions/split-action-state";
+import { rootFoldKey } from "@/lib/budget/folds";
 import { plannableCategoryOptions } from "@/lib/budget/plan-rules";
 
 import {
@@ -342,6 +343,8 @@ import {
   sampleSharedMonthPlan,
 } from "./month-plan-samples";
 import {
+  sampleAppliedDraft,
+  sampleAppliedReport,
   sampleBudget,
   sampleBudgetEmpty,
   sampleBudgetHistory,
@@ -3510,6 +3513,20 @@ export default function KitchenSinkPage() {
         />
       </Section>
 
+      <Section title="Budżet — pula zwinięta: tytuł, „Rozwiń” i „Do rozdzielenia” w nagłówku">
+        <BudgetView
+          month="2026-03"
+          currency="PLN"
+          currencies={sampleCurrencies}
+          budget={sampleBudget}
+          tree={sampleTree}
+          pending={sampleBudgetNothingPending}
+          balances={samplePoolBalances}
+          balancePreviews={{}}
+          folds={{ folded: ["pool"], remember: false }}
+        />
+      </Section>
+
       <Section title="Budżet — salda kont w puli: bez salda, odmowa kwoty, zapisane, duplikaty, pytanie przed usunięciem i różnica do decyzji">
         <BudgetView
           month="2026-03"
@@ -3523,7 +3540,34 @@ export default function KitchenSinkPage() {
         />
       </Section>
 
-      <Section title="Budżet — miesiąc bez planu z wykonaniem, pula bez salda kont">
+      <Section title="Budżet — plan ze stałymi pozycjami: nad planem „Ukryj stałe pozycje pod wierszami”, pod wierszami ich wystąpienia, grupy kategorii głównych rozwinięte nazwą">
+        <BudgetView
+          month="2026-03"
+          currency="PLN"
+          currencies={sampleCurrencies}
+          budget={sampleBudgetWithFixed}
+          tree={sampleTree}
+          pending={sampleBudgetNothingPending}
+          balances={samplePoolBalances}
+          balancePreviews={{}}
+        />
+      </Section>
+
+      <Section title="Budżet — grupa „Kategoria B” zwinięta z sumami w nagłówku, stałe pozycje pod wierszami ukryte („Pokaż stałe pozycje pod wierszami”), kwoty „Stałe” i „Ręcznie” zostają">
+        <BudgetView
+          month="2026-03"
+          currency="PLN"
+          currencies={sampleCurrencies}
+          budget={sampleBudgetWithFixed}
+          tree={sampleTree}
+          pending={sampleBudgetNothingPending}
+          balances={samplePoolBalances}
+          balancePreviews={{}}
+          folds={{ folded: [rootFoldKey(categoryId(4)), "fixed"], remember: false }}
+        />
+      </Section>
+
+      <Section title="Budżet — miesiąc bez planu z wykonaniem, wpływ na samej kategorii głównej (grupa bez nagłówka i bez zwijania), pula bez salda kont">
         <BudgetView
           month="2026-04"
           currency="PLN"
@@ -3553,7 +3597,7 @@ export default function KitchenSinkPage() {
         <BudgetSkeleton />
       </Section>
 
-      <Section title="Budżet — edytor planu z podpowiedziami (mediana z 12 miesięcy), pozycją z historii i pozycjami do poprawy, pula szkicu z polem salda konta bez salda">
+      <Section title="Budżet — edytor planu z podpowiedzią każdej pozycji (mediana z 12 miesięcy), także z etykietą i bez historii, pozycją z historii i pozycjami do poprawy, pula szkicu z polem salda konta bez salda">
         <BudgetView
           month="2026-03"
           currency="PLN"
@@ -3572,7 +3616,27 @@ export default function KitchenSinkPage() {
         />
       </Section>
 
-      <Section title="Budżet — edytor z odmową przy polach, pula szkicu z nierozstrzygniętą różnicą salda">
+      <Section title="Budżet — edytor z pulą szkicu i podpowiedziami zwiniętymi: w nagłówku podpowiedzi metoda i okres, podpowiedzi pozycji zostają">
+        <BudgetView
+          month="2026-03"
+          currency="PLN"
+          currencies={sampleCurrencies}
+          budget={sampleBudget}
+          tree={sampleTree}
+          pending={sampleBudgetNothingPending}
+          balances={samplePoolEditorBalances}
+          balancePreviews={{}}
+          editor={{
+            options: sampleBudgetOptions,
+            previous: null,
+            history: sampleBudgetHistory,
+            preview: { editing: true, suggestion: { method: "average", months: 6 } },
+          }}
+          folds={{ folded: ["pool", "suggestions"], remember: false }}
+        />
+      </Section>
+
+      <Section title="Budżet — edytor z odmową przy polach, pozycja z etykietą jeszcze bez etykiety (bez podpowiedzi), pula szkicu z nierozstrzygniętą różnicą salda">
         <BudgetView
           month="2026-03"
           currency="PLN"
@@ -3647,7 +3711,7 @@ export default function KitchenSinkPage() {
         </div>
       </Section>
 
-      <Section title="Budżet — plan ze stałymi pozycjami, podpowiedzi ze średniej z 3 miesięcy, pula poniżej zera">
+      <Section title="Budżet — plan ze stałymi pozycjami po „Zastosuj do wszystkich” ze średniej z 3 miesięcy, z raportem pod przyciskiem, pula poniżej zera">
         <BudgetView
           month="2026-03"
           currency="PLN"
@@ -3661,7 +3725,31 @@ export default function KitchenSinkPage() {
             options: sampleBudgetOptions,
             previous: null,
             history: sampleBudgetHistory,
-            preview: { editing: true, suggestion: { method: "average", months: 3 } },
+            preview: {
+              editing: true,
+              seeds: sampleAppliedDraft,
+              suggestion: { method: "average", months: 3 },
+              applyAllReport: sampleAppliedReport,
+            },
+          }}
+        />
+      </Section>
+
+      <Section title="Budżet — pusty szkic po „Zastosuj do wszystkich”">
+        <BudgetView
+          month="2026-05"
+          currency="EUR"
+          currencies={sampleCurrencies}
+          budget={sampleBudgetEmpty}
+          tree={sampleTree}
+          pending={sampleBudgetNothingPending}
+          balances={samplePoolNoAccounts}
+          balancePreviews={{}}
+          editor={{
+            options: sampleBudgetOptions,
+            previous: null,
+            history: sampleBudgetHistory,
+            preview: { editing: true, applyAllReport: "empty" },
           }}
         />
       </Section>

@@ -4,15 +4,18 @@
 // history with a class other than standard, execution outside the plan (also
 // on a root next to its subcategories), and the items to fix: one in a
 // transfer, one without the label its category needs. Then a month without a
-// plan whose execution is all outside it, and the transactions of a month
+// plan whose execution is all outside it, its income booked on a root alone (a
+// group without a header, so without a fold), and the transactions of a month
 // that are not approved. Last, for the editor of the plan: the labels its
 // label fields suggest, a draft refused at two fields, and the answer to a
 // save from a plan changed meanwhile. And the same month with fixed items:
 // occurrences in lines planned by hand too, a line planned by a fixed item
 // alone, a skipped occurrence and one in a category that became a transfer.
 // And the execution of the 12 months before March 2026 the suggestions of the
-// editor are worked out from: steady income, an expense with a month of
-// refunds, a labeled category, and months without execution. Last, the
+// editor are worked out from, per line: steady income, an expense with a
+// month of refunds, the labels of a labeled category apart (one of them
+// without any), and months without execution; a draft after "Zastosuj do
+// wszystkich" with its report. Last, the
 // opening balances of the pool above the plan: every account with one, an
 // account without one, a difference that waits for a decision, balances too
 // low for the plan (what is left to share out below zero), and no account.
@@ -20,6 +23,7 @@
 // the made-up states of its forms.
 
 import type { PlanSeed } from "@/components/budget/budget-editor";
+import type { ApplyAllReport } from "@/lib/budget/apply-suggestions";
 import type { OpeningBalancePreviews } from "@/components/budget/opening-balance-form";
 import type { BudgetPending } from "@/components/budget/budget-view";
 import {
@@ -30,6 +34,7 @@ import {
 import type { BudgetFixedOccurrence, BudgetLine, MonthBudget } from "@/lib/budget/month-budget";
 import { balanceErrorState, balanceSavedState } from "@/lib/balances/balance-action-state";
 import type { CategoryHistory } from "@/lib/budget/suggestion-history";
+import { suggestionLineKey } from "@/lib/budget/suggestions";
 import type {
   OpeningBalanceRow,
   OpeningBalanceStatus,
@@ -247,11 +252,14 @@ export const sampleBudgetWithFixed: MonthBudget = {
   ],
 };
 
-/** A month without a plan: its execution is all outside the plan. */
+/**
+ * A month without a plan: its execution is all outside the plan, its income on
+ * the root "Kategoria C" alone, a group of one row without a header.
+ */
 export const sampleBudgetWithoutPlan: MonthBudget = {
   budget: null,
   lines: [
-    line({ category: 6, root: 5, kind: "income", planned: null, executed: 800000n }),
+    line({ category: 5, root: 5, kind: "income", planned: null, executed: 800000n }),
     line({ category: 2, root: 1, kind: "expense", planned: null, executed: 45000n }),
   ],
 };
@@ -330,35 +338,101 @@ export const sampleRefusedDraftState: BudgetPlanActionState = budgetPlanInvalidS
 export const sampleStaleState: BudgetPlanActionState = budgetPlanErrorState("stale");
 
 /**
- * The execution of the 12 months before March 2026, oldest first: income of
- * "Kategoria C / Podkategoria 2" every month, an expense of "Kategoria A /
- * Podkategoria 1" with a month of refunds above its spending and months
- * without any, and the labeled "Kategoria B" summed over its labels.
+ * The execution of the 12 months before March 2026 by line, oldest first:
+ * income of "Kategoria C / Podkategoria 2" every month, an expense of
+ * "Kategoria A / Podkategoria 1" with a month of refunds above its spending
+ * and months without any, and the labeled "Kategoria B" per label: "Etykieta
+ * 1" and "Paliwo" with history, "Etykieta 2" without any. "Zwroty /
+ * Subskrypcja 1" has none either.
  */
 export const sampleBudgetHistory: CategoryHistory = {
   months: Array.from({ length: 12 }, (_, index) => addMonths("2026-03", index - 12)),
-  byCategory: new Map([
+  byLine: new Map([
     [
-      categoryId(6),
+      suggestionLineKey(categoryId(6), null),
       [
         780000n, 780000n, 800000n, 800000n, 800000n, 820000n, 820000n, 850000n, 850000n, 850000n,
         850000n, 900000n,
       ],
     ],
     [
-      categoryId(2),
+      suggestionLineKey(categoryId(2), null),
       [
         0n, 0n, 0n, 0n, 0n, -3000n, 152000n, 168500n, 149900n, 171250n, 160000n, 158400n,
       ],
     ],
     [
-      categoryId(4),
+      suggestionLineKey(categoryId(4), "etykieta 1"),
       [
-        90000n, 110000n, 95000n, 120000n, 0n, 105000n, 98000n, 130000n, 101000n, 99500n, 140000n,
-        123456n,
+        60000n, 80000n, 65000n, 90000n, 0n, 75000n, 68000n, 100000n, 71000n, 69500n, 110000n,
+        93456n,
+      ],
+    ],
+    [
+      suggestionLineKey(categoryId(4), "paliwo"),
+      [
+        30000n, 30000n, 30000n, 30000n, 0n, 30000n, 30000n, 30000n, 30000n, 30000n, 30000n, 30000n,
       ],
     ],
   ]),
+};
+
+/**
+ * The draft of `sampleBudgetWithFixed` after "Zastosuj do wszystkich" with an
+ * average of 3 months: "Kategoria A / Podkategoria 1" took 1 632,17 zł of
+ * history minus 1 500,00 zł of fixed items, "Kategoria B / Etykieta 1" took
+ * its own history, without the fixed item of the label "Subskrypcja"; the
+ * label "Etykieta 2" has no history and the last item no label yet, so both
+ * kept their amounts (`sampleAppliedReport`).
+ */
+export const sampleAppliedDraft: PlanSeed[] = [
+  {
+    section: "expense",
+    categoryId: categoryId(2),
+    label: "",
+    amount: "132,17",
+    reportingClass: "standard",
+    planningMethod: "historical_average",
+    lookbackMonths: 3,
+    note: "",
+  },
+  {
+    section: "expense",
+    categoryId: categoryId(4),
+    label: "Etykieta 1",
+    amount: "909,85",
+    reportingClass: "standard",
+    planningMethod: "historical_average",
+    lookbackMonths: 3,
+    note: "",
+  },
+  {
+    section: "expense",
+    categoryId: categoryId(4),
+    label: "Etykieta 2",
+    amount: "150,00",
+    reportingClass: "standard",
+    planningMethod: "manual",
+    lookbackMonths: null,
+    note: "",
+  },
+  {
+    section: "expense",
+    categoryId: categoryId(4),
+    label: "",
+    amount: "40,00",
+    reportingClass: "standard",
+    planningMethod: "manual",
+    lookbackMonths: null,
+    note: "",
+  },
+];
+
+/** What "Zastosuj do wszystkich" did with `sampleAppliedDraft`. */
+export const sampleAppliedReport: ApplyAllReport = {
+  changed: 2,
+  unchanged: 0,
+  skipped: { noHistory: 1, noLabel: 1, noCategory: 0, toFix: 0 },
 };
 
 /** The accounts of the made-up accounts of page.tsx, whose IDs this repeats. */

@@ -15,7 +15,7 @@ import { e2eDatabaseUrl } from "./global-setup";
 // write only in months no other spec or screenshot opens (February, March
 // and May 2025, May 2026; April 2025 is the fixture the copy reads); the
 // budgets of 2026 are only read, the one of March 2026 opened in the editor
-// without a save. The suggestions work on the history the fixtures already
+// without a save, as the empty draft of December 2024. The suggestions work on the history the fixtures already
 // have: the fillers of January and February 2026 in "Kategoria B /
 // Podkategoria 2" and the approved parts of March 2026. The budgets those tests save are deleted with their items after the
 // file, since a preview of a merge of categories in the screenshots counts
@@ -371,6 +371,212 @@ test("a month without opening balances shows no pool to share out and the fields
   }
 });
 
+// The folds of the page live in a cookie of the browser; every test starts in
+// a fresh context, so nothing is folded at its start.
+
+/** The accounts of the pool, which fold away with its body. */
+function poolAccounts(page: Page): Locator {
+  return pool(page).getByRole("list", { name: "Salda kont na 1. dzień", exact: true });
+}
+
+test("the pool folds and stays folded after a reload", async ({ page }) => {
+  await signIn(page);
+  await page.goto("/budget?month=2026-03&currency=PLN");
+  await expect(poolAccounts(page)).toBeVisible();
+
+  await pool(page).getByRole("button", { name: "Zwiń: Pula", exact: true }).click();
+  await expect(poolAccounts(page)).toBeHidden();
+  // The header keeps what is left to share out.
+  await expect(poolValue(page, "Do rozdzielenia")).toHaveText(zl("16 629,40"));
+  const unfold = pool(page).getByRole("button", { name: "Rozwiń: Pula", exact: true });
+  await expect(unfold).toHaveAttribute("aria-expanded", "false");
+
+  await page.reload();
+  await expect(unfold).toBeVisible();
+  await expect(poolAccounts(page)).toBeHidden();
+  await expect(poolValue(page, "Do rozdzielenia")).toHaveText(zl("16 629,40"));
+
+  await unfold.click();
+  await expect(poolAccounts(page)).toBeVisible();
+  await page.reload();
+  await expect(poolAccounts(page)).toBeVisible();
+  await expect(
+    pool(page).getByRole("button", { name: "Zwiń: Pula", exact: true }),
+  ).toHaveAttribute("aria-expanded", "true");
+});
+
+test("a link to the pool unfolds a folded pool for that visit only", async ({ page }) => {
+  await signIn(page);
+  await page.goto("/budget?month=2026-03&currency=PLN");
+  await pool(page).getByRole("button", { name: "Zwiń: Pula", exact: true }).click();
+  await expect(poolAccounts(page)).toBeHidden();
+
+  // A new visit by the link of the month overview, which promises the balance forms.
+  await page.goto("/");
+  await page.goto("/budget?month=2026-03&currency=PLN#pula");
+  await expect(poolAccounts(page)).toBeVisible();
+  await expect(
+    pool(page).getByRole("button", { name: "Zwiń: Pula", exact: true }),
+  ).toHaveAttribute("aria-expanded", "true");
+
+  // The choice remembered stays: without the hash the pool is folded again.
+  await page.goto("/budget?month=2026-03&currency=PLN");
+  await expect(pool(page).getByRole("button", { name: "Rozwiń: Pula", exact: true })).toBeVisible();
+  await expect(poolAccounts(page)).toBeHidden();
+});
+
+test("the link of the month overview unfolds the pool also on a budget page Next kept", async ({
+  page,
+}) => {
+  await signIn(page);
+  await page.goto("/?month=2026-03&currency=PLN");
+  const link = page.getByRole("link", { name: "Edytuj salda w budżecie", exact: true });
+  await link.click();
+  await expect(page).toHaveURL("/budget?month=2026-03&currency=PLN#pula");
+  await pool(page).getByRole("button", { name: "Zwiń: Pula", exact: true }).click();
+  await expect(poolAccounts(page)).toBeHidden();
+
+  // Back to the overview and by the link again, all by client navigation:
+  // Next shows the budget page it kept hidden, with its state, and the link
+  // still promises the balance forms.
+  await page.goBack();
+  await expect(link).toBeVisible();
+  await link.click();
+  await expect(page).toHaveURL("/budget?month=2026-03&currency=PLN#pula");
+  await expect(poolAccounts(page)).toBeVisible();
+  await expect(
+    pool(page).getByRole("button", { name: "Zwiń: Pula", exact: true }),
+  ).toHaveAttribute("aria-expanded", "true");
+});
+
+/** The sums of "Kategoria B" in the expense of March 2026: fixed, by hand, plan, execution, left. */
+const GROUP_B_SUMS = [
+  zl("0,00"),
+  zl("1 200,00"),
+  zl("1 200,00"),
+  zl("1 432,00"),
+  zl("-232,00"),
+] as const;
+
+test("a root category group folds by its name and stays folded after a reload", async ({
+  page,
+}) => {
+  await signIn(page);
+  await page.goto("/budget?month=2026-03&currency=PLN");
+  const expense = section(page, "Wydatki");
+  // The name is the toggle, so the row header still reads as the name alone.
+  const toggle = expense.getByRole("button", { name: "Kategoria B", exact: true });
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  // The toggle names each row it folds, and its header heads them in one body.
+  const ids = (await toggle.getAttribute("aria-controls"))?.split(" ") ?? [];
+  expect(ids).toHaveLength(2);
+  const rows = page.locator(ids.map((id) => `[id="${id}"]`).join(", "));
+  await expect(rows).toHaveCount(2);
+  await expect(rows.first()).toBeVisible();
+  await expect(rows.last()).toBeVisible();
+  await expect(
+    expense
+      .locator("tbody")
+      .filter({ has: page.getByRole("button", { name: "Kategoria B", exact: true }) })
+      .getByRole("rowheader"),
+  ).toHaveText(["Kategoria B", /^Podkategoria 2/, /^Podkategoria 1/]);
+
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await expect(rows.first()).toBeHidden();
+  await expect(rows.last()).toBeHidden();
+  // The rows of the group go, its header keeps its sums, the other group stays open.
+  await expect(expense.getByRole("rowheader")).toHaveText([
+    "Kategoria B",
+    "Kategoria A",
+    /^Etykieta 1/,
+    /^Etykieta 2/,
+    "Razem",
+  ]);
+  await expectAmounts(row(expense, "Kategoria B"), [...GROUP_B_SUMS]);
+
+  await page.reload();
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await expect(row(expense, "Podkategoria 1")).toBeHidden();
+  await expect(row(expense, "Podkategoria 2")).toBeHidden();
+  await expectAmounts(row(expense, "Kategoria B"), [...GROUP_B_SUMS]);
+
+  await toggle.click();
+  await expect(row(expense, "Podkategoria 1")).toBeVisible();
+  await expect(row(expense, "Podkategoria 2")).toBeVisible();
+  await page.reload();
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  await expect(row(expense, "Podkategoria 1")).toBeVisible();
+});
+
+test("the lists of fixed occurrences hide under the rows and stay hidden after a reload", async ({
+  page,
+}) => {
+  await signIn(page);
+  await page.goto("/budget?month=2026-03&currency=PLN");
+  const expense = section(page, "Wydatki");
+  const occurrence = row(expense, "Podkategoria 1").getByRole("link", { name: "Czynsz testowy" });
+  await expect(occurrence).toBeVisible();
+  const hide = budget(page).getByRole("button", {
+    name: "Ukryj stałe pozycje pod wierszami",
+    exact: true,
+  });
+  const show = budget(page).getByRole("button", {
+    name: "Pokaż stałe pozycje pod wierszami",
+    exact: true,
+  });
+  await expect(hide).toHaveAttribute("aria-expanded", "true");
+
+  await hide.click();
+  await expect(occurrence).toBeHidden();
+  await expect(show).toHaveAttribute("aria-expanded", "false");
+  // The fixed and manual parts of the plan stay.
+  const planned = [zl("0,00"), zl("1 200,00"), zl("1 200,00"), zl("984,00"), zl("216,00")] as const;
+  await expectAmounts(row(expense, "Podkategoria 1"), [...planned]);
+
+  await page.reload();
+  await expect(show).toBeVisible();
+  await expect(occurrence).toBeHidden();
+  await expectAmounts(row(expense, "Podkategoria 1"), [...planned]);
+
+  // The toggle belongs to the plan read only, not to the editor.
+  await budget(page).getByRole("button", { name: "Edytuj plan" }).click();
+  await expect(editor(page)).toBeVisible();
+  await expect(show).toHaveCount(0);
+  await editor(page).getByRole("button", { name: "Anuluj" }).click();
+
+  await show.click();
+  await expect(occurrence).toBeVisible();
+});
+
+test.describe("on a phone", () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+
+  test("a root category group folds by its name in the cards too", async ({ page }) => {
+    await signIn(page);
+    await page.goto("/budget?month=2026-03&currency=PLN");
+    const expense = section(page, "Wydatki");
+    // The button sits in the heading of the group, which still reads as the name.
+    const heading = expense.getByRole("heading", { level: 3, name: "Kategoria B", exact: true });
+    const toggle = heading.getByRole("button", { name: "Kategoria B", exact: true });
+    const rows = expense.getByRole("list", { name: "Kategoria B", exact: true });
+    const sums = heading.locator("xpath=following-sibling::dl[1]").getByRole("definition");
+    await expect(rows.getByText("Podkategoria 1", { exact: true })).toBeVisible();
+
+    await toggle.click();
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await expect(rows).toBeHidden();
+    await expect(sums).toHaveText([...GROUP_B_SUMS]);
+    // The other group stays open.
+    await expect(expense.getByRole("list", { name: "Kategoria A", exact: true })).toBeVisible();
+
+    await page.reload();
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await expect(rows).toBeHidden();
+    await expect(sums).toHaveText([...GROUP_B_SUMS]);
+  });
+});
+
 /** The amount field of an account in the pool, named with the account. */
 function balanceField(page: Page, account: string): Locator {
   return pool(page).getByLabel(`Saldo na 1. dzień miesiąca (PLN): ${account}`, { exact: true });
@@ -563,16 +769,21 @@ test("the editor suggests amounts from the history of the months before", async 
 
   // Income first ("Kategoria C / Podkategoria 3"), then the expense in the
   // order of the page: "Kategoria B / Podkategoria 1", "Kategoria A" twice.
-  // Nothing was executed in them before March: the suggestions are 0, and the
-  // fixed item of "Podkategoria 1" plans nothing in March (skipped).
+  // Nothing was executed in them before March: the suggestions are 0 with a
+  // note, and the fixed item of "Podkategoria 1" plans nothing in March
+  // (skipped).
   await expect(suggestion(item(page, 2))).toHaveText(
-    `Podpowiedź: ${zl("0,00")} (historia ${zl("0,00")} − stałe ${zl("0,00")})`,
+    `Podpowiedź: ${zl("0,00")} (historia ${zl("0,00")} − stałe ${zl("0,00")}), brak historii w wybranym okresie`,
   );
-  // A labeled category learns the suggestion of the whole category, with nothing to apply.
-  await expect(suggestion(item(page, 3))).toContainText(
-    `Podpowiedź dla całej kategorii: ${zl("0,00")}`,
-  );
-  await expect(item(page, 3).getByRole("button", { name: /^Zastosuj/ })).toHaveCount(0);
+  // Each label of a labeled category has its own suggestion, to apply as any other.
+  for (const number of [3, 4]) {
+    await expect(suggestion(item(page, number))).toHaveText(
+      `Podpowiedź: ${zl("0,00")} (historia ${zl("0,00")} − stałe ${zl("0,00")}), brak historii w wybranym okresie`,
+    );
+    await expect(
+      item(page, number).getByRole("button", { name: `Zastosuj podpowiedź: Pozycja ${number}` }),
+    ).toBeVisible();
+  }
 
   // "Kategoria B / Podkategoria 2" spent 380,50 zł in January and 173,00 zł
   // in February 2026, nothing in the ten months before.
@@ -597,15 +808,28 @@ test("the editor suggests amounts from the history of the months before", async 
   await item(page, 5).getByLabel("Kwota planu").fill("50,00");
   await expect(item(page, 5)).toContainText("Po zmianie kwoty pozycja będzie wpisana ręcznie.");
 
-  // Every item without a label takes its suggestion; the labeled ones keep their amounts.
+  // Every item with history in the period takes its suggestion; the four
+  // without any keep their amounts, and the report under the button says so.
   await period.selectOption("3");
-  await editor(page).getByRole("button", { name: "Zastosuj do wszystkich" }).click();
-  await expect(item(page, 1).getByLabel("Kwota planu")).toHaveValue("0,00");
-  await expect(item(page, 2).getByLabel("Kwota planu")).toHaveValue("0,00");
+  const applyAll = editor(page).getByRole("button", { name: "Zastosuj do wszystkich" });
+  const report = editor(page).getByRole("status").filter({ hasText: /^Zmieniono/ });
+  await applyAll.click();
   await expect(item(page, 5).getByLabel("Kwota planu")).toHaveValue("184,50");
   await expect(item(page, 5)).toContainText("Sposób: średnia z 3 mies.");
+  await expect(item(page, 1).getByLabel("Kwota planu")).toHaveValue("8000,00");
+  await expect(item(page, 2).getByLabel("Kwota planu")).toHaveValue("1200,00");
   await expect(item(page, 3).getByLabel("Kwota planu")).toHaveValue("1000,00");
   await expect(item(page, 4).getByLabel("Kwota planu")).toHaveValue("150,00");
+  await expect(report).toHaveText("Zmieniono 1 pozycję. Pominięto 4: brak historii (4).");
+  await expect(applyAll).toBeFocused();
+  // Again: the item already holds its suggestion.
+  await applyAll.click();
+  await expect(report).toHaveText(
+    "Zmieniono 0 pozycji. Bez zmian, bo kwota już jest równa podpowiedzi: 1. Pominięto 4: brak historii (4).",
+  );
+  // Another period makes the counts untrue: the report goes.
+  await period.selectOption("6");
+  await expect(report).toHaveCount(0);
 
   // Only the draft changed: nothing is saved.
   await editor(page).getByRole("button", { name: "Anuluj" }).click();
@@ -617,6 +841,21 @@ test("the editor suggests amounts from the history of the months before", async 
     zl("984,00"),
     zl("216,00"),
   ]);
+});
+
+test('an empty draft says so after "Zastosuj do wszystkich"', async ({ page }) => {
+  await signIn(page);
+  // Neither December nor November 2024 has a plan, so there is nothing to copy.
+  await page.goto("/budget?month=2024-12&currency=PLN");
+  await expect(budget(page).getByRole("button", { name: /^Skopiuj z/ })).toHaveCount(0);
+  await budget(page).getByRole("button", { name: "Zaplanuj" }).click();
+
+  await editor(page).getByRole("button", { name: "Zastosuj do wszystkich" }).click();
+  await expect(
+    editor(page)
+      .getByRole("status")
+      .filter({ hasText: "Szkic nie ma pozycji. Dodaj pozycje, a potem zastosuj podpowiedzi." }),
+  ).toBeVisible();
 });
 
 test("a suggestion applied is saved with its method and months", async ({ page }) => {
@@ -651,4 +890,46 @@ test("a suggestion applied is saved with its method and months", async ({ page }
   await expect(entry).toContainText(
     `Dodano: Kategoria B / Podkategoria 1 · średnia z 3 mies. ${zl("328,00")}`,
   );
+});
+
+test("the suggestions card folds and stays folded after a reload", async ({ page }) => {
+  await signIn(page);
+  // Only opened: nothing is saved, so the budget of the screenshots stays.
+  await page.goto("/budget?month=2026-03&currency=PLN");
+  await budget(page).getByRole("button", { name: "Edytuj plan" }).click();
+  const method = editor(page).getByLabel("Metoda", { exact: true });
+  const applyAll = editor(page).getByRole("button", { name: "Zastosuj do wszystkich" });
+  const choice = editor(page).getByText("Mediana, 12 miesięcy", { exact: true });
+  await expect(method).toBeVisible();
+  await expect(choice).toBeHidden();
+
+  // Inside the form of the editor the toggle saves nothing.
+  await editor(page)
+    .getByRole("button", { name: "Zwiń: Podpowiedzi z historii", exact: true })
+    .click();
+  await expect(method).toBeHidden();
+  await expect(applyAll).toBeHidden();
+  await expect(choice).toBeVisible();
+  await expect(editor(page)).toBeVisible();
+  // The items keep their own suggestions.
+  await expect(suggestion(item(page, 2))).toBeVisible();
+  await expect(
+    item(page, 2).getByRole("button", { name: "Zastosuj podpowiedź: Pozycja 2" }),
+  ).toBeVisible();
+
+  await page.reload();
+  await budget(page).getByRole("button", { name: "Edytuj plan" }).click();
+  await expect(choice).toBeVisible();
+  await expect(method).toBeHidden();
+  const unfold = editor(page).getByRole("button", {
+    name: "Rozwiń: Podpowiedzi z historii",
+    exact: true,
+  });
+  await expect(unfold).toHaveAttribute("aria-expanded", "false");
+
+  await unfold.click();
+  await expect(method).toBeVisible();
+  await expect(applyAll).toBeVisible();
+  await expect(choice).toBeHidden();
+  await editor(page).getByRole("button", { name: "Anuluj" }).click();
 });

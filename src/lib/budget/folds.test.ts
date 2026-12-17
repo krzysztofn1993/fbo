@@ -6,8 +6,10 @@ import {
   type BudgetFoldKey,
   budgetFoldsCookie,
   parseBudgetFolds,
+  readBudgetFoldsCookie,
   rootFoldKey,
   serializeBudgetFolds,
+  toggleBudgetFold,
 } from "@/lib/budget/folds";
 import { CategoryIdSchema } from "@/lib/ids";
 
@@ -60,7 +62,7 @@ describe("parseBudgetFolds", () => {
     ]);
   });
 
-  it(`keeps at most ${BUDGET_FOLDS_MAX} keys, the newest`, () => {
+  it(`keeps at most ${BUDGET_FOLDS_MAX} root keys, the newest`, () => {
     const keys = Array.from({ length: BUDGET_FOLDS_MAX + 5 }, (_, index) =>
       rootFoldKey(categoryId(index + 1)),
     );
@@ -69,12 +71,62 @@ describe("parseBudgetFolds", () => {
     expect(parsed).toEqual(keys.slice(5));
   });
 
+  it("keeps the named keys however many roots are folded after them", () => {
+    const keys = Array.from({ length: BUDGET_FOLDS_MAX + 5 }, (_, index) =>
+      rootFoldKey(categoryId(index + 1)),
+    );
+    const value = ["pool", "suggestions", "fixed", ...keys].join(".");
+    expect(parseBudgetFolds(value)).toEqual(["pool", "suggestions", "fixed", ...keys.slice(5)]);
+  });
+
   it("counts the cap after dropping invalid and repeated entries", () => {
     const keys = Array.from({ length: BUDGET_FOLDS_MAX }, (_, index) =>
       rootFoldKey(categoryId(index + 1)),
     );
-    const value = ["pool", ...keys.flatMap((key) => [key, "junk", key])].join(".");
+    const value = [rootFoldKey(categoryId(999)), ...keys.flatMap((key) => [key, "junk", key])].join(
+      ".",
+    );
     expect(parseBudgetFolds(value)).toEqual(keys);
+  });
+});
+
+describe("toggleBudgetFold", () => {
+  it("moves a folded key to the end and leaves an unfolded one out", () => {
+    expect(toggleBudgetFold(["pool", rootA, "fixed"], "pool", true)).toEqual([
+      rootA,
+      "fixed",
+      "pool",
+    ]);
+    expect(toggleBudgetFold(["pool", rootA, "fixed"], rootA, false)).toEqual(["pool", "fixed"]);
+    expect(toggleBudgetFold([], "suggestions", false)).toEqual([]);
+  });
+
+  it(`keeps the list in the browser under the cap of the cookie`, () => {
+    const keys = Array.from({ length: BUDGET_FOLDS_MAX }, (_, index) =>
+      rootFoldKey(categoryId(index + 1)),
+    );
+    const next = toggleBudgetFold(["pool", ...keys], rootFoldKey(categoryId(500)), true);
+    expect(next).toEqual(["pool", ...keys.slice(1), rootFoldKey(categoryId(500))]);
+  });
+
+  it("applies one change to what another tab wrote meanwhile", () => {
+    // This tab read only the pool; another tab folded root A since.
+    const stored = readBudgetFoldsCookie(`other=1; ${BUDGET_FOLDS_COOKIE}=pool.${rootA}`);
+    expect(toggleBudgetFold(stored, rootB, true)).toEqual(["pool", rootA, rootB]);
+  });
+});
+
+describe("readBudgetFoldsCookie", () => {
+  it("reads the cookie of the folds among the others", () => {
+    expect(readBudgetFoldsCookie(`a=b; ${BUDGET_FOLDS_COOKIE}=fixed.${rootB}; c=d`)).toEqual([
+      "fixed",
+      rootB,
+    ]);
+  });
+
+  it("folds nothing without the cookie or with a cookie of a similar name", () => {
+    expect(readBudgetFoldsCookie("")).toEqual([]);
+    expect(readBudgetFoldsCookie(`x${BUDGET_FOLDS_COOKIE}=pool; a=b`)).toEqual([]);
   });
 });
 
@@ -112,10 +164,13 @@ describe("budgetFoldsCookie", () => {
     );
   });
 
-  it("stays below 4000 bytes at the cap with root keys only", () => {
-    const keys = Array.from({ length: BUDGET_FOLDS_MAX }, (_, index) =>
-      rootFoldKey(categoryId(index + 1)),
-    );
+  it("stays below 4000 bytes at the cap of root keys with the named keys", () => {
+    const keys: BudgetFoldKey[] = [
+      "pool",
+      "suggestions",
+      "fixed",
+      ...Array.from({ length: BUDGET_FOLDS_MAX }, (_, index) => rootFoldKey(categoryId(index + 1))),
+    ];
     const cookie = budgetFoldsCookie(keys, { secure: true });
     // What a browser counts against its limit: the name and the value.
     const nameAndValue = cookie.slice(0, cookie.indexOf(";"));

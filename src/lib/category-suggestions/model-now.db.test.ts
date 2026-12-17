@@ -38,6 +38,21 @@ import type { AccountId, CategoryId, TransactionId } from "@/lib/ids";
 import type { ModelClient, ModelTurnEvent, ModelTurnRequest } from "@/lib/model/client";
 import { ModelQueue } from "@/lib/model/queue";
 
+// The real question, except for the transactions in `noQuestionFor`, which
+// get none, as when no category could be offered. The reads of the pass take
+// only transactions some category fits, so with real data this path is only
+// a guard; the test of `onSettled` reaches it this way.
+const noQuestionFor = vi.hoisted(() => new Set<string>());
+vi.mock("@/lib/category-suggestions/model", async (importOriginal) => {
+  type Model = typeof import("@/lib/category-suggestions/model");
+  const actual = await importOriginal<Model>();
+  return {
+    ...actual,
+    buildModelRequest: (...args: Parameters<Model["buildModelRequest"]>) =>
+      noQuestionFor.has((args[0] as { id?: string }).id ?? "") ? null : actual.buildModelRequest(...args),
+  };
+});
+
 const pool = new pg.Pool({ connectionString: testDatabaseUrl(), max: 4 });
 const db = drizzle({ client: pool });
 
@@ -63,6 +78,7 @@ function resetRegistry(): void {
 
 beforeEach(async () => {
   resetRegistry();
+  noQuestionFor.clear();
   vi.spyOn(console, "log").mockImplementation(() => {});
   vi.spyOn(console, "error").mockImplementation(() => {});
   await truncateTables(pool);
@@ -197,6 +213,26 @@ describe("runModelSuggestionPass for given transactions", () => {
     });
     expect(client.asked).toEqual(["Usługa 04", "Usługa 03", "Usługa 01"]);
     expect(settled).toEqual([d4, d3, d1]);
+  });
+
+  it("tells of a transaction it has nothing to ask about, without a question", async () => {
+    const [d1, d2] = await insertFive();
+    noQuestionFor.add(d2);
+    const settled: TransactionId[] = [];
+    const client = new FakeClient([SURE]);
+    expect(
+      await runModelSuggestionPass(db, {
+        config: CONFIG,
+        client,
+        queue: new ModelQueue(),
+        pauseMs: 0,
+        transactionIds: [d1, d2],
+        onSettled: (id) => settled.push(id),
+      }),
+    ).toMatchObject({ candidates: 2, asked: 1, suggested: 1, stopped: null });
+    expect(client.asked).toEqual(["Usługa 01"]);
+    expect(settled).toEqual([d2, d1]);
+    expect(await attemptCount()).toBe(1);
   });
 
   it("tells of nothing when a question fails", async () => {

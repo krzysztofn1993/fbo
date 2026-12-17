@@ -251,6 +251,26 @@ test("a rule is added after its preview, refused when unsafe, and deleted", asyn
   });
 });
 
+test.describe("on a phone", () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+
+  // The rules show as cards here, each with a delete question of its own,
+  // apart from the table's. The question of a fixture rule is only opened and
+  // taken back, so nothing is deleted.
+  test("the delete question of a rule card closes with Escape", async ({ page }) => {
+    await signIn(page);
+    await page.goto("/rules");
+    const name = "Usuń regułę: opis zawiera „zwrot reguły testowej”";
+    const question = page.getByRole("form", { name }).filter({ visible: true });
+    await expectEscapeTakesBack({
+      page,
+      ask: page.getByRole("button", { name }).filter({ visible: true }),
+      takeBack: question.getByRole("button", { name: "Anuluj" }),
+      question,
+    });
+  });
+});
+
 /**
  * Two transactions "FROM_TEXT" on "bank 1": the first approved in "Kategoria
  * B / Podkategoria 1", the second without parts. Returns their IDs.

@@ -425,6 +425,30 @@ test("a link to the pool unfolds a folded pool for that visit only", async ({ pa
   await expect(poolAccounts(page)).toBeHidden();
 });
 
+test("the link of the month overview unfolds the pool also on a budget page Next kept", async ({
+  page,
+}) => {
+  await signIn(page);
+  await page.goto("/?month=2026-03&currency=PLN");
+  const link = page.getByRole("link", { name: "Edytuj salda w budżecie", exact: true });
+  await link.click();
+  await expect(page).toHaveURL("/budget?month=2026-03&currency=PLN#pula");
+  await pool(page).getByRole("button", { name: "Zwiń: Pula", exact: true }).click();
+  await expect(poolAccounts(page)).toBeHidden();
+
+  // Back to the overview and by the link again, all by client navigation:
+  // Next shows the budget page it kept hidden, with its state, and the link
+  // still promises the balance forms.
+  await page.goBack();
+  await expect(link).toBeVisible();
+  await link.click();
+  await expect(page).toHaveURL("/budget?month=2026-03&currency=PLN#pula");
+  await expect(poolAccounts(page)).toBeVisible();
+  await expect(
+    pool(page).getByRole("button", { name: "Zwiń: Pula", exact: true }),
+  ).toHaveAttribute("aria-expanded", "true");
+});
+
 /** The sums of "Kategoria B" in the expense of March 2026: fixed, by hand, plan, execution, left. */
 const GROUP_B_SUMS = [
   zl("0,00"),
@@ -443,12 +467,24 @@ test("a root category group folds by its name and stays folded after a reload", 
   // The name is the toggle, so the row header still reads as the name alone.
   const toggle = expense.getByRole("button", { name: "Kategoria B", exact: true });
   await expect(toggle).toHaveAttribute("aria-expanded", "true");
-  const rows = page.locator(`[id="${await toggle.getAttribute("aria-controls")}"]`);
-  await expect(rows).toBeVisible();
+  // The toggle names each row it folds, and its header heads them in one body.
+  const ids = (await toggle.getAttribute("aria-controls"))?.split(" ") ?? [];
+  expect(ids).toHaveLength(2);
+  const rows = page.locator(ids.map((id) => `[id="${id}"]`).join(", "));
+  await expect(rows).toHaveCount(2);
+  await expect(rows.first()).toBeVisible();
+  await expect(rows.last()).toBeVisible();
+  await expect(
+    expense
+      .locator("tbody")
+      .filter({ has: page.getByRole("button", { name: "Kategoria B", exact: true }) })
+      .getByRole("rowheader"),
+  ).toHaveText(["Kategoria B", /^Podkategoria 2/, /^Podkategoria 1/]);
 
   await toggle.click();
   await expect(toggle).toHaveAttribute("aria-expanded", "false");
-  await expect(rows).toBeHidden();
+  await expect(rows.first()).toBeHidden();
+  await expect(rows.last()).toBeHidden();
   // The rows of the group go, its header keeps its sums, the other group stays open.
   await expect(expense.getByRole("rowheader")).toHaveText([
     "Kategoria B",

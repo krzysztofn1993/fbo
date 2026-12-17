@@ -6,34 +6,42 @@
 // `BudgetFoldsProvider` starts from the keys the server read from the cookie
 // (`src/lib/budget/folds.ts`), so the first render in the browser matches the
 // server's HTML and nothing flashes. Each toggle writes the cookie from the
-// browser when `remember` is set (the page); the kitchen sink shows folded
-// samples without writing anything.
+// browser when `remember` is set (the page), as one change on the cookie as
+// it is then, so two tabs keep each other's choices; the kitchen sink shows
+// folded samples without writing anything.
 //
 // A link to `#pula` (the balance forms of the pool, from the month overview)
 // shows the pool unfolded for that visit only, without writing the cookie: the
 // server cannot see the hash, so it is read here through
 // `useSyncExternalStore`, `false` on the server and while hydrating, then the
 // hash of the address. The first toggle of the pool ends that, starting from
-// what is shown, and is written as any other.
+// what is shown, and is written as any other, until Next hides the page.
 //
 // The pool and the read-only plan also render on the server, where React has
 // no context: they never call `useBudgetFold` and place `FoldToggle`,
-// `FoldNameToggle`, `FixedListsToggle` and `FoldRegion` around the parts they
-// fold. Outside a provider every part is open and a toggle does nothing.
+// `FoldNameToggle`, `FixedListsToggle`, `FoldRegion` and `FoldRow` around the
+// parts they fold. Outside a provider every part is open and a toggle does nothing.
 
 import { ChevronDown, ChevronRight, ChevronUp } from "lucide-react";
 import {
   createContext,
   type ReactNode,
   useContext,
+  useLayoutEffect,
   useState,
   useSyncExternalStore,
 } from "react";
 
 import { BUDGET_POOL_ID } from "@/components/month-overview/month-plan";
 import { Button } from "@/components/ui/button";
+import { TableRow } from "@/components/ui/table";
 import { budgetFoldTexts } from "@/i18n/pl";
-import { type BudgetFoldKey, budgetFoldsCookie } from "@/lib/budget/folds";
+import {
+  type BudgetFoldKey,
+  budgetFoldsCookie,
+  readBudgetFoldsCookie,
+  toggleBudgetFold,
+} from "@/lib/budget/folds";
 import { cn } from "@/lib/utils";
 
 type BudgetFolds = {
@@ -75,6 +83,11 @@ export function BudgetFoldsProvider({
   // unfolding of a link to `#pula`.
   const [poolToggled, setPoolToggled] = useState(false);
   const hashOpensPool = useSyncExternalStore(subscribeToHash, addressOpensPool, serverOpensPool);
+  // Next keeps a page left by client navigation hidden with its state
+  // (`<Activity>`, `node_modules/next/dist/docs/01-app/02-guides/preserving-ui-state.md`):
+  // once hidden, the page's visit is over, so a later link to `#pula` that
+  // shows it again unfolds the pool as on a new visit.
+  useLayoutEffect(() => () => setPoolToggled(false), []);
 
   function isOpen(key: BudgetFoldKey): boolean {
     if (key === "pool" && hashOpensPool && !poolToggled) {
@@ -86,15 +99,16 @@ export function BudgetFoldsProvider({
   function toggle(key: BudgetFoldKey) {
     // From what is shown: a pool opened by the link folds at the first click.
     const fold = isOpen(key);
-    const others = folded.filter((other) => other !== key);
     // A key folded again moves to the end, so the newest stay under the cap.
-    const next = fold ? [...others, key] : others;
-    setFolded(next);
+    setFolded(toggleBudgetFold(folded, key, fold));
     if (key === "pool") {
       setPoolToggled(true);
     }
     if (remember) {
-      document.cookie = budgetFoldsCookie(next, {
+      // The one change on the cookie as it is now, which another tab of the
+      // budget may have written since this page read it.
+      const stored = readBudgetFoldsCookie(document.cookie);
+      document.cookie = budgetFoldsCookie(toggleBudgetFold(stored, key, fold), {
         secure: window.location.protocol === "https:",
       });
     }
@@ -219,20 +233,17 @@ export function FixedListsToggle() {
  * `show="open"` the element holds them while the part is open and is `hidden`
  * while it is folded (out of the tab order, its ID kept for `aria-controls`);
  * with `show="folded"` it renders them only while the part is folded (a line
- * of a folded header), and nothing otherwise. `as="tbody"` folds rows of a
- * table, where a `<div>` is not allowed.
+ * of a folded header), and nothing otherwise.
  */
 export function FoldRegion({
   foldKey,
   show = "open",
-  as: Element = "div",
   id,
   className,
   children,
 }: {
   foldKey: BudgetFoldKey;
   show?: "open" | "folded";
-  as?: "div" | "tbody";
   id?: string;
   className?: string;
   children: ReactNode;
@@ -240,14 +251,37 @@ export function FoldRegion({
   const { open } = useBudgetFold(foldKey);
   if (show === "folded") {
     return open ? null : (
-      <Element id={id} className={className}>
+      <div id={id} className={className}>
         {children}
-      </Element>
+      </div>
     );
   }
   return (
-    <Element id={id} className={className} hidden={!open}>
+    <div id={id} className={className} hidden={!open}>
       {children}
-    </Element>
+    </div>
+  );
+}
+
+/**
+ * A row of a table that is `hidden` while its part is folded, around cells
+ * rendered on the server, as the rows of the annual report: the rows of a
+ * root group stay in the body of its header, which heads them (`rowgroup`).
+ */
+export function FoldRow({
+  foldKey,
+  id,
+  children,
+}: {
+  foldKey: BudgetFoldKey;
+  /** For the `aria-controls` of the toggle, kept while hidden. */
+  id: string;
+  children: ReactNode;
+}) {
+  const { open } = useBudgetFold(foldKey);
+  return (
+    <TableRow id={id} hidden={!open}>
+      {children}
+    </TableRow>
   );
 }

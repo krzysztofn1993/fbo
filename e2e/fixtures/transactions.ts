@@ -102,7 +102,7 @@ const cases: FixtureTransaction[] = [
       importerType: "importer 1",
       importerVersion: "1.0",
     },
-    parts: [{ category: "Kategoria A", amountMinor: -123456n, label: "etykieta 1", approved: true }],
+    parts: [{ category: "Kategoria A", amountMinor: -123456n, label: "Etykieta 1", approved: true }],
   },
   {
     description: "Faktura firmowa",

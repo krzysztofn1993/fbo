@@ -168,7 +168,7 @@ test("March 2026 shows the plan next to its execution, by root category", async 
     zl("1 432,00"),
     zl("-232,00"),
   ]);
-  // The label of the parts ("etykieta 1") and of the item are one line.
+  // The label of the parts ("Etykieta 1") and of the item are one line.
   const overrun = row(expense, "Etykieta 1");
   await expectAmounts(overrun, [
     "—",

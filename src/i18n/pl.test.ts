@@ -8,10 +8,12 @@ import {
   accountScopeImpactText,
   accountsWithoutBalanceText,
   categoryKindMixedSplitsText,
+  categoryMoveTexts,
   categorySuggestionsTexts,
   computedFromMonthText,
   historyEntryCountName,
   modelStatusTexts,
+  moveParentUnavailableText,
   personInUseText,
   personOverrideCountName,
   subcategoryCountName,
@@ -205,6 +207,50 @@ describe("categoryKindMixedSplitsText", () => {
     expect(categoryKindMixedSplitsText({ income: 0, transfer: 0 })).toBeNull();
     expect(categoryKindMixedSplitsText({ income: 1, transfer: 4 })).toBe(
       "Na rodzaj „Przychód” nie można jej zmienić: podział 1 zatwierdzonej transakcji mieszałby wtedy rodzaje. Na rodzaj „Transfer” nie można jej zmienić: podział 4 zatwierdzonych transakcji mieszałby wtedy rodzaje.",
+    );
+  });
+});
+
+describe("moveParentUnavailableText", () => {
+  it.each([
+    [["labeled"], "ma etykiety"],
+    [["has-parts"], "ma własne transakcje"],
+    [["has-plan-items"], "ma pozycje planu"],
+  ] as const)("names one reason (%j)", (blocks, text) => {
+    expect(moveParentUnavailableText(blocks)).toBe(text);
+  });
+
+  it("joins two reasons with „i”", () => {
+    expect(moveParentUnavailableText(["labeled", "has-parts"])).toBe(
+      "ma etykiety i własne transakcje",
+    );
+    expect(moveParentUnavailableText(["has-parts", "has-plan-items"])).toBe(
+      "ma własne transakcje i pozycje planu",
+    );
+  });
+
+  it("joins three reasons with a comma and „i” before the last, in the fixed order", () => {
+    expect(moveParentUnavailableText(["labeled", "has-parts", "has-plan-items"])).toBe(
+      "ma etykiety, własne transakcje i pozycje planu",
+    );
+    expect(moveParentUnavailableText(["has-plan-items", "labeled", "has-parts"])).toBe(
+      "ma etykiety, własne transakcje i pozycje planu",
+    );
+  });
+
+  it("says nothing for a root that can take a subcategory", () => {
+    expect(moveParentUnavailableText([])).toBe("");
+  });
+});
+
+describe("categoryMoveTexts", () => {
+  it("name the items of the plan next to the labels and own transactions", () => {
+    expect(categoryMoveTexts.subcategoryNote).toContain("z pozycjami planu");
+    expect(categoryMoveTexts.rootNote).toContain(
+      "bez etykiet, bez własnych transakcji i bez pozycji planu",
+    );
+    expect(categoryMoveTexts.noPlacesDescription).toContain(
+      "bez etykiet, bez własnych transakcji i bez pozycji planu",
     );
   });
 });

@@ -1,6 +1,7 @@
 // The model client against a local HTTP server: a redirect from the model
 // server is refused, never followed, since the home-network guard checked
-// only the address of `MODEL_BASE_URL`.
+// only the address of `MODEL_BASE_URL`, and every request carries the
+// temperature of the setting.
 
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -35,7 +36,7 @@ describe("createModelClient", () => {
       response.writeHead(307, { Location: `${target}/v1/messages` }).end();
     });
 
-    const client = createModelClient({ baseUrl: model, model: "fake", timeoutMs: 5_000 });
+    const client = createModelClient({ baseUrl: model, model: "fake", timeoutMs: 5_000, temperature: 0.2 });
     const turn = async () => {
       for await (const event of client.streamTurn({
         system: "",
@@ -49,5 +50,39 @@ describe("createModelClient", () => {
 
     await expect(turn()).rejects.toThrow();
     expect(targetHits).toBe(0);
+  });
+
+  it.each([0.2, 0])("sends the temperature %o of the setting in the request", async (temperature) => {
+    const bodies: Record<string, unknown>[] = [];
+    const model = await listen((request, response) => {
+      let raw = "";
+      request.on("data", (chunk: Buffer) => {
+        raw += chunk.toString();
+      });
+      request.on("end", () => {
+        if (request.method === "POST" && request.url === "/v1/messages") {
+          bodies.push(JSON.parse(raw) as Record<string, unknown>);
+        }
+        // An error status, which the client does not retry (`maxRetries: 0`).
+        response.writeHead(400, { "Content-Type": "application/json" }).end("{}");
+      });
+    });
+
+    const client = createModelClient({ baseUrl: model, model: "fake", timeoutMs: 5_000, temperature });
+    const turn = async () => {
+      for await (const event of client.streamTurn({
+        system: "",
+        messages: [{ role: "user", content: "pytanie" }],
+        tools: [],
+        maxTokens: 16,
+      })) {
+        void event;
+      }
+    };
+
+    await expect(turn()).rejects.toThrow();
+    expect(bodies).toHaveLength(1);
+    expect(bodies[0]).toMatchObject({ model: "fake", max_tokens: 16 });
+    expect(bodies[0]).toHaveProperty("temperature", temperature);
   });
 });

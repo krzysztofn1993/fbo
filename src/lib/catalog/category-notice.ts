@@ -1,6 +1,7 @@
 // What the category tree says after a change of the categories (one added,
 // edited, moved to another place, merged or deleted): what the run of the
-// suggestions after the change did, carried in the address of the tree by the
+// suggestions after the change did and how many transactions went to the local
+// model right after, carried in the address of the tree by the
 // Server Actions of the categories (`categoriesHref`) and read back by its page
 // (`readCategoriesNotice`). Shared by the actions, the page and the view, so it
 // lives here and not among the components.
@@ -9,11 +10,18 @@ import { z } from "zod";
 
 /**
  * What the run of the suggestions after a change of the tree did, as the tree
- * shows it: the new, changed, conflicting and withdrawn suggestions, or that
- * the run failed.
+ * shows it: the new, changed, conflicting and withdrawn suggestions and the
+ * transactions sent to the local model right after, or that the run failed.
  */
 export type CategorySuggestionsNotice =
-  | { status: "counted"; created: number; replaced: number; conflicts: number; withdrawn: number }
+  | {
+      status: "counted";
+      created: number;
+      replaced: number;
+      conflicts: number;
+      withdrawn: number;
+      modelQueued: number;
+    }
   | { status: "failed" };
 
 /** The counts of a run as they go into the address, in this order. */
@@ -22,12 +30,13 @@ const COUNT_PARAMS = {
   replaced: "replaced",
   conflicts: "conflicts",
   withdrawn: "withdrawn",
+  modelQueued: "model",
 } as const;
 
 /**
  * The address of the tree, with what the run of the suggestions after a change
- * of the tree did (`?suggestions=N&replaced=R&conflicts=M&withdrawn=W`, or
- * `?suggestions=failed`).
+ * of the tree did (`?suggestions=N&replaced=R&conflicts=M&withdrawn=W&model=Q`,
+ * or `?suggestions=failed`).
  */
 export function categoriesHref(notice?: CategorySuggestionsNotice): string {
   if (notice === undefined) {
@@ -78,5 +87,6 @@ export function readCategoriesNotice(params: CategoriesSearchParams): CategorySu
     replaced: count(COUNT_PARAMS.replaced),
     conflicts: count(COUNT_PARAMS.conflicts),
     withdrawn: count(COUNT_PARAMS.withdrawn),
+    modelQueued: count(COUNT_PARAMS.modelQueued),
   };
 }

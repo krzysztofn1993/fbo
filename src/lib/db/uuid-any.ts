@@ -13,3 +13,8 @@ import type { AnyPgColumn } from "drizzle-orm/pg-core";
 export function uuidIn(column: AnyPgColumn, ids: Iterable<string>): SQL {
   return sql`${column} = any(${sql.param([...ids])}::uuid[])`;
 }
+
+/** `column` is none of `ids`, in one parameter however many there are. */
+export function uuidNotIn(column: AnyPgColumn, ids: Iterable<string>): SQL {
+  return sql`${column} <> all(${sql.param([...ids])}::uuid[])`;
+}

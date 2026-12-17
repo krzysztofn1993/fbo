@@ -7,13 +7,19 @@
 // transactions agree; a similar one with its score, which is no
 // probability; the local model with its confidence and its reason), its target, and "Zatwierdź podpowiedź" and "Odrzuć". A conflict of
 // rules shows a warning with the rules and their targets instead, and no
-// buttons: the form below picks a category by hand. Always mounted by the
-// page, so the message of a decision stays after the page refreshes and the
-// suggestion is gone; it renders nothing without a suggestion and a message.
+// buttons: the form below picks a category by hand. Without a suggestion it
+// says that the app is asking the local model about the transaction right
+// now ("Model lokalny szuka kategorii…"), polling `/api/model-suggestions`
+// until the mark goes and then refreshing the page once (which keeps what
+// was typed in the approval form below), or that the model did not answer a
+// moment ago. Always mounted by the page, so the message of a decision stays
+// after the page refreshes and the suggestion is gone; it renders nothing
+// without a suggestion, a message and a question to the model.
 
-import { Check, CircleAlert, CircleCheck, Lightbulb, TriangleAlert, X } from "lucide-react";
+import { Check, CircleAlert, CircleCheck, Info, Lightbulb, TriangleAlert, X } from "lucide-react";
 import Link from "next/link";
-import { type FormEvent, useActionState, useState } from "react";
+import { useRouter } from "next/navigation";
+import { type FormEvent, useActionState, useEffect, useState, useTransition } from "react";
 
 import { Spinner } from "@/components/form-field";
 import { Alert, AlertTitle } from "@/components/ui/alert";
@@ -29,11 +35,19 @@ import {
   approveCategorySuggestionAction,
   rejectCategorySuggestionAction,
 } from "@/lib/category-suggestions/actions";
+import type { ModelSuggestionState } from "@/lib/category-suggestions/model-in-flight";
+import {
+  MODEL_POLL_INTERVAL_MS,
+  type ModelPollOutcome,
+  nextModelPollStep,
+  readModelPollResponse,
+} from "@/lib/category-suggestions/model-poll";
 import type { CategorySuggestionDetails, SuggestionRule } from "@/lib/category-suggestions/queries";
 import {
   initialSuggestionActionState,
   type SuggestionActionState,
 } from "@/lib/category-suggestions/suggestion-action-state";
+import type { TransactionId } from "@/lib/ids";
 import type { ReportingClass } from "@/lib/transactions/filters";
 
 type Decision = "approve" | "reject";
@@ -42,6 +56,14 @@ type CardProps = {
   suggestion: CategorySuggestionDetails | null;
   /** The version of the transaction the page was shown with. */
   version: string;
+};
+
+/** Whether the app is asking the local model about the transaction, as the page read it. */
+type ModelProps = {
+  transactionId: TransactionId;
+  modelState: ModelSuggestionState;
+  /** Whether the card follows a pending question (by default it does; the previews never poll). */
+  poll?: boolean;
 };
 
 /** A category with its label and a class that is not the standard one. */
@@ -136,22 +158,39 @@ type FormBinding = {
 function CardView({
   suggestion,
   version,
+  modelState,
   state,
   pending,
   forms,
 }: CardProps & {
+  modelState: ModelSuggestionState;
   state: SuggestionActionState;
   pending: Decision | null;
   forms: Record<Decision, FormBinding>;
 }) {
   const message = state.status === "idle" ? null : state;
-  if (suggestion === null && message === null) {
+  // A suggestion, or a conflict, always wins over the question to the model.
+  const model = suggestion === null ? modelState : "none";
+  if (suggestion === null && message === null && model === "none") {
     return null;
   }
   return (
     <div className="flex flex-col gap-4">
-      {/* Always there, so a screen reader announces the message when it appears. */}
-      <div role="status" className="empty:hidden">
+      {/* Always there, so a screen reader announces the message or the state
+          of the question to the model when it appears. */}
+      <div role="status" className="flex flex-col gap-4 empty:hidden">
+        {model === "pending" && (
+          <p className="flex items-center gap-2 rounded-lg border border-border px-4 py-3 text-sm text-muted-foreground">
+            <Spinner className="size-4 shrink-0" />
+            {categorySuggestionTexts.modelPending}
+          </p>
+        )}
+        {model === "failed" && (
+          <p className="flex items-start gap-2 rounded-lg bg-muted px-4 py-3 text-sm text-foreground">
+            <Info aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+            {categorySuggestionTexts.modelFailed}
+          </p>
+        )}
         {message?.status === "saved" && (
           <p className="flex items-start gap-2 rounded-lg bg-success px-4 py-3 text-sm font-medium text-success-foreground">
             <CircleCheck aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
@@ -234,8 +273,100 @@ function CardView({
   );
 }
 
+const MODEL_STATE_ENDPOINT = "/api/model-suggestions";
+
+/**
+ * The state of the question to the model about `transactionId`: the one the
+ * page was rendered with, followed while it is pending and `poll` is on. A
+ * poll every `MODEL_POLL_INTERVAL_MS` until the state is no longer pending: a
+ * failure shows the note at once, the end of the mark refreshes the page
+ * once (the mark stays until the new page arrives), and the polls also stop
+ * after failed requests, an answer that is not the JSON of the endpoint and
+ * a time limit (`nextModelPollStep`), which hide the mark, and when the card
+ * unmounts. A new state from the server replaces what the polls learned;
+ * a refresh that brings the state it had means following it again.
+ */
+function useModelState(
+  transactionId: TransactionId,
+  modelState: ModelSuggestionState,
+  poll: boolean,
+): ModelSuggestionState {
+  const router = useRouter();
+  const rendered = `${transactionId}:${modelState}`;
+  const [seen, setSeen] = useState(rendered);
+  const [local, setLocal] = useState<ModelSuggestionState | "refreshing">(modelState);
+  const [refreshing, startRefresh] = useTransition();
+  if (seen !== rendered) {
+    setSeen(rendered);
+    setLocal(modelState);
+  } else if (local === "refreshing" && !refreshing) {
+    // The refresh is over and brought the same state (the transaction was
+    // sent to the model again meanwhile, or the refresh failed): follow it
+    // again.
+    setLocal(modelState);
+  }
+  const polling = poll && local === "pending";
+
+  useEffect(() => {
+    if (!polling) {
+      return;
+    }
+    const controller = new AbortController();
+    const started = Date.now();
+    const url = `${MODEL_STATE_ENDPOINT}?transaction=${encodeURIComponent(transactionId)}`;
+    let failures = 0;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const ask = async () => {
+      let outcome: ModelPollOutcome;
+      try {
+        const response = await fetch(url, {
+          cache: "no-store",
+          headers: { Accept: "application/json" },
+          signal: controller.signal,
+        });
+        outcome = await readModelPollResponse(response);
+      } catch {
+        outcome = { kind: "error" };
+      }
+      if (controller.signal.aborted) {
+        return;
+      }
+      const step = nextModelPollStep(outcome, failures, Date.now() - started);
+      if (step.kind === "wait") {
+        failures = step.failures;
+        timer = setTimeout(ask, MODEL_POLL_INTERVAL_MS);
+      } else if (step.kind === "failed") {
+        setLocal("failed");
+      } else if (step.kind === "refresh") {
+        setLocal("refreshing");
+        startRefresh(() => {
+          router.refresh();
+        });
+      } else {
+        // The card can no longer follow the question, so it stops saying
+        // that the model is looking.
+        setLocal("none");
+      }
+    };
+    timer = setTimeout(ask, MODEL_POLL_INTERVAL_MS);
+    return () => {
+      controller.abort();
+      clearTimeout(timer);
+    };
+  }, [polling, transactionId, router, startRefresh]);
+
+  return local === "refreshing" ? "pending" : local;
+}
+
 /** The card with its actions, for the details page. */
-export function CategorySuggestionCard({ suggestion, version }: CardProps) {
+export function CategorySuggestionCard({
+  suggestion,
+  version,
+  transactionId,
+  modelState,
+  poll = true,
+}: CardProps & ModelProps) {
+  const model = useModelState(transactionId, modelState, poll && suggestion === null);
   const id = suggestion?.id ?? "";
   const [approveState, approve, approving] = useActionState(
     approveCategorySuggestionAction.bind(null, id),
@@ -250,6 +381,7 @@ export function CategorySuggestionCard({ suggestion, version }: CardProps) {
     <CardView
       suggestion={suggestion}
       version={version}
+      modelState={model}
       state={
         last === "approve"
           ? approveState
@@ -267,15 +399,21 @@ export function CategorySuggestionCard({ suggestion, version }: CardProps) {
 }
 
 /**
- * The card with a made-up answer for the kitchen sink, or a decision still
- * running with `pending`. It never submits.
+ * The card with a made-up answer for the kitchen sink, a decision still
+ * running with `pending`, or a question to the model with `modelState`. It
+ * never submits and never polls.
  */
 export function CategorySuggestionCardPreview({
   suggestion,
   version,
+  modelState = "none",
   state = initialSuggestionActionState,
   pending = null,
-}: CardProps & { state?: SuggestionActionState; pending?: Decision | null }) {
+}: CardProps & {
+  modelState?: ModelSuggestionState;
+  state?: SuggestionActionState;
+  pending?: Decision | null;
+}) {
   const preventSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
   };
@@ -283,6 +421,7 @@ export function CategorySuggestionCardPreview({
     <CardView
       suggestion={suggestion}
       version={version}
+      modelState={modelState}
       state={state}
       pending={pending}
       forms={{ approve: { onSubmit: preventSubmit }, reject: { onSubmit: preventSubmit } }}

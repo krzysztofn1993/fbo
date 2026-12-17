@@ -31,6 +31,15 @@
 //   (`business_expense` when its description holds "firma", `standard`
 //   otherwise), then answers with text;
 // - anything else: answers with text at once.
+// A question about the category of a transaction (`buildModelRequest` of
+// `src/lib/category-suggestions/model.ts`: the tool `suggest_category`, the
+// user message the JSON of the transaction) is scripted by its description:
+// - "Lot próbny": waits `CATEGORY_DELAY_MS` (so the page shows the mark of
+//   the question), then calls `suggest_category` with the first category
+//   offered, a confidence of 80 % and a short reason;
+// - "Awaria modelu": waits `CATEGORY_DELAY_MS`, then answers 500;
+// - anything else: answers with text at once, which the app reads as no
+//   suggestion.
 // `GET /calls` gives the number of requests to `/v1/messages` so far, for a
 // test that checks the model was never asked. It listens on 127.0.0.1 only.
 //
@@ -91,6 +100,12 @@ export const FAKE_ANSWERS = {
 /** The first step of the script "wydaliśmy" waits this long, so the page shows its step. */
 const FIRST_STEP_DELAY_MS = 1_000;
 
+/** A question about a category waits this long, so the page shows the mark of the question. */
+const CATEGORY_DELAY_MS = 1_500;
+
+/** The reason of the scripted suggestion of a category. */
+export const FAKE_CATEGORY_REASON = "Opis wskazuje na tę kategorię.";
+
 /** The start of the hidden note of the check of an answer (`answerCheckNote` of `loop.ts`). */
 const CHECK_NOTE_START = "Check of your answer:";
 
@@ -102,6 +117,7 @@ const ContentBlockSchema = z.looseObject({
 });
 
 const RequestSchema = z.looseObject({
+  tools: z.array(z.looseObject({ name: z.string() })).optional(),
   messages: z.array(
     z.looseObject({
       role: z.enum(["user", "assistant"]),
@@ -118,7 +134,7 @@ type ToolCall = { name: string; input: Record<string, unknown> };
 type Turn =
   | { kind: "text"; text: string; delayMs?: number }
   | { kind: "tool"; call: ToolCall; delayMs?: number }
-  | { kind: "status"; status: number; body: unknown };
+  | { kind: "status"; status: number; body: unknown; delayMs?: number };
 
 /**
  * The question, the number of tool results and of check notes that came
@@ -287,6 +303,54 @@ function scriptedTurn(
   return { kind: "text", text: FAKE_ANSWERS.other };
 }
 
+/** The tool of a question about the category of a transaction. */
+const SUGGEST_CATEGORY_TOOL = "suggest_category";
+
+/** The fields of that question the script reads. */
+const CategoryQuestionSchema = z.looseObject({
+  description: z.string().nullable(),
+  categories: z.array(z.looseObject({ key: z.string() })),
+});
+
+/**
+ * The turn that answers a question about the category of a transaction, or
+ * null when `request` is no such question.
+ */
+function categoryTurn(request: FakeRequest): Turn | null {
+  if (!(request.tools ?? []).some((tool) => tool.name === SUGGEST_CATEGORY_TOOL)) {
+    return null;
+  }
+  const content = request.messages.find((message) => message.role === "user")?.content;
+  let question: unknown;
+  try {
+    question = typeof content === "string" ? JSON.parse(content) : undefined;
+  } catch {
+    question = undefined;
+  }
+  const read = CategoryQuestionSchema.safeParse(question);
+  const description = read.success ? (read.data.description ?? "") : "";
+  if (read.success && description.includes("Lot próbny")) {
+    const [first] = read.data.categories;
+    return {
+      kind: "tool",
+      call: {
+        name: SUGGEST_CATEGORY_TOOL,
+        input: { category: first?.key ?? null, confidenceBps: 8000, reason: FAKE_CATEGORY_REASON },
+      },
+      delayMs: CATEGORY_DELAY_MS,
+    };
+  }
+  if (description.includes("Awaria modelu")) {
+    return {
+      kind: "status",
+      status: 500,
+      body: { type: "error", error: { type: "api_error", message: "Made-up: the model failed." } },
+      delayMs: CATEGORY_DELAY_MS,
+    };
+  }
+  return { kind: "text", text: FAKE_ANSWERS.other };
+}
+
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
@@ -400,8 +464,12 @@ export function startFakeModelServer(options: { port: number }): Promise<FakeMod
           return;
         }
         const { question, toolResults, checkNotes, lastResult } = readConversation(parsed.data);
-        const turn = scriptedTurn(question, toolResults, checkNotes, lastResult);
+        const turn =
+          categoryTurn(parsed.data) ?? scriptedTurn(question, toolResults, checkNotes, lastResult);
         if (turn.kind === "status") {
+          if (turn.delayMs !== undefined) {
+            await sleep(turn.delayMs);
+          }
           sendJson(response, turn.status, turn.body);
           return;
         }

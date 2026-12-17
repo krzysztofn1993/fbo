@@ -13,6 +13,10 @@ import {
   TransactionDetailsView,
 } from "@/components/transactions/transaction-details";
 import { verifySession } from "@/lib/auth/dal";
+import {
+  type ModelSuggestionState,
+  modelSuggestionState,
+} from "@/lib/category-suggestions/model-in-flight";
 import { latestChatApproval } from "@/lib/chat/proposal-queries";
 import { categoryApprovalOptions } from "@/lib/catalog/category-options";
 import {
@@ -23,7 +27,7 @@ import {
 } from "@/lib/catalog/queries";
 import { getDb } from "@/lib/db/client";
 import { getTransactionFixedPlanMatch } from "@/lib/fixed-plan/queries";
-import { TransactionIdSchema } from "@/lib/ids";
+import { type TransactionId, TransactionIdSchema } from "@/lib/ids";
 import {
   parseTransactionFilters,
   parseTransactionsPage,
@@ -69,6 +73,19 @@ export default function TransactionPage({ params, searchParams }: PageProps<"/tr
       </Suspense>
     </>
   );
+}
+
+/**
+ * Whether the app is asking the local model about `transaction` right now, or
+ * its question failed a moment ago; read at request time, after the session.
+ * A transaction with parts waits for no suggestion, so a question still
+ * marked for it is not shown.
+ */
+function currentModelState(transaction: {
+  id: TransactionId;
+  parts: readonly unknown[];
+}): ModelSuggestionState {
+  return transaction.parts.length === 0 ? modelSuggestionState(transaction.id, Date.now()) : "none";
 }
 
 async function TransactionHeader({ searchParams }: { searchParams: SearchParams }) {
@@ -134,6 +151,8 @@ async function TransactionDetails({
         <CategorySuggestionCard
           suggestion={transaction.categorySuggestion}
           version={transaction.version}
+          transactionId={transaction.id}
+          modelState={currentModelState(transaction)}
         />
       }
       classification={

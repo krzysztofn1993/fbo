@@ -1840,6 +1840,18 @@ export function bankSyncSuggestionsText(count: number): string {
   return `Nowe podpowiedzi: ${count}`;
 }
 
+/**
+ * The new transactions of "Pobierz teraz" sent to the local model just now:
+ * "Model lokalny sprawdza teraz: 3.", saying that the scheduler asks about the
+ * others when more waited.
+ */
+export function bankSyncModelText(queued: number, more: boolean): string {
+  const now = `Model lokalny sprawdza teraz: ${queued}.`;
+  return more
+    ? `${now} Pozostałe zapyta przy najbliższym automatycznym pobieraniu z banków.`
+    : now;
+}
+
 /** After "Pobierz teraz", when the suggestions of categories could not be counted. */
 export const BANK_SYNC_SUGGESTIONS_FAILED =
   "Podpowiedzi kategorii nie udało się policzyć. Policzy je następne pobranie albo „Zastosuj reguły” na stronie reguł.";
@@ -2607,6 +2619,11 @@ export const categorySuggestionTexts = {
     `Podpowiedź: ${path}${label === null ? "" : ` (${label})`}`,
   listConflict: "Sprzeczne reguły",
   listSource: (source: string) => `Źródło: ${source}`,
+  /** While the app asks the local model about the transaction right after a write. */
+  modelPending: "Model lokalny szuka kategorii…",
+  /** For a while after that question got no answer. */
+  modelFailed:
+    "Model lokalny nie odpowiedział. Zapyta ponownie przy najbliższym automatycznym pobieraniu z banków (8:00, 15:30, 23:00).",
 } as const;
 
 /** Why a decision about a suggestion was refused, next to its card. */
@@ -2682,20 +2699,27 @@ export const modelStatusTexts = {
     `Model: źle ustawiony, sprawdź zmienne ${variables.join(", ")}`,
   lastAnswer: "Ostatnia odpowiedź modelu:",
   neverAnswered: "Model jeszcze nie odpowiadał",
-  // The verb agrees with the number: "czeka 1 transakcja", "czekają 3
-  // transakcje", "czeka 5 transakcji".
-  waiting: (count: number) =>
-    polishPlural.select(count) === "few"
-      ? `czekają ${pluralForm(count, "transakcja", "transakcje", "transakcji")}`
-      : `czeka ${pluralForm(count, "transakcja", "transakcje", "transakcji")}`,
-  note: "Model podpowiada przy automatycznym pobieraniu z banków, gdy reguły i historia nic nie znalazły.",
+  waiting: (count: number) => waitingTransactionsText(count),
+  note: "Model podpowiada od razu po dodaniu transakcji (najwyżej 3 naraz) i przy automatycznym pobieraniu z banków, gdy reguły i historia nic nie znalazły.",
 } as const;
+
+/**
+ * How many transactions wait, the verb agreeing with the number: "czeka 1
+ * transakcja", "czekają 3 transakcje", "czeka 5 transakcji", with `adverb`
+ * after the verb when given ("czeka jeszcze 5 transakcji").
+ */
+function waitingTransactionsText(count: number, adverb?: string): string {
+  const verb = polishPlural.select(count) === "few" ? "czekają" : "czeka";
+  const transactions = pluralForm(count, "transakcja", "transakcje", "transakcji");
+  return adverb === undefined ? `${verb} ${transactions}` : `${verb} ${adverb} ${transactions}`;
+}
 
 /**
  * What the category tree says after a change of the categories (one added,
  * edited, moved to another place, merged or deleted), which counts the
  * suggestions of the rules and the history again and lets the local model be
- * asked again about the transactions it found no category for.
+ * asked again about the transactions it found no category for: a few at once,
+ * the others by the scheduler.
  */
 export const categorySuggestionsTexts = {
   // The new ones always, the others only when there are some.
@@ -2708,8 +2732,11 @@ export const categorySuggestionsTexts = {
     ]
       .filter((part) => part !== null)
       .join(", ")}.`,
+  // The transactions sent to the model just now.
+  modelNow: (queued: number) => `Do modelu lokalnego wysłano teraz: ${queued}.`,
+  // The others, which the scheduler asks about.
   model: (waiting: number) =>
-    `Na model lokalny ${modelStatusTexts.waiting(waiting)} — zapyta przy najbliższym automatycznym pobieraniu z banków.`,
+    `Na model lokalny ${waitingTransactionsText(waiting, "jeszcze")} — zapyta przy najbliższym automatycznym pobieraniu z banków.`,
   failed:
     "Kategorie zapisane, ale podpowiedzi nie udało się policzyć. Użyj „Zastosuj reguły” na stronie reguł.",
   showSuggestions: "Pokaż transakcje z podpowiedzią",

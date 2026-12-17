@@ -8,14 +8,18 @@ import { type ChangeEvent, type ReactNode, useId } from "react";
 
 import { FieldError } from "@/components/transactions/split-editor";
 import { Label } from "@/components/ui/label";
+import { cn } from "@/lib/utils";
 
-/** The spinner at the start of a button while its form is sent. */
-export function Spinner() {
+/**
+ * The spinner at the start of a button while its form is sent; outside a
+ * button `className` gives it its size.
+ */
+export function Spinner({ className }: { className?: string } = {}) {
   return (
     <Loader2
       aria-hidden="true"
       data-icon="inline-start"
-      className="animate-spin motion-reduce:animate-none"
+      className={cn("animate-spin motion-reduce:animate-none", className)}
     />
   );
 }

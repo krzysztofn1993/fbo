@@ -12,8 +12,11 @@
 // A write that may let a category take parts it could not take before (a
 // category added, edited, moved to another place, merged or deleted) runs the
 // suggestions of every transaction after it (`suggestForTransactions`, which
-// never changes the outcome of the write), and the tree says what the run did
-// (`categoriesHref`). A change of the order among siblings does not.
+// never changes the outcome of the write), then, unless that run failed, sends
+// the newest transactions that wait for the local model to it, asked after the
+// response (`startModelSuggestions`), and the tree says what the run did and
+// how many went to the model (`categoriesHref`). A change of the order among
+// siblings does not.
 //
 // The IDs (and the key of a renamed label) are bound by the form
 // (`action.bind(null, id)`); like every other argument they come from the
@@ -26,7 +29,6 @@
 import "server-only";
 
 import { revalidatePath } from "next/cache";
-import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 
@@ -55,8 +57,10 @@ import {
   updateCategory,
 } from "@/lib/catalog/category-write";
 import { renameLabel } from "@/lib/catalog/label-write";
+import { startModelSuggestions } from "@/lib/category-suggestions/model-after";
+import { MODEL_NOW_LIMIT } from "@/lib/category-suggestions/model-now";
 import { suggestForTransactions, suggestionsFailed } from "@/lib/category-suggestions/new-transactions";
-import { getDb } from "@/lib/db/client";
+import { type AppDb, getDb } from "@/lib/db/client";
 import { categoryKind } from "@/lib/db/schema";
 import { CategoryIdSchema } from "@/lib/ids";
 import { tryWrite } from "@/lib/write-attempt";
@@ -99,22 +103,25 @@ function refreshPages(): void {
 }
 
 /**
- * Runs the suggestions of every transaction after a change of the tree, and
- * gives the address of the tree that says what the run did.
+ * Runs the suggestions of every transaction after a change of the tree, then
+ * sends the newest transactions that wait for the local model to it (at most
+ * `MODEL_NOW_LIMIT` in flight), and gives the address of the tree that says
+ * what the run did and how many went to the model.
  */
-async function treeAfterSuggestions(db: NodePgDatabase): Promise<string> {
+async function treeAfterSuggestions(db: AppDb): Promise<string> {
   const run = await suggestForTransactions(db, "all", "category_change");
-  return categoriesHref(
-    suggestionsFailed(run)
-      ? { status: "failed" }
-      : {
-          status: "counted",
-          created: run.created,
-          replaced: run.replaced,
-          conflicts: run.conflicts,
-          withdrawn: run.withdrawn + run.overridden,
-        },
-  );
+  if (suggestionsFailed(run)) {
+    return categoriesHref({ status: "failed" });
+  }
+  const model = await startModelSuggestions(db, "all", MODEL_NOW_LIMIT);
+  return categoriesHref({
+    status: "counted",
+    created: run.created,
+    replaced: run.replaced,
+    conflicts: run.conflicts,
+    withdrawn: run.withdrawn + run.overridden,
+    modelQueued: model.queued,
+  });
 }
 
 /**

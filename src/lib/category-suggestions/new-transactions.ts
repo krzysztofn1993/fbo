@@ -12,7 +12,8 @@
 // suggestion whose target no longer fits ends. The model is not asked here;
 // its answers without a suggestion stop holding by themselves once the
 // categories it would be offered change (`model-queries.ts`), and the next
-// model pass of the scheduler asks again.
+// model pass of the scheduler, or the app right after its caller wrote
+// (`model-after.ts`), asks again.
 //
 // It runs after the write, outside its database transaction, and never
 // breaks its caller: the write is done whatever happens here. A failure is

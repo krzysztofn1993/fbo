@@ -20,6 +20,8 @@
 // one (its settings, a move to another account) runs the suggestions of
 // categories for those transactions after it (`suggestForTransactions`), so
 // a suggestion stays current; that run never changes the outcome of the write.
+// A transaction added without a category is then sent to the local model,
+// asked after the response (`startModelSuggestions`), unless that run failed.
 //
 // The ID of the transaction is bound by the form (`action.bind(null, id)`);
 // like every other argument it comes from the browser and is parsed here.
@@ -37,7 +39,11 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 
 import { verifySession } from "@/lib/auth/dal";
-import { suggestForTransactions } from "@/lib/category-suggestions/new-transactions";
+import { startModelSuggestions } from "@/lib/category-suggestions/model-after";
+import {
+  suggestForTransactions,
+  suggestionsFailed,
+} from "@/lib/category-suggestions/new-transactions";
 import { getDb } from "@/lib/db/client";
 import {
   reportingClass as reportingClassEnum,
@@ -602,7 +608,11 @@ export async function createManualTransactionAction(
     return newTransactionErrorState(result.reason, typed, result.currency);
   }
   if (category === null) {
-    await suggestForTransactions(db.db, [result.id], "manual_entry");
+    const suggestions = await suggestForTransactions(db.db, [result.id], "manual_entry");
+    // Without a suggestion now, the local model is asked after the response.
+    if (!suggestionsFailed(suggestions)) {
+      await startModelSuggestions(db.db, [result.id], 1);
+    }
   }
   refreshPages();
   redirect(`/transactions/${result.id}`);

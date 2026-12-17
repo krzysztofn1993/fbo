@@ -13,9 +13,14 @@
 
 import { CircleAlert, ListFilter, Plus, Trash2, TriangleAlert, X } from "lucide-react";
 import Link from "next/link";
-import { Fragment, useActionState, useState } from "react";
+import { Fragment, type Ref, useActionState } from "react";
 
 import { DateText } from "@/components/date-text";
+import {
+  type DeleteQuestion,
+  useDeleteQuestion,
+  useDeleteQuestionKeyboard,
+} from "@/components/delete-question";
 import { Spinner } from "@/components/form-field";
 import { Alert, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -127,9 +132,18 @@ function LastUsed({ rule }: { rule: RuleRow }) {
 }
 
 /** "Usuń", which opens the confirmation in place. */
-function DeleteButton({ rule, onClick }: { rule: RuleRow; onClick: () => void }) {
+function DeleteButton({
+  rule,
+  onClick,
+  ref,
+}: {
+  rule: RuleRow;
+  onClick: () => void;
+  ref: Ref<HTMLButtonElement>;
+}) {
   return (
     <Button
+      ref={ref}
       type="button"
       variant="outline"
       aria-label={rulesPageTexts.deleteName(ruleMatchText(rule.match))}
@@ -142,15 +156,18 @@ function DeleteButton({ rule, onClick }: { rule: RuleRow; onClick: () => void })
 }
 
 /** The confirmation of a delete: what it does, "Usuń regułę" and "Anuluj". */
-function DeleteConfirmation({ rule, onCancel }: { rule: RuleRow; onCancel: () => void }) {
+function DeleteConfirmation({ rule, question }: { rule: RuleRow; question: DeleteQuestion }) {
   const [state, action, pending] = useActionState(
     deleteRuleAction.bind(null, rule.id),
     initialDeleteRuleActionState,
   );
+  const { onKeyDown } = useDeleteQuestionKeyboard(question, { busy: pending, deleting: pending });
+  const { takeBack, takeBackRef } = question;
   return (
     <form
       action={action}
       aria-busy={pending}
+      onKeyDown={onKeyDown}
       aria-label={rulesPageTexts.deleteName(ruleMatchText(rule.match))}
       className="flex flex-col gap-3 rounded-lg bg-muted px-4 py-3"
     >
@@ -169,10 +186,11 @@ function DeleteConfirmation({ rule, onCancel }: { rule: RuleRow; onCancel: () =>
           {rulesPageTexts.deleteConfirmButton}
         </Button>
         <Button
+          ref={takeBackRef}
           type="button"
           variant="outline"
           disabled={pending}
-          onClick={onCancel}
+          onClick={takeBack}
           className="w-full sm:w-auto"
         >
           <X aria-hidden="true" data-icon="inline-start" />
@@ -184,7 +202,8 @@ function DeleteConfirmation({ rule, onCancel }: { rule: RuleRow; onCancel: () =>
 }
 
 function RuleTableRow({ rule, confirming }: { rule: RuleRow; confirming: boolean }) {
-  const [open, setOpen] = useState(confirming);
+  const question = useDeleteQuestion(confirming);
+  const { open, ask, askRef } = question;
   return (
     <Fragment>
       <TableRow>
@@ -203,13 +222,13 @@ function RuleTableRow({ rule, confirming }: { rule: RuleRow; confirming: boolean
           <LastUsed rule={rule} />
         </TableCell>
         <TableCell className="py-1 text-right align-top">
-          <DeleteButton rule={rule} onClick={() => setOpen(true)} />
+          <DeleteButton rule={rule} onClick={ask} ref={askRef} />
         </TableCell>
       </TableRow>
       {open && (
         <TableRow className="hover:bg-transparent">
           <TableCell colSpan={7}>
-            <DeleteConfirmation rule={rule} onCancel={() => setOpen(false)} />
+            <DeleteConfirmation rule={rule} question={question} />
           </TableCell>
         </TableRow>
       )}
@@ -250,7 +269,8 @@ function RuleTable({ rules, confirmingId }: { rules: readonly RuleRow[]; confirm
 }
 
 function RuleCard({ rule, confirming }: { rule: RuleRow; confirming: boolean }) {
-  const [open, setOpen] = useState(confirming);
+  const question = useDeleteQuestion(confirming);
+  const { open, ask, askRef } = question;
   const { columns } = rulesPageTexts;
   return (
     <li className="flex flex-col gap-3 px-4 py-4">
@@ -272,10 +292,10 @@ function RuleCard({ rule, confirming }: { rule: RuleRow; confirming: boolean }) 
         </dd>
       </dl>
       {open ? (
-        <DeleteConfirmation rule={rule} onCancel={() => setOpen(false)} />
+        <DeleteConfirmation rule={rule} question={question} />
       ) : (
         <div>
-          <DeleteButton rule={rule} onClick={() => setOpen(true)} />
+          <DeleteButton rule={rule} onClick={ask} ref={askRef} />
         </div>
       )}
     </li>

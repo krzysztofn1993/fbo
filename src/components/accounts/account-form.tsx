@@ -11,15 +11,10 @@
 
 import { CircleAlert, Merge, Plus, Save, Trash2 } from "lucide-react";
 import Link from "next/link";
-import {
-  type FormEvent,
-  type ReactNode,
-  useActionState,
-  useId,
-  useState,
-} from "react";
+import { type FormEvent, type ReactNode, useActionState, useId } from "react";
 
 import { accountMergeHref } from "@/components/accounts/account-merge";
+import { useDeleteQuestion, useDeleteQuestionKeyboard } from "@/components/delete-question";
 import { Field, keepChoice, Spinner } from "@/components/form-field";
 import { Alert, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -521,7 +516,9 @@ function DeleteAccountCard({
   busy: boolean;
   initiallyConfirming: boolean;
 }) {
-  const [confirming, setConfirming] = useState(initiallyConfirming);
+  const question = useDeleteQuestion(initiallyConfirming);
+  const { onKeyDown } = useDeleteQuestionKeyboard(question, { busy, deleting: binding.pending });
+  const { open, ask, takeBack, askRef, takeBackRef } = question;
   const inUseId = useId();
   const questionId = useId();
   const inUse = impact.references > 0;
@@ -558,8 +555,13 @@ function DeleteAccountCard({
               Usuń
             </Button>
           </>
-        ) : confirming ? (
-          <div role="group" aria-labelledby={questionId} className="flex flex-col gap-3">
+        ) : open ? (
+          <div
+            role="group"
+            aria-labelledby={questionId}
+            onKeyDown={onKeyDown}
+            className="flex flex-col gap-3"
+          >
             <p id={questionId} className="fbo-label text-sm font-medium">
               Usunąć konto „{account.name}”? Tego nie można cofnąć.
             </p>
@@ -578,10 +580,11 @@ function DeleteAccountCard({
                 {binding.pending ? "Usuwanie…" : "Tak, usuń konto"}
               </Button>
               <Button
+                ref={takeBackRef}
                 type="button"
                 variant="outline"
                 disabled={busy}
-                onClick={() => setConfirming(false)}
+                onClick={takeBack}
                 className="w-full sm:w-auto"
               >
                 Nie usuwaj
@@ -590,10 +593,11 @@ function DeleteAccountCard({
           </div>
         ) : (
           <Button
+            ref={askRef}
             type="button"
             variant="destructive"
             disabled={busy}
-            onClick={() => setConfirming(true)}
+            onClick={ask}
             className="w-full sm:w-fit"
           >
             <Trash2 aria-hidden="true" data-icon="inline-start" />

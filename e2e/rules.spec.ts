@@ -160,9 +160,13 @@ test("a rule is added after its preview, refused when unsafe, and deleted", asyn
   await test.step("the page leads to the form of a new rule", async () => {
     await page.goto("/rules");
     await expect(page.getByRole("heading", { level: 1, name: "Reguły" })).toBeVisible();
-    // The fake model is set up and has never answered; its address is not shown.
+    // The fake model is set up; its address is not shown. It may have answered
+    // already: specs that ran before add transactions or change categories,
+    // and the app asks the model right after those writes.
     const model = page.getByRole("region", { name: "Model lokalny" });
-    await expect(model).toContainText(/Model jeszcze nie odpowiadał; czekają? \d+ transakcj/);
+    await expect(model).toContainText(
+      /(Model jeszcze nie odpowiadał|Ostatnia odpowiedź modelu: \d{2}\.\d{2}\.\d{4}); czekają? \d+ transakcj/,
+    );
     await expect(model).not.toContainText("127.0.0.1");
     await page.getByRole("link", { name: "Dodaj regułę" }).first().click();
     await expect(page).toHaveURL("/rules/new");

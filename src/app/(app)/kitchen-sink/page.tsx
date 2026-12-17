@@ -2699,15 +2699,36 @@ export default function KitchenSinkPage() {
 
       <Section title="Drzewo kategorii — podpowiedzi po zmianie kategorii">
         <CategorySuggestionsNoticeView
-          notice={{ status: "counted", created: 2, replaced: 1, conflicts: 1, withdrawn: 3 }}
+          notice={{
+            status: "counted",
+            created: 2,
+            replaced: 1,
+            conflicts: 1,
+            withdrawn: 3,
+            modelQueued: 2,
+          }}
           modelWaiting={3}
         />
         <CategorySuggestionsNoticeView
-          notice={{ status: "counted", created: 0, replaced: 0, conflicts: 2, withdrawn: 5 }}
+          notice={{
+            status: "counted",
+            created: 0,
+            replaced: 0,
+            conflicts: 2,
+            withdrawn: 5,
+            modelQueued: 0,
+          }}
           modelWaiting={1}
         />
         <CategorySuggestionsNoticeView
-          notice={{ status: "counted", created: 0, replaced: 0, conflicts: 0, withdrawn: 0 }}
+          notice={{
+            status: "counted",
+            created: 0,
+            replaced: 0,
+            conflicts: 0,
+            withdrawn: 0,
+            modelQueued: 0,
+          }}
           modelWaiting={null}
         />
         <CategorySuggestionsNoticeView notice={{ status: "failed" }} modelWaiting={null} />
@@ -3187,6 +3208,22 @@ export default function KitchenSinkPage() {
             state={{
               status: "succeeded",
               counts: { ...SAMPLE_SYNC_COUNTS, newSuggestions: null },
+              psuHeadersMissing: false,
+            }}
+          />
+          <SyncNowFormPreview
+            bankName="bank 1"
+            state={{
+              status: "succeeded",
+              counts: { ...SAMPLE_SYNC_COUNTS, inserted: 6, modelQueued: 3, modelMore: true },
+              psuHeadersMissing: false,
+            }}
+          />
+          <SyncNowFormPreview
+            bankName="bank 1"
+            state={{
+              status: "succeeded",
+              counts: { ...SAMPLE_SYNC_COUNTS, modelQueued: 1, modelMore: false },
               psuHeadersMissing: false,
             }}
           />

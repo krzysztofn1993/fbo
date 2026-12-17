@@ -24,6 +24,7 @@ import {
   useState,
 } from "react";
 
+import { useDeleteQuestion, useDeleteQuestionKeyboard } from "@/components/delete-question";
 import { Field, Spinner } from "@/components/form-field";
 import { CategoryCombobox } from "@/components/transactions/category-combobox";
 import { LabelInput } from "@/components/transactions/label-input";
@@ -833,7 +834,9 @@ function DeleteFixedItemCardView({
   send: Send;
   initiallyConfirming: boolean;
 }) {
-  const [confirming, setConfirming] = useState(initiallyConfirming);
+  const question = useDeleteQuestion(initiallyConfirming);
+  const { onKeyDown } = useDeleteQuestionKeyboard(question, { busy: pending, deleting: pending });
+  const { open, ask, takeBack, askRef, takeBackRef } = question;
   const questionId = useId();
   const shown = pending ? initialFixedItemActionState : state;
   if (!allowed) {
@@ -853,8 +856,13 @@ function DeleteFixedItemCardView({
       >
         <input type="hidden" name="version" value={version} />
         <FormMessage state={shown} />
-        {confirming ? (
-          <div role="group" aria-labelledby={questionId} className="flex flex-col gap-3">
+        {open ? (
+          <div
+            role="group"
+            aria-labelledby={questionId}
+            onKeyDown={onKeyDown}
+            className="flex flex-col gap-3"
+          >
             <p id={questionId} className="fbo-label text-sm font-medium">
               {deleteFixedItemQuestion(name)}
             </p>
@@ -869,10 +877,11 @@ function DeleteFixedItemCardView({
                 {pending ? fixedItemTexts.deleting : fixedItemTexts.confirmDelete}
               </Button>
               <Button
+                ref={takeBackRef}
                 type="button"
                 variant="outline"
                 disabled={pending}
-                onClick={() => setConfirming(false)}
+                onClick={takeBack}
                 className="w-full sm:w-auto"
               >
                 {fixedItemTexts.keep}
@@ -881,9 +890,10 @@ function DeleteFixedItemCardView({
           </div>
         ) : (
           <Button
+            ref={askRef}
             type="button"
             variant="destructive"
-            onClick={() => setConfirming(true)}
+            onClick={ask}
             className="w-full sm:w-fit"
           >
             <Trash2 aria-hidden="true" data-icon="inline-start" />

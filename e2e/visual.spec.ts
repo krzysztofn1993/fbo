@@ -12,6 +12,7 @@ import {
   accounts,
   categories,
   classificationRules,
+  modelSuggestionAttempts,
   transactionParts,
   transactions,
 } from "../src/lib/db/schema.ts";
@@ -101,6 +102,23 @@ async function fixBankDates(page: Page): Promise<void> {
           time.textContent = fixed;
         }
       }, text);
+  }
+}
+
+/**
+ * Deletes every answer of the model. The app asks the fake model right after
+ * an add, a download or a change of the categories, so the specs that ran
+ * before leave answers, which the rules page shows with the day of the last
+ * one and a smaller number of waiting transactions; without them it shows
+ * "Model jeszcze nie odpowiadał" with the number of the fixtures, whichever
+ * specs ran before.
+ */
+async function forgetModelAnswers(): Promise<void> {
+  const pool = new pg.Pool({ connectionString: e2eDatabaseUrl(), max: 1 });
+  try {
+    await drizzle({ client: pool }).delete(modelSuggestionAttempts);
+  } finally {
+    await pool.end();
   }
 }
 
@@ -276,8 +294,10 @@ for (const [name, viewport] of [
     });
 
     // The rules of the fixtures (`e2e/fixtures/rules.ts`): every spec deletes
-    // the rules it adds, so these three are the list.
+    // the rules it adds, so these three are the list. The line of the model
+    // is shown without its answers (`forgetModelAnswers`).
     test("the rules", async ({ page }) => {
+      await forgetModelAnswers();
       await signIn(page);
       await page.goto("/rules");
       await settled(page, "Reguły", "Reguły");
@@ -286,6 +306,7 @@ for (const [name, viewport] of [
     });
 
     test("the rules to fix", async ({ page }) => {
+      await forgetModelAnswers();
       await signIn(page);
       await page.goto("/rules?problem=1");
       await settled(page, "Reguły", "Reguły");

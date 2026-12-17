@@ -11,7 +11,10 @@
 // download of `sync.ts` or the removal of a connection of `disconnect.ts`, and
 // a state from `action-state.ts`. A download that went through and a decision
 // that added or changed a transaction run the suggestions of categories after
-// their write (`suggestForTransactions`), which never changes its outcome.
+// their write (`suggestForTransactions`), which never changes its outcome;
+// unless that run failed, the new transactions of a download (at most
+// `MODEL_NOW_LIMIT`) and one added by "Dodaj" then go to the local model,
+// asked after the response (`startModelSuggestions`).
 //
 // The ID of the connection is bound by the form (`action.bind(null, id)`);
 // like every other argument it comes from the browser and is parsed here.
@@ -34,7 +37,12 @@ import {
   BankConnectionIdSchema,
   BankHeldRecordIdSchema,
 } from "@/lib/ids";
-import { suggestForTransactions } from "@/lib/category-suggestions/new-transactions";
+import { startModelSuggestions } from "@/lib/category-suggestions/model-after";
+import { MODEL_NOW_LIMIT } from "@/lib/category-suggestions/model-now";
+import {
+  suggestForTransactions,
+  suggestionsFailed,
+} from "@/lib/category-suggestions/new-transactions";
 import { BANK_HELD_DECISIONS, type BankHeldDecision } from "@/lib/history/entries";
 import { tryWrite } from "@/lib/write-attempt";
 import { assignBankAccounts, type BankAccountChoice } from "@/lib/banking/account-mapping-write";
@@ -331,6 +339,12 @@ export async function syncBankConnectionNow(connectionId: string): Promise<SyncA
     done.result.outcome === "succeeded"
       ? await suggestForTransactions(db.db, "all", "bank_sync")
       : undefined;
+  // The newest new transactions without a suggestion go to the local model,
+  // asked after the response.
+  const model =
+    suggestions !== undefined && !suggestionsFailed(suggestions)
+      ? await startModelSuggestions(db.db, done.result.insertedTransactionIds, MODEL_NOW_LIMIT)
+      : undefined;
   if (done.result.runId !== undefined) {
     revalidatePath("/", "layout");
   }
@@ -347,6 +361,7 @@ export async function syncBankConnectionNow(connectionId: string): Promise<SyncA
     conflictAccountName: done.conflictAccountName,
     psuHeadersMissing: done.psuHeadersMissing,
     ...(suggestions === undefined ? {} : { suggestions }),
+    ...(model === undefined ? {} : { model }),
   });
 }
 
@@ -408,7 +423,12 @@ export async function decideBankHeldRecord(
   }
   // A transaction added, or changed by the bank, gets its suggestion at once.
   if (result.transactionId !== undefined && SUGGESTING_DECISIONS.has(decision.data)) {
-    await suggestForTransactions(db.db, [result.transactionId], "held_record");
+    const suggestions = await suggestForTransactions(db.db, [result.transactionId], "held_record");
+    // A transaction added without a suggestion now goes to the local model,
+    // asked after the response; a changed one waits for the scheduler.
+    if (decision.data === "add" && !suggestionsFailed(suggestions)) {
+      await startModelSuggestions(db.db, [result.transactionId], 1);
+    }
   }
   revalidatePath("/", "layout");
   return heldDecidedState(decision.data, result);

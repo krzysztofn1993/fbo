@@ -16,6 +16,7 @@ import {
 } from "../src/lib/db/schema.ts";
 import { fakeTransaction } from "../src/lib/banking/fake-provider.ts";
 import type { BankTransaction } from "../src/lib/banking/provider.ts";
+import { expectEscapeTakesBack } from "./delete-question";
 import { e2ePort, fakeBankPort } from "./e2e-env";
 import { password, username } from "./fixtures/test-account";
 import { e2eDatabaseUrl } from "./global-setup";
@@ -592,18 +593,16 @@ test("removes a connection after a question in its card, and the trace keeps the
   const ask = card.getByRole("button", { name: `Usuń połączenie: ${BANK}` });
   await ask.click();
   const confirm = card.getByRole("button", { name: "Tak, usuń połączenie" });
-  await expect(confirm).toBeFocused();
-  await expect(card.getByRole("group", { name: `Usunąć połączenie z bankiem „${BANK}”?` })).toBeVisible();
+  const keep = card.getByRole("button", { name: "Nie usuwaj" });
+  const question = card.getByRole("group", { name: `Usunąć połączenie z bankiem „${BANK}”?` });
+  await expect(keep).toBeFocused();
+  await expect(question).toBeVisible();
   await expect(confirm).toHaveAccessibleDescription("Transakcje i ich kategorie zostaną.");
-  await card.getByRole("button", { name: "Nie usuwaj" }).click();
+  await keep.click();
   await expect(confirm).toHaveCount(0);
   await expect(ask).toBeFocused();
   // Escape takes it back too.
-  await ask.click();
-  await expect(confirm).toBeFocused();
-  await page.keyboard.press("Escape");
-  await expect(confirm).toHaveCount(0);
-  await expect(ask).toBeFocused();
+  await expectEscapeTakesBack({ page, ask, takeBack: keep, question });
 
   await ask.click();
   await confirm.click();

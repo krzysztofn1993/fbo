@@ -8,6 +8,7 @@ import {
   accountScopeImpactText,
   accountsWithoutBalanceText,
   applyAllReportText,
+  bankSyncModelText,
   categoryKindMixedSplitsText,
   categoryMoveTexts,
   categorySuggestionsTexts,
@@ -163,11 +164,36 @@ describe("categorySuggestionsTexts", () => {
     );
   });
 
-  it("says how many transactions wait for the model, with the verb agreeing", () => {
+  it("says how many transactions still wait for the model, with the verb agreeing", () => {
     expect(categorySuggestionsTexts.model(3)).toBe(
-      "Na model lokalny czekają 3 transakcje — zapyta przy najbliższym automatycznym pobieraniu z banków.",
+      "Na model lokalny czekają jeszcze 3 transakcje — zapyta przy najbliższym automatycznym pobieraniu z banków.",
     );
-    expect(categorySuggestionsTexts.model(1)).toMatch(/^Na model lokalny czeka 1 transakcja —/);
+    expect(categorySuggestionsTexts.model(1)).toMatch(/^Na model lokalny czeka jeszcze 1 transakcja —/);
+    expect(categorySuggestionsTexts.model(5)).toMatch(/^Na model lokalny czeka jeszcze 5 transakcji —/);
+    expect(categorySuggestionsTexts.model(22)).toMatch(
+      /^Na model lokalny czekają jeszcze 22 transakcje —/,
+    );
+  });
+
+  it("says how many transactions went to the model just now", () => {
+    expect(categorySuggestionsTexts.modelNow(2)).toBe("Do modelu lokalnego wysłano teraz: 2.");
+  });
+});
+
+describe("bankSyncModelText", () => {
+  it("says how many new transactions the model looks at now, and that the scheduler asks about the others", () => {
+    expect(bankSyncModelText(1, false)).toBe("Model lokalny sprawdza teraz: 1.");
+    expect(bankSyncModelText(3, true)).toBe(
+      "Model lokalny sprawdza teraz: 3. Pozostałe zapyta przy najbliższym automatycznym pobieraniu z banków.",
+    );
+  });
+});
+
+describe("modelStatusTexts.note", () => {
+  it("says the model is asked right after an add and by the automatic downloads", () => {
+    expect(modelStatusTexts.note).toBe(
+      "Model podpowiada od razu po dodaniu transakcji (najwyżej 3 naraz) i przy automatycznym pobieraniu z banków, gdy reguły i historia nic nie znalazły.",
+    );
   });
 });
 

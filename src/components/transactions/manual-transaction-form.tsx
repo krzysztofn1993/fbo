@@ -20,6 +20,7 @@ import {
   useState,
 } from "react";
 
+import { useDeleteQuestion, useDeleteQuestionKeyboard } from "@/components/delete-question";
 import { Field, keepChoice, Spinner } from "@/components/form-field";
 import { Alert, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -605,7 +606,9 @@ function DeleteTransactionCardView({
   submit: Submit;
   initiallyConfirming: boolean;
 }) {
-  const [confirming, setConfirming] = useState(initiallyConfirming);
+  const question = useDeleteQuestion(initiallyConfirming);
+  const { onKeyDown } = useDeleteQuestionKeyboard(question, { busy: pending, deleting: pending });
+  const { open, ask, takeBack, askRef, takeBackRef } = question;
   const questionId = useId();
   const shown = pending ? initialDeleteTransactionActionState : state;
   return (
@@ -626,8 +629,13 @@ function DeleteTransactionCardView({
         >
           <input type="hidden" name="version" value={transaction.version} />
           <GeneralError message={shown.status === "error" ? shown.message : null} />
-          {confirming ? (
-            <div role="group" aria-labelledby={questionId} className="flex flex-col gap-3">
+          {open ? (
+            <div
+              role="group"
+              aria-labelledby={questionId}
+              onKeyDown={onKeyDown}
+              className="flex flex-col gap-3"
+            >
               <p id={questionId} className="fbo-label text-sm font-medium">
                 Usunąć transakcję „{transaction.description ?? "Bez opisu"}”? Tego nie można
                 cofnąć.
@@ -643,10 +651,11 @@ function DeleteTransactionCardView({
                   {pending ? "Usuwanie…" : "Tak, usuń transakcję"}
                 </Button>
                 <Button
+                  ref={takeBackRef}
                   type="button"
                   variant="outline"
                   disabled={pending}
-                  onClick={() => setConfirming(false)}
+                  onClick={takeBack}
                   className="w-full sm:w-auto"
                 >
                   Nie usuwaj
@@ -655,9 +664,10 @@ function DeleteTransactionCardView({
             </div>
           ) : (
             <Button
+              ref={askRef}
               type="button"
               variant="destructive"
-              onClick={() => setConfirming(true)}
+              onClick={ask}
               className="w-full sm:w-fit"
             >
               <Trash2 aria-hidden="true" data-icon="inline-start" />

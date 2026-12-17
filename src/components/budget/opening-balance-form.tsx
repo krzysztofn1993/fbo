@@ -20,9 +20,10 @@
 // account its first balance, and its always open field went away), a
 // deletion that leaves the account without a balance gives it to the field
 // open again, the question before a deletion takes it to its "Anuluj" and
-// gives it back to "Usuń saldo", and a decision that takes its buttons away
-// gives it to the message of the row saying what was decided
-// (`BalanceRowStatus`).
+// gives it back to "Usuń saldo" when "Anuluj" or Escape takes it back
+// (`useDeleteQuestion` in `src/components/delete-question.ts`), and a
+// decision that takes its buttons away gives it to the message of the row
+// saying what was decided (`BalanceRowStatus`).
 
 import { CircleAlert, CircleCheck, Pencil, Plus, Save, Trash2 } from "lucide-react";
 import {
@@ -41,6 +42,7 @@ import {
 } from "react";
 import { flushSync } from "react-dom";
 
+import { useDeleteQuestion, useDeleteQuestionKeyboard } from "@/components/delete-question";
 import { Field, Spinner } from "@/components/form-field";
 import { Alert, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -432,17 +434,10 @@ function DeleteBalanceForm({
   busy: boolean;
   initiallyConfirming: boolean;
 }) {
-  const [confirming, setConfirming] = useState(initiallyConfirming);
+  const question = useDeleteQuestion(initiallyConfirming);
+  const { onKeyDown } = useDeleteQuestionKeyboard(question, { busy, deleting: binding.pending });
+  const { open, ask, takeBack, askRef, takeBackRef } = question;
   const questionId = useId();
-  const askRef = useRef<HTMLButtonElement>(null);
-  const cancelRef = useRef<HTMLButtonElement>(null);
-
-  // The question takes the focus to its "Anuluj", the least harmful answer,
-  // and gives it back to "Usuń saldo" when it goes away unanswered.
-  function ask(next: boolean) {
-    flushSync(() => setConfirming(next));
-    (next ? cancelRef : askRef).current?.focus();
-  }
   return (
     <form
       action={binding.submit.action}
@@ -453,8 +448,13 @@ function DeleteBalanceForm({
     >
       <HiddenTarget accountId={accountId} month={month} />
       <GeneralError state={shown} />
-      {confirming ? (
-        <div role="group" aria-labelledby={questionId} className="flex flex-col gap-3">
+      {open ? (
+        <div
+          role="group"
+          aria-labelledby={questionId}
+          onKeyDown={onKeyDown}
+          className="flex flex-col gap-3"
+        >
           <p id={questionId} className="fbo-label text-sm font-medium">
             {texts.deleteQuestion}{" "}
             {computedFrom === null
@@ -471,11 +471,11 @@ function DeleteBalanceForm({
               {binding.pending ? texts.deleting : texts.delete}
             </Button>
             <Button
-              ref={cancelRef}
+              ref={takeBackRef}
               type="button"
               variant="outline"
               disabled={busy}
-              onClick={() => ask(false)}
+              onClick={takeBack}
               className="w-full sm:w-auto"
             >
               {texts.cancel}
@@ -488,7 +488,7 @@ function DeleteBalanceForm({
           type="button"
           variant="outline"
           disabled={busy}
-          onClick={() => ask(true)}
+          onClick={ask}
           className="w-full sm:w-fit"
         >
           <Trash2 aria-hidden="true" data-icon="inline-start" />

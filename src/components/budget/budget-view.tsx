@@ -8,8 +8,13 @@
 // as outside the plan. With the data of the editor, the plan can be edited in
 // place, or a month without one planned or copied from the month before
 // (`budget-editor.tsx`), with suggestions from the execution of the months
-// before. Takes the data as props and reads nothing, so the
-// kitchen sink can show it with made-up numbers.
+// before. The pool, the suggestions card, the root category groups of the
+// plan and, by one toggle above the plan, the lists of fixed occurrences under
+// its rows fold, and the page remembers them (`budget-folds.tsx`): the folded
+// parts come as a prop, read by the page from the cookie, and without it
+// nothing is folded and nothing is written.
+// Takes the data as props and reads nothing, so the kitchen sink can show it
+// with made-up numbers.
 
 import { CalendarClock, CircleHelp, ClipboardList, SearchCheck, TriangleAlert } from "lucide-react";
 import Link from "next/link";
@@ -38,10 +43,11 @@ import { type BudgetSections, budgetSections } from "@/lib/budget/budget-groups"
 import type { BudgetLine, MonthBudget } from "@/lib/budget/month-budget";
 import { NEW_BUDGET_VERSION } from "@/lib/budget/plan-rules";
 import { budgetPool } from "@/lib/budget/pool";
+import type { BudgetFoldKey } from "@/lib/budget/folds";
 import type { CategoryHistory } from "@/lib/budget/suggestion-history";
+import { suggestionLineKey } from "@/lib/budget/suggestions";
 import type { CategoryApprovalOption } from "@/lib/catalog/category-options";
 import type { CategoryTreeRoot } from "@/lib/catalog/queries";
-import type { CategoryId } from "@/lib/ids";
 import { formatMonthName } from "@/lib/dates/format";
 import { formatAmountInput } from "@/lib/money/parse";
 import { type Month, monthBounds, monthLastDay } from "@/lib/reporting/month";
@@ -55,6 +61,7 @@ import {
   type BudgetPlanPreview,
   type PlanSeed,
 } from "./budget-editor";
+import { BudgetFoldsProvider, FixedListsToggle } from "./budget-folds";
 import { BudgetSectionCard, BudgetToFix } from "./budget-lines";
 import { BudgetPool } from "./budget-pool";
 import type { OpeningBalancePreviews } from "./opening-balance-form";
@@ -89,6 +96,12 @@ export type BudgetViewData = {
    * and a second anchor `pula` on the page.
    */
   balancePreviews?: OpeningBalancePreviews;
+  /**
+   * The parts folded to start with (from the cookie of the page, or made up
+   * in the kitchen sink), and whether a toggle remembers its choice in the
+   * cookie. Without it nothing is folded and nothing is written.
+   */
+  folds?: { folded: readonly BudgetFoldKey[]; remember: boolean };
 };
 
 /** What the page gives the editor of the plan besides the budget of the month. */
@@ -142,12 +155,17 @@ function planSeeds(sections: BudgetSections, currency: string): PlanSeed[] {
   ];
 }
 
-/** What the occurrences of fixed items plan in the month, by category, its labels summed. */
-function fixedByCategory(lines: readonly BudgetLine[]): Map<CategoryId, bigint> {
-  const fixed = new Map<CategoryId, bigint>();
+/**
+ * What the occurrences of fixed items plan in the month, by line of the
+ * suggestions (`suggestionLineKey`): a category, and in a labeled category
+ * each label, so a suggestion subtracts only the fixed items of its own line.
+ */
+function fixedByLine(lines: readonly BudgetLine[]): Map<string, bigint> {
+  const fixed = new Map<string, bigint>();
   for (const line of lines) {
     if (line.plannedFixed !== 0n) {
-      fixed.set(line.categoryId, (fixed.get(line.categoryId) ?? 0n) + line.plannedFixed);
+      const key = suggestionLineKey(line.categoryId, line.labelKey);
+      fixed.set(key, (fixed.get(key) ?? 0n) + line.plannedFixed);
     }
   }
   return fixed;
@@ -243,6 +261,7 @@ export function BudgetView({
   balances,
   editor,
   balancePreviews,
+  folds,
 }: BudgetViewData) {
   const sections = budgetSections(budget.lines, tree);
   // The occurrences of the month whose window is still open.
@@ -254,8 +273,15 @@ export function BudgetView({
   const shown = [sections.income, sections.expense].filter(
     (section) => sections.hasPlan || section.groups.length > 0,
   );
+  // The read-only plan, so the toggle of the fixed lists is not in the editor.
   const plan = (
     <>
+      {sections.hasFixedPlan && (
+        <div>
+          <FixedListsToggle />
+        </div>
+      )}
+
       {!sections.hasPlan && <NoPlan month={month} hasExecution={hasExecution} />}
 
       {shown.map((section) => (
@@ -302,7 +328,7 @@ export function BudgetView({
               month: editor.previous.month,
               seeds: planSeeds(budgetSections(editor.previous.budget.lines, tree), currency),
             },
-      suggestions: { history: editor.history, fixed: fixedByCategory(budget.lines) },
+      suggestions: { history: editor.history, fixed: fixedByLine(budget.lines) },
     };
     planArea =
       editor.preview === undefined ? (
@@ -323,34 +349,36 @@ export function BudgetView({
       );
   }
   return (
-    <div className="flex flex-col gap-6">
-      <SelectionForm action="/budget" month={month} currency={currency} currencies={currencies} />
+    <BudgetFoldsProvider folded={folds?.folded ?? []} remember={folds?.remember ?? false}>
+      <div className="flex flex-col gap-6">
+        <SelectionForm action="/budget" month={month} currency={currency} currencies={currencies} />
 
-      <div className="flex flex-col gap-1">
-        <h2 className="font-heading text-lg font-medium first-letter:uppercase">
-          {formatMonthName(month)}, {currency}
-        </h2>
-        <p className="text-sm text-muted-foreground">{budgetTexts.executionNote}</p>
-        {sections.hasFixedPlan && (
-          <p className="text-sm text-muted-foreground">{budgetTexts.fixedNote}</p>
-        )}
-      </div>
-
-      {expected > 0 && (
-        <div>
-          <Button variant="outline" asChild>
-            <Link href={`/fixed-items?${new URLSearchParams({ month, currency }).toString()}`}>
-              <CalendarClock aria-hidden="true" data-icon="inline-start" />
-              {expectedFixedText(expected)}
-            </Link>
-          </Button>
+        <div className="flex flex-col gap-1">
+          <h2 className="font-heading text-lg font-medium first-letter:uppercase">
+            {formatMonthName(month)}, {currency}
+          </h2>
+          <p className="text-sm text-muted-foreground">{budgetTexts.executionNote}</p>
+          {sections.hasFixedPlan && (
+            <p className="text-sm text-muted-foreground">{budgetTexts.fixedNote}</p>
+          )}
         </div>
-      )}
 
-      <PendingWarning month={month} currency={currency} pending={pending} />
+        {expected > 0 && (
+          <div>
+            <Button variant="outline" asChild>
+              <Link href={`/fixed-items?${new URLSearchParams({ month, currency }).toString()}`}>
+                <CalendarClock aria-hidden="true" data-icon="inline-start" />
+                {expectedFixedText(expected)}
+              </Link>
+            </Button>
+          </div>
+        )}
 
-      {planArea}
-    </div>
+        <PendingWarning month={month} currency={currency} pending={pending} />
+
+        {planArea}
+      </div>
+    </BudgetFoldsProvider>
   );
 }
 

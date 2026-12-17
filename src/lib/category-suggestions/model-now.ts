@@ -10,9 +10,9 @@
 // - `runModelSuggestionsNow`, the job: the model pass for just those
 //   transactions, without a pause, which reads them again (one approved or
 //   given a suggestion meanwhile is left out). Every transaction it was given
-//   leaves `pending` when it ends: an answered one at once, the unanswered
-//   ones of a pass that stopped with a code become failed, and the rest
-//   (those the read no longer returned) are cleared.
+//   leaves `pending`: an answered one, or one the read no longer returned, at
+//   once, and the unanswered ones of a pass that stopped with a code become
+//   failed when it ends.
 //
 // Neither ever throws, so neither can break the write or its response. They
 // log counts and codes only, never a description or an amount.
@@ -148,8 +148,8 @@ export async function runModelSuggestionsNow(
       failModelSuggestions(left, now);
       failed = left.length;
     } else {
-      // The transactions the read no longer returned (approved, say), only
-      // while still pending: a failure stays.
+      // Any transaction still pending (the pass settles those its read left
+      // out, so this is only a guard): a failure stays.
       for (const id of left) {
         if (modelSuggestionState(id, now) === "pending") {
           settleModelSuggestion(id);

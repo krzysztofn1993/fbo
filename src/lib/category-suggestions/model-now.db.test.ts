@@ -6,8 +6,8 @@
 // flight for a change of the category tree and leaves no mark when the job
 // cannot be queued; and the job, which settles every mark: answered ones
 // cleared, unanswered ones of a failed question or a deadline marked failed
-// with nothing recorded, and one approved before it ran cleared without a
-// question.
+// with nothing recorded, and one approved before it ran cleared at once,
+// without a question, and never marked failed.
 
 import { APIConnectionError } from "@anthropic-ai/sdk";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
@@ -382,5 +382,26 @@ describe("runModelSuggestionsNow", () => {
     expect(client.asked).toEqual([]);
     expect(modelSuggestionState(d1, NOW)).toBe("none");
     expect(pendingModelSuggestions()).toEqual([]);
+  });
+
+  it("clears a transaction approved before it ran at once, and marks only the waiting ones failed", async () => {
+    const [d1, d2] = await insertFive();
+    const { ids } = await selectModelSuggestionsNow(db, [d1, d2], MODEL_NOW_LIMIT, NOW, () => {});
+    await approve(d2);
+    const statesDuringQuestion: string[] = [];
+    const client: ModelClient = {
+      async *streamTurn() {
+        statesDuringQuestion.push(modelSuggestionState(d2, Date.now()));
+        throw new APIConnectionError({ message: "Made-up refused connection." });
+      },
+    };
+    expect(await runModelSuggestionsNow(db, ids, jobOptions(client))).toMatchObject({
+      candidates: 1,
+      asked: 0,
+      stopped: "model-unavailable",
+    });
+    expect(statesDuringQuestion).toEqual(["none"]);
+    expect(modelSuggestionState(d1, Date.now())).toBe("failed");
+    expect(modelSuggestionState(d2, Date.now())).toBe("none");
   });
 });

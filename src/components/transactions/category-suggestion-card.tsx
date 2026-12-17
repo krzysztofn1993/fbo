@@ -19,7 +19,7 @@
 import { Check, CircleAlert, CircleCheck, Info, Lightbulb, TriangleAlert, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { type FormEvent, useActionState, useEffect, useState } from "react";
+import { type FormEvent, useActionState, useEffect, useState, useTransition } from "react";
 
 import { Spinner } from "@/components/form-field";
 import { Alert, AlertTitle } from "@/components/ui/alert";
@@ -283,7 +283,8 @@ const MODEL_STATE_ENDPOINT = "/api/model-suggestions";
  * once (the mark stays until the new page arrives), and the polls also stop
  * after failed requests, an answer that is not the JSON of the endpoint and
  * a time limit (`nextModelPollStep`), which hide the mark, and when the card
- * unmounts. A new state from the server replaces what the polls learned.
+ * unmounts. A new state from the server replaces what the polls learned;
+ * a refresh that brings the state it had means following it again.
  */
 function useModelState(
   transactionId: TransactionId,
@@ -294,8 +295,14 @@ function useModelState(
   const rendered = `${transactionId}:${modelState}`;
   const [seen, setSeen] = useState(rendered);
   const [local, setLocal] = useState<ModelSuggestionState | "refreshing">(modelState);
+  const [refreshing, startRefresh] = useTransition();
   if (seen !== rendered) {
     setSeen(rendered);
+    setLocal(modelState);
+  } else if (local === "refreshing" && !refreshing) {
+    // The refresh is over and brought the same state (the transaction was
+    // sent to the model again meanwhile, or the refresh failed): follow it
+    // again.
     setLocal(modelState);
   }
   const polling = poll && local === "pending";
@@ -332,7 +339,9 @@ function useModelState(
         setLocal("failed");
       } else if (step.kind === "refresh") {
         setLocal("refreshing");
-        router.refresh();
+        startRefresh(() => {
+          router.refresh();
+        });
       } else {
         // The card can no longer follow the question, so it stops saying
         // that the model is looking.
@@ -344,7 +353,7 @@ function useModelState(
       controller.abort();
       clearTimeout(timer);
     };
-  }, [polling, transactionId, router]);
+  }, [polling, transactionId, router, startRefresh]);
 
   return local === "refreshing" ? "pending" : local;
 }

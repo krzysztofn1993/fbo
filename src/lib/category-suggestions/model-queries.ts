@@ -24,7 +24,6 @@ import {
   lt,
   max,
   not,
-  notInArray,
   or,
   type SQL,
   sql,
@@ -40,6 +39,7 @@ import {
   transactionParts,
   transactions,
 } from "../db/schema.ts";
+import { uuidIn, uuidNotIn } from "../db/uuid-any.ts";
 import type { TransactionId } from "../ids.ts";
 import { categoryHasChildren, transactionVersion } from "../transactions/approval-sql.ts";
 import { isSelectableCategory } from "../transactions/classification-approval.ts";
@@ -161,11 +161,13 @@ export type ModelCandidateScope = {
  * (no query at all).
  */
 function scopeCondition(scope: ModelCandidateScope): SQL | undefined {
+  // Each list as one array parameter: a download may give more IDs than a
+  // statement takes parameters.
   return and(
-    scope.ids === undefined ? undefined : inArray(transactions.id, [...scope.ids]),
+    scope.ids === undefined ? undefined : uuidIn(transactions.id, scope.ids),
     scope.exclude === undefined || scope.exclude.length === 0
       ? undefined
-      : notInArray(transactions.id, [...scope.exclude]),
+      : uuidNotIn(transactions.id, scope.exclude),
   );
 }
 

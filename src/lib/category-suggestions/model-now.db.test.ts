@@ -152,6 +152,22 @@ describe("readModelPassCandidates with a scope", () => {
     expect(await readModelPassCandidates(NO_QUERIES, 10, categories, { ids: [] })).toEqual([]);
   });
 
+  it("takes more IDs than a statement takes parameters", async () => {
+    const [d1, d2, d3] = await insertFive();
+    const categories = await readModelCategories(db);
+    // Made-up IDs of no transaction, beyond the 65,535 parameters of a statement.
+    const others = Array.from(
+      { length: 70_000 },
+      (_, index) => `00000000-0000-7000-8000-${index.toString(16).padStart(12, "0")}` as TransactionId,
+    );
+    const read = await readModelPassCandidates(db, 10, categories, {
+      ids: [...others, d1, d2, d3],
+      exclude: [...others, d2],
+    });
+    expect(read.map((candidate) => candidate.id)).toEqual([d3, d1]);
+    expect(await readModelPassStatus(db, { exclude: [...others, d1] })).toMatchObject({ waiting: 4 });
+  });
+
   it("counts the waiting transactions without the excluded ones", async () => {
     const [d1, d2] = await insertFive();
     expect(await readModelPassStatus(db)).toMatchObject({ waiting: 5 });

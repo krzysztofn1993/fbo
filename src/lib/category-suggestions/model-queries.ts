@@ -4,13 +4,31 @@
 // the model, with an amount some category
 // could be offered for, the newest first), the
 // categories it may be offered, and the state of the model for the rules
-// page (when it last answered and how many transactions wait for it).
+// page (when it last answered and how many transactions wait for it). The
+// candidates may be narrowed to given transactions and leave some out, for
+// the questions the app asks right after a write (`model-now.ts`).
 //
 // Takes the database handle as a parameter and is loaded by plain `node`
 // (the scheduler) and the database tests, so it imports only packages and
 // relative `.ts` paths.
 
-import { and, asc, count, desc, eq, gt, inArray, lt, max, not, or, exists, type SQL, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  count,
+  desc,
+  eq,
+  exists,
+  gt,
+  inArray,
+  lt,
+  max,
+  not,
+  notInArray,
+  or,
+  type SQL,
+  sql,
+} from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { alias, QueryBuilder } from "drizzle-orm/pg-core";
 
@@ -129,16 +147,43 @@ function askable(categories: readonly ModelCategoryOption[]): SQL {
   return conditions.length === 0 ? sql`false` : (or(...conditions) ?? sql`false`);
 }
 
+/** Which transactions a read of the waiting ones looks at. */
+export type ModelCandidateScope = {
+  /** Only these transactions; none at all when empty. */
+  ids?: readonly TransactionId[];
+  /** Leaves these transactions out (those already pending in the app, say). */
+  exclude?: readonly TransactionId[];
+};
+
+/**
+ * The condition of `scope` on the transaction of the enclosing query, or
+ * undefined when it limits nothing. An empty `ids` is the caller's to handle
+ * (no query at all).
+ */
+function scopeCondition(scope: ModelCandidateScope): SQL | undefined {
+  return and(
+    scope.ids === undefined ? undefined : inArray(transactions.id, [...scope.ids]),
+    scope.exclude === undefined || scope.exclude.length === 0
+      ? undefined
+      : notInArray(transactions.id, [...scope.exclude]),
+  );
+}
+
 /**
  * The transactions the model is asked about with `categories` (from
  * `readModelCategories`), the newest first (by booking date, then ID), at
- * most `limit`.
+ * most `limit`; only among `scope.ids` when given (none for an empty list,
+ * without a query), without `scope.exclude`.
  */
 export async function readModelPassCandidates(
   db: NodePgDatabase,
   limit: number,
   categories: readonly ModelCategoryOption[],
+  scope: ModelCandidateScope = {},
 ): Promise<ModelPassCandidate[]> {
+  if (scope.ids?.length === 0) {
+    return [];
+  }
   return db
     .select({
       id: transactions.id,
@@ -150,7 +195,9 @@ export async function readModelPassCandidates(
     })
     .from(transactions)
     .innerJoin(accounts, eq(accounts.id, transactions.accountId))
-    .where(and(awaitsModel(offeredCategoriesKeys(categories)), askable(categories)))
+    .where(
+      and(awaitsModel(offeredCategoriesKeys(categories)), askable(categories), scopeCondition(scope)),
+    )
     .orderBy(desc(transactions.bookingDate), desc(transactions.id))
     .limit(limit);
 }
@@ -196,14 +243,24 @@ export type ModelPassStatus = {
   waiting: number;
 };
 
-export async function readModelPassStatus(db: NodePgDatabase): Promise<ModelPassStatus> {
+/** The state of the model pass; `waiting` leaves out `options.exclude` (those already pending). */
+export async function readModelPassStatus(
+  db: NodePgDatabase,
+  options: Pick<ModelCandidateScope, "exclude"> = {},
+): Promise<ModelPassStatus> {
   const categories = await readModelCategories(db);
   const [[last], [waiting]] = await Promise.all([
     db.select({ at: max(modelSuggestionAttempts.attemptedAt) }).from(modelSuggestionAttempts),
     db
       .select({ count: count() })
       .from(transactions)
-      .where(and(awaitsModel(offeredCategoriesKeys(categories)), askable(categories))),
+      .where(
+        and(
+          awaitsModel(offeredCategoriesKeys(categories)),
+          askable(categories),
+          scopeCondition({ exclude: options.exclude }),
+        ),
+      ),
   ]);
   return { lastAnswerAt: last?.at ?? null, waiting: waiting?.count ?? 0 };
 }

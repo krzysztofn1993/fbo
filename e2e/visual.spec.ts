@@ -27,7 +27,7 @@ import { e2eDatabaseUrl } from "./global-setup";
 // filtered, and the rows with a pending suggestion and the confirmation of an
 // approval of suggestions on two transactions and a rule the test writes in a
 // month no other spec opens and deletes after), the history (also of one transaction and of one batch), the month overview (with the plan of its month), the
-// budget of a month (also with the editor of its plan open), the fixed items (their list with the occurrences of a month, the page of one, and the details of a transaction that paid one), the annual report (with its category matrices unfolded), the accounts (also the forms of a new and of an edited account, and the preview of a merge), the 404 of a transaction, an account, a category, a person and a fixed item, the people and the category tree (also the forms of a new and of an edited category, the labels of one with the preview of a rename, and the previews of a move and of a merge of a category) with the E2E data, on a desktop and on a phone, plus hover and keyboard focus (on the
+// budget of a month (also with the editor of its plan open, and with the pool, a root category group and the fixed lists folded), the fixed items (their list with the occurrences of a month, the page of one, and the details of a transaction that paid one), the annual report (with its category matrices unfolded), the accounts (also the forms of a new and of an edited account, and the preview of a merge), the 404 of a transaction, an account, a category, a person and a fixed item, the people and the category tree (also the forms of a new and of an edited category, the labels of one with the preview of a rename, and the previews of a move and of a merge of a category) with the E2E data, on a desktop and on a phone, plus hover and keyboard focus (on the
 // category tree with a folded group), and at the narrowest tablet width (next
 // to the sidebar) the month overview and the parts table of the details; also
 // the form of a new transaction and the details of one added by hand, which
@@ -642,6 +642,31 @@ for (const [name, viewport] of [
       await settled(page, "Budżet", "Budżet");
       await expect(page.getByText("Przekroczenie").filter({ visible: true }).first()).toBeVisible();
       await expect(page).toHaveScreenshot(`budget-${name}.png`, { fullPage: true });
+    });
+
+    // Folded through the toggles, in the fresh browser of the test, so the
+    // cookie of the folds reaches no other capture.
+    test("the budget with its parts folded", async ({ page }) => {
+      await signIn(page);
+      await page.goto("/budget?month=2026-03&currency=PLN");
+      await settled(page, "Budżet", "Budżet");
+      const budget = page.getByRole("region", { name: "Budżet miesiąca" });
+      await budget.getByRole("button", { name: "Zwiń: Pula", exact: true }).click();
+      await expect(
+        budget.getByRole("button", { name: "Rozwiń: Pula", exact: true }),
+      ).toBeVisible();
+      const group = budget
+        .getByRole("region", { name: "Wydatki", exact: true })
+        .getByRole("button", { name: "Kategoria B", exact: true });
+      await group.click();
+      await expect(group).toHaveAttribute("aria-expanded", "false");
+      await budget.getByRole("button", { name: "Ukryj stałe pozycje pod wierszami" }).click();
+      await expect(
+        budget.getByRole("button", { name: "Pokaż stałe pozycje pod wierszami" }),
+      ).toBeVisible();
+      // Away from the buttons just clicked, so nothing under the pointer shows a hover state.
+      await page.mouse.move(0, 0);
+      await expect(page).toHaveScreenshot(`budget-folded-${name}.png`, { fullPage: true });
     });
 
     test("the editor of the budget", async ({ page }) => {

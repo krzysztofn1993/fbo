@@ -5,13 +5,17 @@
 // they are. In a month with fixed items the plan is shown in two more
 // columns too, "Stałe" (the occurrences of fixed items, read only, each
 // named under its row with a link to its item) and "Ręcznie" (the item
-// planned by hand). A table from `md`, cards on a phone. Takes the grouped
-// lines (`budgetSections`) as props and reads nothing, so the kitchen sink
-// can show it with made-up numbers.
+// planned by hand). A table from `md`, cards on a phone. Every group with a
+// header folds by the root's name, keeping its sums in the header, and the
+// lists of fixed occurrences under the rows hide all at once
+// (`budget-folds.tsx`): this file renders on the server, so it only places
+// the toggles and the regions, which read the fold. Takes the grouped lines
+// (`budgetSections`) as props and reads nothing, so the kitchen sink can show
+// it with made-up numbers.
 
 import { TriangleAlert } from "lucide-react";
 import Link from "next/link";
-import type { ReactNode } from "react";
+import { Fragment, type ReactNode } from "react";
 
 import { cn } from "@/lib/utils";
 
@@ -43,7 +47,10 @@ import type {
   BudgetRow,
   BudgetSection,
 } from "@/lib/budget/budget-groups";
+import { rootFoldKey } from "@/lib/budget/folds";
 import type { BudgetLine } from "@/lib/budget/month-budget";
+
+import { FoldNameToggle, FoldRegion } from "./budget-folds";
 
 /** The name of a row in its group: the subcategory, the label, or the root itself. */
 function rowName(row: BudgetRow, group: BudgetGroup): string {
@@ -62,7 +69,7 @@ function rowName(row: BudgetRow, group: BudgetGroup): string {
     : categoryMatrixDirectRowName;
 }
 
-/** The group is one row: a root without subcategories or labels. */
+/** The group is one row: a root without subcategories or labels, with no header and no fold. */
 function isSoleRow(group: BudgetGroup): boolean {
   return group.rows.length === 1 && group.rows[0].isRoot && group.rows[0].line.label === null;
 }
@@ -93,39 +100,54 @@ function RowMarks({ row }: { row: BudgetRow }) {
 }
 
 /**
+ * The ID of the region of the rows of a group, which its toggle controls: one
+ * per side and layout, as both layouts are on the page.
+ */
+function groupRowsId(
+  side: BudgetSection["side"],
+  layout: "tabela" | "karty",
+  group: BudgetGroup,
+): string {
+  return `budzet-${side}-${layout}-${group.rootCategoryId}`;
+}
+
+/**
  * The occurrences of fixed items in a row, read only: each with its item,
- * which it links to, its due date, its amount and its state.
+ * which it links to, its due date, its amount and its state. Hidden with
+ * every other list by the toggle of the fixed lists (`fixed`).
  */
 function FixedOccurrenceList({ line, currency }: { line: BudgetLine; currency: string }) {
   if (line.fixedOccurrences.length === 0) {
     return null;
   }
   return (
-    <ul aria-label={budgetTexts.fixedOccurrences} className="flex flex-col gap-1 text-sm">
-      {line.fixedOccurrences.map((occurrence) => (
-        <li
-          key={`${occurrence.itemId}-${occurrence.dueDate}`}
-          className="flex flex-wrap items-baseline gap-x-2 text-muted-foreground"
-        >
-          <Link
-            href={`/fixed-items/${occurrence.itemId}`}
-            className="fbo-label font-medium text-foreground underline-offset-4 hover:underline"
+    <FoldRegion foldKey="fixed">
+      <ul aria-label={budgetTexts.fixedOccurrences} className="flex flex-col gap-1 text-sm">
+        {line.fixedOccurrences.map((occurrence) => (
+          <li
+            key={`${occurrence.itemId}-${occurrence.dueDate}`}
+            className="flex flex-wrap items-baseline gap-x-2 text-muted-foreground"
           >
-            {occurrence.name}
-          </Link>
-          <DateText value={occurrence.dueDate} />
-          <Amount
-            amountMinor={occurrence.amountMinor}
-            currency={currency}
-            className={cn(
-              "text-muted-foreground",
-              occurrence.status === "skipped" && "line-through",
-            )}
-          />
-          <span>{occurrenceStatusNames[occurrence.status]}</span>
-        </li>
-      ))}
-    </ul>
+            <Link
+              href={`/fixed-items/${occurrence.itemId}`}
+              className="fbo-label font-medium text-foreground underline-offset-4 hover:underline"
+            >
+              {occurrence.name}
+            </Link>
+            <DateText value={occurrence.dueDate} />
+            <Amount
+              amountMinor={occurrence.amountMinor}
+              currency={currency}
+              className={cn(
+                "text-muted-foreground",
+                occurrence.status === "skipped" && "line-through",
+              )}
+            />
+            <span>{occurrenceStatusNames[occurrence.status]}</span>
+          </li>
+        ))}
+      </ul>
+    </FoldRegion>
   );
 }
 
@@ -266,15 +288,59 @@ function SectionTable({
       {section.groups.map((group) => {
         const sole = isSoleRow(group);
         const sums = sumAmounts(group, section.side, currency);
+        const rows = group.rows.map((row) => {
+          const amounts = rowAmounts(row, currency);
+          return (
+            <TableRow key={`${row.line.categoryId}-${row.line.labelKey ?? ""}`}>
+              <TableHead
+                scope="row"
+                // The name of a root alone lines up with the names of the
+                // headers after their chevron, and a row of a group goes
+                // further in, as in the annual report.
+                className={cn(
+                  "py-2.5 whitespace-normal text-foreground",
+                  sole ? "pl-9 font-medium" : "pl-14 font-normal",
+                )}
+              >
+                <span className="flex flex-col gap-1">
+                  <span className="fbo-label">{rowName(row, group)}</span>
+                  <RowMarks row={row} />
+                  <FixedOccurrenceList line={row.line} currency={currency} />
+                </span>
+              </TableHead>
+              <PlanCells amounts={amounts} showFixed={showFixed} />
+              <TableCell className="text-right">
+                <PlainAmount amountMinor={row.line.executed} currency={currency} />
+              </TableCell>
+              <TableCell className="text-right">{amounts.left}</TableCell>
+            </TableRow>
+          );
+        });
+        if (sole) {
+          return (
+            <TableBody key={group.rootCategoryId} className="border-b last:border-b-0">
+              {rows}
+            </TableBody>
+          );
+        }
+        const foldKey = rootFoldKey(group.rootCategoryId);
+        const rowsId = groupRowsId(section.side, "tabela", group);
+        // The header in a body of its own, whose border parts it from the rows
+        // as the border of its row did, and the rows in a second body that the
+        // fold hides; folded, the border of the header ends the group.
         return (
-          <TableBody key={group.rootCategoryId} className="border-b last:border-b-0">
-            {!sole && (
+          <Fragment key={group.rootCategoryId}>
+            <TableBody className="border-b">
               <TableRow className="bg-muted/50 hover:bg-muted/50">
                 <TableHead
                   scope="rowgroup"
                   className="font-medium whitespace-normal text-foreground"
                 >
-                  <span className="fbo-label">{group.rootName ?? budgetTexts.unknownCategory}</span>
+                  <FoldNameToggle
+                    foldKey={foldKey}
+                    name={group.rootName ?? budgetTexts.unknownCategory}
+                    controls={rowsId}
+                  />
                 </TableHead>
                 <PlanCells amounts={sums} showFixed={showFixed} className="font-medium" />
                 <TableCell className="text-right font-medium">
@@ -282,33 +348,17 @@ function SectionTable({
                 </TableCell>
                 <TableCell className="text-right font-medium">{sums.left}</TableCell>
               </TableRow>
-            )}
-            {group.rows.map((row) => {
-              const amounts = rowAmounts(row, currency);
-              return (
-                <TableRow key={`${row.line.categoryId}-${row.line.labelKey ?? ""}`}>
-                  <TableHead
-                    scope="row"
-                    className={cn(
-                      "py-2.5 whitespace-normal text-foreground",
-                      sole ? "font-medium" : "pl-8 font-normal",
-                    )}
-                  >
-                    <span className="flex flex-col gap-1">
-                      <span className="fbo-label">{rowName(row, group)}</span>
-                      <RowMarks row={row} />
-                      <FixedOccurrenceList line={row.line} currency={currency} />
-                    </span>
-                  </TableHead>
-                  <PlanCells amounts={amounts} showFixed={showFixed} />
-                  <TableCell className="text-right">
-                    <PlainAmount amountMinor={row.line.executed} currency={currency} />
-                  </TableCell>
-                  <TableCell className="text-right">{amounts.left}</TableCell>
-                </TableRow>
-              );
-            })}
-          </TableBody>
+            </TableBody>
+            <FoldRegion
+              foldKey={foldKey}
+              as="tbody"
+              id={rowsId}
+              // The classes of `TableBody`, which is a client component of its own.
+              className="border-b last:border-b-0 [&_tr:last-child]:border-0"
+            >
+              {rows}
+            </FoldRegion>
+          </Fragment>
         );
       })}
       <TableFooter>
@@ -372,42 +422,57 @@ function SectionCards({
     <div className="flex flex-col md:hidden">
       {section.groups.map((group) => {
         const sole = isSoleRow(group);
-        return (
-          <div key={group.rootCategoryId} className="flex flex-col border-t first:border-t-0">
-            {!sole && (
-              <div className="flex flex-col gap-2 bg-muted/50 px-4 py-3">
-                <h3 className="fbo-label font-medium">
-                  {group.rootName ?? budgetTexts.unknownCategory}
-                </h3>
+        const foldKey = rootFoldKey(group.rootCategoryId);
+        const rowsId = groupRowsId(section.side, "karty", group);
+        const list = (
+          <ul
+            aria-label={group.rootName ?? budgetTexts.unknownCategory}
+            className="flex flex-col divide-y"
+          >
+            {group.rows.map((row) => (
+              <li
+                key={`${row.line.categoryId}-${row.line.labelKey ?? ""}`}
+                className="flex flex-col gap-2 px-4 py-3"
+              >
+                <span className={cn("fbo-label", sole && "font-medium")}>
+                  {rowName(row, group)}
+                </span>
+                <RowMarks row={row} />
+                <FixedOccurrenceList line={row.line} currency={currency} />
                 <AmountList
-                  amounts={sumAmounts(group, section.side, currency)}
-                  executed={<PlainAmount amountMinor={group.executed} currency={currency} />}
+                  amounts={rowAmounts(row, currency)}
+                  executed={<PlainAmount amountMinor={row.line.executed} currency={currency} />}
                   showFixed={showFixed}
                 />
-              </div>
-            )}
-            <ul
-              aria-label={group.rootName ?? budgetTexts.unknownCategory}
-              className="flex flex-col divide-y"
-            >
-              {group.rows.map((row) => (
-                <li
-                  key={`${row.line.categoryId}-${row.line.labelKey ?? ""}`}
-                  className="flex flex-col gap-2 px-4 py-3"
-                >
-                  <span className={cn("fbo-label", sole && "font-medium")}>
-                    {rowName(row, group)}
-                  </span>
-                  <RowMarks row={row} />
-                  <FixedOccurrenceList line={row.line} currency={currency} />
+              </li>
+            ))}
+          </ul>
+        );
+        return (
+          <div key={group.rootCategoryId} className="flex flex-col border-t first:border-t-0">
+            {sole ? (
+              list
+            ) : (
+              <>
+                <div className="flex flex-col gap-2 bg-muted/50 px-4 py-3">
+                  <h3 className="font-medium">
+                    <FoldNameToggle
+                      foldKey={foldKey}
+                      name={group.rootName ?? budgetTexts.unknownCategory}
+                      controls={rowsId}
+                    />
+                  </h3>
                   <AmountList
-                    amounts={rowAmounts(row, currency)}
-                    executed={<PlainAmount amountMinor={row.line.executed} currency={currency} />}
+                    amounts={sumAmounts(group, section.side, currency)}
+                    executed={<PlainAmount amountMinor={group.executed} currency={currency} />}
                     showFixed={showFixed}
                   />
-                </li>
-              ))}
-            </ul>
+                </div>
+                <FoldRegion foldKey={foldKey} id={rowsId}>
+                  {list}
+                </FoldRegion>
+              </>
+            )}
           </div>
         );
       })}

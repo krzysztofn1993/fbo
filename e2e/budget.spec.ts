@@ -425,6 +425,122 @@ test("a link to the pool unfolds a folded pool for that visit only", async ({ pa
   await expect(poolAccounts(page)).toBeHidden();
 });
 
+/** The sums of "Kategoria B" in the expense of March 2026: fixed, by hand, plan, execution, left. */
+const GROUP_B_SUMS = [
+  zl("0,00"),
+  zl("1 200,00"),
+  zl("1 200,00"),
+  zl("1 432,00"),
+  zl("-232,00"),
+] as const;
+
+test("a root category group folds by its name and stays folded after a reload", async ({
+  page,
+}) => {
+  await signIn(page);
+  await page.goto("/budget?month=2026-03&currency=PLN");
+  const expense = section(page, "Wydatki");
+  // The name is the toggle, so the row header still reads as the name alone.
+  const toggle = expense.getByRole("button", { name: "Kategoria B", exact: true });
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  const rows = page.locator(`[id="${await toggle.getAttribute("aria-controls")}"]`);
+  await expect(rows).toBeVisible();
+
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await expect(rows).toBeHidden();
+  // The rows of the group go, its header keeps its sums, the other group stays open.
+  await expect(expense.getByRole("rowheader")).toHaveText([
+    "Kategoria B",
+    "Kategoria A",
+    /^Etykieta 1/,
+    /^Etykieta 2/,
+    "Razem",
+  ]);
+  await expectAmounts(row(expense, "Kategoria B"), [...GROUP_B_SUMS]);
+
+  await page.reload();
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await expect(row(expense, "Podkategoria 1")).toBeHidden();
+  await expect(row(expense, "Podkategoria 2")).toBeHidden();
+  await expectAmounts(row(expense, "Kategoria B"), [...GROUP_B_SUMS]);
+
+  await toggle.click();
+  await expect(row(expense, "Podkategoria 1")).toBeVisible();
+  await expect(row(expense, "Podkategoria 2")).toBeVisible();
+  await page.reload();
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  await expect(row(expense, "Podkategoria 1")).toBeVisible();
+});
+
+test("the lists of fixed occurrences hide under the rows and stay hidden after a reload", async ({
+  page,
+}) => {
+  await signIn(page);
+  await page.goto("/budget?month=2026-03&currency=PLN");
+  const expense = section(page, "Wydatki");
+  const occurrence = row(expense, "Podkategoria 1").getByRole("link", { name: "Czynsz testowy" });
+  await expect(occurrence).toBeVisible();
+  const hide = budget(page).getByRole("button", {
+    name: "Ukryj stałe pozycje pod wierszami",
+    exact: true,
+  });
+  const show = budget(page).getByRole("button", {
+    name: "Pokaż stałe pozycje pod wierszami",
+    exact: true,
+  });
+  await expect(hide).toHaveAttribute("aria-expanded", "true");
+
+  await hide.click();
+  await expect(occurrence).toBeHidden();
+  await expect(show).toHaveAttribute("aria-expanded", "false");
+  // The fixed and manual parts of the plan stay.
+  const planned = [zl("0,00"), zl("1 200,00"), zl("1 200,00"), zl("984,00"), zl("216,00")] as const;
+  await expectAmounts(row(expense, "Podkategoria 1"), [...planned]);
+
+  await page.reload();
+  await expect(show).toBeVisible();
+  await expect(occurrence).toBeHidden();
+  await expectAmounts(row(expense, "Podkategoria 1"), [...planned]);
+
+  // The toggle belongs to the plan read only, not to the editor.
+  await budget(page).getByRole("button", { name: "Edytuj plan" }).click();
+  await expect(editor(page)).toBeVisible();
+  await expect(show).toHaveCount(0);
+  await editor(page).getByRole("button", { name: "Anuluj" }).click();
+
+  await show.click();
+  await expect(occurrence).toBeVisible();
+});
+
+test.describe("on a phone", () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+
+  test("a root category group folds by its name in the cards too", async ({ page }) => {
+    await signIn(page);
+    await page.goto("/budget?month=2026-03&currency=PLN");
+    const expense = section(page, "Wydatki");
+    // The button sits in the heading of the group, which still reads as the name.
+    const heading = expense.getByRole("heading", { level: 3, name: "Kategoria B", exact: true });
+    const toggle = heading.getByRole("button", { name: "Kategoria B", exact: true });
+    const rows = expense.getByRole("list", { name: "Kategoria B", exact: true });
+    const sums = heading.locator("xpath=following-sibling::dl[1]").getByRole("definition");
+    await expect(rows.getByText("Podkategoria 1", { exact: true })).toBeVisible();
+
+    await toggle.click();
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await expect(rows).toBeHidden();
+    await expect(sums).toHaveText([...GROUP_B_SUMS]);
+    // The other group stays open.
+    await expect(expense.getByRole("list", { name: "Kategoria A", exact: true })).toBeVisible();
+
+    await page.reload();
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await expect(rows).toBeHidden();
+    await expect(sums).toHaveText([...GROUP_B_SUMS]);
+  });
+});
+
 /** The amount field of an account in the pool, named with the account. */
 function balanceField(page: Page, account: string): Locator {
   return pool(page).getByLabel(`Saldo na 1. dzień miesiąca (PLN): ${account}`, { exact: true });

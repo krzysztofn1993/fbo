@@ -1,10 +1,11 @@
 import { expect, test } from "@playwright/test";
-import type { Locator, Page } from "@playwright/test";
+import type { Locator, Page, Route } from "@playwright/test";
 import { inArray } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import pg from "pg";
 
 import { transactions } from "../src/lib/db/schema.ts";
+import { expectEscapeCloses, expectEscapeTakesBack } from "./delete-question";
 import { password, username } from "./fixtures/test-account";
 import { e2eDatabaseUrl } from "./global-setup";
 
@@ -200,7 +201,59 @@ test("a transaction added by hand is deleted from its details, the entry kept in
   await addAndOpen(form, page);
 
   const deletion = page.getByRole("form", { name: "Usuwanie transakcji" }).filter({ visible: true });
-  await deletion.getByRole("button", { name: "Usuń transakcję", exact: true }).click();
+  const ask = deletion.getByRole("button", { name: "Usuń transakcję", exact: true });
+  const keep = deletion.getByRole("button", { name: "Nie usuwaj" });
+  const question = deletion.getByRole("group", {
+    name: `Usunąć transakcję „${TO_DELETE}”? Tego nie można cofnąć.`,
+  });
+  await expectEscapeTakesBack({ page, ask, takeBack: keep, question });
+
+  // The same transaction changes in another page, so this one holds an old
+  // version and its delete fails.
+  const other = await page.context().newPage();
+  await other.goto(page.url());
+  await settings(other).getByLabel("Kwota", { exact: true }).fill("10");
+  await settings(other).getByRole("button", { name: "Zapisz ustawienia" }).click();
+  await expect(settings(other).getByRole("status")).toHaveText("Zapisano ustawienia transakcji.");
+  await other.close();
+
+  // While the delete is held, Escape leaves the question open. In Chromium
+  // the focus has left the disabled buttons during the delete, so the pressed
+  // Escape reaches <body> and proves only what the user sees; the Escape sent
+  // straight to the question reaches its key handler and proves that the
+  // handler ignores it while the delete runs (for a browser that keeps the
+  // focus on a disabled button).
+  let release = () => {};
+  const released = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const hold = async (route: Route) => {
+    const request = route.request();
+    if (request.method() === "POST" && request.headers()["next-action"] !== undefined) {
+      await released;
+    }
+    await route.fallback();
+  };
+  await page.route("**/*", hold);
+  await ask.click();
+  await deletion.getByRole("button", { name: "Tak, usuń transakcję" }).click();
+  await expect(deletion.getByRole("button", { name: "Usuwanie…" })).toBeDisabled();
+  await page.keyboard.press("Escape");
+  await question.dispatchEvent("keydown", { key: "Escape" });
+  await expect(question).toBeVisible();
+  release();
+
+  // The failed delete keeps the question with its message and gives the
+  // focus back to "Nie usuwaj", so Escape still takes the question back.
+  await expect(
+    deletion.getByText("Transakcja zmieniła się w międzyczasie. Odśwież stronę."),
+  ).toBeVisible();
+  await page.unroute("**/*", hold);
+  await expect(keep).toBeFocused();
+  await expectEscapeCloses({ page, ask, question });
+
+  await page.reload();
+  await ask.click();
   await expect(deletion.getByText(`Usunąć transakcję „${TO_DELETE}”?`)).toBeVisible();
   await deletion.getByRole("button", { name: "Tak, usuń transakcję" }).click();
 

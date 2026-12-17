@@ -20,6 +20,7 @@ import {
   useState,
 } from "react";
 
+import { useDeleteQuestion, useDeleteQuestionKeyboard } from "@/components/delete-question";
 import { Field, keepChoice, Spinner, useFieldIds } from "@/components/form-field";
 import { FieldError, FieldWarning } from "@/components/transactions/split-editor";
 import { Alert, AlertTitle } from "@/components/ui/alert";
@@ -535,7 +536,9 @@ function DeleteCategoryCard({
   busy: boolean;
   initiallyConfirming: boolean;
 }) {
-  const [confirming, setConfirming] = useState(initiallyConfirming);
+  const question = useDeleteQuestion(initiallyConfirming);
+  const { onKeyDown } = useDeleteQuestionKeyboard(question, { busy, deleting: binding.pending });
+  const { open, ask, takeBack, askRef, takeBackRef } = question;
   const reasonId = useId();
   const questionId = useId();
   const reason = categoryUndeletableText({
@@ -584,8 +587,13 @@ function DeleteCategoryCard({
               Usuń
             </Button>
           </>
-        ) : confirming ? (
-          <div role="group" aria-labelledby={questionId} className="flex flex-col gap-3">
+        ) : open ? (
+          <div
+            role="group"
+            aria-labelledby={questionId}
+            onKeyDown={onKeyDown}
+            className="flex flex-col gap-3"
+          >
             <p id={questionId} className="fbo-label text-sm font-medium">
               Usunąć kategorię „{category.name}”? Tego nie można cofnąć.
             </p>
@@ -595,10 +603,11 @@ function DeleteCategoryCard({
                 {binding.pending ? "Usuwanie…" : "Tak, usuń kategorię"}
               </Button>
               <Button
+                ref={takeBackRef}
                 type="button"
                 variant="outline"
                 disabled={busy}
-                onClick={() => setConfirming(false)}
+                onClick={takeBack}
                 className="w-full sm:w-auto"
               >
                 Nie usuwaj
@@ -607,10 +616,11 @@ function DeleteCategoryCard({
           </div>
         ) : (
           <Button
+            ref={askRef}
             type="button"
             variant="destructive"
             disabled={busy}
-            onClick={() => setConfirming(true)}
+            onClick={ask}
             className="w-full sm:w-fit"
           >
             <Trash2 aria-hidden="true" data-icon="inline-start" />

@@ -14,6 +14,7 @@ import {
 } from "../src/lib/db/schema.ts";
 import { insertRootCategory } from "../src/lib/db/test-rows.ts";
 import type { BudgetId, CategoryId, TransactionId } from "../src/lib/ids.ts";
+import { expectEscapeTakesBack } from "./delete-question";
 import { password, username } from "./fixtures/test-account";
 import { e2eDatabaseUrl } from "./global-setup";
 
@@ -318,6 +319,14 @@ test("a root category and its subcategories are added, reordered and deleted", a
       await page.goto("/categories");
       await openFromMenu(page, name, "Edytuj");
       await expect(field(page, "Nazwa")).toHaveValue(name);
+      await expectEscapeTakesBack({
+        page,
+        ask: button(page, "Usuń"),
+        takeBack: button(page, "Nie usuwaj"),
+        question: page
+          .getByRole("group", { name: `Usunąć kategorię „${name}”? Tego nie można cofnąć.` })
+          .filter({ visible: true }),
+      });
       await button(page, "Usuń").click();
       await expect(
         page.getByText(`Usunąć kategorię „${name}”? Tego nie można cofnąć.`),

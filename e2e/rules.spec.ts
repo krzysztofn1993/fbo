@@ -13,6 +13,7 @@ import {
   transactions,
 } from "../src/lib/db/schema.ts";
 import type { TransactionId } from "../src/lib/ids.ts";
+import { expectEscapeTakesBack } from "./delete-question";
 import { password, username } from "./fixtures/test-account";
 import { e2eDatabaseUrl } from "./global-setup";
 
@@ -226,12 +227,16 @@ test("a rule is added after its preview, refused when unsafe, and deleted", asyn
 
   await test.step("the rule is deleted after a confirmation and shows in its history", async () => {
     const match = `opis zawiera „${TEXT}”`;
-    await page.getByRole("button", { name: `Usuń regułę: ${match}` }).filter({ visible: true }).click();
-    await page
-      .getByRole("form", { name: `Usuń regułę: ${match}` })
-      .filter({ visible: true })
-      .getByRole("button", { name: "Usuń regułę", exact: true })
-      .click();
+    const ask = page.getByRole("button", { name: `Usuń regułę: ${match}` }).filter({ visible: true });
+    const question = page.getByRole("form", { name: `Usuń regułę: ${match}` }).filter({ visible: true });
+    await expectEscapeTakesBack({
+      page,
+      ask,
+      takeBack: question.getByRole("button", { name: "Anuluj" }),
+      question,
+    });
+    await ask.click();
+    await question.getByRole("button", { name: "Usuń regułę", exact: true }).click();
     await expect(ruleRows(page).filter({ hasText: match })).toHaveCount(0);
 
     const [rule] = await database()
@@ -243,6 +248,26 @@ test("a rule is added after its preview, refused when unsafe, and deleted", asyn
     await expect(history).toHaveCount(2);
     await expect(history.nth(0)).toContainText("Usunięto regułę");
     await expect(history.nth(1)).toContainText("Dodano regułę");
+  });
+});
+
+test.describe("on a phone", () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+
+  // The rules show as cards here, each with a delete question of its own,
+  // apart from the table's. The question of a fixture rule is only opened and
+  // taken back, so nothing is deleted.
+  test("the delete question of a rule card closes with Escape", async ({ page }) => {
+    await signIn(page);
+    await page.goto("/rules");
+    const name = "Usuń regułę: opis zawiera „zwrot reguły testowej”";
+    const question = page.getByRole("form", { name }).filter({ visible: true });
+    await expectEscapeTakesBack({
+      page,
+      ask: page.getByRole("button", { name }).filter({ visible: true }),
+      takeBack: question.getByRole("button", { name: "Anuluj" }),
+      question,
+    });
   });
 });
 

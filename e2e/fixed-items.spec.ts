@@ -5,6 +5,7 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import pg from "pg";
 
 import { fixedPlanItems, transactions } from "../src/lib/db/schema.ts";
+import { expectEscapeTakesBack } from "./delete-question";
 import { password, username } from "./fixtures/test-account";
 import { e2eDatabaseUrl } from "./global-setup";
 
@@ -234,7 +235,16 @@ test("a fixed expense from today plans the budget, changes, skips, ends and is d
   await test.step("it is deleted, as it starts in the current month", async () => {
     await page.goto(itemUrl);
     const remove = page.getByRole("region", { name: "Usuń pozycję", exact: true });
-    await remove.getByRole("button", { name: "Usuń pozycję", exact: true }).click();
+    const ask = remove.getByRole("button", { name: "Usuń pozycję", exact: true });
+    await expectEscapeTakesBack({
+      page,
+      ask,
+      takeBack: remove.getByRole("button", { name: "Nie usuwaj" }),
+      question: remove.getByRole("group", {
+        name: `Usunąć stałą pozycję „${NAME}”? Tego nie można cofnąć.`,
+      }),
+    });
+    await ask.click();
     await remove.getByRole("button", { name: "Tak, usuń pozycję" }).click();
     await expect(page).toHaveURL("/fixed-items");
     await expect(page.getByRole("link", { name: NAME })).toHaveCount(0);

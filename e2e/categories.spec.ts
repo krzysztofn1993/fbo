@@ -20,7 +20,8 @@ import { e2eDatabaseUrl } from "./global-setup";
 // Editing the category tree: a root and its subcategories added, moved and
 // deleted through the pages; the labels of a category turned on and off; a
 // label renamed and joined with another one; and a category moved to another
-// place and merged into another category; a label only the budget of the
+// place (its list of places naming why a root takes no subcategory) and merged
+// into another category; a label only the budget of the
 // fixtures uses renamed and named back; a root with an item of a budget
 // refusing a subcategory. The tests that need
 // transactions or budgets write their own made-up categories, transactions
@@ -511,6 +512,75 @@ test("a category is moved under another root and back to the level of the roots"
     await expect(historyRows(page).first()).toContainText(
       "pod „Kategoria nadrzędna testowa” → poziom główny",
     );
+  });
+});
+
+// "Podkategoria 3" is under "Kategoria C" of the fixtures, so its list of
+// places holds the other roots in the order of the tree: the built-in
+// "Zwroty" (labeled), "Kategoria B", "Kategoria A" (labeled, with parts of its
+// own and items of the budget of March 2026) and the root the test adds, with
+// an item of a budget only.
+test("the list of places shows the roots that take no subcategory with their reasons", async ({
+  page,
+}) => {
+  const planned = await insertRoot("Kategoria z planem testowa", "standard");
+  await insertBudgetItem(planned);
+  await signIn(page);
+  await page.goto("/categories");
+  await openFromMenu(page, "Podkategoria 3", "Przenieś…");
+  const placeField = page.getByRole("combobox", { name: "Nowe miejsce" }).filter({ visible: true });
+  await placeField.click();
+  const list = page.getByRole("listbox", { name: "Kategorie" }).filter({ visible: true });
+  const options = list.getByRole("option");
+
+  await test.step("every other root is listed in tree order, with its reasons", async () => {
+    await expect(options).toHaveText([
+      /^Poziom główny$/,
+      /^Zwroty\s*ma etykiety$/,
+      /^Kategoria B$/,
+      /^Kategoria A\s*ma etykiety, własne transakcje i pozycje planu$/,
+      /^Kategoria z planem testowa\s*ma pozycje planu$/,
+    ]);
+    await expect(options.nth(0)).toHaveAttribute("aria-disabled", "false");
+    await expect(options.nth(1)).toHaveAttribute("aria-disabled", "true");
+    await expect(options.nth(2)).toHaveAttribute("aria-disabled", "false");
+    await expect(options.nth(3)).toHaveAttribute("aria-disabled", "true");
+    await expect(options.nth(4)).toHaveAttribute("aria-disabled", "true");
+    await expect(options.nth(1)).toHaveAccessibleName("Zwroty: ma etykiety");
+    await expect(options.nth(3)).toHaveAccessibleName(
+      "Kategoria A: ma etykiety, własne transakcje i pozycje planu",
+    );
+    await expect(options.nth(4)).toHaveAccessibleName(
+      "Kategoria z planem testowa: ma pozycje planu",
+    );
+  });
+
+  await test.step("a click on an unavailable root chooses nothing", async () => {
+    // The row takes no pointer events: the click lands on what is under it, as a tap does.
+    await options.nth(3).click({ force: true });
+    await expect(list).toBeVisible();
+    await expect(placeField).toHaveAttribute("aria-expanded", "true");
+    await expect(placeField).toContainText("Poziom główny");
+  });
+
+  await test.step("the arrow keys skip the unavailable roots", async () => {
+    const highlighted = list.getByRole("option", { selected: true });
+    await page.getByRole("combobox", { name: "Szukaj kategorii" }).focus();
+    await expect(highlighted).toHaveText("Poziom główny");
+    for (let press = 0; press < 5; press += 1) {
+      await page.keyboard.press("ArrowDown");
+      await expect(highlighted).toHaveCount(1);
+      await expect(highlighted).toHaveAttribute("aria-disabled", "false");
+    }
+    await expect(highlighted).toHaveText("Kategoria B");
+    await page.keyboard.press("ArrowUp");
+    await expect(highlighted).toHaveText("Poziom główny");
+  });
+
+  await test.step("a root that takes the category is still chosen", async () => {
+    await list.getByRole("option", { name: "Kategoria B", exact: true }).click();
+    await expect(list).toBeHidden();
+    await expect(placeField).toContainText("Kategoria B");
   });
 });
 

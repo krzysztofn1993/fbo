@@ -290,7 +290,7 @@ test("a year without inflows in expense categories has no such warning", async (
 });
 
 // The category matrices: the expense of every month comes from the parts of
-// the fixtures by category, Kategoria A is the labeled root with "etykieta 1"
+// the fixtures by category, Kategoria A is the labeled root with "Etykieta 1"
 // on one transaction in March, and Kategoria B has its subcategories.
 
 /** A category matrix of the report, by its title. */
@@ -364,7 +364,7 @@ test("a root of the matrix unfolds and folds from the keyboard", async ({ page }
 
   const expense = matrix(page, "Wydatki według kategorii");
   const toggle = expense.getByRole("button", { name: "Kategoria A", exact: true });
-  const label = matrixRow(page, "Wydatki według kategorii", "etykieta 1");
+  const label = matrixRow(page, "Wydatki według kategorii", "Etykieta 1");
   await expect(toggle).toHaveAttribute("aria-expanded", "false");
   await expect(label).toHaveCount(0);
 
@@ -393,19 +393,19 @@ test("a label cell of the matrix lists the transactions behind it", async ({ pag
   await matrix(page, "Wydatki według kategorii")
     .getByRole("button", { name: "Kategoria A", exact: true })
     .click();
-  const label = matrixRow(page, "Wydatki według kategorii", "etykieta 1");
+  const label = matrixRow(page, "Wydatki według kategorii", "Etykieta 1");
   const cells = label.locator("th, td");
   // The year cell: the whole year, with the same filters.
   await expect(cells.nth(MATRIX_COLUMNS.indexOf("Suma")).getByRole("link")).toHaveAttribute(
     "href",
-    /^\/transactions\?from=2026-01-01&to=2026-12-31&category=[0-9a-f-]+&label=etykieta\+1&currency=PLN&scope=all&state=approved$/,
+    /^\/transactions\?from=2026-01-01&to=2026-12-31&category=[0-9a-f-]+&label=Etykieta\+1&currency=PLN&scope=all&state=approved$/,
   );
 
   const march = cells.nth(MATRIX_COLUMNS.indexOf("marzec"));
   await expect(march).toHaveText(zl("1 234,56"));
   await march.getByRole("link").click();
   await expect(page).toHaveURL(
-    /\/transactions\?from=2026-03-01&to=2026-03-31&category=[0-9a-f-]+&label=etykieta\+1&currency=PLN&scope=all&state=approved$/,
+    /\/transactions\?from=2026-03-01&to=2026-03-31&category=[0-9a-f-]+&label=Etykieta\+1&currency=PLN&scope=all&state=approved$/,
   );
   await expect(page.getByRole("heading", { level: 1, name: "Transakcje" })).toBeVisible();
   // The one transaction of the fixtures with this label.

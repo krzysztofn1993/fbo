@@ -15,6 +15,7 @@ import { Button } from "@/components/ui/button";
 import { verifySession } from "@/lib/auth/dal";
 import { readCategoriesNotice } from "@/lib/catalog/category-notice";
 import { listCategoryTree } from "@/lib/catalog/queries";
+import { pendingModelSuggestions } from "@/lib/category-suggestions/model-in-flight";
 import { readModelPassStatus } from "@/lib/category-suggestions/model-queries";
 import { getDb } from "@/lib/db/client";
 import { readModelConfig } from "@/lib/model/config";
@@ -44,6 +45,11 @@ export default function CategoriesPage({ searchParams }: PageProps<"/categories"
   );
 }
 
+/** The transactions the app is asking the local model about right now, read at request time. */
+function pendingNow() {
+  return pendingModelSuggestions(Date.now());
+}
+
 async function Categories({ searchParams }: { searchParams: SearchParams }) {
   await verifySession();
 
@@ -57,7 +63,10 @@ async function Categories({ searchParams }: { searchParams: SearchParams }) {
   // Kept in the order of the database: roots, then the subcategories of each.
   const [tree, modelPass] = await Promise.all([
     listCategoryTree(result.db),
-    notice?.status === "counted" && model.ok ? readModelPassStatus(result.db) : null,
+    // Those sent to the model just now are not counted as waiting.
+    notice?.status === "counted" && model.ok
+      ? readModelPassStatus(result.db, { exclude: pendingNow() })
+      : null,
   ]);
   const noticeView =
     notice === null ? null : (

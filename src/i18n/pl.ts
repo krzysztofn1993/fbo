@@ -1221,6 +1221,23 @@ export function suggestionPeriodText(months: number): string {
   return pluralForm(months, "miesiąc", "miesiące", "miesięcy");
 }
 
+/**
+ * The chosen method and period of the suggestions, in the header of the
+ * folded card: "Mediana, 12 miesięcy".
+ */
+export function suggestionChoiceText(method: SuggestionMethod, months: number): string {
+  return `${suggestionMethodNames[method]}, ${suggestionPeriodText(months)}`;
+}
+
+/**
+ * The toggles that fold and unfold a part of the budget page (the pool, the
+ * suggestions card); a screen reader hears the name of the part after the verb.
+ */
+export const budgetFoldTexts = {
+  collapse: "Zwiń",
+  expand: "Rozwiń",
+} as const;
+
 /** The button that applies the suggestion of one item: "Zastosuj podpowiedź: Pozycja 3". */
 export function applySuggestionLabel(itemName: string): string {
   return `Zastosuj podpowiedź: ${itemName}`;

@@ -21,11 +21,20 @@
 // Only one of the two is on the page at a time. With made-up states of the forms (`previews`, the kitchen sink) every form
 // is a preview that never submits, and the card has no anchor. Renders on the
 // server and in the editor alike.
+//
+// The card folds (the key `pool`, one for the pool of the plan saved and of
+// the draft): folded, its header keeps the title, the toggle and what is left
+// to share out, and the account rows with their forms, the sums and the
+// warnings are hidden, out of the tab order. It never reads the fold itself,
+// as it renders on the server: `FoldToggle` and `FoldRegion`
+// (`budget-folds.tsx`) do, and outside their provider it is always open. The
+// anchor and the region stay on the card in both states.
 
 import { Info, TriangleAlert } from "lucide-react";
 import { useId } from "react";
 
 import { Amount } from "@/components/amount";
+import { FoldRegion, FoldToggle } from "@/components/budget/budget-folds";
 import {
   BalanceDecision,
   BalanceDecisionPreview,
@@ -38,7 +47,14 @@ import {
 import { BalanceRowSummary } from "@/components/month-overview/balance-row";
 import { BUDGET_POOL_ID } from "@/components/month-overview/month-plan";
 import { Badge } from "@/components/ui/badge";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Card,
+  CardAction,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
 import {
   budgetPoolTexts,
   computedFromMonthText,
@@ -156,6 +172,39 @@ function SumLine({
   );
 }
 
+/** What is left to share out, "—" when unknown, below zero in red with a warning. */
+function ToAllocateValue({
+  toAllocate,
+  currency,
+  className,
+}: {
+  toAllocate: bigint | null;
+  currency: string;
+  className: string;
+}) {
+  if (toAllocate === null) {
+    return (
+      <span className={cn(className, "text-muted-foreground")}>{budgetPoolTexts.unknown}</span>
+    );
+  }
+  const negative = toAllocate < 0n;
+  return (
+    <>
+      <Amount
+        amountMinor={toAllocate}
+        currency={currency}
+        className={cn(className, negative ? "text-expense" : "text-foreground")}
+      />
+      {negative && (
+        <Badge variant="warning">
+          <TriangleAlert aria-hidden="true" />
+          {budgetPoolTexts.negative}
+        </Badge>
+      )}
+    </>
+  );
+}
+
 export function BudgetPool({
   pool,
   rows,
@@ -183,8 +232,8 @@ export function BudgetPool({
 }) {
   const id = useId();
   const titleId = `${id}-title`;
+  const bodyId = `${id}-body`;
   const { toAllocate } = pool;
-  const negative = toAllocate !== null && toAllocate < 0n;
   const Heading = headingLevel === 2 ? "h2" : "h3";
   return (
     <Card
@@ -197,105 +246,110 @@ export function BudgetPool({
         <CardTitle>
           <Heading id={titleId}>{budgetPoolTexts.title}</Heading>
         </CardTitle>
-        <CardDescription>
-          {budgetPoolTexts.description}
-          {draft !== null && <> {budgetPoolTexts.draftNote}</>}
-        </CardDescription>
+        <FoldRegion foldKey="pool">
+          <CardDescription>
+            {budgetPoolTexts.description}
+            {draft !== null && <> {budgetPoolTexts.draftNote}</>}
+          </CardDescription>
+        </FoldRegion>
+        <FoldRegion foldKey="pool" show="folded">
+          <dl className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+            <dt className="text-muted-foreground">{budgetPoolTexts.toAllocate}</dt>
+            <dd className="flex flex-wrap items-center gap-2">
+              <ToAllocateValue
+                toAllocate={toAllocate}
+                currency={currency}
+                className="font-semibold"
+              />
+            </dd>
+          </dl>
+        </FoldRegion>
+        <CardAction>
+          <FoldToggle foldKey="pool" name={budgetPoolTexts.title} controls={bodyId} />
+        </CardAction>
       </CardHeader>
-      <CardContent className="flex flex-col gap-4">
-        <div className="grid items-start gap-4 lg:grid-cols-2">
-          {rows.length === 0 ? (
-            <p className="flex items-start gap-2 text-sm text-muted-foreground">
-              <Info aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-              <span>{budgetPoolTexts.noAccounts}</span>
-            </p>
-          ) : (
-            <ul aria-label={budgetPoolTexts.accounts} className="flex flex-col divide-y">
-              {rows.map((row) => (
-                <li
-                  // A new month starts with the forms closed.
-                  key={`${month}-${row.accountId}`}
-                  className="flex flex-col gap-3 py-3 first:pt-0 last:pb-0"
-                >
-                  <BalanceRowStatus>
-                    <BalanceRowSummary row={row} month={month} currency={currency} />
-                    <BalanceRowForms
-                      row={row}
-                      month={month}
-                      currency={currency}
-                      previews={previews}
-                    />
-                  </BalanceRowStatus>
-                </li>
-              ))}
-            </ul>
-          )}
-          <div className="flex flex-col gap-3 rounded-md border p-3">
-            <dl className="grid grid-cols-[1fr_auto] items-baseline gap-y-2">
-              <SumLine
-                name={budgetPoolTexts.openingTotal}
-                amount={pool.openingTotal}
-                currency={currency}
-                className="text-foreground"
-              />
-              <SumLine
-                name={budgetPoolTexts.plannedIncome}
-                amount={pool.plannedIncome}
-                currency={currency}
-              />
-              <SumLine
-                name={budgetPoolTexts.plannedExpense}
-                amount={-pool.plannedExpense}
-                currency={currency}
-              />
-              {/* One rule across both columns above the result. */}
-              <div className="col-span-2 grid grid-cols-subgrid items-baseline border-t pt-3">
-                <dt className="pr-4 font-medium">{budgetPoolTexts.toAllocate}</dt>
-                <dd
-                  className="flex flex-col items-end gap-1"
-                  role={draft !== null ? "status" : undefined}
-                >
-                  {toAllocate === null ? (
-                    <span className="text-amount-lead font-semibold text-muted-foreground">
-                      {budgetPoolTexts.unknown}
-                    </span>
-                  ) : (
-                    <Amount
-                      amountMinor={toAllocate}
-                      currency={currency}
-                      className={cn(
-                        "text-amount-lead font-semibold",
-                        negative ? "text-expense" : "text-foreground",
-                      )}
-                    />
-                  )}
-                  {negative && (
-                    <Badge variant="warning">
-                      <TriangleAlert aria-hidden="true" />
-                      {budgetPoolTexts.negative}
-                    </Badge>
-                  )}
-                </dd>
-              </div>
-            </dl>
-            {draft?.unread === true && (
-              <p className="text-sm text-muted-foreground">{budgetPoolTexts.draftUnread}</p>
+      {/* Hidden while folded: the card's gap skips it. */}
+      <FoldRegion foldKey="pool" id={bodyId}>
+        <CardContent className="flex flex-col gap-4">
+          <div className="grid items-start gap-4 lg:grid-cols-2">
+            {rows.length === 0 ? (
+              <p className="flex items-start gap-2 text-sm text-muted-foreground">
+                <Info aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+                <span>{budgetPoolTexts.noAccounts}</span>
+              </p>
+            ) : (
+              <ul aria-label={budgetPoolTexts.accounts} className="flex flex-col divide-y">
+                {rows.map((row) => (
+                  <li
+                    // A new month starts with the forms closed.
+                    key={`${month}-${row.accountId}`}
+                    className="flex flex-col gap-3 py-3 first:pt-0 last:pb-0"
+                  >
+                    <BalanceRowStatus>
+                      <BalanceRowSummary row={row} month={month} currency={currency} />
+                      <BalanceRowForms
+                        row={row}
+                        month={month}
+                        currency={currency}
+                        previews={previews}
+                      />
+                    </BalanceRowStatus>
+                  </li>
+                ))}
+              </ul>
             )}
+            <div className="flex flex-col gap-3 rounded-md border p-3">
+              <dl className="grid grid-cols-[1fr_auto] items-baseline gap-y-2">
+                <SumLine
+                  name={budgetPoolTexts.openingTotal}
+                  amount={pool.openingTotal}
+                  currency={currency}
+                  className="text-foreground"
+                />
+                <SumLine
+                  name={budgetPoolTexts.plannedIncome}
+                  amount={pool.plannedIncome}
+                  currency={currency}
+                />
+                <SumLine
+                  name={budgetPoolTexts.plannedExpense}
+                  amount={-pool.plannedExpense}
+                  currency={currency}
+                />
+                {/* One rule across both columns above the result. */}
+                <div className="col-span-2 grid grid-cols-subgrid items-baseline border-t pt-3">
+                  <dt className="pr-4 font-medium">{budgetPoolTexts.toAllocate}</dt>
+                  <dd
+                    className="flex flex-col items-end gap-1"
+                    role={draft !== null ? "status" : undefined}
+                  >
+                    <ToAllocateValue
+                      toAllocate={toAllocate}
+                      currency={currency}
+                      className="text-amount-lead font-semibold"
+                    />
+                  </dd>
+                </div>
+              </dl>
+              {draft?.unread === true && (
+                <p className="text-sm text-muted-foreground">{budgetPoolTexts.draftUnread}</p>
+              )}
+            </div>
           </div>
-        </div>
-        {pool.missingAccounts.length > 0 && (
-          <BalancesWarning
-            text={missingPoolBalanceText(pool.missingAccounts.map((account) => account.name))}
-            note={budgetPoolTexts.unknownNote}
-          />
-        )}
-        {pool.unresolvedDifferenceCount > 0 && (
-          <BalancesWarning
-            text={unresolvedBalanceDifferenceText(pool.unresolvedDifferenceCount)}
-            note={unresolvedBalanceDifferenceNote}
-          />
-        )}
-      </CardContent>
+          {pool.missingAccounts.length > 0 && (
+            <BalancesWarning
+              text={missingPoolBalanceText(pool.missingAccounts.map((account) => account.name))}
+              note={budgetPoolTexts.unknownNote}
+            />
+          )}
+          {pool.unresolvedDifferenceCount > 0 && (
+            <BalancesWarning
+              text={unresolvedBalanceDifferenceText(pool.unresolvedDifferenceCount)}
+              note={unresolvedBalanceDifferenceNote}
+            />
+          )}
+        </CardContent>
+      </FoldRegion>
     </Card>
   );
 }

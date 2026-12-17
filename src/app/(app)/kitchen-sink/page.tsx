@@ -3475,6 +3475,20 @@ export default function KitchenSinkPage() {
         />
       </Section>
 
+      <Section title="Budżet — pula zwinięta: tytuł, „Rozwiń” i „Do rozdzielenia” w nagłówku">
+        <BudgetView
+          month="2026-03"
+          currency="PLN"
+          currencies={sampleCurrencies}
+          budget={sampleBudget}
+          tree={sampleTree}
+          pending={sampleBudgetNothingPending}
+          balances={samplePoolBalances}
+          balancePreviews={{}}
+          folds={{ folded: ["pool"], remember: false }}
+        />
+      </Section>
+
       <Section title="Budżet — salda kont w puli: bez salda, odmowa kwoty, zapisane, duplikaty, pytanie przed usunięciem i różnica do decyzji">
         <BudgetView
           month="2026-03"
@@ -3534,6 +3548,26 @@ export default function KitchenSinkPage() {
             history: sampleBudgetHistory,
             preview: { editing: true },
           }}
+        />
+      </Section>
+
+      <Section title="Budżet — edytor z pulą szkicu i podpowiedziami zwiniętymi: w nagłówku podpowiedzi metoda i okres, podpowiedzi pozycji zostają">
+        <BudgetView
+          month="2026-03"
+          currency="PLN"
+          currencies={sampleCurrencies}
+          budget={sampleBudget}
+          tree={sampleTree}
+          pending={sampleBudgetNothingPending}
+          balances={samplePoolEditorBalances}
+          balancePreviews={{}}
+          editor={{
+            options: sampleBudgetOptions,
+            previous: null,
+            history: sampleBudgetHistory,
+            preview: { editing: true, suggestion: { method: "average", months: 6 } },
+          }}
+          folds={{ folded: ["pool", "suggestions"], remember: false }}
         />
       </Section>
 

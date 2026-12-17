@@ -5,6 +5,7 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import pg from "pg";
 
 import { openingBalances } from "../src/lib/db/schema.ts";
+import { expectEscapeTakesBack } from "./delete-question";
 import { password, username } from "./fixtures/test-account";
 import { e2eDatabaseUrl } from "./global-setup";
 
@@ -342,6 +343,13 @@ test("a balance entered by hand is deleted in the pool after its question and co
   await question.getByRole("button", { name: "Anuluj" }).click();
   await expect(question).toHaveCount(0);
   await expect(bank.getByRole("button", { name: "Usuń saldo" })).toBeFocused();
+  // Escape takes it back as "Anuluj" does.
+  await expectEscapeTakesBack({
+    page,
+    ask: bank.getByRole("button", { name: "Usuń saldo" }),
+    takeBack: question.getByRole("button", { name: "Anuluj" }),
+    question,
+  });
   await bank.getByRole("button", { name: "Usuń saldo" }).click();
   await question.getByRole("button", { name: "Usuń", exact: true }).click();
 

@@ -14,6 +14,7 @@ import {
 } from "../src/lib/db/schema.ts";
 import { insertRootCategory } from "../src/lib/db/test-rows.ts";
 import type { BudgetId, CategoryId, TransactionId } from "../src/lib/ids.ts";
+import { expectEscapeTakesBack } from "./delete-question";
 import { password, username } from "./fixtures/test-account";
 import { e2eDatabaseUrl } from "./global-setup";
 
@@ -125,9 +126,11 @@ function partCells(page: Page): Locator {
 
 /**
  * The tree after a write that changed it: it says what the run of the
- * suggestions after the change did.
+ * suggestions after the change did, and how many transactions went to the
+ * local model right after.
  */
-const TREE_AFTER_CHANGE = /\/categories\?suggestions=\d+&replaced=\d+&conflicts=\d+&withdrawn=\d+$/;
+const TREE_AFTER_CHANGE =
+  /\/categories\?suggestions=\d+&replaced=\d+&conflicts=\d+&withdrawn=\d+(&model=\d+)?$/;
 
 /** Opens the menu of a category in the tree and follows one of its links. */
 async function openFromMenu(page: Page, category: string, link: string): Promise<void> {
@@ -228,10 +231,20 @@ test("a root category and its subcategories are added, reordered and deleted", a
     await button(page, "Dodaj kategorię").click();
     await expect(page).toHaveURL(TREE_AFTER_CHANGE);
     // The suggestions were counted again after the change; a category of
-    // income lets the fake model be asked about the incomes of the fixtures.
+    // income lets the fake model be asked about the incomes of the fixtures:
+    // at most 3 of them at once, right after the change, and the others wait
+    // (none when no more than 3 waited). At least one of the two lines shows,
+    // since the change makes transactions wait for the model again.
     const notice = page.getByRole("status").filter({ hasText: "Podpowiedzi policzone od nowa" });
     await expect(notice).toContainText("Podpowiedzi policzone od nowa po zmianie kategorii: nowe 0.");
-    await expect(notice).toContainText(/Na model lokalny czek(a|ają) \d+ transakcj/);
+    const noticeText = await notice.innerText();
+    expect(noticeText).toMatch(/Do modelu lokalnego wysłano teraz|Na model lokalny czek/);
+    if (noticeText.includes("Do modelu lokalnego")) {
+      expect(noticeText).toMatch(/Do modelu lokalnego wysłano teraz: [0-3]\./);
+    }
+    if (noticeText.includes("Na model lokalny")) {
+      expect(noticeText).toMatch(/Na model lokalny czek(a|ają) jeszcze \d+ transakcj/);
+    }
     await expect(rootHeadings(page)).toHaveText([...FIXTURE_ROOTS, "Kategoria testowa"]);
     await expect(root(page, "Kategoria testowa")).toContainText("Przychód · Bez podkategorii");
   });
@@ -318,6 +331,14 @@ test("a root category and its subcategories are added, reordered and deleted", a
       await page.goto("/categories");
       await openFromMenu(page, name, "Edytuj");
       await expect(field(page, "Nazwa")).toHaveValue(name);
+      await expectEscapeTakesBack({
+        page,
+        ask: button(page, "Usuń"),
+        takeBack: button(page, "Nie usuwaj"),
+        question: page
+          .getByRole("group", { name: `Usunąć kategorię „${name}”? Tego nie można cofnąć.` })
+          .filter({ visible: true }),
+      });
       await button(page, "Usuń").click();
       await expect(
         page.getByText(`Usunąć kategorię „${name}”? Tego nie można cofnąć.`),

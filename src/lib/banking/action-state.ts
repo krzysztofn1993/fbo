@@ -43,6 +43,13 @@ export type BankSyncResultCounts = {
    * `created`); null when that run failed, absent when there was none.
    */
   newSuggestions?: number | null;
+  /**
+   * How many of the new transactions went to the local model right after the
+   * download; absent when none could (the model off, the suggestions failed).
+   */
+  modelQueued?: number;
+  /** Whether more new transactions waited for the model than went to it. */
+  modelMore?: boolean;
 };
 
 // The start of a connection, and of a new sign-in for an existing one
@@ -275,7 +282,8 @@ export type SyncOutcomeForState = {
  * name of the account of the app that holds one entry twice, when the outcome
  * is that conflict; `psuHeadersMissing` says that the bank requires headers
  * about the user present that could not all be sent; `suggestions` is the
- * run of the suggestions of categories after a download that succeeded.
+ * run of the suggestions of categories after a download that succeeded, and
+ * `model` what then went to the local model.
  */
 export function syncResultState(
   result: SyncOutcomeForState,
@@ -285,6 +293,7 @@ export function syncResultState(
     conflictAccountName: string | null;
     psuHeadersMissing: boolean;
     suggestions?: SuggestionRunResult;
+    model?: { queued: number; more: boolean };
   },
 ): SyncActionState {
   switch (result.outcome) {
@@ -304,6 +313,9 @@ export function syncResultState(
                 newSuggestions:
                   "failed" in context.suggestions ? null : context.suggestions.created,
               }),
+          ...(context.model === undefined
+            ? {}
+            : { modelQueued: context.model.queued, modelMore: context.model.more }),
         },
         psuHeadersMissing: context.psuHeadersMissing,
         ...(result.balanceWarnings !== undefined && result.balanceWarnings.length > 0

@@ -231,6 +231,57 @@ describe("the result of a download", () => {
     expect(bankSyncSuggestionsText(2)).toBe("Nowe podpowiedzi: 2");
   });
 
+  it("carries how many new transactions went to the local model, and only after a download that went through", () => {
+    const summary = {
+      created: 0,
+      replaced: 0,
+      withdrawn: 0,
+      overridden: 0,
+      refreshed: 0,
+      unchanged: 3,
+      conflicts: 0,
+      skippedChanged: 0,
+    };
+    expect(
+      syncResultState(
+        { outcome: "succeeded", counts },
+        { ...context, suggestions: summary, model: { queued: 3, more: true } },
+      ),
+    ).toEqual({
+      status: "succeeded",
+      counts: { ...counts, newSuggestions: 0, modelQueued: 3, modelMore: true },
+      psuHeadersMissing: false,
+    });
+    expect(
+      syncResultState(
+        { outcome: "succeeded", counts },
+        { ...context, suggestions: summary, model: { queued: 0, more: false } },
+      ),
+    ).toEqual({
+      status: "succeeded",
+      counts: { ...counts, newSuggestions: 0, modelQueued: 0, modelMore: false },
+      psuHeadersMissing: false,
+    });
+    // None asked (the suggestions failed, say): no fields.
+    const withoutModel = syncResultState(
+      { outcome: "succeeded", counts },
+      { ...context, suggestions: { failed: true, code: "57P01" } },
+    );
+    expect(withoutModel.status === "succeeded" ? withoutModel.counts : null).not.toHaveProperty(
+      "modelQueued",
+    );
+    expect(withoutModel.status === "succeeded" ? withoutModel.counts : null).not.toHaveProperty(
+      "modelMore",
+    );
+    // A download that failed has no counts at all.
+    expect(
+      syncResultState(
+        { outcome: "failed", counts, errorCode: "time_budget" },
+        { ...context, model: { queued: 1, more: false } },
+      ),
+    ).toEqual({ status: "failed", errorCode: "time_budget" });
+  });
+
   it("names the time of the next automatic download after a refusal for now", () => {
     const state = syncResultState({ outcome: "rate_limited", counts }, context);
     expect(state).toEqual({

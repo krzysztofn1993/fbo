@@ -21,6 +21,9 @@
 //   record, so the transactions wait for the next pass; a refused key, no
 //   credits or a model outside the home network end it too, with their code.
 // - An abort of `signal` (the scheduler stops) ends it at once.
+// - The app runs the same pass right after a write for a few given
+//   transactions (`transactionIds`, without a pause), and hears of each one
+//   done with (`onSettled`), so it can clear its mark at once.
 //
 // It never throws: what it did and why it stopped come back as numbers and a
 // code, which is all the scheduler logs.
@@ -31,6 +34,7 @@
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 
 import { loggableErrorCode } from "../error-code.ts";
+import type { TransactionId } from "../ids.ts";
 import type { ModelClient } from "../model/client.ts";
 import type { ModelConfig, ModelConfigResult } from "../model/config.ts";
 import { classifyModelError } from "../model/errors.ts";
@@ -65,6 +69,14 @@ export type ModelPassOptions = {
   lookup?: HostLookup;
   /** Waits `ms` or until `signal` aborts; a test may give its own. */
   wait?: (ms: number, signal?: AbortSignal) => Promise<void>;
+  /** Asks only about these transactions, among those waiting (the questions right after a write). */
+  transactionIds?: readonly TransactionId[];
+  /**
+   * Called once a transaction is done with: its answer was handled by
+   * `recordModelSuggestion` (whatever it wrote), it had nothing to ask, or,
+   * among `transactionIds`, the read of the waiting ones left it out.
+   */
+  onSettled?: (id: TransactionId) => void;
 };
 
 /**
@@ -127,13 +139,26 @@ export async function runModelSuggestionPass(
 
   try {
     const categories = await readModelCategories(db);
-    const candidates = await readModelPassCandidates(db, limit, categories);
+    const candidates = await readModelPassCandidates(db, limit, categories, {
+      ids: options.transactionIds,
+    });
     result.candidates = candidates.length;
+    if (options.transactionIds !== undefined && options.onSettled !== undefined) {
+      // A given transaction the read left out (approved meanwhile, say)
+      // waits for no question: done with at once.
+      const read = new Set(candidates.map((candidate) => candidate.id));
+      for (const id of options.transactionIds) {
+        if (!read.has(id)) {
+          options.onSettled(id);
+        }
+      }
+    }
     let first = true;
     for (const candidate of candidates) {
       const built = buildModelRequest(candidate, categories);
       if (built === null) {
         // No category it could get: nothing to ask.
+        options.onSettled?.(candidate.id);
         continue;
       }
       if (!first) {
@@ -160,6 +185,7 @@ export async function runModelSuggestionPass(
         candidate: answer.candidate,
         offeredCategoriesKey: built.offeredKey,
       });
+      options.onSettled?.(candidate.id);
       if (written === "skippedChanged") {
         result.skippedChanged += 1;
       } else if (answer.outcome === "suggested") {

@@ -5,7 +5,8 @@
 // transactions by reason in details that open and a line for each balance of
 // an account of the bank it did not keep, or why nothing was downloaded;
 // under a download that went through, the number of new suggestions of
-// categories, or that they could not be counted. The view takes its state as props, so the kitchen sink shows
+// categories, or that they could not be counted, and how many new
+// transactions went to the local model just now. The view takes its state as props, so the kitchen sink shows
 // each result with a form that never submits.
 
 import { CircleAlert, CircleCheck, Download, Info, TriangleAlert } from "lucide-react";
@@ -25,6 +26,7 @@ import {
   bankSkipReasonNames,
   bankSyncConflictText,
   bankSyncFailedText,
+  bankSyncModelText,
   bankSyncRateLimitedText,
   bankSyncResultText,
   bankSyncSuggestionsText,
@@ -123,7 +125,7 @@ function SyncResult({ state }: { state: SyncActionState }) {
         (reason) => state.counts.skipped[reason] > 0,
       );
       const balanceWarnings = state.balanceWarnings ?? [];
-      const { newSuggestions } = state.counts;
+      const { newSuggestions, modelQueued = 0, modelMore = false } = state.counts;
       return (
         <div className="flex flex-col gap-2">
           <Alert data-testid="sync-result">
@@ -157,6 +159,11 @@ function SyncResult({ state }: { state: SyncActionState }) {
               {newSuggestions === null
                 ? BANK_SYNC_SUGGESTIONS_FAILED
                 : bankSyncSuggestionsText(newSuggestions)}
+            </p>
+          )}
+          {modelQueued > 0 && (
+            <p data-testid="sync-model" className="text-sm text-muted-foreground">
+              {bankSyncModelText(modelQueued, modelMore)}
             </p>
           )}
         </div>

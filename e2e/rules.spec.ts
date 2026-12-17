@@ -13,6 +13,7 @@ import {
   transactions,
 } from "../src/lib/db/schema.ts";
 import type { TransactionId } from "../src/lib/ids.ts";
+import { expectEscapeTakesBack } from "./delete-question";
 import { password, username } from "./fixtures/test-account";
 import { e2eDatabaseUrl } from "./global-setup";
 
@@ -160,9 +161,13 @@ test("a rule is added after its preview, refused when unsafe, and deleted", asyn
   await test.step("the page leads to the form of a new rule", async () => {
     await page.goto("/rules");
     await expect(page.getByRole("heading", { level: 1, name: "Reguły" })).toBeVisible();
-    // The fake model is set up and has never answered; its address is not shown.
+    // The fake model is set up; its address is not shown. It may have answered
+    // already: specs that ran before add transactions or change categories,
+    // and the app asks the model right after those writes.
     const model = page.getByRole("region", { name: "Model lokalny" });
-    await expect(model).toContainText(/Model jeszcze nie odpowiadał; czekają? \d+ transakcj/);
+    await expect(model).toContainText(
+      /(Model jeszcze nie odpowiadał|Ostatnia odpowiedź modelu: \d{2}\.\d{2}\.\d{4}); czekają? \d+ transakcj/,
+    );
     await expect(model).not.toContainText("127.0.0.1");
     await page.getByRole("link", { name: "Dodaj regułę" }).first().click();
     await expect(page).toHaveURL("/rules/new");
@@ -226,12 +231,16 @@ test("a rule is added after its preview, refused when unsafe, and deleted", asyn
 
   await test.step("the rule is deleted after a confirmation and shows in its history", async () => {
     const match = `opis zawiera „${TEXT}”`;
-    await page.getByRole("button", { name: `Usuń regułę: ${match}` }).filter({ visible: true }).click();
-    await page
-      .getByRole("form", { name: `Usuń regułę: ${match}` })
-      .filter({ visible: true })
-      .getByRole("button", { name: "Usuń regułę", exact: true })
-      .click();
+    const ask = page.getByRole("button", { name: `Usuń regułę: ${match}` }).filter({ visible: true });
+    const question = page.getByRole("form", { name: `Usuń regułę: ${match}` }).filter({ visible: true });
+    await expectEscapeTakesBack({
+      page,
+      ask,
+      takeBack: question.getByRole("button", { name: "Anuluj" }),
+      question,
+    });
+    await ask.click();
+    await question.getByRole("button", { name: "Usuń regułę", exact: true }).click();
     await expect(ruleRows(page).filter({ hasText: match })).toHaveCount(0);
 
     const [rule] = await database()
@@ -243,6 +252,26 @@ test("a rule is added after its preview, refused when unsafe, and deleted", asyn
     await expect(history).toHaveCount(2);
     await expect(history.nth(0)).toContainText("Usunięto regułę");
     await expect(history.nth(1)).toContainText("Dodano regułę");
+  });
+});
+
+test.describe("on a phone", () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+
+  // The rules show as cards here, each with a delete question of its own,
+  // apart from the table's. The question of a fixture rule is only opened and
+  // taken back, so nothing is deleted.
+  test("the delete question of a rule card closes with Escape", async ({ page }) => {
+    await signIn(page);
+    await page.goto("/rules");
+    const name = "Usuń regułę: opis zawiera „zwrot reguły testowej”";
+    const question = page.getByRole("form", { name }).filter({ visible: true });
+    await expectEscapeTakesBack({
+      page,
+      ask: page.getByRole("button", { name }).filter({ visible: true }),
+      takeBack: question.getByRole("button", { name: "Anuluj" }),
+      question,
+    });
   });
 });
 

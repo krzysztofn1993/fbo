@@ -2,8 +2,8 @@
 // edited, moved to another place, merged or deleted): the suggestions of the
 // rules and the history were counted again, with how many are new, changed,
 // conflicting and withdrawn, a link to the new ones (or to the conflicts when
-// nothing is new), and, when
-// the local model is set up, how many transactions wait for it, now that its
+// nothing is new), and, when the local model is set up, how many transactions
+// were sent to it just now and how many still wait for it, now that its
 // earlier answers without a category no longer hold for the new list; or that
 // the run failed. Takes the data as props and reads nothing, so the kitchen
 // sink shows its states with made-up numbers.
@@ -21,7 +21,10 @@ export function CategorySuggestionsNoticeView({
   modelWaiting,
 }: {
   notice: CategorySuggestionsNotice;
-  /** How many transactions wait for the local model; null when the model is not set up. */
+  /**
+   * How many transactions wait for the local model, without those sent to it
+   * just now; null when the model is not set up.
+   */
   modelWaiting: number | null;
 }) {
   if (notice.status === "failed") {
@@ -49,6 +52,7 @@ export function CategorySuggestionsNoticeView({
         <CircleCheck aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
         <div className="flex flex-col gap-1">
           <p>{categorySuggestionsTexts.counted(notice)}</p>
+          {notice.modelQueued > 0 && <p>{categorySuggestionsTexts.modelNow(notice.modelQueued)}</p>}
           {modelWaiting !== null && modelWaiting > 0 && (
             <p>{categorySuggestionsTexts.model(modelWaiting)}</p>
           )}

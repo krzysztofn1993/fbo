@@ -3,9 +3,10 @@
 // "Usuń połączenie" of the page of a connection. The first button only asks:
 // the question takes its place in the same card, says that the transactions
 // and their categories stay, and only "Tak, usuń połączenie" removes, while
-// "Nie usuwaj" takes the question back. The question takes the focus to its
-// confirming button and gives it back to "Usuń połączenie" when it goes away
-// unanswered, by "Nie usuwaj" or by Escape inside the question. A connection
+// "Nie usuwaj" takes the question back. The question takes the focus to
+// "Nie usuwaj" and gives it back to "Usuń połączenie" when it goes away
+// unanswered, by "Nie usuwaj" or by Escape inside the question
+// (`useDeleteQuestion` in `src/components/delete-question.ts`). A connection
 // whose consent the intermediary did not confirm the end of
 // (`revocation_failed`) shows that state instead, with "Spróbuj
 // ponownie", which asks the intermediary again without another question, and
@@ -16,8 +17,8 @@
 
 import { CircleAlert, RotateCw, Trash2, TriangleAlert } from "lucide-react";
 import { type FormEvent, useActionState, useEffect, useId, useRef, useState } from "react";
-import { flushSync } from "react-dom";
 
+import { useDeleteQuestion, useDeleteQuestionKeyboard } from "@/components/delete-question";
 import { Spinner } from "@/components/form-field";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -180,25 +181,20 @@ function AskRemoval({
   initiallyConfirming: boolean;
 }) {
   const texts = bankDisconnectTexts;
-  const [confirming, setConfirming] = useState(initiallyConfirming);
+  const question = useDeleteQuestion(initiallyConfirming);
+  const { onKeyDown } = useDeleteQuestionKeyboard(question, { busy: pending, deleting: pending });
+  const { open, ask, takeBack, askRef, takeBackRef } = question;
   const questionId = useId();
   const noteId = useId();
-  const askRef = useRef<HTMLButtonElement>(null);
-  const confirmRef = useRef<HTMLButtonElement>(null);
 
-  function ask(next: boolean) {
-    flushSync(() => setConfirming(next));
-    (next ? confirmRef : askRef).current?.focus();
-  }
-
-  if (!confirming) {
+  if (!open) {
     return (
       <Button
         ref={askRef}
         type="button"
         variant="destructive"
         disabled={pending}
-        onClick={() => ask(true)}
+        onClick={ask}
         className="w-full sm:w-fit"
         aria-label={`${texts.ask}: ${bankName}`}
       >
@@ -211,13 +207,7 @@ function AskRemoval({
     <div
       role="group"
       aria-labelledby={questionId}
-      // Escape takes the question back as "Nie usuwaj" does, but not while a removal runs.
-      onKeyDown={(event) => {
-        if (event.key === "Escape" && !pending) {
-          event.preventDefault();
-          ask(false);
-        }
-      }}
+      onKeyDown={onKeyDown}
       className="flex flex-col gap-3"
     >
       <p id={questionId} className="fbo-label text-sm font-medium">
@@ -228,7 +218,6 @@ function AskRemoval({
       </p>
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
         <Button
-          ref={confirmRef}
           type="submit"
           variant="destructive"
           disabled={pending}
@@ -239,10 +228,11 @@ function AskRemoval({
           {pending ? texts.pending : texts.confirm}
         </Button>
         <Button
+          ref={takeBackRef}
           type="button"
           variant="outline"
           disabled={pending}
-          onClick={() => ask(false)}
+          onClick={takeBack}
           className="w-full sm:w-auto"
         >
           {texts.cancel}

@@ -4266,6 +4266,20 @@ export default function KitchenSinkPage() {
             version={sampleSuggestedTransactionDetails.version}
           />
         </State>
+        <State title="Model szuka kategorii">
+          <CategorySuggestionCardPreview
+            suggestion={null}
+            version={sampleSuggestedTransactionDetails.version}
+            modelState="pending"
+          />
+        </State>
+        <State title="Model nie odpowiedział">
+          <CategorySuggestionCardPreview
+            suggestion={null}
+            version={sampleSuggestedTransactionDetails.version}
+            modelState="failed"
+          />
+        </State>
         <State title="Karta — sprzeczne reguły">
           <CategorySuggestionCardPreview
             suggestion={sampleConflictSuggestion}

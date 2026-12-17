@@ -10,9 +10,15 @@
 // occurrences (`fixed`) and a root category group (`root-<category id>`). The
 // cookie comes from outside, so every entry is checked: an entry of no known
 // form is dropped, a repeated one keeps only its newest place, and at most
-// `BUDGET_FOLDS_MAX` keys are kept, the newest. A root key is 42 bytes with its
-// separator, so the cookie stays below the 4096 bytes after which a browser
-// drops it without an error. A malformed value folds nothing.
+// `BUDGET_FOLDS_MAX` root keys are kept, the newest, while the three named
+// keys always stay (they are folded once and early, so a cap on every key
+// would forget them first). A root key is 42 bytes with its separator, so the
+// cookie stays below the 4096 bytes after which a browser drops it without an
+// error. A value with no valid entry folds nothing.
+//
+// Each toggle applies its one change to the cookie as it is now
+// (`toggleBudgetFold` on `readBudgetFoldsCookie`), so two tabs of the budget
+// do not overwrite each other's choices.
 //
 // Pure, and loaded by the browser and by the tests, so it imports only
 // relative `.ts` paths.
@@ -23,7 +29,7 @@ import { type CategoryId, CategoryIdSchema } from "../ids.ts";
 
 export const BUDGET_FOLDS_COOKIE = "fbo_budget_folds";
 
-/** The most keys the cookie keeps; the newest win. */
+/** The most root keys the cookie keeps; the newest win. The named keys always stay. */
 export const BUDGET_FOLDS_MAX = 80;
 
 /** One year, in seconds. */
@@ -56,22 +62,37 @@ export function rootFoldKey(rootId: CategoryId): BudgetFoldKey {
 
 /**
  * The valid keys of `entries`, oldest first: each once, at its newest place,
- * and at most `BUDGET_FOLDS_MAX`, the newest.
+ * the named keys all, and at most `BUDGET_FOLDS_MAX` root keys, the newest.
  */
 function normalize(entries: readonly string[]): BudgetFoldKey[] {
   const newestFirst: BudgetFoldKey[] = [];
   const seen = new Set<string>();
+  let roots = 0;
   for (let index = entries.length - 1; index >= 0; index -= 1) {
-    if (newestFirst.length === BUDGET_FOLDS_MAX) {
-      break;
-    }
     const parsed = BudgetFoldKeySchema.safeParse(entries[index]);
-    if (parsed.success && !seen.has(parsed.data)) {
-      seen.add(parsed.data);
-      newestFirst.push(parsed.data);
+    if (!parsed.success || seen.has(parsed.data)) {
+      continue;
     }
+    seen.add(parsed.data);
+    if (isRootKey(parsed.data)) {
+      if (roots === BUDGET_FOLDS_MAX) {
+        continue;
+      }
+      roots += 1;
+    }
+    newestFirst.push(parsed.data);
   }
   return newestFirst.reverse();
+}
+
+/** `keys` with `key` folded (moved to the end, the newest) or unfolded (left out), under the same rules. */
+export function toggleBudgetFold(
+  keys: readonly BudgetFoldKey[],
+  key: BudgetFoldKey,
+  fold: boolean,
+): BudgetFoldKey[] {
+  const others = keys.filter((other) => other !== key);
+  return normalize(fold ? [...others, key] : others);
 }
 
 /** The folded keys of the value of the cookie; none when it is missing or malformed. */
@@ -80,6 +101,16 @@ export function parseBudgetFolds(value: string | undefined): BudgetFoldKey[] {
     return [];
   }
   return normalize(value.split(SEPARATOR));
+}
+
+/** The folded keys of the cookie in `document.cookie` (`name=value; …`); none when it is missing. */
+export function readBudgetFoldsCookie(documentCookie: string): BudgetFoldKey[] {
+  const prefix = `${BUDGET_FOLDS_COOKIE}=`;
+  const entry = documentCookie
+    .split(";")
+    .map((part) => part.trim())
+    .find((part) => part.startsWith(prefix));
+  return parseBudgetFolds(entry?.slice(prefix.length));
 }
 
 /** The value of the cookie for `keys`, oldest first, with the same rules as the parser. */

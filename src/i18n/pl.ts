@@ -2619,6 +2619,11 @@ export const categorySuggestionTexts = {
     `Podpowiedź: ${path}${label === null ? "" : ` (${label})`}`,
   listConflict: "Sprzeczne reguły",
   listSource: (source: string) => `Źródło: ${source}`,
+  /** While the app asks the local model about the transaction right after a write. */
+  modelPending: "Model lokalny szuka kategorii…",
+  /** For a while after that question got no answer. */
+  modelFailed:
+    "Model lokalny nie odpowiedział. Zapyta ponownie przy najbliższym automatycznym pobieraniu z banków (8:00, 15:30, 23:00).",
 } as const;
 
 /** Why a decision about a suggestion was refused, next to its card. */

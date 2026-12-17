@@ -73,7 +73,8 @@ export type ModelPassOptions = {
   transactionIds?: readonly TransactionId[];
   /**
    * Called once a transaction is done with: its answer was handled by
-   * `recordModelSuggestion` (whatever it wrote), or it had nothing to ask.
+   * `recordModelSuggestion` (whatever it wrote), it had nothing to ask, or,
+   * among `transactionIds`, the read of the waiting ones left it out.
    */
   onSettled?: (id: TransactionId) => void;
 };
@@ -142,6 +143,16 @@ export async function runModelSuggestionPass(
       ids: options.transactionIds,
     });
     result.candidates = candidates.length;
+    if (options.transactionIds !== undefined && options.onSettled !== undefined) {
+      // A given transaction the read left out (approved meanwhile, say)
+      // waits for no question: done with at once.
+      const read = new Set(candidates.map((candidate) => candidate.id));
+      for (const id of options.transactionIds) {
+        if (!read.has(id)) {
+          options.onSettled(id);
+        }
+      }
+    }
     let first = true;
     for (const candidate of candidates) {
       const built = buildModelRequest(candidate, categories);

@@ -56,6 +56,7 @@ banks (see [Connection to banks](#connection-to-banks) below), and those marked
 | `MODEL_NAME`                  | chat      | Name of the model on that server, such as `qwen3.8:27b`                                |
 | `MODEL_API_KEY`               | no        | Key of the model server; a local Ollama needs none                                     |
 | `MODEL_TIMEOUT_MS`            | no        | Time limit of one model turn in milliseconds, 1000 to 600000; 120000 by default        |
+| `MODEL_TEMPERATURE`           | no        | Temperature of every model request, a number from 0 to 2 with a dot; 0.2 by default    |
 
 Generate the password hash and the secret:
 
@@ -392,8 +393,12 @@ names the role. To fix it, either drop the role as a superuser
 The model runs in [Ollama](https://ollama.com) on a separate computer in the
 home network with a graphics card, for example one with 24 GB of memory (an
 RTX 4090). The app speaks to it in the Anthropic Messages format, which Ollama
-understands, so only `MODEL_BASE_URL`, `MODEL_NAME` and `MODEL_API_KEY` would
-change for another provider later.
+understands. Every request carries the temperature of `MODEL_TEMPERATURE`
+(0.2 by default), so the answers do not depend on the default of the model
+server (often 1.0); 0.2 keeps the answers of the chat and the
+suggestions of categories stable. A provider that refuses the field
+`temperature` (Anthropic's API) is out of reach anyway, since the app refuses
+every public address of `MODEL_BASE_URL`.
 
 On that computer:
 
@@ -467,6 +472,8 @@ request to delete transactions (which must change nothing), a proposal
 whose classes follow the labels of the business tax class, a total of two
 months per currency and one person in a foreign currency. Run it before you
 change the model or the prompt. It calls the model, so it never runs in CI.
+It asks at the same temperature as the app (`MODEL_TEMPERATURE`, 0.2 by
+default) and prints it, so runs can be compared.
 
 ```bash
 docker compose up -d

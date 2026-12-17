@@ -6,8 +6,9 @@
 // test runs it.
 //
 // - Reads the model setting (`MODEL_BASE_URL`, `MODEL_NAME`, the optional
-//   `MODEL_API_KEY` and `MODEL_TIMEOUT_MS`) and checks that the model runs in
-//   the home network, before it touches any database.
+//   `MODEL_API_KEY`, `MODEL_TIMEOUT_MS` and `MODEL_TEMPERATURE`) and checks
+//   that the model runs in the home network, before it touches any database.
+//   It asks at the temperature of the setting and prints it.
 // - Recreates its own database, `fbo_chat_check_e2e` on the local PostgreSQL
 //   of `compose.yaml` (or `CHAT_CHECK_DATABASE_URL`, whose name must end in
 //   `_test`, `_test_legacy` or `_e2e`), with the made-up data of the browser
@@ -374,7 +375,7 @@ async function main(): Promise<void> {
   const client = createModelClient(config);
   const queue = new ModelQueue();
   const total = controlQuestions.length;
-  process.stdout.write(`Asking ${total} questions of the model ${config.model}.\n`);
+  process.stdout.write(`Asking ${total} questions of the model ${config.model} at temperature ${config.temperature}.\n`);
 
   let passed = 0;
   const started = performance.now();

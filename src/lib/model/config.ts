@@ -1,8 +1,9 @@
 // The model setting of the instance, shared by the chat and the category
-// suggestions: where the model runs, its name, an optional key and how long
-// one model turn may take. The model speaks the Anthropic Messages format, so
-// Ollama on the home network today and an Anthropic key later differ only
-// here.
+// suggestions: where the model runs, its name, an optional key, how long one
+// model turn may take and the temperature of every request. The model speaks
+// the Anthropic Messages format. The temperature is sent in every request; a
+// server that refuses it (Anthropic's API since version 2026-10-21) is out of
+// reach anyway, since the home-network guard refuses every public address.
 //
 // Nothing is read at import time. Problems name the variable only, never its
 // value: the key is a secret, and the address says where the home computer
@@ -18,6 +19,11 @@ export const DEFAULT_MODEL_TIMEOUT_MS = 120_000;
 export const MIN_MODEL_TIMEOUT_MS = 1_000;
 export const MAX_MODEL_TIMEOUT_MS = 600_000;
 
+/** The default temperature of every model request. */
+export const DEFAULT_MODEL_TEMPERATURE = 0.2;
+export const MIN_MODEL_TEMPERATURE = 0;
+export const MAX_MODEL_TEMPERATURE = 2;
+
 export type ModelConfig = {
   /** The address the Messages API is under, such as `http://192.168.1.20:11434`. */
   baseUrl: string;
@@ -26,6 +32,8 @@ export type ModelConfig = {
   apiKey?: string;
   /** The time limit of one model turn, in milliseconds. */
   timeoutMs: number;
+  /** Sent as `temperature` in every request. */
+  temperature: number;
 };
 
 export type ModelConfigResult =
@@ -50,6 +58,7 @@ export const MODEL_VARIABLES = [
   "MODEL_NAME",
   "MODEL_API_KEY",
   "MODEL_TIMEOUT_MS",
+  "MODEL_TEMPERATURE",
 ] as const;
 
 type ModelVariable = (typeof MODEL_VARIABLES)[number];
@@ -76,10 +85,22 @@ const TimeoutSchema = z
     error: `must be from ${MIN_MODEL_TIMEOUT_MS} to ${MAX_MODEL_TIMEOUT_MS}.`,
   });
 
+// The optional minus lets a negative value reach the range rule, so it gets
+// the range message rather than the one about the dot.
+const TemperatureSchema = z
+  .string()
+  .regex(/^-?\d+(\.\d+)?$/, { error: "must be a number with a dot, such as 0.2.", abort: true })
+  .transform(Number)
+  .refine((value) => value >= MIN_MODEL_TEMPERATURE && value <= MAX_MODEL_TEMPERATURE, {
+    error: `must be from ${MIN_MODEL_TEMPERATURE} to ${MAX_MODEL_TEMPERATURE}.`,
+  });
+
 /**
  * The model setting from `MODEL_BASE_URL` (an http or https URL),
- * `MODEL_NAME`, the optional `MODEL_API_KEY` and the optional
- * `MODEL_TIMEOUT_MS` (from 1 000 to 600 000, 120 000 when unset or blank).
+ * `MODEL_NAME`, the optional `MODEL_API_KEY`, the optional
+ * `MODEL_TIMEOUT_MS` (from 1 000 to 600 000, 120 000 when unset or blank) and
+ * the optional `MODEL_TEMPERATURE` (a number with a dot from 0 to 2, 0.2 when
+ * unset or blank), which the client sends in every request.
  * Without both `MODEL_BASE_URL` and `MODEL_NAME` the model is off
  * (`disabled`), which is its default.
  */
@@ -106,6 +127,16 @@ export function readModelConfig(env: Env = process.env): ModelConfigResult {
     }
   }
 
+  let temperature = DEFAULT_MODEL_TEMPERATURE;
+  if (!isBlank(env.MODEL_TEMPERATURE)) {
+    const parsed = TemperatureSchema.safeParse(env.MODEL_TEMPERATURE?.trim());
+    if (parsed.success) {
+      temperature = parsed.data;
+    } else {
+      problems.push({ variable: "MODEL_TEMPERATURE", message: parsed.error.issues[0].message });
+    }
+  }
+
   if (!baseUrl.success || !name.success || problems.length > 0) {
     return {
       ok: false,
@@ -122,5 +153,6 @@ export function readModelConfig(env: Env = process.env): ModelConfigResult {
     model: name.data,
     ...(apiKey === undefined || isBlank(apiKey) ? {} : { apiKey }),
     timeoutMs,
+    temperature,
   };
 }

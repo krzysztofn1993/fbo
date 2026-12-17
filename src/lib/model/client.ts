@@ -1,8 +1,11 @@
-// The one client of the model, in the Anthropic Messages format, so Ollama on
-// the home network today and an Anthropic key later need only configuration
-// (`config.ts`). `ModelClient` is the small part of the format the chat uses:
-// one streamed turn with text and tool calls. The loop and its tests depend on
-// this interface only, so a scripted client stands in for the model.
+// The one client of the model, in the Anthropic Messages format, which the
+// model server of the home network speaks (its setting in `config.ts`). Every
+// request carries the temperature of the setting, which a provider that
+// refuses the field could not take; the home-network guard keeps such a
+// provider out of reach. `ModelClient` is the small part of the format the
+// chat uses: one streamed turn with text and tool calls. The loop and its
+// tests depend on this interface only, so a scripted client stands in for the
+// model.
 //
 // Loaded by plain `node` scripts and tests, so it imports only packages and
 // relative `.ts` paths.
@@ -108,6 +111,11 @@ export function createModelClient(config: ModelConfig): ModelClient {
             tools,
             ...(toolChoice === undefined ? {} : { tool_choice: { type: toolChoice } }),
             max_tokens: maxTokens,
+            // The SDK's types dropped `temperature` with API version
+            // 2026-10-21, but `stream` is generic, so the key passes and is
+            // sent in the body; the model server reads it. client.test.ts
+            // checks the body.
+            temperature: config.temperature,
           },
           { signal: combined },
         );

@@ -281,9 +281,9 @@ const MODEL_STATE_ENDPOINT = "/api/model-suggestions";
  * poll every `MODEL_POLL_INTERVAL_MS` until the state is no longer pending: a
  * failure shows the note at once, the end of the mark refreshes the page
  * once (the mark stays until the new page arrives), and the polls also stop
- * after failed requests, an answer that is not the JSON of the endpoint, a
- * time limit (`nextModelPollStep`) and when the card unmounts. A new state
- * from the server replaces what the polls learned.
+ * after failed requests, an answer that is not the JSON of the endpoint and
+ * a time limit (`nextModelPollStep`), which hide the mark, and when the card
+ * unmounts. A new state from the server replaces what the polls learned.
  */
 function useModelState(
   transactionId: TransactionId,
@@ -333,6 +333,10 @@ function useModelState(
       } else if (step.kind === "refresh") {
         setLocal("refreshing");
         router.refresh();
+      } else {
+        // The card can no longer follow the question, so it stops saying
+        // that the model is looking.
+        setLocal("none");
       }
     };
     timer = setTimeout(ask, MODEL_POLL_INTERVAL_MS);

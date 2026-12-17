@@ -7,7 +7,8 @@
 // of the mark refreshes the page once), after `MODEL_POLL_MAX_FAILURES`
 // failed requests in a row, on an answer that is not the JSON of the
 // endpoint (such as the sign-in page a request without a session is sent
-// to), and after `MODEL_POLL_MAX_MS`.
+// to), and after `MODEL_POLL_MAX_MS`; then it hides the mark, so it never
+// says the model is looking when it can no longer tell.
 //
 // Imports only packages and relative `.ts` paths, so the unit tests load it.
 
@@ -47,7 +48,7 @@ export type ModelPollStep =
   | { kind: "failed" }
   /** Refreshes the page once to show what the model answered, and stops. */
   | { kind: "refresh" }
-  /** Stops and leaves the card as it is. */
+  /** Stops and hides the mark: the card can no longer tell whether the model is looking. */
   | { kind: "stop" };
 
 /**

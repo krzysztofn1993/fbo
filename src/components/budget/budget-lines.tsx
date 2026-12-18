@@ -143,7 +143,10 @@ function FixedOccurrenceList({ line, currency }: { line: BudgetLine; currency: s
   }
   return (
     <FoldRegion foldKey="fixed">
-      <ul aria-label={budgetTexts.fixedOccurrences} className="flex flex-col gap-1 text-sm">
+      {/* 12 px between the lines, so the press areas of the states meet without
+          covering the state of the next line; the names, links, take the press
+          where a press area of a term reaches over them. */}
+      <ul aria-label={budgetTexts.fixedOccurrences} className="flex flex-col gap-3 text-sm">
         {line.fixedOccurrences.map((occurrence) => (
           <li
             key={`${occurrence.itemId}-${occurrence.dueDate}`}
@@ -151,7 +154,7 @@ function FixedOccurrenceList({ line, currency }: { line: BudgetLine; currency: s
           >
             <Link
               href={`/fixed-items/${occurrence.itemId}`}
-              className="fbo-label font-medium text-foreground underline-offset-4 hover:underline"
+              className="fbo-label fbo-term-neighbour font-medium text-foreground underline-offset-4 hover:underline"
             >
               {occurrence.name}
             </Link>
@@ -164,7 +167,9 @@ function FixedOccurrenceList({ line, currency }: { line: BudgetLine; currency: s
                 occurrence.status === "skipped" && "line-through",
               )}
             />
-            <span>{occurrenceStatusNames[occurrence.status]}</span>
+            <Term term={`occurrenceStatus.${occurrence.status}`}>
+              {occurrenceStatusNames[occurrence.status]}
+            </Term>
           </li>
         ))}
       </ul>

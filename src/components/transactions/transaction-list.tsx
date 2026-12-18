@@ -151,7 +151,10 @@ function DescriptionLink({
       href={transactionDetailsHref(item.id, position.filters, position.page)}
       className={cn(
         "fbo-label font-medium text-foreground underline-offset-4 hover:text-primary hover:underline",
-        stretched && "after:absolute after:inset-0",
+        // In the table the link takes the press where the press area of the
+        // comment mark or of a badge next to it reaches over it; on a card it
+        // covers the card and the terms sit above it.
+        stretched ? "after:absolute after:inset-0" : "fbo-term-neighbour",
       )}
     >
       {item.description ?? quickApprovalTexts.noDescription}

@@ -4,7 +4,7 @@
 
 import { ChevronDown, ChevronUp, X } from "lucide-react";
 import Link from "next/link";
-import type { ReactNode } from "react";
+import { type ReactNode, useId } from "react";
 
 import { cn } from "@/lib/utils";
 
@@ -15,6 +15,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/component
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { Term } from "@/components/ui/term";
 import {
   attentionFilterNames,
   categorySuggestionTexts,
@@ -23,8 +24,11 @@ import {
   labelFilterName,
   removeLabelFilterName,
   reportingClassNames,
+  reportingViewFieldName,
   reportingViewNames,
   suggestionFilterNames,
+  type TermKey,
+  transactionFilterTexts,
 } from "@/i18n/pl";
 import { categoryFilterOptions } from "@/lib/catalog/category-options";
 import type { AccountListItem, PersonListItem, RootCategoryNode } from "@/lib/catalog/queries";
@@ -56,15 +60,33 @@ export type TransactionFiltersData = {
   currencies: readonly string[];
 };
 
+/**
+ * One field with its name above it, in one label that holds the control. A
+ * name that is a term (`term`) never goes into a label around its control,
+ * where its button would become the labelled control: then the label sits
+ * next to the control, tied to it by `id`, which the caller gives the control
+ * too, and the control inherits the type of the label as before.
+ */
 function Field({
   label,
   className,
   children,
+  ...termed
 }: {
   label: string;
   className?: string;
   children: ReactNode;
-}) {
+} & ({ term?: undefined; id?: undefined } | { term: TermKey; id: string })) {
+  if (termed.term !== undefined) {
+    return (
+      <div className={cn("flex flex-col gap-2 text-sm leading-snug font-medium", className)}>
+        <Label htmlFor={termed.id} className="leading-snug text-muted-foreground">
+          <Term term={termed.term}>{label}</Term>
+        </Label>
+        {children}
+      </div>
+    );
+  }
   return (
     <Label className={cn("flex-col items-stretch gap-2 leading-snug", className)}>
       <span className="text-muted-foreground">{label}</span>
@@ -91,6 +113,10 @@ function FilterFields({
   categories,
   currencies,
 }: TransactionFiltersData) {
+  // The IDs that tie a label with a term to its control, unique in the
+  // document: by the page, as Next keeps a page left by client navigation
+  // hidden in it, and by the form, as the kitchen sink shows several.
+  const id = `transaction-filter${useId()}`;
   return (
     <Card className="px-4 py-4">
       {/* Keyed by the filters: a page kept hidden after navigation must not keep stale values. */}
@@ -165,8 +191,14 @@ function FilterFields({
               ))}
             </NativeSelect>
           </Field>
-          <Field label={categorySuggestionTexts.filter} className={WIDE_ON_PHONE}>
+          <Field
+            label={categorySuggestionTexts.filter}
+            term="categorySuggestion"
+            id={`${id}-suggestion`}
+            className={WIDE_ON_PHONE}
+          >
             <NativeSelect
+              id={`${id}-suggestion`}
               name="suggestion"
               defaultValue={filters.suggestion ?? ""}
               className="w-full"
@@ -201,8 +233,14 @@ function FilterFields({
           {/* Always in the form: with forceMount the folded fields are only hidden
               (display: none), so their filters still go with it. */}
           <CollapsibleContent forceMount className={cn(FIELD_GRID, "data-[state=closed]:hidden")}>
-            <Field label="Klasa raportowania" className={WIDE_ON_PHONE}>
+            <Field
+              label={transactionFilterTexts.reportingClass}
+              term="reportingClassField"
+              id={`${id}-class`}
+              className={WIDE_ON_PHONE}
+            >
               <NativeSelect
+                id={`${id}-class`}
                 name="class"
                 defaultValue={filters.reportingClass ?? ""}
                 className="w-full"
@@ -229,8 +267,18 @@ function FilterFields({
                 ))}
               </NativeSelect>
             </Field>
-            <Field label="Ujęcie" className={WIDE_ON_PHONE}>
-              <NativeSelect name="scope" defaultValue={filters.scope ?? ""} className="w-full">
+            <Field
+              label={reportingViewFieldName}
+              term="reportingView"
+              id={`${id}-scope`}
+              className={WIDE_ON_PHONE}
+            >
+              <NativeSelect
+                id={`${id}-scope`}
+                name="scope"
+                defaultValue={filters.scope ?? ""}
+                className="w-full"
+              >
                 <NativeSelectOption value="">Wszystkie</NativeSelectOption>
                 {REPORTING_VIEWS.map((view) => (
                   <NativeSelectOption key={view} value={view}>
@@ -239,8 +287,14 @@ function FilterFields({
                 ))}
               </NativeSelect>
             </Field>
-            <Field label="Duplikaty" className={WIDE_ON_PHONE}>
+            <Field
+              label={transactionFilterTexts.duplicates}
+              term="possibleDuplicate"
+              id={`${id}-duplicates`}
+              className={WIDE_ON_PHONE}
+            >
               <NativeSelect
+                id={`${id}-duplicates`}
                 name="duplicates"
                 defaultValue={filters.duplicates === true ? "only" : ""}
                 className="w-full"
@@ -249,8 +303,14 @@ function FilterFields({
                 <NativeSelectOption value="only">Tylko możliwe duplikaty</NativeSelectOption>
               </NativeSelect>
             </Field>
-            <Field label="Do sprawdzenia" className={WIDE_ON_PHONE}>
+            <Field
+              label={transactionFilterTexts.attention}
+              term="attentionFilter"
+              id={`${id}-attention`}
+              className={WIDE_ON_PHONE}
+            >
               <NativeSelect
+                id={`${id}-attention`}
                 name="attention"
                 defaultValue={filters.attention ?? ""}
                 className="w-full"

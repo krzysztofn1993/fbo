@@ -17,8 +17,8 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { TermBadge } from "@/components/ui/term";
-import { accountTypeNames, reportingScopeNames } from "@/i18n/pl";
+import { Term, TermBadge } from "@/components/ui/term";
+import { accountFieldNames, accountTypeNames, reportingScopeNames } from "@/i18n/pl";
 import type { AccountListItem } from "@/lib/catalog/queries";
 
 type ReportingScope = AccountListItem["reportingScope"];
@@ -74,7 +74,9 @@ function AccountTable({ accounts }: { accounts: readonly AccountListItem[] }) {
           <TableHead scope="col">Osoba</TableHead>
           <TableHead scope="col">Typ</TableHead>
           <TableHead scope="col">Waluta</TableHead>
-          <TableHead scope="col">Zakres</TableHead>
+          <TableHead scope="col">
+            <Term term="reportingScopeField">{accountFieldNames.reportingScope}</Term>
+          </TableHead>
           <TableHead scope="col">
             <span className="sr-only">Działania</span>
           </TableHead>
@@ -118,7 +120,9 @@ function AccountCards({ accounts }: { accounts: readonly AccountListItem[] }) {
             <dd>{accountTypeNames[account.type]}</dd>
             <dt className="text-muted-foreground">Waluta</dt>
             <dd>{account.currency}</dd>
-            <dt className="text-muted-foreground">Zakres</dt>
+            <dt className="text-muted-foreground">
+              <Term term="reportingScopeField">{accountFieldNames.reportingScope}</Term>
+            </dt>
             <dd>
               <ScopeBadge scope={account.reportingScope} />
             </dd>

@@ -171,6 +171,7 @@ import {
   TermSentence,
 } from "@/components/ui/term";
 import {
+  bankSyncResultParts,
   categoryMatrixTexts,
   categorySuggestionErrors,
   openingBalanceStatusNames,
@@ -479,6 +480,25 @@ const sampleTermSentence: ReadonlyArray<{ text: string; term?: TermKey }> = [
   { text: "Do decyzji", term: "heldRecords" },
   { text: "." },
 ];
+
+/**
+ * The result line of "Pobierz teraz" in the section of terms: "Pobrano: 3
+ * nowe, 2 już były, 1 do decyzji, 2 pominięte", each name of a number a term.
+ */
+const sampleTermSyncCounts: BankSyncResultCounts = {
+  inserted: 3,
+  alreadyPresent: 2,
+  alreadyDecided: 0,
+  held: 1,
+  skipped: {
+    pending: 2,
+    no_reference: 0,
+    no_date: 0,
+    currency: 0,
+    zero_amount: 0,
+    before_start: 0,
+  },
+};
 
 const id = (n: number) => TransactionIdSchema.parse(`01900000-0000-7000-8000-00000000000${n}`);
 
@@ -4577,6 +4597,11 @@ export default function KitchenSinkPage() {
         <State title="Zdanie z pojęciami">
           <p className="text-sm">
             <TermSentence parts={sampleTermSentence} />
+          </p>
+        </State>
+        <State title="Wynik pobierania">
+          <p className="text-sm">
+            <TermSentence parts={bankSyncResultParts(sampleTermSyncCounts)} />
           </p>
         </State>
       </Section>

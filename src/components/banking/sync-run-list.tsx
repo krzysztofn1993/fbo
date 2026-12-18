@@ -1,17 +1,18 @@
 // "Ostatnie pobrania" of the page of a connection: its last downloads, the
 // latest first, each with its start, what started it, how it ended and its
-// numbers, and an empty state before the first one. Takes the downloads as
-// props and reads nothing, so the kitchen sink shows it with made-up rows.
+// numbers (what started it and the name of each number as terms), and an
+// empty state before the first one. Takes the downloads as props and reads
+// nothing, so the kitchen sink shows it with made-up rows.
 
 import { CircleAlert, CircleCheck, History, LoaderCircle, TriangleAlert } from "lucide-react";
 
 import { DateTimeText } from "@/components/date-time-text";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { TermBadge } from "@/components/ui/term";
+import { Term, TermBadge, TermSentence } from "@/components/ui/term";
 import {
   bankSyncOutcomeNames,
   bankSyncRunListTexts,
-  bankSyncRunNumbersText,
+  bankSyncRunNumbersParts,
   bankSyncTriggerNames,
 } from "@/i18n/pl";
 import type { BankSyncRunItem } from "@/lib/banking/queries";
@@ -74,14 +75,16 @@ export function SyncRunList({ runs }: { runs: readonly BankSyncRunItem[] }) {
                 <DateTimeText value={run.startedAt} />
                 <div className="flex flex-wrap items-center gap-2">
                   <OutcomeBadge outcome={run.outcome} />
-                  <span className="text-muted-foreground">{bankSyncTriggerNames[run.trigger]}</span>
+                  <Term term={`bankSyncTrigger.${run.trigger}`} className="text-muted-foreground">
+                    {bankSyncTriggerNames[run.trigger]}
+                  </Term>
                 </div>
                 <p className="col-start-2 text-muted-foreground">
-                  {run.outcome === "succeeded"
-                    ? bankSyncRunNumbersText(run)
-                    : run.errorCode !== null
-                      ? bankSyncRunListTexts.errorCode(run.errorCode)
-                      : null}
+                  {run.outcome === "succeeded" ? (
+                    <TermSentence parts={bankSyncRunNumbersParts(run)} />
+                  ) : run.errorCode !== null ? (
+                    bankSyncRunListTexts.errorCode(run.errorCode)
+                  ) : null}
                 </p>
               </li>
             ))}

@@ -11,6 +11,7 @@ export default function RulesPage({ searchParams }: PageProps<"/rules">) {
     <>
       <PageHeader
         title={rulesPageTexts.title}
+        titleTerm="classificationRules"
         description={rulesPageTexts.description}
         actions={<AddRuleLink />}
       />

@@ -14,6 +14,7 @@ import { type FormEvent, type ReactNode, useId, useState } from "react";
 import { LabelInput } from "@/components/transactions/label-input";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
+import { Term } from "@/components/ui/term";
 import { categoryApprovalFormTexts, fixedMatchTexts } from "@/i18n/pl";
 import type { CategoryApprovalOption } from "@/lib/catalog/category-options";
 import type { CategoryId } from "@/lib/ids";
@@ -219,7 +220,7 @@ export function CategoryApprovalForm({
         )}
         <div className="flex min-w-0 flex-col gap-2">
           <Label htmlFor={classId} className="leading-snug text-muted-foreground">
-            {categoryApprovalFormTexts.reportingClass}
+            <Term term="reportingClassField">{categoryApprovalFormTexts.reportingClass}</Term>
           </Label>
           <ReportingClassSelect
             id={classId}

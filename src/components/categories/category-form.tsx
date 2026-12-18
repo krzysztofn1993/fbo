@@ -31,6 +31,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Term } from "@/components/ui/term";
 import {
   categoryKindImpactText,
   categoryKindMixedSplitsText,
@@ -38,6 +39,7 @@ import {
   categoryKindPlanItemsText,
   categoryRulesLinkName,
   categoryUndeletableText,
+  labeledCategoryFieldName,
   labelsOffImpactText,
   labelsOnImpactText,
 } from "@/i18n/pl";
@@ -151,8 +153,10 @@ function LabeledField({
   const { id, errorId, noteId, describedBy } = useFieldIds(error, true);
   return (
     <div className="flex min-w-0 flex-col gap-2 md:col-span-2">
-      {/* A label of the touch-target height around the box. */}
-      <Label htmlFor={id} className="flex min-h-11 w-fit items-center gap-3 md:min-h-10">
+      {/* The touch-target height around the box. Its name is a term, so the label
+          sits next to the box rather than around it, where the button of the
+          term would become the labelled control. */}
+      <div className="flex min-h-11 w-fit items-center gap-3 md:min-h-10">
         <Checkbox
           // A refused save shows the box as it was sent: Radix resets the box to
           // the state it was mounted with, so it mounts again with that one.
@@ -165,8 +169,10 @@ function LabeledField({
           aria-invalid={error !== null || undefined}
           aria-describedby={describedBy}
         />
-        Etykiety zamiast podkategorii
-      </Label>
+        <Label htmlFor={id}>
+          <Term term="categoryType.labeled">{labeledCategoryFieldName}</Term>
+        </Label>
+      </div>
       {/* A disabled box is not sent, so its state goes as it is. */}
       {lock !== null && checked && <input type="hidden" name="labeled" value="on" />}
       {error !== null && <FieldError id={errorId}>{error}</FieldError>}

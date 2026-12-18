@@ -21,6 +21,7 @@ import {
   EmptyTitle,
 } from "@/components/ui/empty";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Term } from "@/components/ui/term";
 import {
   Table,
   TableBody,
@@ -89,7 +90,9 @@ function Operation({ item }: { item: HistoryListItem }) {
         <>
           <span className="font-medium">{historyEntryKindNames[item.kind]}</span>
           {item.source !== "manual" && (
-            <span className="text-sm text-muted-foreground">{historySourceNames[item.source]}</span>
+            <Term term={`historySource.${item.source}`} className="text-sm text-muted-foreground">
+              {historySourceNames[item.source]}
+            </Term>
           )}
         </>
       )}

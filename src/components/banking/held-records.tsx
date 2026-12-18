@@ -39,7 +39,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { TermBadge } from "@/components/ui/term";
+import { Term, TermBadge } from "@/components/ui/term";
 import { bankHeldDecisionNames, bankHeldReasonNames, bankHeldRecordsTexts } from "@/i18n/pl";
 import {
   type HeldDecisionActionState,
@@ -188,7 +188,9 @@ function HeldRecordsView({
             <Scale aria-hidden="true" className="size-5 shrink-0 text-muted-foreground" />
             <CardTitle className="font-heading text-base">
               <h2>
-                {bankHeldRecordsTexts.title}: {records.length}
+                <Term term="heldRecords">
+                  {bankHeldRecordsTexts.title}: {records.length}
+                </Term>
               </h2>
             </CardTitle>
             <CardDescription className="basis-full">{bankHeldRecordsTexts.description}</CardDescription>
@@ -255,7 +257,9 @@ function SideFields({
         </>
       ) : (
         <>
-          <dt className="text-muted-foreground">{bankHeldRecordsTexts.amountAsSent}</dt>
+          <dt className="text-muted-foreground">
+            <Term term="bankAmount">{bankHeldRecordsTexts.amountAsSent}</Term>
+          </dt>
           <dd className="fbo-label min-w-0" data-testid="held-amount-text">
             {amountText ?? "—"} {currency}
           </dd>

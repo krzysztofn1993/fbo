@@ -37,7 +37,7 @@ import {
   EmptyTitle,
 } from "@/components/ui/empty";
 import { Skeleton } from "@/components/ui/skeleton";
-import { TermBadge } from "@/components/ui/term";
+import { Term, TermBadge } from "@/components/ui/term";
 import {
   bankAccountsSummaryText,
   bankConnectionListTexts,
@@ -132,7 +132,9 @@ export function ConnectionDates({
           </dd>
         </>
       )}
-      <dt className="text-muted-foreground">Zgoda ważna do</dt>
+      <dt className="text-muted-foreground">
+        <Term term="consentValidUntil">{bankConnectionListTexts.consentValidUntil}</Term>
+      </dt>
       <dd data-testid="consent-valid-until">
         <DateText value={dayInWarsaw(connection.consentValidUntil)} />
       </dd>
@@ -170,7 +172,9 @@ export function ConnectionSyncState({
       )}
       {connection.nextSyncAt !== null && (
         <>
-          <dt className="text-muted-foreground">{bankConnectionListTexts.nextSync}</dt>
+          <dt className="text-muted-foreground">
+            <Term term="nextAutoSync">{bankConnectionListTexts.nextSync}</Term>
+          </dt>
           <dd data-testid="next-sync-at">
             <DateTimeText value={connection.nextSyncAt} />
           </dd>

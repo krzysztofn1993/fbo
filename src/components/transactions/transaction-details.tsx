@@ -52,6 +52,7 @@ import {
 } from "@/components/ui/empty";
 import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Term } from "@/components/ui/term";
 import {
   Table,
   TableBody,
@@ -75,6 +76,7 @@ import {
   ruleFromTransactionTexts,
   reportingScopeNames,
   sourceTraceFieldNames,
+  transactionDetailsTexts,
   transactionOriginNames,
 } from "@/i18n/pl";
 import type { ChatApproval } from "@/lib/chat/proposal-queries";
@@ -120,7 +122,7 @@ function Field({
   className,
   children,
 }: {
-  name: string;
+  name: ReactNode;
   className?: string;
   children: ReactNode;
 }) {
@@ -175,7 +177,10 @@ function bankTraceFields(trace: BankSourceTrace): { name: string; value: ReactNo
   const names = bankSourceTraceFieldNames;
   const deletedAt = trace.connectionStatus === "deleted" ? trace.connectionDeletedAt : null;
   return [
-    { name: names.origin, value: transactionOriginNames.bank },
+    {
+      name: names.origin,
+      value: <Term term="transactionOrigin.bank">{transactionOriginNames.bank}</Term>,
+    },
     {
       name: names.bankName,
       value:
@@ -235,7 +240,7 @@ function SourceTraceSection({
       </CollapsibleTrigger>
       <CollapsibleContent className="flex flex-col gap-4">
         <h2 id={headingId} className="font-heading text-base font-medium">
-          Ślad źródła
+          <Term term="sourceTrace">{transactionDetailsTexts.sourceTrace}</Term>
         </h2>
         {fields.length === 0 ? (
           <p className="text-sm text-muted-foreground">{LEGACY_TRACE_EMPTY}</p>
@@ -311,17 +316,29 @@ function Summary({
             </span>
           </Field>
           {transaction.reportingScopeOverride !== null && (
-            <Field name="Zakres transakcji">
+            <Field
+              name={
+                <Term term="reportingScopeField">{transactionDetailsTexts.scopeField}</Term>
+              }
+            >
               {reportingScopeNames[transaction.reportingScopeOverride]}
             </Field>
           )}
           <Field name="Osoba">
             {transaction.personName}{" "}
             <span className="text-muted-foreground">
-              ({transaction.personOverrideId === null ? "jak konto" : "ustawiona ręcznie"})
+              (
+              {transaction.personOverrideId === null ? (
+                transactionDetailsTexts.personFromAccount
+              ) : (
+                <Term term="personOverridden">{transactionDetailsTexts.personOverridden}</Term>
+              )}
+              )
             </span>
           </Field>
-          <Field name="Źródło">{sourceName(transaction)}</Field>
+          <Field name="Źródło">
+            <Term term={`transactionOrigin.${transaction.origin}`}>{sourceName(transaction)}</Term>
+          </Field>
           {nonBlank(transaction.counterpartyName) !== null && (
             <Field name={COUNTERPARTY_FIELD_NAME}>
               <span className="break-words">{transaction.counterpartyName}</span>
@@ -429,7 +446,7 @@ function ChatApprovalMarker({ approval }: { approval: ChatApproval }) {
   return (
     <CardDescription className="flex flex-wrap items-center gap-x-2">
       <ListChecks aria-hidden="true" className="size-4 shrink-0" />
-      <span>{proposalTexts.chatApproved}</span>
+      <Term term="approvedFromProposal">{proposalTexts.chatApproved}</Term>
       <DateText value={dayInWarsaw(approval.decidedAt)} />
       <Link
         href={`/proposals/${approval.proposalId}`}
@@ -467,7 +484,9 @@ function Parts({
     >
       <CardHeader>
         <CardTitle>
-          <h2 id={headingId}>Części</h2>
+          <h2 id={headingId}>
+            <Term term="parts">{transactionDetailsTexts.parts}</Term>
+          </h2>
         </CardTitle>
         {/* Always there: a transaction without entries leads to its empty history. */}
         <CardAction className="flex flex-wrap justify-end gap-x-6">

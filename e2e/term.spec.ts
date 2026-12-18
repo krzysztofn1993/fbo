@@ -13,7 +13,10 @@ import { password, username } from "./fixtures/test-account";
 // transaction covered by its link, and the root row of the category tree.
 // Then one coined name per page of planning and reporting: the pool of the
 // budget, the heading of "Wymaga uwagi", and the reporting view, whose term
-// sits in the label of its list.
+// sits in the label of its list. Then the other pages: the result line of a
+// download from a bank, each name of a number its own term; the labels of
+// the filters of the transactions and of the history, which still name their
+// fields; and the source of an entry of the history.
 
 /** The text of the issue for a balance moved over from the old version. */
 const MIGRATED_TEXT =
@@ -233,6 +236,71 @@ test.describe("on a desktop", () => {
     await expectExplains(page, term, "Wymaga uwagi");
   });
 
+  test("each filter of the transactions with a term in its label is still named by it", async ({
+    page,
+  }) => {
+    const form = await openHydrated(page, "/transactions", (p) =>
+      p.getByRole("search", { name: "Filtry transakcji" }),
+    );
+    await form.getByRole("button", { name: "Więcej filtrów" }).click();
+
+    // Each label names its list, and its term is a button of its own beside the list.
+    for (const [label, field] of [
+      ["Podpowiedź", "suggestion"],
+      ["Klasa raportowania", "class"],
+      ["Ujęcie", "scope"],
+      ["Duplikaty", "duplicates"],
+      ["Do sprawdzenia", "attention"],
+    ] as const) {
+      await expect(form.getByLabel(label, { exact: true })).toHaveAttribute("name", field);
+      await expect(form.getByRole("combobox", { name: label, exact: true })).toHaveCount(1);
+      await expect(form.getByRole("button", { name: label, exact: true })).toHaveCount(1);
+    }
+
+    const term = form.getByRole("button", { name: "Do sprawdzenia", exact: true });
+    await term.hover();
+    await expectExplains(page, term, "Do sprawdzenia");
+  });
+
+  test("the filter of the operation of the history is still named by its label with a term", async ({
+    page,
+  }) => {
+    const form = await openHydrated(page, "/history", (p) =>
+      p.getByRole("search", { name: "Filtry historii" }),
+    );
+
+    await expect(form.getByLabel("Operacja")).toHaveAttribute("role", "combobox");
+    await expect(form.getByRole("combobox", { name: "Operacja" })).toHaveText(
+      "Wszystkie operacje",
+    );
+    const term = form.getByRole("button", { name: "Operacja", exact: true });
+    await term.hover();
+    await expectExplains(page, term, "Operacja");
+    // The term opens its explanation, not the list of the field.
+    await expect(page.getByRole("listbox", { name: "Operacje" })).toHaveCount(0);
+  });
+
+  test("Tab reaches the source of an entry of the history and opens its explanation", async ({
+    page,
+  }) => {
+    // The migration of 5 January 2026 is an entry of the source "Migracja"
+    // (e2e/fixtures/history.ts).
+    const table = await openHydrated(page, "/history?from=2026-01-01&to=2026-01-31", (p) =>
+      p.getByRole("table").filter({ has: p.getByRole("columnheader", { name: "Zmiana" }) }),
+    );
+    const term = table.getByRole("button", { name: "Migracja", exact: true }).first();
+
+    // From the control before it, so the focus comes from the keyboard.
+    await term.focus();
+    await page.keyboard.press("Shift+Tab");
+    await expect(term).not.toBeFocused();
+    await expect(panel(page, "Migracja")).toBeHidden();
+    await page.keyboard.press("Tab");
+    await expect(term).toBeFocused();
+    await expect(panel(page, "Migracja")).toBeVisible();
+    await expectExplains(page, term, "Migracja");
+  });
+
   test("the term of the reporting view stays the label of its list", async ({ page }) => {
     const overview = await monthOverview(page);
 
@@ -264,6 +332,31 @@ test.describe("on a phone", () => {
     await expect(panel(page, "Do rozdzielenia")).toBeVisible();
     await outside(section).tap();
     await expect(panel(page, "Do rozdzielenia")).toBeHidden();
+  });
+
+  test("the result line of a download opens each name of a number on its own tap", async ({
+    page,
+  }) => {
+    const section = await termsSection(page);
+    // "Pobrano: 3 nowe, 2 już były, 1 do decyzji, 2 pominięte", the state "Wynik pobierania".
+    const present = section.getByRole("button", { name: "już były", exact: true });
+    const held = section.getByRole("button", { name: "do decyzji", exact: true });
+    await present.scrollIntoViewIfNeeded();
+    const line = present.locator("xpath=..");
+    await expect(line).toHaveText("Pobrano: 3 nowe, 2 już były, 1 do decyzji, 2 pominięte");
+
+    await present.tap();
+    await expect(panel(page, "już były")).toBeVisible();
+    await expectExplains(page, present, "już były");
+
+    // A tap on the next term closes the first panel and opens its own.
+    await held.tap();
+    await expect(panel(page, "do decyzji")).toBeVisible();
+    await expect(panel(page, "już były")).toBeHidden();
+    await expectExplains(page, held, "do decyzji");
+    await page.waitForTimeout(SETTLE_MS);
+    await expect(panel(page, "już były")).toBeHidden();
+    await expect(panel(page, "do decyzji")).toBeVisible();
   });
 
   test("a short term takes the presses of a 44 px box and does not move", async ({ page }) => {

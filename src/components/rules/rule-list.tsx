@@ -23,10 +23,10 @@ import {
 } from "@/components/delete-question";
 import { Spinner } from "@/components/form-field";
 import { Alert, AlertTitle } from "@/components/ui/alert";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
+import { TermBadge } from "@/components/ui/term";
 import {
   Empty,
   EmptyContent,
@@ -112,10 +112,10 @@ function TargetText({ rule }: { rule: RuleRow }) {
       <span className="fbo-label">{targetText(rule)}</span>
       {rule.problem !== null && (
         <>
-          <Badge variant="warning">
+          <TermBadge term="ruleToFix" variant="warning">
             <TriangleAlert aria-hidden="true" />
             {ruleProblemBadgeName}
-          </Badge>
+          </TermBadge>
           <span className="text-sm text-warning-foreground">{ruleProblemNames[rule.problem]}</span>
         </>
       )}

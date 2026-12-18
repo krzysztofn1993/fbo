@@ -323,7 +323,34 @@ export function computedFromMonthText(month: string): string {
  * the name map behind its badge, a single term a camel-case name.
  */
 export type TermKey =
+  | `classificationState.${keyof typeof classificationStateNames}`
+  | `chatProposalStatus.${keyof typeof chatProposalStatusNames}`
   | `openingBalanceStatus.${OpeningBalanceStatus}`
+  | `occurrenceStatus.${keyof typeof occurrenceStatusNames}`
+  | `bankSyncOutcome.${keyof typeof bankSyncOutcomeNames}`
+  | `bankConnectionStatus.${keyof typeof bankConnectionStatusNames}`
+  | `bankHeldReason.${keyof typeof bankHeldReasonNames}`
+  | `reportingScope.${keyof typeof reportingScopeNames}`
+  | `reportingClass.${keyof typeof reportingClassNames}`
+  | `bankAccountUsage.${keyof typeof bankAccountUsageNames}`
+  | `categoryType.${keyof typeof categoryTypeNames}`
+  | "possibleDuplicate"
+  | "scopeOverridden"
+  | "hasComment"
+  | "ruleToFix"
+  | "builtinCategory"
+  | "fixedTermsToFix"
+  | "outsidePlan"
+  | "overrun"
+  | "budgetOverPool"
+  | "proposalItemChanged"
+  | "bankAccountMissing"
+  | "consentExpired"
+  | "categorySuggestionPending"
+  | "categorySuggestionConflict"
+  | "suggestionRuleDeleted"
+  | "candidateSameAccount"
+  | "candidateSameCategory"
   | "budgetPool"
   | "budgetToAllocate"
   | "heldRecords";
@@ -334,6 +361,21 @@ export type TermKey =
  * (`src/i18n/glossary.test.ts` checks the rules and that each key is used).
  */
 export const termGlossary = {
+  "classificationState.unclassified":
+    "Transakcja nie ma jeszcze żadnej części z kategorią. Nie liczy się w sumach raportów ani w wykonaniu budżetu, dopóki nie zostanie zatwierdzona.",
+  "classificationState.needs_review":
+    "Transakcja ma części, ale nie wszystkie są zatwierdzone albo nie sumują się dokładnie do jej kwoty. Nie liczy się w sumach, dopóki nie zostanie zatwierdzona.",
+  "classificationState.approved":
+    "Wszystkie części transakcji są zatwierdzone i sumują się dokładnie do jej kwoty. Tylko takie transakcje liczą się w sumach raportów i w wykonaniu budżetu.",
+  "chatProposalStatus.pending":
+    "Propozycja czatu czeka na Twoją decyzję: zatwierdzenie zapisze jej kategorię we wszystkich transakcjach naraz, a odrzucenie niczego nie zmienia.",
+  "chatProposalStatus.applied":
+    "Propozycja została zatwierdzona: jej transakcje dostały proponowaną kategorię i klasę, a każda zmiana jest w historii zmian.",
+  "chatProposalStatus.rejected": "Propozycja została odrzucona i niczego nie zmieniła w transakcjach.",
+  "chatProposalStatus.superseded":
+    "Propozycja była nieaktualna, więc po odświeżeniu zastąpiła ją nowsza, z tymi samymi transakcjami na aktualnych danych.",
+  "chatProposalStatus.stale":
+    "Od utworzenia propozycji zmieniły się jej transakcje albo kategoria, więc nie można jej zatwierdzić. Gdy zmieniły się transakcje, odśwież ją; gdy kategoria, usuń ją albo odrzuć.",
   "openingBalanceStatus.migrated":
     "Przeniesione ze starej wersji przy migracji; wartość nie była wpisana w tej aplikacji.",
   "openingBalanceStatus.manual":
@@ -342,6 +384,92 @@ export const termGlossary = {
     "Saldo nie jest zapisane: aplikacja liczy je przy każdym odczycie z najbliższego wcześniejszego salda i transakcji konta między nimi.",
   "openingBalanceStatus.missing":
     "Konto nie ma salda na 1. dzień miesiąca ani wcześniejszego, od którego dałoby się je policzyć. Wpisz saldo, żeby sumy sald i pula były znane.",
+  "occurrenceStatus.expected":
+    "Wystąpienie stałej pozycji czeka na płatność: nie ma dopasowanej transakcji, a od jego terminu nie minęło więcej niż 14 dni.",
+  "occurrenceStatus.overdue":
+    "Od terminu wystąpienia minęło ponad 14 dni, a nie ma dopasowanej transakcji i nie zostało pominięte. Dopasuj płatność albo pomiń wystąpienie.",
+  "occurrenceStatus.matched":
+    "Do wystąpienia dopasowano transakcję, która je zapłaciła. Wystąpienie planuje to, co planowało w chwili potwierdzenia dopasowania.",
+  "occurrenceStatus.skipped":
+    "Wystąpienie pominięto w tym miesiącu: zostaje na liście, ale niczego nie planuje. Można je przywrócić.",
+  "bankSyncOutcome.running": "Pobieranie operacji z banku jeszcze trwa. Gdy się skończy, jego wynik pojawi się w tym miejscu.",
+  "bankSyncOutcome.succeeded":
+    "Pobieranie skończyło się bez błędu: nowe operacje trafiły na przypisane konta albo do „Do decyzji”.",
+  "bankSyncOutcome.rate_limited":
+    "Bank odmówił pobrania, bo w krótkim czasie dostał za dużo zapytań. Spróbuj później albo poczekaj na następne automatyczne pobranie.",
+  "bankSyncOutcome.reconnect_required":
+    "Bank nie pozwolił pobrać operacji, na przykład dlatego, że zgoda wygasła. Połącz bank ponownie; przypisania kont zostaną.",
+  "bankSyncOutcome.failed":
+    "Pobieranie przerwał błąd. Spróbuj ponownie przyciskiem „Pobierz teraz” albo poczekaj na następne automatyczne pobranie.",
+  "bankConnectionStatus.active":
+    "Połączenie działa: zgoda banku jest ważna, a operacje pobierają się przyciskiem i automatycznie.",
+  "bankConnectionStatus.reconnect_required":
+    "Bank nie pozwala już pobierać operacji tym połączeniem. Połącz bank ponownie; przypisania kont zostaną.",
+  "bankConnectionStatus.revocation_failed":
+    "Usunięcie połączenia nie powiodło się, bo pośrednik nie potwierdził zakończenia zgody. Połączenie nic nie pobiera; spróbuj usunąć je jeszcze raz.",
+  "bankConnectionStatus.deleted":
+    "Połączenie zostało usunięte i nic już nie pobiera. Pobrane wcześniej transakcje zostały w danych.",
+  "bankHeldReason.changed":
+    "Bank przysłał inne dane operacji, która jest już zapisana. Zdecyduj, czy przyjąć zmianę banku, czy zostawić zapisaną.",
+  "bankHeldReason.uncertain":
+    "Aplikacja nie rozpoznała tej operacji, a jest ona nie późniejsza niż ostatnia przeniesiona ze starej wersji, więc mogła już zostać zapisana pod innym identyfikatorem. Zdecyduj, czy to nowa operacja, czy duplikat.",
+  "bankHeldReason.manual_match":
+    "Operacja ma tę samą kwotę co transakcja dodana ręcznie na tym koncie, z datą księgowania najwyżej 3 dni od niej. Zdecyduj, czy to ta sama transakcja, czy nowa.",
+  "bankHeldReason.unreadable":
+    "Bank przysłał kwotę, której aplikacja nie umie odczytać, więc operacji nie dodano. Dodaj ją ręcznie na tym koncie, a potem zamknij ją tutaj.",
+  "reportingScope.personal":
+    "Transakcje tego konta liczą się w ujęciu „Prywatne” i w „Łącznie”. Pojedynczej transakcji można ustawić inny zakres w jej ustawieniach.",
+  "reportingScope.business":
+    "Transakcje tego konta liczą się w ujęciu „Firmowe” i w „Łącznie”. Pojedynczej transakcji można ustawić inny zakres w jej ustawieniach.",
+  "reportingClass.standard": "Zwykły wpływ albo wydatek, bez osobnej sumy w raportach.",
+  "reportingClass.business_tax":
+    "Wydatek na podatek firmowy: liczy się w wydatkach, a raporty pokazują go też osobno jako podatki firmowe.",
+  "reportingClass.business_expense":
+    "Wydatek oznaczony jako koszt firmowy. W sumach raportów liczy się jak zwykły wydatek.",
+  "reportingClass.savings_investment":
+    "Pieniądze odłożone albo zainwestowane: liczą się w wydatkach, a raporty pokazują je też osobno, żeby dało się je odjąć od wydatków.",
+  "bankAccountUsage.private":
+    "Bank opisuje to konto jako prywatne. Zakres raportów ustawia jednak konto aplikacji, do którego je przypiszesz.",
+  "bankAccountUsage.business":
+    "Bank opisuje to konto jako firmowe. Zakres raportów ustawia jednak konto aplikacji, do którego je przypiszesz.",
+  "bankAccountUsage.unknown":
+    "Bank nie podał, czy to konto jest prywatne, czy firmowe. Zakres raportów ustawia konto aplikacji, do którego je przypiszesz.",
+  "categoryType.standard": "Zwykła kategoria: może mieć podkategorie, a jej części nie mają etykiet.",
+  "categoryType.labeled":
+    "Zamiast podkategorii każda część w tej kategorii może mieć etykietę, na przykład „Auto 1” albo „Auto 2” w kategorii „Paliwo”.",
+  possibleDuplicate:
+    "Inna transakcja może zapisywać ten sam ruch pieniędzy, na przykład tę samą płatność z pliku banku i z arkusza. Obie nadal liczą się w sumach.",
+  scopeOverridden:
+    "Zakres tej transakcji ustawiono ręcznie w jej ustawieniach, zamiast brać go z konta. Raporty liczą ją w ujęciu tego zakresu.",
+  hasComment: "Do transakcji dopisano komentarz. Jego treść jest w szczegółach transakcji.",
+  ruleToFix:
+    "Kategoria reguły zmieniła się i cel reguły już do niej nie pasuje, na przykład kategoria dostała podkategorie. Usuń regułę i dodaj nową z właściwym celem.",
+  builtinCategory:
+    "Kategoria, którą ma każda baza aplikacji, na przykład zwroty. Nie można jej usunąć, przenieść, scalić z inną ani zmienić jej rodzaju.",
+  fixedTermsToFix:
+    "Warunki tej stałej pozycji planują kategorię, która ma teraz podkategorie albo rodzaj niezgodny z kierunkiem pozycji. Wybierz inną kategorię od bieżącego miesiąca.",
+  outsidePlan:
+    "Wykonanie w kategorii, która w tym miesiącu nie ma planu: ani pozycji wpisanej ręcznie, ani wystąpienia stałej pozycji.",
+  overrun:
+    "Wydatki tej kategorii w miesiącu są większe niż jej plan. Na przykład plan 500 zł i wykonanie 620 zł to przekroczenie o 120 zł.",
+  budgetOverPool:
+    "Plan wydatków jest większy niż salda kont na 1. dzień razem z planem wpływów, więc „Do rozdzielenia” jest poniżej zera. Zmniejsz plan wydatków albo sprawdź salda.",
+  proposalItemChanged:
+    "Ta transakcja zmieniła się od utworzenia propozycji, na przykład dostała inną kategorię. Dlatego propozycja jest nieaktualna.",
+  bankAccountMissing:
+    "Bank nie udostępnił tego konta przy ostatnim połączeniu, więc operacje z niego się nie pobierają. Przypisanie zostaje na wypadek, gdyby konto wróciło.",
+  consentExpired:
+    "Zgoda banku na pobieranie operacji minęła, więc połączenie nic nie pobiera. Połącz bank ponownie; przypisania kont zostaną.",
+  categorySuggestionPending:
+    "Aplikacja podpowiada tę kategorię z reguły, z historii zatwierdzonych transakcji albo z modelu lokalnego. Podpowiedź nie zmienia sum, dopóki jej nie zatwierdzisz.",
+  categorySuggestionConflict:
+    "Pasuje kilka reguł o tym samym priorytecie, a każda wskazuje inną kategorię. Wybierz kategorię ręcznie albo popraw reguły.",
+  suggestionRuleDeleted:
+    "Reguła, z której wyszła ta podpowiedź, została usunięta po jej utworzeniu. Podpowiedź można nadal zatwierdzić albo odrzucić.",
+  candidateSameAccount:
+    "Transakcja jest na koncie, które ma ta stała pozycja. Takie transakcje są na liście najwyżej.",
+  candidateSameCategory:
+    "Transakcja ma już część w kategorii tej stałej pozycji, z jej etykietą. Na liście jest zaraz po transakcjach z konta pozycji.",
   budgetPool:
     "Rachunek miesiąca w jednej walucie: salda wszystkich kont na 1. dzień, prywatnych i firmowych razem, plus plan wpływów, minus plan wydatków. Pokazuje, czy plan mieści się w pieniądzach, które są.",
   budgetToAllocate:
@@ -504,6 +632,9 @@ export const bankConnectionStatusNames: Record<EnumValue<typeof bankConnectionSt
   revocation_failed: "Odwołanie zgody nie powiodło się",
   deleted: "Usunięte",
 };
+
+/** An active connection whose consent ended, as its badge says it. */
+export const consentExpiredName = "Zgoda wygasła";
 
 /** What started a download from a bank. */
 export const bankSyncTriggerNames: Record<EnumValue<typeof bankSyncTrigger>, string> = {

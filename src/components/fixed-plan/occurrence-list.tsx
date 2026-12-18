@@ -27,10 +27,10 @@ import { Amount } from "@/components/amount";
 import { DateText } from "@/components/date-text";
 import { Spinner } from "@/components/form-field";
 import { FieldError } from "@/components/transactions/split-editor";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { TermBadge } from "@/components/ui/term";
 import { fixedItemTexts, fixedPlanDirectionNames, occurrenceStatusNames } from "@/i18n/pl";
 import { formatDate } from "@/lib/dates/format";
 import { matchOccurrenceAction, setOccurrenceAction } from "@/lib/fixed-plan/actions";
@@ -49,31 +49,31 @@ export function OccurrenceStatusBadge({ status }: { status: OccurrenceStatus }) 
   switch (status) {
     case "expected":
       return (
-        <Badge variant="outline">
+        <TermBadge term="occurrenceStatus.expected" variant="outline">
           <Clock aria-hidden="true" />
           {occurrenceStatusNames.expected}
-        </Badge>
+        </TermBadge>
       );
     case "overdue":
       return (
-        <Badge variant="warning">
+        <TermBadge term="occurrenceStatus.overdue" variant="warning">
           <TriangleAlert aria-hidden="true" />
           {occurrenceStatusNames.overdue}
-        </Badge>
+        </TermBadge>
       );
     case "matched":
       return (
-        <Badge variant="approved">
+        <TermBadge term="occurrenceStatus.matched" variant="approved">
           <CircleCheck aria-hidden="true" />
           {occurrenceStatusNames.matched}
-        </Badge>
+        </TermBadge>
       );
     case "skipped":
       return (
-        <Badge variant="unclassified">
+        <TermBadge term="occurrenceStatus.skipped" variant="unclassified">
           <CircleX aria-hidden="true" />
           {occurrenceStatusNames.skipped}
-        </Badge>
+        </TermBadge>
       );
   }
 }
@@ -179,10 +179,10 @@ function OccurrenceRowView({
             </span>
           </span>
           {occurrence.termProblem !== null && (
-            <Badge variant="warning">
+            <TermBadge term="fixedTermsToFix" variant="warning">
               <TriangleAlert aria-hidden="true" />
               {fixedItemTexts.toFix}
-            </Badge>
+            </TermBadge>
           )}
         </div>
         <div className="flex flex-wrap items-center gap-2 sm:flex-col sm:items-end">

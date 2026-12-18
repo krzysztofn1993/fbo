@@ -14,7 +14,6 @@ import { type KeyboardEvent, useId, useRef, useState } from "react";
 
 import { Amount } from "@/components/amount";
 import { DateText } from "@/components/date-text";
-import { Badge } from "@/components/ui/badge";
 import {
   Empty,
   EmptyDescription,
@@ -22,6 +21,7 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "@/components/ui/empty";
+import { TermBadge } from "@/components/ui/term";
 import {
   fixedItemTexts,
   fixedPlanDirectionNames,
@@ -65,7 +65,9 @@ function FixedItemRow({ item }: { item: FixedItemSummary }) {
             className="font-medium text-foreground"
           />
           {terms.reportingClass !== "standard" && (
-            <Badge variant="outline">{reportingClassNames[terms.reportingClass]}</Badge>
+            <TermBadge term={`reportingClass.${terms.reportingClass}`} variant="outline">
+              {reportingClassNames[terms.reportingClass]}
+            </TermBadge>
           )}
           <span className="flex items-center gap-1.5 text-sm text-muted-foreground">
             <CalendarClock aria-hidden="true" className="size-4" />
@@ -84,10 +86,10 @@ function FixedItemRow({ item }: { item: FixedItemSummary }) {
       </div>
       {item.termProblem !== null && (
         <div className="flex flex-col gap-1">
-          <Badge variant="warning">
+          <TermBadge term="fixedTermsToFix" variant="warning">
             <TriangleAlert aria-hidden="true" />
             {fixedItemTexts.toFix}
-          </Badge>
+          </TermBadge>
           <p className="text-sm text-warning-foreground">{fixedTermProblemTexts[item.termProblem]}</p>
         </div>
       )}

@@ -16,11 +16,13 @@
 //   has the focus leaves the focus there, and the panel does not open again
 //   from a focus it did not move.
 // The accessible name of the button is the visible term only; the explanation
-// is its description at all times, from a hidden element next to it (never a
-// text inside the button, which a `<label>` around it would add to the name of
-// its field). The touch target is at least 44 × 44 px from a centred invisible
-// pseudo-element, never padding, so the text does not move; the trigger sits
-// above the stretched links of the cards of a phone (`relative z-10`).
+// is its description at all times, from the `aria-description` attribute of
+// the button. Never a text node: a text inside the button would join the name
+// of a field whose `<label>` holds it, and a hidden element next to it would
+// join the text of every cell, row or card around the term. The touch target
+// is at least 44 × 44 px from a centred invisible pseudo-element, never
+// padding, so the text does not move; the trigger sits above the stretched
+// links of the cards of a phone (`relative z-10`).
 
 import * as React from "react"
 import { Popover as PopoverPrimitive } from "radix-ui"
@@ -70,7 +72,7 @@ function TermPanel({
   )
 }
 
-/** The button of a term with its panel and its hidden description. */
+/** The button of a term with its panel and its description. */
 function TermTrigger({
   term,
   extra,
@@ -88,7 +90,6 @@ function TermTrigger({
   const openedBy = React.useRef<OpenedBy | null>(null)
   const timer = React.useRef<ReturnType<typeof setTimeout> | null>(null)
   const triggerId = React.useId()
-  const descriptionId = React.useId()
 
   const clearTimer = React.useCallback(() => {
     if (timer.current !== null) {
@@ -144,62 +145,57 @@ function TermTrigger({
   const description = extra ? `${termExplanation(term)} ${extra}` : termExplanation(term)
 
   return (
-    <>
-      <PopoverPrimitive.Root
-        open={open}
-        onOpenChange={(next) => {
-          // Only Escape and a press or focus outside reach here: the click of
-          // the trigger is handled below.
-          if (!next) close()
+    <PopoverPrimitive.Root
+      open={open}
+      onOpenChange={(next) => {
+        // Only Escape and a press or focus outside reach here: the click of
+        // the trigger is handled below.
+        if (!next) close()
+      }}
+    >
+      <PopoverPrimitive.Trigger
+        id={triggerId}
+        data-slot="term"
+        aria-description={description}
+        className={cn(HIT_AREA, className)}
+        onPointerEnter={onPointerEnter}
+        onPointerLeave={onPointerLeave}
+        onFocus={(event) => {
+          if (!open && event.currentTarget.matches(":focus-visible")) show("focus")
+        }}
+        onClick={(event) => {
+          // Skips the toggle of Radix: a click pins an open panel that is
+          // not pinned yet (opened by hover or focus), and closes a pinned one.
+          event.preventDefault()
+          if (open && openedBy.current === "pin") {
+            close()
+          } else {
+            show("pin")
+          }
         }}
       >
-        <PopoverPrimitive.Trigger
-          id={triggerId}
-          data-slot="term"
-          aria-describedby={descriptionId}
-          className={cn(HIT_AREA, className)}
+        {children}
+      </PopoverPrimitive.Trigger>
+      <PopoverPrimitive.Portal>
+        <PopoverPrimitive.Content
+          asChild
+          side="top"
+          sideOffset={4}
+          collisionPadding={8}
+          aria-labelledby={triggerId}
+          onOpenAutoFocus={(event) => event.preventDefault()}
+          onCloseAutoFocus={(event) => event.preventDefault()}
           onPointerEnter={onPointerEnter}
           onPointerLeave={onPointerLeave}
-          onFocus={(event) => {
-            if (!open && event.currentTarget.matches(":focus-visible")) show("focus")
-          }}
-          onClick={(event) => {
-            // Skips the toggle of Radix: a click pins an open panel that is
-            // not pinned yet (opened by hover or focus), and closes a pinned one.
-            event.preventDefault()
-            if (open && openedBy.current === "pin") {
-              close()
-            } else {
-              show("pin")
-            }
-          }}
         >
-          {children}
-        </PopoverPrimitive.Trigger>
-        <PopoverPrimitive.Portal>
-          <PopoverPrimitive.Content
-            asChild
-            side="top"
-            sideOffset={4}
-            collisionPadding={8}
-            aria-labelledby={triggerId}
-            onOpenAutoFocus={(event) => event.preventDefault()}
-            onCloseAutoFocus={(event) => event.preventDefault()}
-            onPointerEnter={onPointerEnter}
-            onPointerLeave={onPointerLeave}
-          >
-            <TermPanel
-              term={term}
-              extra={extra}
-              className="origin-(--radix-popover-content-transform-origin) duration-100 data-[side=bottom]:slide-in-from-top-2 data-[side=top]:slide-in-from-bottom-2 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95"
-            />
-          </PopoverPrimitive.Content>
-        </PopoverPrimitive.Portal>
-      </PopoverPrimitive.Root>
-      <span id={descriptionId} hidden>
-        {description}
-      </span>
-    </>
+          <TermPanel
+            term={term}
+            extra={extra}
+            className="origin-(--radix-popover-content-transform-origin) duration-100 data-[side=bottom]:slide-in-from-top-2 data-[side=top]:slide-in-from-bottom-2 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95"
+          />
+        </PopoverPrimitive.Content>
+      </PopoverPrimitive.Portal>
+    </PopoverPrimitive.Root>
   )
 }
 
@@ -242,7 +238,7 @@ function TermBadge({
   children: React.ReactNode
 }) {
   return (
-    <TermTrigger term={term} extra={extra} className="inline-flex w-fit shrink-0 rounded-sm">
+    <TermTrigger term={term} extra={extra} className="inline-flex w-fit shrink-0 rounded-sm text-start">
       <Badge variant={variant}>{children}</Badge>
     </TermTrigger>
   )

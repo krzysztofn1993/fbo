@@ -10,7 +10,21 @@ import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
 
-import { openingBalanceStatusNames, type TermKey, termGlossary } from "@/i18n/pl";
+import {
+  bankAccountUsageNames,
+  bankConnectionStatusNames,
+  bankHeldReasonNames,
+  bankSyncOutcomeNames,
+  categoryTypeNames,
+  chatProposalStatusNames,
+  classificationStateNames,
+  occurrenceStatusNames,
+  openingBalanceStatusNames,
+  reportingClassNames,
+  reportingScopeNames,
+  type TermKey,
+  termGlossary,
+} from "@/i18n/pl";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 
@@ -19,7 +33,17 @@ const ROOT = fileURLToPath(new URL("../../", import.meta.url));
  * of its glossary keys: the value `v` of the map is explained by `family.v`.
  */
 const BADGE_NAME_MAPS: ReadonlyArray<readonly [family: string, names: Record<string, string>]> = [
+  ["classificationState", classificationStateNames],
+  ["chatProposalStatus", chatProposalStatusNames],
   ["openingBalanceStatus", openingBalanceStatusNames],
+  ["occurrenceStatus", occurrenceStatusNames],
+  ["bankSyncOutcome", bankSyncOutcomeNames],
+  ["bankConnectionStatus", bankConnectionStatusNames],
+  ["bankHeldReason", bankHeldReasonNames],
+  ["reportingScope", reportingScopeNames],
+  ["reportingClass", reportingClassNames],
+  ["bankAccountUsage", bankAccountUsageNames],
+  ["categoryType", categoryTypeNames],
 ];
 
 /**
@@ -118,8 +142,7 @@ describe("the glossary of terms", () => {
     expect(isUsed(key), `${key} is used as a term in src/`).toBe(true);
   });
 
-  // Switched on once every badge is a `TermBadge`.
-  it.todo("draws no bare Badge outside src/components/ui/ but the allowed files", () => {
+  it("draws no bare Badge outside src/components/ui/ but the allowed files", () => {
     const pattern = /(from|import)\s*\(?\s*["']@\/components\/ui\/badge["']/;
     const importers = SOURCES.filter(
       (path) =>

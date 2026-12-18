@@ -9,7 +9,7 @@ import {
   TriangleAlert,
 } from "lucide-react";
 
-import { Badge } from "@/components/ui/badge";
+import { Term, TermBadge } from "@/components/ui/term";
 import {
   categorySuggestionSourceNames,
   categorySuggestionTexts,
@@ -34,59 +34,62 @@ const stateBadges: Record<
 export function StateBadge({ state }: { state: ClassificationState }) {
   const { variant, icon: Icon } = stateBadges[state];
   return (
-    <Badge variant={variant}>
+    <TermBadge term={`classificationState.${state}`} variant={variant}>
       <Icon aria-hidden="true" />
       {classificationStateNames[state]}
-    </Badge>
+    </TermBadge>
   );
 }
 
 /** Marks a transaction that may be a duplicate of another one. */
 export function PossibleDuplicateBadge() {
   return (
-    <Badge variant="warning">
+    <TermBadge term="possibleDuplicate" variant="warning">
       <TriangleAlert aria-hidden="true" />
       {possibleDuplicateName}
-    </Badge>
+    </TermBadge>
   );
 }
 
 /** Marks a transaction whose reporting scope was set by hand in place of its account's. */
 export function ScopeOverriddenBadge() {
   return (
-    <Badge variant="info">
+    <TermBadge term="scopeOverridden" variant="info">
       <ArrowLeftRight aria-hidden="true" />
       {scopeOverriddenName}
-    </Badge>
+    </TermBadge>
   );
 }
 
-/** Marks a transaction with a comment: an icon, named for a screen reader. */
+/**
+ * Marks a transaction with a comment: an icon as the trigger of its
+ * explanation, named for a screen reader.
+ */
 export function CommentMark() {
   return (
-    <span className="inline-flex shrink-0 text-muted-foreground" title={hasCommentName}>
+    <Term term="hasComment" className="inline-flex shrink-0 text-muted-foreground no-underline">
       <MessageSquareText aria-hidden="true" className="size-4" />
       <span className="sr-only">{hasCommentName}</span>
-    </span>
+    </Term>
   );
 }
 
 /**
  * Marks a transaction with a current suggestion of a category: its category
- * (and label) and, as the title, where it comes from; or a conflict of rules.
+ * (and label), with where it comes from on the second line of its
+ * explanation; or a conflict of rules.
  */
 export function CategorySuggestionBadge({ mark }: { mark: CategorySuggestionMark }) {
   const source = categorySuggestionTexts.listSource(categorySuggestionSourceNames[mark.source]);
   return mark.status === "pending" ? (
-    <Badge variant="info" title={source}>
+    <TermBadge term="categorySuggestionPending" variant="info" extra={source}>
       <Lightbulb aria-hidden="true" />
       {categorySuggestionTexts.listMark(mark.categoryPath, mark.label)}
-      <span className="sr-only">. {source}</span>
-    </Badge>
+    </TermBadge>
   ) : (
-    <Badge variant="warning" title={source}>
+    <TermBadge term="categorySuggestionConflict" variant="warning" extra={source}>
       <TriangleAlert aria-hidden="true" />
       {categorySuggestionTexts.listConflict}
-    </Badge>
+    </TermBadge>
   );
 }

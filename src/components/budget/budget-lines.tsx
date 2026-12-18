@@ -21,7 +21,6 @@ import { cn } from "@/lib/utils";
 
 import { Amount } from "@/components/amount";
 import { DateText } from "@/components/date-text";
-import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   Table,
@@ -32,6 +31,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { TermBadge } from "@/components/ui/term";
 import {
   budgetItemProblemTexts,
   budgetPlanningMethodText,
@@ -84,15 +84,21 @@ function RowMarks({ row }: { row: BudgetRow }) {
   }
   return (
     <span className="flex flex-wrap items-center gap-1.5">
-      {row.outsidePlan && <Badge variant="secondary">{budgetTexts.outsidePlan}</Badge>}
+      {row.outsidePlan && (
+        <TermBadge term="outsidePlan" variant="secondary">
+          {budgetTexts.outsidePlan}
+        </TermBadge>
+      )}
       {row.overrun && (
-        <Badge variant="warning">
+        <TermBadge term="overrun" variant="warning">
           <TriangleAlert aria-hidden="true" />
           {budgetTexts.overrun}
-        </Badge>
+        </TermBadge>
       )}
       {item !== null && item.reportingClass !== "standard" && (
-        <Badge variant="outline">{reportingClassNames[item.reportingClass]}</Badge>
+        <TermBadge term={`reportingClass.${item.reportingClass}`} variant="outline">
+          {reportingClassNames[item.reportingClass]}
+        </TermBadge>
       )}
       {method !== null && <span className="text-xs text-muted-foreground">{method}</span>}
     </span>

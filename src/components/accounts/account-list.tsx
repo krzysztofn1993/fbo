@@ -6,7 +6,6 @@
 import { BriefcaseBusiness, type LucideIcon, Pencil, User, WalletCards } from "lucide-react";
 import Link from "next/link";
 
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -18,6 +17,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { TermBadge } from "@/components/ui/term";
 import { accountTypeNames, reportingScopeNames } from "@/i18n/pl";
 import type { AccountListItem } from "@/lib/catalog/queries";
 
@@ -32,10 +32,10 @@ const scopeIcons: Record<ReportingScope, LucideIcon> = {
 function ScopeBadge({ scope }: { scope: ReportingScope }) {
   const Icon = scopeIcons[scope];
   return (
-    <Badge variant="info">
+    <TermBadge term={`reportingScope.${scope}`} variant="info">
       <Icon aria-hidden="true" />
       {reportingScopeNames[scope]}
-    </Badge>
+    </TermBadge>
   );
 }
 

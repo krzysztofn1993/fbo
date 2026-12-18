@@ -5,7 +5,7 @@
 
 import { Calculator, CircleDashed, History, type LucideIcon, Pencil } from "lucide-react";
 
-import { Badge } from "@/components/ui/badge";
+import { TermBadge } from "@/components/ui/term";
 import { computedFromMonthText, openingBalanceStatusNames } from "@/i18n/pl";
 import type { OpeningBalanceStatus } from "@/lib/balances/opening-balances";
 import type { Month } from "@/lib/reporting/month";
@@ -29,7 +29,7 @@ const statusBadges: Record<
 /**
  * Where the balance comes from as a badge: its own colour, an icon and the
  * full name; a computed balance adds the month it is computed from, when
- * given.
+ * given. The trigger of the explanation of its state, never of the month.
  */
 export function BalanceStatusBadge({
   status,
@@ -41,11 +41,11 @@ export function BalanceStatusBadge({
   const { variant, icon: Icon } = statusBadges[status];
   const name = openingBalanceStatusNames[status];
   return (
-    <Badge variant={variant}>
+    <TermBadge term={`openingBalanceStatus.${status}`} variant={variant}>
       <Icon aria-hidden="true" />
       {status === "computed" && computedFrom !== null
         ? `${name} ${computedFromMonthText(computedFrom)}`
         : name}
-    </Badge>
+    </TermBadge>
   );
 }

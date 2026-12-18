@@ -12,7 +12,6 @@ import Link from "next/link";
 import { cn } from "@/lib/utils";
 
 import { Amount } from "@/components/amount";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -23,6 +22,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
+import { TermBadge } from "@/components/ui/term";
 import { budgetSectionNames, budgetTexts, monthPlanTexts } from "@/i18n/pl";
 import type { BudgetSide } from "@/lib/budget/budget-groups";
 import type { MonthPlanOverview, PlanBand, PlanOverviewRoot } from "@/lib/budget/plan-overview";
@@ -83,7 +83,9 @@ function RootRow({ root, currency }: { root: PlanOverviewRoot; currency: string 
         </span>
       </div>
       {band === "unplanned" || ratioBps === null ? (
-        <Badge variant="secondary">{budgetTexts.outsidePlan}</Badge>
+        <TermBadge term="outsidePlan" variant="secondary">
+          {budgetTexts.outsidePlan}
+        </TermBadge>
       ) : (
         <div className="flex items-center gap-3">
           <Progress
@@ -99,7 +101,7 @@ function RootRow({ root, currency }: { root: PlanOverviewRoot; currency: string 
         </div>
       )}
       {overrun && (
-        <Badge variant="warning">
+        <TermBadge term="overrun" variant="warning">
           <TriangleAlert aria-hidden="true" />
           {budgetTexts.overrun} {monthPlanTexts.overrunBy}{" "}
           <Amount
@@ -107,7 +109,7 @@ function RootRow({ root, currency }: { root: PlanOverviewRoot; currency: string 
             currency={currency}
             className="text-inherit"
           />
-        </Badge>
+        </TermBadge>
       )}
     </li>
   );

@@ -25,7 +25,6 @@ import { Amount } from "@/components/amount";
 import { DateText } from "@/components/date-text";
 import { Field, keepChoice, Spinner } from "@/components/form-field";
 import { Alert, AlertTitle } from "@/components/ui/alert";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -34,6 +33,7 @@ import {
   NativeSelectOptGroup,
   NativeSelectOption,
 } from "@/components/ui/native-select";
+import { TermBadge } from "@/components/ui/term";
 import {
   bankAccountMappingNames,
   bankAccountMissingTexts,
@@ -240,16 +240,19 @@ function AccountRow({
         <CardTitle className="flex flex-wrap items-center gap-2 font-heading text-base">
           <span className="fbo-label">{title}</span>
           {business && (
-            <Badge variant="info">
+            <TermBadge term="bankAccountUsage.business" variant="info">
               <BriefcaseBusiness aria-hidden="true" />
               {bankAccountUsageNames.business}
-            </Badge>
+            </TermBadge>
           )}
           {account.missingInBank && (
-            <Badge variant="warning" data-testid="account-missing-in-bank">
-              <Unlink aria-hidden="true" />
-              {bankAccountMissingTexts.badge}
-            </Badge>
+            // The wrapper keeps the test hook the badge had; it adds no box.
+            <span data-testid="account-missing-in-bank" className="contents">
+              <TermBadge term="bankAccountMissing" variant="warning">
+                <Unlink aria-hidden="true" />
+                {bankAccountMissingTexts.badge}
+              </TermBadge>
+            </span>
           )}
         </CardTitle>
         <CardDescription className="flex flex-wrap gap-x-3">

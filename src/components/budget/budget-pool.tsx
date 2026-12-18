@@ -46,7 +46,6 @@ import {
 } from "@/components/budget/opening-balance-form";
 import { BalanceRowSummary } from "@/components/month-overview/balance-row";
 import { BUDGET_POOL_ID } from "@/components/month-overview/month-plan";
-import { Badge } from "@/components/ui/badge";
 import {
   Card,
   CardAction,
@@ -55,6 +54,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { TermBadge } from "@/components/ui/term";
 import {
   budgetPoolTexts,
   computedFromMonthText,
@@ -196,10 +196,10 @@ function ToAllocateValue({
         className={cn(className, negative ? "text-expense" : "text-foreground")}
       />
       {negative && (
-        <Badge variant="warning">
+        <TermBadge term="budgetOverPool" variant="warning">
           <TriangleAlert aria-hidden="true" />
           {budgetPoolTexts.negative}
-        </Badge>
+        </TermBadge>
       )}
     </>
   );

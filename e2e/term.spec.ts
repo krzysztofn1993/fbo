@@ -37,6 +37,10 @@ async function signIn(page: Page): Promise<void> {
  * Waits until React has hydrated the triggers of the section: the kitchen
  * sink is long and its server HTML shows well before, and React replays a
  * click sent before hydration, but not a pointer that entered or a focus.
+ * It reads a private field React puts on each element it has hydrated
+ * (`__reactProps$…`, React 19): when every test of terms times out here after
+ * an update of React, that field was renamed, and this check needs another
+ * sign of hydration.
  */
 async function hydrated(section: Locator): Promise<void> {
   const triggers = section.locator("[data-slot=term]");
@@ -101,6 +105,32 @@ async function monthOverview(page: Page): Promise<Locator> {
 /** A place in the section that is no control: its heading. */
 function outside(section: Locator): Locator {
   return section.getByRole("heading", { level: 2, name: "Objaśnienia pojęć" });
+}
+
+/**
+ * A link or a field next to a term takes every press on its own box: the
+ * press area of a term (44 px high around a shorter word) may reach over it,
+ * and there the control wins. Checks the corners and the middle of the edges
+ * of its box, a pixel inside, for a press that a term would take.
+ */
+async function expectTakesItsPresses(control: Locator): Promise<void> {
+  await control.scrollIntoViewIfNeeded();
+  const missed = await control.evaluate((element) => {
+    const rect = element.getBoundingClientRect();
+    const xs = [rect.left + 1, rect.left + rect.width / 2, rect.right - 1];
+    const ys = [rect.top + 1, rect.top + rect.height / 2, rect.bottom - 1];
+    return xs
+      .flatMap((x) => ys.map((y) => [x, y] as const))
+      .filter(([x, y]) => {
+        const hit = document.elementFromPoint(x, y);
+        return hit !== null && !element.contains(hit) && hit.closest("[data-slot=term]") !== null;
+      })
+      .map(([x, y]) => {
+        const hit = document.elementFromPoint(x, y);
+        return `${Math.round(x - rect.left)},${Math.round(y - rect.top)}: ${hit?.textContent ?? "nothing"}`;
+      });
+  });
+  expect(missed, "points of the control taken by a term").toEqual([]);
 }
 
 test.describe("on a desktop", () => {
@@ -312,6 +342,41 @@ test.describe("on a desktop", () => {
     await term.hover();
     await expectExplains(page, term, "Ujęcie");
   });
+
+  test("the field under a label with a term takes the presses on its top edge", async ({
+    page,
+  }) => {
+    const overview = await monthOverview(page);
+    await expectTakesItsPresses(overview.getByRole("combobox", { name: "Ujęcie", exact: true }));
+  });
+
+  test("the description of a transaction with a comment takes the presses next to the comment mark", async ({
+    page,
+  }) => {
+    const table = await openHydrated(page, "/transactions", (p) =>
+      p.getByRole("table").filter({ has: p.getByRole("columnheader", { name: "Kwota" }) }),
+    );
+    // "Faktura firmowa" has a comment and a person set by hand (e2e/fixtures/transactions.ts).
+    await expectTakesItsPresses(table.getByRole("link", { name: "Faktura firmowa", exact: true }));
+  });
+
+  test("a fixed item under a budget row takes the presses on its edges, and its state explains itself", async ({
+    page,
+  }) => {
+    const occurrences = await openHydrated(page, "/budget?month=2026-03&currency=PLN", (p) =>
+      p
+        .getByRole("list", { name: "Stałe pozycje", exact: true })
+        .filter({ visible: true })
+        .filter({ has: p.getByRole("link", { name: "Czynsz testowy" }) })
+        .first(),
+    );
+    await expectTakesItsPresses(occurrences.getByRole("link", { name: "Czynsz testowy" }));
+
+    const state = occurrences.locator("[data-slot=term]").first();
+    const name = (await state.textContent()) ?? "";
+    await state.hover();
+    await expectExplains(page, state, name);
+  });
 });
 
 test.describe("on a phone", () => {
@@ -430,18 +495,56 @@ test.describe("on a phone", () => {
     await expectExplains(page, term, "Do rozdzielenia");
   });
 
-  test("a tap on the built-in mark of a category opens its explanation and folds no group", async ({
+  test("a tap on the built-in mark or the name of the built-in category opens its explanation and folds no group", async ({
     page,
   }) => {
     const tree = await openHydrated(page, "/categories", (p) =>
       p.getByRole("list", { name: "Drzewo kategorii" }).filter({ visible: true }),
     );
     const badge = tree.getByRole("button", { name: "Wbudowana", exact: true });
+    // The name of the built-in refunds category in the made-up data.
+    const name = tree.getByRole("button", { name: "Zwroty", exact: true });
 
     await badge.tap();
     await expect(panel(page, "Wbudowana")).toBeVisible();
     // Every group of the tree stays unfolded: none offers to unfold it.
     await expect(page.getByRole("button", { name: /^Rozwiń podkategorie/ })).toHaveCount(0);
     await expect(page.getByRole("button", { name: /^Zwiń podkategorie/ }).first()).toBeVisible();
+
+    await name.tap();
+    await expect(panel(page, "Zwroty")).toBeVisible();
+    await expect(panel(page, "Wbudowana")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /^Rozwiń podkategorie/ })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /^Zwiń podkategorie/ }).first()).toBeVisible();
+  });
+
+  test("the box of the labeled-category choice takes the presses of a 44 px area of its own", async ({
+    page,
+  }) => {
+    // "Kategoria A" is the labeled root of the made-up catalog.
+    await signIn(page);
+    await page.goto("/categories");
+    await page.getByRole("button", { name: "Działania: Kategoria A", exact: true }).click();
+    await page.getByRole("link", { name: "Edytuj" }).click();
+    const box = page.getByRole("checkbox", { name: "Etykiety zamiast podkategorii" });
+    await expect(box).toBeVisible();
+    await hydrated(page.locator("form").filter({ has: box }));
+
+    const hits = await box.evaluate((element) => {
+      const rect = element.getBoundingClientRect();
+      const x = rect.left + rect.width / 2;
+      const y = rect.top + rect.height / 2;
+      const reach = 21;
+      return [
+        [x - reach, y - reach],
+        [x + reach, y - reach],
+        [x - reach, y + reach],
+        [x + reach, y + reach],
+      ].map(([px, py]) => {
+        const hit = document.elementFromPoint(px, py);
+        return hit !== null && element.contains(hit);
+      });
+    });
+    expect(hits).toEqual([true, true, true, true]);
   });
 });

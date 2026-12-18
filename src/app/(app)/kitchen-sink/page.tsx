@@ -4,7 +4,15 @@
 // visual gate in e2e/visual.spec.ts screenshots it; hover and keyboard focus
 // are shown there by interacting with it.
 
-import { RotateCw, Search } from "lucide-react";
+import {
+  Calculator,
+  CircleDashed,
+  History,
+  type LucideIcon,
+  Pencil,
+  RotateCw,
+  Search,
+} from "lucide-react";
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
 
@@ -156,17 +164,29 @@ import {
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import {
+  Term,
+  TermBadge,
+  type TermBadgeVariant,
+  TermPanel,
+  TermSentence,
+} from "@/components/ui/term";
+import {
   categoryMatrixTexts,
   categorySuggestionErrors,
+  openingBalanceStatusNames,
   parentHasPlanItemsText,
   quickApprovalTexts,
+  type TermKey,
 } from "@/i18n/pl";
 import { CHAT_ERROR_CODES } from "@/lib/chat/events";
 import {
   APPLY_PROPOSAL_PROBLEMS,
   proposalErrorState,
 } from "@/lib/chat/proposal-action-state";
-import type { OpeningBalancesSummary } from "@/lib/balances/opening-balances";
+import type {
+  OpeningBalanceStatus,
+  OpeningBalancesSummary,
+} from "@/lib/balances/opening-balances";
 import {
   type BankBalanceWarningItem,
   type BankSyncResultCounts,
@@ -435,6 +455,30 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
     </section>
   );
 }
+
+// The badges of where an opening balance comes from, as the month overview
+// draws them, each the trigger of its explanation.
+const sampleBalanceStatusBadges: ReadonlyArray<{
+  status: OpeningBalanceStatus;
+  variant: TermBadgeVariant;
+  icon: LucideIcon;
+}> = [
+  { status: "migrated", variant: "balanceMigrated", icon: History },
+  { status: "manual", variant: "balanceManual", icon: Pencil },
+  { status: "computed", variant: "balanceComputed", icon: Calculator },
+  { status: "missing", variant: "balanceMissing", icon: CircleDashed },
+];
+
+// A made-up sentence with three terms of the app, each its own trigger.
+const sampleTermSentence: ReadonlyArray<{ text: string; term?: TermKey }> = [
+  { text: "Nad planem miesiąca stoi " },
+  { text: "Pula", term: "budgetPool" },
+  { text: " z kwotą " },
+  { text: "Do rozdzielenia", term: "budgetToAllocate" },
+  { text: ", a operacje z banku, których aplikacja nie dodała sama, czekają w " },
+  { text: "Do decyzji", term: "heldRecords" },
+  { text: "." },
+];
 
 const id = (n: number) => TransactionIdSchema.parse(`01900000-0000-7000-8000-00000000000${n}`);
 
@@ -4502,6 +4546,38 @@ export default function KitchenSinkPage() {
             filters={{}}
             categoryPaths={sampleHistoryCategoryPaths}
           />
+        </State>
+      </Section>
+
+      <Section title="Objaśnienia pojęć">
+        <State title="Pojęcie w tekście">
+          <h4 className="font-heading text-base font-medium">
+            <Term term="budgetPool">Pula</Term>
+          </h4>
+          <p className="text-sm">
+            Kwota <Term term="budgetToAllocate">Do rozdzielenia</Term> zmienia się razem z planem.
+          </p>
+        </State>
+        <State title="Plakietka z objaśnieniem">
+          <div className="flex flex-wrap items-center gap-2">
+            {sampleBalanceStatusBadges.map(({ status, variant, icon: Icon }) => (
+              <TermBadge key={status} term={`openingBalanceStatus.${status}`} variant={variant}>
+                <Icon aria-hidden="true" />
+                {openingBalanceStatusNames[status]}
+              </TermBadge>
+            ))}
+          </div>
+        </State>
+        <State title="Otwarte objaśnienie">
+          <div className="flex flex-wrap items-start gap-4">
+            <TermPanel term="openingBalanceStatus.migrated" />
+            <TermPanel term="heldRecords" extra="Na koncie bank 1 czekają 2 operacje." />
+          </div>
+        </State>
+        <State title="Zdanie z pojęciami">
+          <p className="text-sm">
+            <TermSentence parts={sampleTermSentence} />
+          </p>
         </State>
       </Section>
     </>

@@ -11,6 +11,9 @@ import { password, username } from "./fixtures/test-account";
 // badges of the pages on the made-up data of e2e/fixtures/, where a badge
 // sits inside something that reacts to a press too: the card of a
 // transaction covered by its link, and the root row of the category tree.
+// Then one coined name per page of planning and reporting: the pool of the
+// budget, the heading of "Wymaga uwagi", and the reporting view, whose term
+// sits in the label of its list.
 
 /** The text of the issue for a balance moved over from the old version. */
 const MIGRATED_TEXT =
@@ -76,6 +79,20 @@ function sentenceTerm(section: Locator): Locator {
 /** The open panel of a term, labelled by its term. */
 function panel(page: Page, name: string): Locator {
   return page.getByRole("dialog", { name, exact: true });
+}
+
+/** The panel of a term shows the explanation the term describes itself with. */
+async function expectExplains(page: Page, term: Locator, name: string): Promise<void> {
+  const description = await term.getAttribute("aria-description");
+  expect(description).not.toBeNull();
+  await expect(panel(page, name)).toHaveText(description ?? "");
+}
+
+/** The month overview of the made-up March 2026, its section hydrated. */
+async function monthOverview(page: Page): Promise<Locator> {
+  return openHydrated(page, "/?month=2026-03&currency=PLN&scope=all", (p) =>
+    p.getByRole("region", { name: "Przegląd miesiąca" }),
+  );
 }
 
 /** A place in the section that is no control: its heading. */
@@ -196,6 +213,37 @@ test.describe("on a desktop", () => {
     await badge.hover();
     await expect(panel(page, "przeniesione")).toHaveText(MIGRATED_TEXT);
   });
+
+  test("Tab reaches the heading of what needs attention and opens its explanation", async ({
+    page,
+  }) => {
+    const overview = await monthOverview(page);
+    const term = overview
+      .getByRole("heading", { name: "Wymaga uwagi" })
+      .getByRole("button", { name: "Wymaga uwagi", exact: true });
+
+    // From the control before it, so the focus comes from the keyboard.
+    await term.focus();
+    await page.keyboard.press("Shift+Tab");
+    await expect(term).not.toBeFocused();
+    await expect(panel(page, "Wymaga uwagi")).toBeHidden();
+    await page.keyboard.press("Tab");
+    await expect(term).toBeFocused();
+    await expect(panel(page, "Wymaga uwagi")).toBeVisible();
+    await expectExplains(page, term, "Wymaga uwagi");
+  });
+
+  test("the term of the reporting view stays the label of its list", async ({ page }) => {
+    const overview = await monthOverview(page);
+
+    await expect(overview.getByLabel("Ujęcie", { exact: true })).toHaveValue("all");
+    await expect(overview.getByRole("combobox", { name: "Ujęcie", exact: true })).toHaveValue(
+      "all",
+    );
+    const term = overview.getByRole("button", { name: "Ujęcie", exact: true });
+    await term.hover();
+    await expectExplains(page, term, "Ujęcie");
+  });
 });
 
 test.describe("on a phone", () => {
@@ -270,6 +318,23 @@ test.describe("on a phone", () => {
     await page.waitForTimeout(SETTLE_MS);
     await expect(page).toHaveURL("/transactions");
     await expect(panel(page, state)).toBeVisible();
+  });
+
+  test("a tap on what is left to share out in the pool of the budget opens its explanation", async ({
+    page,
+  }) => {
+    const pool = await openHydrated(page, "/budget?month=2026-03&currency=PLN", (p) =>
+      p.getByRole("region", { name: "Pula", exact: true }),
+    );
+    // The open pool shows its sum; the copy in its folded header is hidden.
+    const term = pool
+      .getByRole("button", { name: "Do rozdzielenia", exact: true })
+      .filter({ visible: true });
+    await expect(term).toHaveCount(1);
+
+    await term.tap();
+    await expect(panel(page, "Do rozdzielenia")).toBeVisible();
+    await expectExplains(page, term, "Do rozdzielenia");
   });
 
   test("a tap on the built-in mark of a category opens its explanation and folds no group", async ({

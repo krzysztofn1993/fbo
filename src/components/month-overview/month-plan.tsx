@@ -22,7 +22,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
-import { TermBadge } from "@/components/ui/term";
+import { Term, TermBadge } from "@/components/ui/term";
 import { budgetSectionNames, budgetTexts, monthPlanTexts } from "@/i18n/pl";
 import type { BudgetSide } from "@/lib/budget/budget-groups";
 import type { MonthPlanOverview, PlanBand, PlanOverviewRoot } from "@/lib/budget/plan-overview";
@@ -137,7 +137,8 @@ function PlanSide({
           {budgetSectionNames[side]}
         </h3>
         <span className="text-sm text-muted-foreground">
-          {budgetTexts.executed} <PlainAmount amountMinor={executed} currency={currency} />{" "}
+          <Term term="budgetExecution">{budgetTexts.executed}</Term>{" "}
+          <PlainAmount amountMinor={executed} currency={currency} />{" "}
           {monthPlanTexts.ofPlan} <PlainAmount amountMinor={planned} currency={currency} />
         </span>
       </div>
@@ -173,7 +174,9 @@ export function MonthPlan({
     <Card role="region" aria-labelledby={TITLE_ID}>
       <CardHeader>
         <CardTitle>
-          <h2 id={TITLE_ID}>{monthPlanTexts.title}</h2>
+          <h2 id={TITLE_ID}>
+            <Term term="monthPlan">{monthPlanTexts.title}</Term>
+          </h2>
         </CardTitle>
         <CardDescription className={cn(plan.sharedPlanNote && "flex items-start gap-2")}>
           {plan.sharedPlanNote ? (

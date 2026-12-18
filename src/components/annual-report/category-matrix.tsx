@@ -12,7 +12,7 @@
 
 import { ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown } from "lucide-react";
 import Link from "next/link";
-import { useId, useState } from "react";
+import { type ReactNode, useId, useState } from "react";
 
 import { cn } from "@/lib/utils";
 
@@ -28,7 +28,9 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { categoryMatrixDirectRowName, categoryMatrixTexts } from "@/i18n/pl";
+import { Term } from "@/components/ui/term";
+import { categoryMatrixDirectRowName, categoryMatrixTexts, UNLABELED_PART_LABEL } from "@/i18n/pl";
+import { labelKey } from "@/lib/catalog/labels";
 import { formatMonthOnlyName } from "@/lib/dates/format";
 import type { CategoryId } from "@/lib/ids";
 import type {
@@ -65,14 +67,23 @@ function cellHref(base: MatrixLinkBase, filter: RowFilter, month: Month | null):
   });
 }
 
-function childName(row: CategoryMatrixChildRow): string {
+/**
+ * The name of a row under a root: its subcategory, its label, or the parts
+ * booked on the root itself; the last and the label of the parts that had
+ * none when the category became labeled are terms with their explanation.
+ */
+function childName(row: CategoryMatrixChildRow): ReactNode {
   switch (row.kind) {
     case "subcategory":
       return row.name;
     case "label":
-      return row.label;
+      return labelKey(row.label) === labelKey(UNLABELED_PART_LABEL) ? (
+        <Term term="noLabel">{row.label}</Term>
+      ) : (
+        row.label
+      );
     case "direct":
-      return categoryMatrixDirectRowName;
+      return <Term term="directInCategory">{categoryMatrixDirectRowName}</Term>;
   }
 }
 

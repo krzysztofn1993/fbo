@@ -85,6 +85,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { Term, TermSentence } from "@/components/ui/term";
 import {
   applySuggestionLabel,
   budgetEditorTexts,
@@ -92,11 +93,11 @@ import {
   budgetPlanningMethodText,
   budgetSectionNames,
   budgetSuggestionTexts,
-  applyAllReportText,
+  applyAllReportParts,
   budgetTexts,
   copyPlanFromText,
   planItemName,
-  suggestionChoiceText,
+  suggestionChoiceParts,
   suggestionMethodNames,
   suggestionPeriodText,
 } from "@/i18n/pl";
@@ -122,6 +123,7 @@ import type { CategoryHistory } from "@/lib/budget/suggestion-history";
 import {
   type CategorySuggestion,
   DEFAULT_SUGGESTION,
+  planningSuggestionMethod,
   SUGGESTION_METHODS,
   SUGGESTION_PERIODS,
   type SuggestionMethod,
@@ -401,7 +403,11 @@ function RowSuggestion({
           {budgetSuggestionTexts.suggestion}: {amount(suggestion.amount, true)} (
           {budgetSuggestionTexts.history} {amount(suggestion.history)} −{" "}
           {budgetSuggestionTexts.fixed} {amount(suggestion.fixed)})
-          {!suggestion.hasHistory && <>, {budgetSuggestionTexts.noHistory}</>}
+          {!suggestion.hasHistory && (
+            <>
+              , <Term term="noHistory">{budgetSuggestionTexts.noHistory}</Term>
+            </>
+          )}
         </span>
       </p>
       <Button
@@ -613,9 +619,12 @@ function RowEditor({
         )}
         {(fromHistory !== null || error("lookbackMonths") !== null) && (
           <div className="flex flex-col gap-1 text-sm text-muted-foreground">
-            {methodText !== null && (
+            {methodText !== null && method.planningMethod !== "manual" && (
               <p>
-                {budgetEditorTexts.method}: {methodText}
+                {budgetEditorTexts.method}:{" "}
+                <Term term={`suggestionMethod.${planningSuggestionMethod[method.planningMethod]}`}>
+                  {methodText}
+                </Term>
               </p>
             )}
             {fromHistory !== null && methodText === null && (
@@ -681,12 +690,12 @@ function SuggestionControls({
   onApplyAll: () => void;
 }) {
   const id = useId();
-  const reportText =
+  const reportParts =
     report === null
       ? null
       : report === "empty"
-        ? budgetSuggestionTexts.emptyDraft
-        : applyAllReportText(report);
+        ? [{ text: budgetSuggestionTexts.emptyDraft }]
+        : applyAllReportParts(report);
   return (
     <section
       aria-labelledby={`${id}-title`}
@@ -696,11 +705,11 @@ function SuggestionControls({
         <div className="flex min-w-0 flex-col gap-1">
           <h3 id={`${id}-title`} className="flex items-center gap-2 font-medium">
             <Lightbulb aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
-            {budgetSuggestionTexts.title}
+            <Term term="budgetSuggestions">{budgetSuggestionTexts.title}</Term>
           </h3>
           <FoldRegion foldKey="suggestions" show="folded">
             <p className="text-sm text-muted-foreground">
-              {suggestionChoiceText(choice.method, choice.months)}
+              <TermSentence parts={suggestionChoiceParts(choice.method, choice.months)} />
             </p>
           </FoldRegion>
         </div>
@@ -772,7 +781,7 @@ function SuggestionControls({
           </Button>
         </div>
         <p role="status" className="text-sm font-medium empty:hidden">
-          {reportText}
+          {reportParts !== null && <TermSentence parts={reportParts} />}
         </p>
         <p id={`${id}-apply-note`} className="text-sm text-muted-foreground">
           {budgetSuggestionTexts.applyAllNote}
@@ -1045,7 +1054,11 @@ function BudgetEditor({
               <CardHeader className="border-b">
                 <CardTitle>
                   <h3 id={titleId}>
-                    {section === "toFix" ? budgetTexts.toFixTitle : budgetSectionNames[section]}
+                    {section === "toFix" ? (
+                      <Term term="budgetItemToFix">{budgetTexts.toFixTitle}</Term>
+                    ) : (
+                      budgetSectionNames[section]
+                    )}
                   </h3>
                 </CardTitle>
                 {section === "toFix" && (
@@ -1118,7 +1131,8 @@ function BudgetEditor({
                     {section !== "toFix" && data.fixed[section] > 0n && (
                       <>
                         <span className="text-muted-foreground">
-                          {budgetEditorTexts.fixedPlan}:{" "}
+                          <Term term="fixedItems">{budgetEditorTexts.fixedPlan}</Term>{" "}
+                          {budgetEditorTexts.fixedPlanNote}:{" "}
                           <Amount
                             amountMinor={data.fixed[section]}
                             currency={currency}
@@ -1126,7 +1140,7 @@ function BudgetEditor({
                           />
                         </span>
                         <span>
-                          {budgetEditorTexts.totalWithFixed}:{" "}
+                          <Term term="totalWithFixed">{budgetEditorTexts.totalWithFixed}</Term>:{" "}
                           <Amount
                             amountMinor={plan.sum + data.fixed[section]}
                             currency={currency}

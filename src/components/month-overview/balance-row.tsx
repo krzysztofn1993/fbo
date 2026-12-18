@@ -12,6 +12,7 @@ import Link from "next/link";
 
 import { Amount } from "@/components/amount";
 import { Button } from "@/components/ui/button";
+import { Term } from "@/components/ui/term";
 import { openingBalanceRowTexts } from "@/i18n/pl";
 import type { OpeningBalanceRow } from "@/lib/balances/opening-balances";
 import { addMonths, type Month, monthLastDay } from "@/lib/reporting/month";
@@ -28,11 +29,17 @@ function DifferenceLine({ row, currency }: { row: OpeningBalanceRow; currency: s
     <p className="text-sm text-muted-foreground">
       {openingBalanceRowTexts.computed}{" "}
       <Amount amountMinor={row.computed.amountMinor} currency={currency} />,{" "}
-      {openingBalanceRowTexts.difference} <Amount amountMinor={row.difference} currency={currency} />
-      .{" "}
-      {row.differenceKept
-        ? openingBalanceRowTexts.differenceKept
-        : openingBalanceRowTexts.differenceWaiting}
+      <Term term="openingDifference">{openingBalanceRowTexts.difference}</Term>:{" "}
+      <Amount amountMinor={row.difference} currency={currency} />.{" "}
+      {row.differenceKept ? (
+        <Term term="differenceKept">{openingBalanceRowTexts.differenceKept}</Term>
+      ) : (
+        <>
+          {openingBalanceRowTexts.differenceWaitingSubject}{" "}
+          <Term term="differencePending">{openingBalanceRowTexts.differenceWaiting}</Term>
+        </>
+      )}
+      .
     </p>
   );
 }

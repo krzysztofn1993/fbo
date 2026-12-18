@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import Form from "next/form";
 import Link from "next/link";
+import { useId } from "react";
 
 import { cn } from "@/lib/utils";
 
@@ -31,6 +32,7 @@ import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Term } from "@/components/ui/term";
 import {
   Table,
   TableBody,
@@ -42,8 +44,10 @@ import {
 } from "@/components/ui/table";
 import {
   annualMetricNames,
+  annualReportTexts,
   attentionFilterNames,
   categoryMatrixTexts,
+  reportingViewFieldName,
   reportingViewNames,
 } from "@/i18n/pl";
 import { formatMonthName } from "@/lib/dates/format";
@@ -121,6 +125,11 @@ function SelectionForm({
   currencies: readonly string[];
 }) {
   const { year, currency, view } = report;
+  // The IDs that tie each label to its control, unique in the document: by
+  // the page, as Next keeps a page left by client navigation hidden in it
+  // (where the same place in the tree gives the same `useId`), and by the
+  // form, as the kitchen sink shows several reports on one page.
+  const id = `selection-annual-report${useId()}`;
   return (
     <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
       {/* Keyed by the selection: a page kept hidden after navigation must not keep stale values. */}
@@ -130,8 +139,9 @@ function SelectionForm({
         className="grid grid-cols-2 gap-3 sm:flex sm:flex-wrap sm:items-end"
       >
         <div className="col-span-2 sm:w-32">
-          <SelectionField label="Rok">
+          <SelectionField id={`${id}-year`} label="Rok">
             <Input
+              id={`${id}-year`}
               type="number"
               name="year"
               inputMode="numeric"
@@ -143,8 +153,13 @@ function SelectionForm({
             />
           </SelectionField>
         </div>
-        <SelectionField label="Waluta">
-          <NativeSelect name="currency" defaultValue={currency} className="w-full sm:w-28">
+        <SelectionField id={`${id}-currency`} label="Waluta">
+          <NativeSelect
+            id={`${id}-currency`}
+            name="currency"
+            defaultValue={currency}
+            className="w-full sm:w-28"
+          >
             {currencies.map((code) => (
               <NativeSelectOption key={code} value={code}>
                 {code}
@@ -152,8 +167,13 @@ function SelectionForm({
             ))}
           </NativeSelect>
         </SelectionField>
-        <SelectionField label="Ujęcie">
-          <NativeSelect name="scope" defaultValue={view} className="w-full sm:w-36">
+        <SelectionField id={`${id}-scope`} label={reportingViewFieldName} term="reportingView">
+          <NativeSelect
+            id={`${id}-scope`}
+            name="scope"
+            defaultValue={view}
+            className="w-full sm:w-36"
+          >
             {REPORTING_VIEWS.map((option) => (
               <NativeSelectOption key={option} value={option}>
                 {reportingViewNames[option]}
@@ -230,8 +250,9 @@ function CompletenessCell({ completeness }: { completeness: AnnualCompleteness |
   );
 }
 
-// The first column stays in view while the table scrolls sideways on a phone.
-const STICKY = "sticky left-0 z-10 bg-card";
+// The first column stays in view while the table scrolls sideways on a phone,
+// above the terms of the column headers, which sit on `z-10` themselves.
+const STICKY = "sticky left-0 z-20 bg-card";
 
 function MonthRow({ month, report }: { month: AnnualMonth; report: AnnualReport }) {
   return (
@@ -258,7 +279,10 @@ function MetricHeads({ metrics }: { metrics: readonly Metric[] }) {
       scope="col"
       className="h-auto min-w-24 px-2 py-2 text-right align-bottom whitespace-normal"
     >
-      {annualMetricNames[metric]}
+      {/* Its lines aligned to the right, as the column. */}
+      <Term term={`metric.${metric}`} className="text-right">
+        {annualMetricNames[metric]}
+      </Term>
     </TableHead>
   ));
 }
@@ -274,7 +298,9 @@ function MonthTable({ report }: { report: AnnualReport }) {
             </TableHead>
             <MetricHeads metrics={LEAD_METRICS} />
             <TableHead scope="col" className="h-auto px-2 py-2 text-right align-bottom">
-              Kompletność
+              <Term term="classificationCompleteness" className="text-right">
+                {annualReportTexts.completeness}
+              </Term>
             </TableHead>
             <MetricHeads metrics={TAIL_METRICS} />
           </TableRow>
@@ -296,7 +322,7 @@ function MonthTable({ report }: { report: AnnualReport }) {
           {report.averages !== null && (
             <TableRow className="hover:bg-transparent">
               <TableHead scope="row" className={cn(STICKY, "text-foreground")}>
-                Średnia
+                <Term term="annualAverage">{annualReportTexts.average}</Term>
               </TableHead>
               <AmountCells
                 metrics={LEAD_METRICS}

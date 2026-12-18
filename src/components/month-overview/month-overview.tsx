@@ -43,13 +43,16 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Term } from "@/components/ui/term";
 import {
   accountCountName,
   attentionFilterNames,
   balanceAttentionTexts,
   bankAttentionTexts,
+  classificationStateFilterNames,
   expectedFixedShortText,
   monthMetricNames,
+  monthOverviewTexts,
   monthPlanTexts,
   overdueFixedText,
   reportingViewNames,
@@ -126,7 +129,9 @@ function MetricCard({
       size={lead ? "default" : "sm"}
       className={cn(lead ? "justify-start px-5" : "justify-between px-3")}
     >
-      <dt className="fbo-label font-medium text-muted-foreground">{monthMetricNames[metric]}</dt>
+      <dt className="fbo-label font-medium text-muted-foreground">
+        <Term term={`metric.${metric}`}>{monthMetricNames[metric]}</Term>
+      </dt>
       <dd>
         <Amount
           amountMinor={totals[metric]}
@@ -141,7 +146,8 @@ function MetricCard({
       {metric === "income" && (
         // Close under the amount it is a share of, not a card gap away.
         <dd className="-mt-3 text-sm text-muted-foreground">
-          w tym zwroty: <Amount amountMinor={totals.incomeRefunds} currency={totals.currency} />
+          <Term term="metric.incomeRefunds">{monthOverviewTexts.incomeRefunds}</Term>:{" "}
+          <Amount amountMinor={totals.incomeRefunds} currency={totals.currency} />
         </dd>
       )}
     </Card>
@@ -161,12 +167,17 @@ function Completeness({ totals }: { totals: MonthTotals }) {
   return (
     <Card>
       <CardHeader>
-        <SectionTitle>Kompletność klasyfikacji</SectionTitle>
+        <SectionTitle>
+          <Term term="classificationCompleteness">{monthOverviewTexts.completenessTitle}</Term>
+        </SectionTitle>
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
         <div className="flex items-baseline justify-between gap-4">
           <p>
-            Zatwierdzone: <span className="tabular-nums">{totals.approvedCount}</span> z{" "}
+            <Term term="classificationState.approved">
+              {classificationStateFilterNames.approved}
+            </Term>
+            : <span className="tabular-nums">{totals.approvedCount}</span> z{" "}
             <span className="tabular-nums">{totals.transactionCount}</span>
           </p>
           <p className="fbo-number text-amount-lead font-semibold">
@@ -175,18 +186,28 @@ function Completeness({ totals }: { totals: MonthTotals }) {
         </div>
         <Progress
           value={totals.approvedBps / 100}
-          aria-label="Kompletność klasyfikacji"
+          aria-label={monthOverviewTexts.completenessTitle}
           aria-valuetext={percent}
           className="h-2 bg-secondary"
         />
         <ul className="flex flex-wrap gap-x-6 gap-y-2 text-muted-foreground">
           <li className="flex items-center gap-2">
             <SearchCheck aria-hidden="true" className="size-4" />
-            <span>Do przeglądu: {totals.needsReviewCount}</span>
+            <span>
+              <Term term="classificationState.needs_review">
+                {classificationStateFilterNames.needs_review}
+              </Term>
+              : {totals.needsReviewCount}
+            </span>
           </li>
           <li className="flex items-center gap-2">
             <CircleHelp aria-hidden="true" className="size-4" />
-            <span>Niesklasyfikowane: {totals.unclassifiedCount}</span>
+            <span>
+              <Term term="classificationState.unclassified">
+                {classificationStateFilterNames.unclassified}
+              </Term>
+              : {totals.unclassifiedCount}
+            </span>
           </li>
         </ul>
       </CardContent>
@@ -194,7 +215,10 @@ function Completeness({ totals }: { totals: MonthTotals }) {
   );
 }
 
-/** An item of "Wymaga uwagi": its text, and under it a link to what it counts. */
+/**
+ * An item of "Wymaga uwagi": its text, and under it a link to what it counts.
+ * A term goes in the text only, never in the link.
+ */
 function AttentionItem({
   icon: Icon,
   children,
@@ -277,7 +301,9 @@ function Attention(data: MonthOverviewData) {
   return (
     <Card>
       <CardHeader>
-        <SectionTitle>Wymaga uwagi</SectionTitle>
+        <SectionTitle>
+          <Term term="attentionSection">{monthOverviewTexts.attentionTitle}</Term>
+        </SectionTitle>
       </CardHeader>
       <CardContent>
         {nothing ? (
@@ -293,7 +319,7 @@ function Attention(data: MonthOverviewData) {
                 href="/bank-connections"
                 linkName={bankAttentionTexts.link}
               >
-                {bankAttentionTexts.heldRecords}: {bank.heldRecords}
+                <Term term="heldRecords">{bankAttentionTexts.heldRecords}</Term>: {bank.heldRecords}
               </AttentionItem>
             )}
             {bank.reconnectRequired > 0 && (
@@ -302,7 +328,10 @@ function Attention(data: MonthOverviewData) {
                 href="/bank-connections"
                 linkName={bankAttentionTexts.link}
               >
-                {bankAttentionTexts.reconnectRequired}: {bank.reconnectRequired}
+                <Term term="bankConnectionStatus.reconnect_required">
+                  {bankAttentionTexts.reconnectRequired}
+                </Term>
+                : {bank.reconnectRequired}
               </AttentionItem>
             )}
             {bank.expiringConsents > 0 && (
@@ -339,7 +368,8 @@ function Attention(data: MonthOverviewData) {
                 href={selectionListHref(data, { suggestion: "pending" })}
                 linkName={suggestionAttentionTexts.pendingLink}
               >
-                {suggestionAttentionTexts.pending}: {pendingSuggestions}
+                <Term term="categorySuggestionPending">{suggestionAttentionTexts.pending}</Term>:{" "}
+                {pendingSuggestions}
               </AttentionItem>
             )}
             {ruleProblems > 0 && (
@@ -348,7 +378,7 @@ function Attention(data: MonthOverviewData) {
                 href="/rules?problem=1"
                 linkName={suggestionAttentionTexts.ruleProblemsLink}
               >
-                {suggestionAttentionTexts.ruleProblems}: {ruleProblems}
+                <Term term="ruleToFix">{suggestionAttentionTexts.ruleProblems}</Term>: {ruleProblems}
               </AttentionItem>
             )}
             {duplicateTransactions > 0 && (
@@ -366,7 +396,8 @@ function Attention(data: MonthOverviewData) {
                 href={selectionListHref(data, { attention: "income-in-expense" })}
                 linkName="Pokaż wpływy w kategoriach wydatku"
               >
-                {attentionFilterNames["income-in-expense"]}: {refundCandidates}
+                <Term term="refundCandidates">{attentionFilterNames["income-in-expense"]}</Term>:{" "}
+                {refundCandidates}
               </AttentionItem>
             )}
             {openingBalances.missingCount > 0 && (
@@ -393,7 +424,7 @@ function Attention(data: MonthOverviewData) {
                 href={budgetHref(month, currency)}
                 linkName={monthPlanTexts.showBudget}
               >
-                {monthPlanTexts.topOverruns}:{" "}
+                <Term term="topOverruns">{monthPlanTexts.topOverruns}</Term>:{" "}
                 {plan.topOverruns.map((overrun, index) => (
                   <Fragment key={overrun.rootCategoryId}>
                     {index > 0 && ", "}
@@ -414,7 +445,7 @@ function Attention(data: MonthOverviewData) {
                 href={fixedItemsHref(month, currency)}
                 linkName={monthPlanTexts.showOverdue}
               >
-                {overdueFixedText(plan.overdueFixed)}
+                <Term term="occurrenceStatus.overdue">{overdueFixedText(plan.overdueFixed)}</Term>
               </AttentionItem>
             )}
             {plan.expectedFixed > 0 && (
@@ -423,7 +454,9 @@ function Attention(data: MonthOverviewData) {
                 href={fixedItemsHref(month, currency)}
                 linkName={monthPlanTexts.showExpected}
               >
-                {expectedFixedShortText(plan.expectedFixed)}
+                <Term term="occurrenceStatus.expected">
+                  {expectedFixedShortText(plan.expectedFixed)}
+                </Term>
               </AttentionItem>
             )}
             {differences.map((row) => {

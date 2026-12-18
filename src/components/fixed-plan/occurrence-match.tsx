@@ -25,7 +25,7 @@ import {
   SheetTitle,
   SheetTrigger,
 } from "@/components/ui/sheet";
-import { TermBadge } from "@/components/ui/term";
+import { Term, TermBadge } from "@/components/ui/term";
 import { dayDifferenceText, fixedMatchTexts } from "@/i18n/pl";
 import { formatDate } from "@/lib/dates/format";
 import type { MatchCandidate } from "@/lib/fixed-plan/matching-rank";
@@ -248,7 +248,9 @@ export function MatchSuggestion({
   return (
     <div className="flex flex-col gap-2 rounded-md border border-border bg-muted px-3 py-2">
       <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
-        <span className="font-medium">{fixedMatchTexts.suggestion}</span>
+        <span className="font-medium">
+          <Term term="fixedMatchSuggested">{fixedMatchTexts.suggestion}</Term>:
+        </span>
         <CandidateSummary candidate={suggested} currency={occurrence.currency} />
       </span>
       <CandidateFacts candidate={suggested} />

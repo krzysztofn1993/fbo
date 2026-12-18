@@ -60,7 +60,7 @@ export function FixedItemSummaryCard({ item }: { item: FixedItemSummary }) {
       <CardContent className="flex flex-col gap-5">
         {item.termProblem !== null && (
           <div className="flex flex-col gap-1">
-<TermBadge term="fixedTermsToFix" variant="warning">
+            <TermBadge term="fixedTermsToFix" variant="warning">
               <TriangleAlert aria-hidden="true" />
               {fixedItemTexts.toFix}
             </TermBadge>

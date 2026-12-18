@@ -6,8 +6,8 @@
 import { CircleAlert, CircleCheck, History, LoaderCircle, TriangleAlert } from "lucide-react";
 
 import { DateTimeText } from "@/components/date-time-text";
-import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { TermBadge } from "@/components/ui/term";
 import {
   bankSyncOutcomeNames,
   bankSyncRunListTexts,
@@ -21,32 +21,32 @@ function OutcomeBadge({ outcome }: { outcome: BankSyncRunItem["outcome"] }) {
   switch (outcome) {
     case "succeeded":
       return (
-        <Badge variant="approved">
+        <TermBadge term="bankSyncOutcome.succeeded" variant="approved">
           <CircleCheck aria-hidden="true" />
           {bankSyncOutcomeNames.succeeded}
-        </Badge>
+        </TermBadge>
       );
     case "running":
       return (
-        <Badge variant="info">
+        <TermBadge term="bankSyncOutcome.running" variant="info">
           <LoaderCircle aria-hidden="true" />
           {bankSyncOutcomeNames.running}
-        </Badge>
+        </TermBadge>
       );
     case "rate_limited":
     case "reconnect_required":
       return (
-        <Badge variant="warning">
+        <TermBadge term={`bankSyncOutcome.${outcome}`} variant="warning">
           <TriangleAlert aria-hidden="true" />
           {bankSyncOutcomeNames[outcome]}
-        </Badge>
+        </TermBadge>
       );
     case "failed":
       return (
-        <Badge variant="destructive">
+        <TermBadge term="bankSyncOutcome.failed" variant="destructive">
           <CircleAlert aria-hidden="true" />
           {bankSyncOutcomeNames.failed}
-        </Badge>
+        </TermBadge>
       );
   }
 }

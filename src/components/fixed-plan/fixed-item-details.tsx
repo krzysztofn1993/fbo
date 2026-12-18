@@ -11,7 +11,6 @@ import type { ReactNode } from "react";
 
 import { Amount } from "@/components/amount";
 import { DateText } from "@/components/date-text";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -23,6 +22,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { TermBadge } from "@/components/ui/term";
 import {
   fixedItemTexts,
   fixedPlanDirectionNames,
@@ -60,10 +60,10 @@ export function FixedItemSummaryCard({ item }: { item: FixedItemSummary }) {
       <CardContent className="flex flex-col gap-5">
         {item.termProblem !== null && (
           <div className="flex flex-col gap-1">
-            <Badge variant="warning">
+<TermBadge term="fixedTermsToFix" variant="warning">
               <TriangleAlert aria-hidden="true" />
               {fixedItemTexts.toFix}
-            </Badge>
+            </TermBadge>
             <p className="text-sm text-warning-foreground">
               {fixedTermProblemTexts[item.termProblem]}
             </p>

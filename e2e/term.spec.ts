@@ -7,7 +7,10 @@ import { password, username } from "./fixtures/test-account";
 // `src/components/ui/term.tsx`) on the section "Objaśnienia pojęć" of the
 // kitchen sink, made-up and stable: the three ways in (mouse hover, keyboard
 // focus, a click or a tap) and the ways out (leaving, Escape, a press outside
-// or a second press), at desktop width and on a phone with touch.
+// or a second press), at desktop width and on a phone with touch. Then the
+// badges of the pages on the made-up data of e2e/fixtures/, where a badge
+// sits inside something that reacts to a press too: the card of a
+// transaction covered by its link, and the root row of the category tree.
 
 /** The text of the issue for a balance moved over from the old version. */
 const MIGRATED_TEXT =
@@ -53,6 +56,16 @@ async function termsSection(page: Page): Promise<Locator> {
   await expect(section).toBeVisible();
   await hydrated(section);
   return section;
+}
+
+/** Opens `path` signed in and waits until the triggers in `scope` are hydrated. */
+async function openHydrated(page: Page, path: string, scope: (page: Page) => Locator) {
+  await signIn(page);
+  await page.goto(path);
+  const found = scope(page);
+  await expect(found).toBeVisible();
+  await hydrated(found);
+  return found;
 }
 
 /** The term "Do rozdzielenia" of the sample sentence, the last state of the section. */
@@ -166,6 +179,23 @@ test.describe("on a desktop", () => {
     await expect(panel(page, "przeniesione")).toHaveText(MIGRATED_TEXT);
     await expect(badge).toHaveAccessibleDescription(MIGRATED_TEXT);
   });
+
+  test("the badge of a balance moved over from the old version explains it on the month overview", async ({
+    page,
+  }) => {
+    // "bank 1" has a balance moved over on 1 March 2026 (e2e/fixtures/balances.ts).
+    const balances = await openHydrated(page, "/?month=2026-03&currency=PLN&scope=all", (p) =>
+      p.getByRole("region", { name: "Salda otwarcia" }),
+    );
+    const row = balances
+      .getByRole("listitem")
+      .filter({ has: page.getByText("bank 1", { exact: true }) });
+    const badge = row.getByRole("button", { name: "przeniesione", exact: true });
+
+    await expect(badge).toHaveAccessibleDescription(MIGRATED_TEXT);
+    await badge.hover();
+    await expect(panel(page, "przeniesione")).toHaveText(MIGRATED_TEXT);
+  });
 });
 
 test.describe("on a phone", () => {
@@ -220,5 +250,40 @@ test.describe("on a phone", () => {
     await term.hover();
     await expect(panel(page, "Pula")).toBeVisible();
     expect(await term.boundingBox()).toEqual(before);
+  });
+
+  test("a tap on the state badge of a transaction card opens its explanation, not the transaction", async ({
+    page,
+  }) => {
+    const cards = await openHydrated(page, "/transactions", (p) =>
+      p.getByRole("list", { name: "Transakcje" }),
+    );
+    // The first card's state, whichever it is.
+    const badge = cards
+      .getByRole("button", { name: /^(Niesklasyfikowana|Do przeglądu|Zatwierdzona)$/ })
+      .first();
+    const state = (await badge.textContent())?.trim() ?? "";
+
+    await badge.tap();
+    await expect(panel(page, state)).toBeVisible();
+    // The link that covers the card did not take the tap.
+    await page.waitForTimeout(SETTLE_MS);
+    await expect(page).toHaveURL("/transactions");
+    await expect(panel(page, state)).toBeVisible();
+  });
+
+  test("a tap on the built-in mark of a category opens its explanation and folds no group", async ({
+    page,
+  }) => {
+    const tree = await openHydrated(page, "/categories", (p) =>
+      p.getByRole("list", { name: "Drzewo kategorii" }).filter({ visible: true }),
+    );
+    const badge = tree.getByRole("button", { name: "Wbudowana", exact: true });
+
+    await badge.tap();
+    await expect(panel(page, "Wbudowana")).toBeVisible();
+    // Every group of the tree stays unfolded: none offers to unfold it.
+    await expect(page.getByRole("button", { name: /^Rozwiń podkategorie/ })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /^Zwiń podkategorie/ }).first()).toBeVisible();
   });
 });

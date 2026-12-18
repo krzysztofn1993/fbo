@@ -31,7 +31,6 @@ import { Amount } from "@/components/amount";
 import { DateText } from "@/components/date-text";
 import { Spinner } from "@/components/form-field";
 import { Alert, AlertTitle } from "@/components/ui/alert";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -40,6 +39,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { TermBadge } from "@/components/ui/term";
 import { bankHeldDecisionNames, bankHeldReasonNames, bankHeldRecordsTexts } from "@/i18n/pl";
 import {
   type HeldDecisionActionState,
@@ -335,10 +335,10 @@ function HeldRecordView({
   return (
     <li className="flex flex-col gap-3 py-4 first:pt-0 last:pb-0" data-testid="held-record">
       <div className="flex flex-wrap items-center gap-2">
-        <Badge variant="warning">
+        <TermBadge term={`bankHeldReason.${record.reason}`} variant="warning">
           <TriangleAlert aria-hidden="true" />
           {bankHeldReasonNames[record.reason]}
-        </Badge>
+        </TermBadge>
         <span className="fbo-label text-sm text-muted-foreground">
           {bankHeldRecordsTexts.account}: {account.name}
         </span>

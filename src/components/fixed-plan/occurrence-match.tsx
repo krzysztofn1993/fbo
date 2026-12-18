@@ -16,7 +16,6 @@ import { type FormEvent, type ReactNode, startTransition, useState } from "react
 import { Amount } from "@/components/amount";
 import { DateText } from "@/components/date-text";
 import { Spinner } from "@/components/form-field";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   Sheet,
@@ -26,6 +25,7 @@ import {
   SheetTitle,
   SheetTrigger,
 } from "@/components/ui/sheet";
+import { TermBadge } from "@/components/ui/term";
 import { dayDifferenceText, fixedMatchTexts } from "@/i18n/pl";
 import { formatDate } from "@/lib/dates/format";
 import type { MatchCandidate } from "@/lib/fixed-plan/matching-rank";
@@ -163,10 +163,14 @@ export function CandidateList({
             {(candidate.sameAccount || candidate.sameCategory) && (
               <span className="flex flex-wrap gap-2">
                 {candidate.sameAccount && (
-                  <Badge variant="outline">{fixedMatchTexts.sameAccount}</Badge>
+                  <TermBadge term="candidateSameAccount" variant="outline">
+                    {fixedMatchTexts.sameAccount}
+                  </TermBadge>
                 )}
                 {candidate.sameCategory && (
-                  <Badge variant="outline">{fixedMatchTexts.sameCategory}</Badge>
+                  <TermBadge term="candidateSameCategory" variant="outline">
+                    {fixedMatchTexts.sameCategory}
+                  </TermBadge>
                 )}
               </span>
             )}

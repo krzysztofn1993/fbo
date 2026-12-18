@@ -273,6 +273,8 @@ test("a payment of today is matched to an occurrence due today, undone, turned d
     await form.getByRole("combobox", { name: /^Kategoria/ }).click();
     await page.getByRole("combobox", { name: "Szukaj kategorii" }).fill("podkategoria 2");
     await page.getByRole("option", { name: "Kategoria B / Podkategoria 2", exact: true }).click();
+    // The account of both payments, so each candidate carries the badge "konto pozycji".
+    await form.getByLabel("Konto (opcjonalnie)", { exact: true }).selectOption({ label: "Dom" });
     await form.getByRole("button", { name: "Dodaj stałą pozycję" }).click();
     await expect(page.getByRole("heading", { name: MATCHED_NAME })).toBeVisible();
   });
@@ -300,6 +302,20 @@ test("a payment of today is matched to an occurrence due today, undone, turned d
     const candidates = sheet.getByRole("list", { name: "Transakcje do dopasowania" });
     await expect(candidates.getByRole("listitem")).toHaveCount(2);
     await expect(candidates.getByRole("listitem").nth(1)).toContainText(PAYMENT_B);
+
+    // The badge of a candidate opens its explanation in the sheet; Escape
+    // closes the explanation first and leaves the sheet open.
+    const badge = candidates
+      .getByRole("listitem")
+      .first()
+      .getByRole("button", { name: "konto pozycji", exact: true });
+    await badge.click();
+    const explanation = page.getByRole("dialog", { name: "konto pozycji", exact: true });
+    await expect(explanation).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(explanation).toHaveCount(0);
+    await expect(sheet).toBeVisible();
+
     await page.keyboard.press("Escape");
     await expect(sheet).toHaveCount(0);
   });

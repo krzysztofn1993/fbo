@@ -7,7 +7,6 @@
 
 import { FolderTree, Lock, Tags } from "lucide-react";
 
-import { Badge } from "@/components/ui/badge";
 import {
   Empty,
   EmptyDescription,
@@ -16,6 +15,7 @@ import {
   EmptyTitle,
 } from "@/components/ui/empty";
 import { Skeleton } from "@/components/ui/skeleton";
+import { TermBadge } from "@/components/ui/term";
 import {
   builtinCategoryName,
   categoryKindNames,
@@ -37,16 +37,16 @@ function RootHeader({ root }: { root: CategoryTreeRoot }) {
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <h2 className="fbo-label text-base font-semibold">{root.name}</h2>
         {root.builtinRole !== null && (
-          <Badge variant="secondary">
+          <TermBadge term="builtinCategory" variant="secondary">
             <Lock aria-hidden="true" />
             {builtinCategoryName}
-          </Badge>
+          </TermBadge>
         )}
         {root.type === "labeled" && (
-          <Badge variant="outline">
+          <TermBadge term="categoryType.labeled" variant="outline">
             <Tags aria-hidden="true" />
             {categoryTypeNames.labeled}
-          </Badge>
+          </TermBadge>
         )}
       </div>
       <p className="text-sm text-muted-foreground">

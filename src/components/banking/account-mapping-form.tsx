@@ -43,6 +43,7 @@ import {
   bankBalanceTexts,
   bankBalanceTypeName,
   bankOperationsHintText,
+  syncFromFieldName,
 } from "@/i18n/pl";
 import {
   initialMappingActionState,
@@ -366,7 +367,8 @@ function ChoiceFields({
         </Field>
         {target !== undefined && (
           <Field
-            label="Pobieraj od"
+            label={syncFromFieldName}
+            term="syncFrom"
             error={fetchFromError}
             note={fetchFromNote(target)}
           >

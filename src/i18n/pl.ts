@@ -142,6 +142,9 @@ export const classificationStateFilterNames: Record<ClassificationState, string>
   approved: "Zatwierdzone",
 };
 
+/** The column of the transaction list with the classification state of each row. */
+export const classificationStateColumnName = "Stan";
+
 /** The sign of an amount as a filter of the transaction list. */
 export const directionNames: Record<Direction, string> = {
   income: "Wpływy",
@@ -160,6 +163,32 @@ export const transactionOriginNames: Record<EnumValue<typeof transactionOrigin>,
   manual: "Dodana ręcznie",
   bank: "Pobrana z banku",
 };
+
+/** The texts of the details of a transaction that are terms of their own. */
+export const transactionDetailsTexts = {
+  /** The reporting scope set on the transaction by hand. */
+  scopeField: "Zakres transakcji",
+  sourceTrace: "Ślad źródła",
+  parts: "Części",
+  /** After the person of the transaction, in brackets: where it comes from. */
+  personFromAccount: "jak konto",
+  personOverridden: "ustawiona ręcznie",
+} as const;
+
+/** What is left of the amount of a transaction for its parts, in the split editor, followed by ":". */
+export const splitRemainingName = "Pozostało do podziału";
+
+/** The texts of the fields of a part in the split editor that are terms of their own. */
+export const splitEditorTexts = {
+  reportingClass: "Klasa",
+} as const;
+
+/** The numbers of the reporting scope on the confirmation of a move of transactions to another account. */
+export const moveImpactTexts = {
+  /** Followed by the name of the scope of the target account in quotes. */
+  scopeFollows: "Przyjmą zakres",
+  scopeKept: "Zachowają własny zakres",
+} as const;
 
 /** The badge of a transaction that may be a duplicate of another one. */
 export const possibleDuplicateName = "Możliwy duplikat";
@@ -226,6 +255,13 @@ export const LEGACY_TRACE_EMPTY = "Stara wersja nie zapisała dalszych danych o 
 export const attentionFilterNames: Record<AttentionFilter, string> = {
   "income-in-expense": "Wpływy w kategoriach wydatku",
 };
+
+/** The labels of the filters of the transaction list that are terms of their own. */
+export const transactionFilterTexts = {
+  reportingClass: "Klasa raportowania",
+  duplicates: "Duplikaty",
+  attention: "Do sprawdzenia",
+} as const;
 
 /** The filter of the transaction list by the label of a part, which a link sets. */
 export const labelFilterName = "Etykieta";
@@ -382,7 +418,49 @@ export type TermKey =
   | "termsHistory"
   | "fixedMatchSuggested"
   | "annualAverage"
-  | "noLabel";
+  | "noLabel"
+  | `transactionOrigin.${keyof typeof transactionOriginNames}`
+  | `categoryKind.${keyof typeof categoryKindNames}`
+  | `bankSyncTrigger.${keyof typeof bankSyncTriggerNames}`
+  | `bankSkipReason.${keyof typeof bankSkipReasonNames}`
+  | `ruleOrigin.${keyof typeof ruleOriginNames}`
+  | `historySource.${keyof typeof historySourceNames}`
+  | "classificationStateColumn"
+  | "categorySuggestion"
+  | "reportingClassField"
+  | "attentionFilter"
+  | "reportingScopeField"
+  | "personOverridden"
+  | "sourceTrace"
+  | "parts"
+  | "approvedFromProposal"
+  | "splitRemaining"
+  | "scopeFollowsAccount"
+  | "scopeKept"
+  | "matchedFixedItem"
+  | "modelPending"
+  | "builtinRefunds"
+  | "consentValidUntil"
+  | "nextAutoSync"
+  | "bankAmount"
+  | "syncFrom"
+  | "syncInserted"
+  | "syncAlreadyPresent"
+  | "syncAlreadyDecided"
+  | "syncUnreadable"
+  | "syncSkipped"
+  | "classificationRules"
+  | "rulePattern"
+  | "ruleNarrowing"
+  | "rulePriority"
+  | "ruleUses"
+  | "ruleProposals"
+  | "rulePreviewMatches"
+  | "rulePreviewToCheck"
+  | "chatProposals"
+  | "history"
+  | "historyOperation"
+  | "batch";
 
 /**
  * The explanation of each term: plain Polish, at most two sentences and 300
@@ -581,6 +659,116 @@ export const termGlossary = {
     "Suma roku podzielona przez 12, a w bieżącym roku przez numer bieżącego miesiąca. Na przykład 6000 zł do końca marca daje średnią 2000 zł.",
   noLabel:
     "Części, które nie miały etykiety, gdy ich kategoria dostała etykiety. Tę etykietę można zmienić albo połączyć z inną na stronie etykiet kategorii.",
+  classificationStateColumn:
+    "Stan klasyfikacji transakcji: niesklasyfikowana, do przeglądu albo zatwierdzona. W sumach raportów i budżetu liczą się tylko zatwierdzone.",
+  categorySuggestion:
+    "Kategoria, którą aplikacja proponuje transakcji bez części: z reguły, z historii zatwierdzonych transakcji albo z modelu lokalnego. Filtr pokazuje transakcje z podpowiedzią albo ze sprzecznymi regułami.",
+  reportingClassField:
+    "Mówi raportom, czy część jest zwykła, czy to podatek firmowy, koszt firmowy albo oszczędności i inwestycje. Podatki firmowe oraz oszczędności i inwestycje raporty pokazują też osobno.",
+  attentionFilter:
+    "Transakcje, które warto przejrzeć, nawet zatwierdzone, na przykład wpływ zapisany w kategorii wydatku. Taki wpływ zmniejsza wydatki, zamiast liczyć się jako przychód.",
+  reportingScopeField:
+    "Czy transakcje liczą się w ujęciu „Prywatne”, czy „Firmowe”; oba liczą się w „Łącznie”. Transakcja bierze zakres swojego konta, chyba że ustawiono jej inny ręcznie.",
+  personOverridden:
+    "Osobę transakcji ustawiono ręcznie w jej ustawieniach, zamiast brać ją z konta. Filtr osoby na liście transakcji liczy transakcję przy tej osobie.",
+  "transactionOrigin.legacy_migration":
+    "Transakcja przeniesiona ze starej wersji aplikacji, razem z częściami i notatką jako komentarzem. To nazwa jej źródła w starej wersji, a szczegóły są w „Szczegółach technicznych”.",
+  "transactionOrigin.manual":
+    "Transakcja dodana ręcznie w tej aplikacji. Tylko taką można poprawić, czyli zmienić jej datę, kierunek, kwotę i opis, albo usunąć.",
+  "transactionOrigin.bank":
+    "Transakcja pobrana z banku przez połączenie w tej aplikacji, przyciskiem „Pobierz teraz” albo automatycznie. Jej dane z banku są w „Szczegółach technicznych”.",
+  sourceTrace:
+    "Gdzie transakcja jest w swoim źródle: plik, arkusz i komórka starej wersji albo bank i pośrednik, z którego ją pobrano. Pomaga odnaleźć ją tam, skąd przyszła.",
+  parts:
+    "Kwota transakcji rozdzielona na kategorie, każda część z etykietą i klasą. Transakcja liczy się w sumach, gdy wszystkie części są zatwierdzone i sumują się dokładnie do jej kwoty.",
+  approvedFromProposal:
+    "Ostatnią decyzję o kategorii tej transakcji zapisało zatwierdzenie propozycji czatu. Link obok prowadzi do tej propozycji.",
+  splitRemaining:
+    "Kwota transakcji minus suma części. Podział da się zapisać dopiero wtedy, gdy części sumują się dokładnie do kwoty, czyli gdy zostaje 0.",
+  scopeFollowsAccount:
+    "Przenoszone transakcje bez zakresu ustawionego ręcznie, które na nowym koncie dostaną jego zakres, inny niż miały. Zatwierdzone z nich przejdą do sum innego ujęcia.",
+  scopeKept:
+    "Przenoszone transakcje z zakresem ustawionym ręcznie. Zachowają go na nowym koncie, więc ich ujęcie w raportach się nie zmieni.",
+  matchedFixedItem:
+    "Wystąpienie stałej pozycji, które ta transakcja zapłaciła, wybrane przez potwierdzenie dopasowania. Wystąpienie planuje to, co planowało w chwili potwierdzenia.",
+  modelPending:
+    "Aplikacja pyta teraz model lokalny o kategorię tej transakcji. Jeśli model ją wskaże, pojawi się tu jako podpowiedź do zatwierdzenia.",
+  "categoryKind.income":
+    "Kategoria przychodu: jej części liczą się w przychodach raportów. W budżecie planuje się ją wśród wpływów.",
+  "categoryKind.expense":
+    "Kategoria wydatku: jej części liczą się w wydatkach, a wpływ zapisany w niej zmniejsza wydatki. W budżecie planuje się ją wśród wydatków.",
+  "categoryKind.transfer":
+    "Przelew między własnymi kontami, na przykład na konto oszczędnościowe. Nie liczy się ani w przychodach, ani w wydatkach i nie można go planować w budżecie.",
+  builtinRefunds:
+    "Wbudowana kategoria przychodu na zwroty pieniędzy, na przykład za oddany towar, z etykietami zamiast podkategorii. Raporty pokazują jej sumę osobno jako „w tym zwroty”.",
+  consentValidUntil:
+    "Do tego dnia bank pozwala aplikacji pobierać operacje. Przed tym dniem połącz bank ponownie, a przypisania kont zostaną.",
+  nextAutoSync:
+    "Kiedy aplikacja sama pobierze operacje tego połączenia; robi to codziennie o 8:00, 15:30 i 23:00. Godziny, w której aplikacja nie działała, nie nadrabia.",
+  bankAmount:
+    "Kwota dokładnie taka, jaką przysłał bank, bo aplikacja nie umie odczytać jej jako liczby. Na przykład „12.345” w walucie, która ma dwa miejsca po przecinku.",
+  syncFrom:
+    "Pierwszy dzień, od którego aplikacja bierze operacje tego konta banku; wcześniejsze pomija. Puste pole znaczy wszystko, co bank udostępnia.",
+  "bankSyncTrigger.manual": "Pobieranie uruchomione przyciskiem „Pobierz teraz”.",
+  "bankSyncTrigger.scheduled":
+    "Pobieranie uruchomione samo przez aplikację o jednej ze stałych godzin: 8:00, 15:30 albo 23:00.",
+  syncInserted:
+    "Operacje z banku, których konto jeszcze nie miało. Aplikacja dodała je jako nowe transakcje na przypisanym koncie.",
+  syncAlreadyPresent:
+    "Operacje, które konto już ma z tymi samymi danymi, pobrane wcześniej albo przeniesione ze starej wersji. Aplikacja nie dodaje ich drugi raz.",
+  syncAlreadyDecided:
+    "Operacje, o których już zdecydowano w „Do decyzji”, przysłane przez bank znowu w tej samej postaci. Aplikacja nie pyta o nie drugi raz.",
+  syncUnreadable:
+    "Operacje, których kwoty aplikacja nie umie odczytać, więc ich nie dodała. Czekają w „Do decyzji”, żeby dodać je ręcznie.",
+  syncSkipped:
+    "Operacje, których aplikacja nie bierze, na przykład jeszcze niezaksięgowane, w innej walucie niż konto albo sprzed „Pobieraj od”.",
+  "bankSkipReason.pending":
+    "Bank jeszcze nie zaksięgował tej operacji. Aplikacja weźmie ją przy pobraniu po zaksięgowaniu.",
+  "bankSkipReason.no_reference":
+    "Bank nie podał identyfikatora operacji, więc przy następnym pobraniu nie dałoby się jej rozpoznać. Aplikacja jej nie dodaje, żeby nie zapisać jej dwa razy.",
+  "bankSkipReason.no_date": "Bank nie podał żadnej daty operacji: ani księgowania, ani waluty, ani transakcji.",
+  "bankSkipReason.currency":
+    "Operacja jest w innej walucie niż konto aplikacji, do którego przypisano konto banku.",
+  "bankSkipReason.zero_amount": "Operacja ma kwotę 0, więc nic nie zmienia w saldach ani w sumach.",
+  "bankSkipReason.before_start":
+    "Operacja jest zaksięgowana przed dniem z pola „Pobieraj od” tego konta.",
+  classificationRules:
+    "Wzorce opisu albo nazwy kontrahenta, z których aplikacja podpowiada kategorię, etykietę i klasę transakcjom bez części. Podpowiedź nic nie zmienia w sumach, dopóki jej nie zatwierdzisz.",
+  rulePattern:
+    "Co musi mieć transakcja, żeby reguła ją dopasowała: fragment opisu, cały opis, wyrażenie regularne albo całą nazwę kontrahenta. Wielkość liter nie ma znaczenia.",
+  ruleNarrowing:
+    "Kierunek i konto, do których reguła się ogranicza, na przykład tylko wydatki z konta „bank 1”. „brak” znaczy, że reguła sprawdza każdą transakcję.",
+  rulePriority:
+    "Liczba od 0 do 10 000: gdy pasuje kilka reguł, podpowiada ta z najniższą liczbą. Kilka pasujących reguł z tą samą liczbą i różnymi celami daje sprzeczne reguły.",
+  ruleUses:
+    "Ile razy reguła dała transakcji nową podpowiedź kategorii, razem z licznikiem przeniesionym ze starej wersji. Liczy się podpowiedź, nawet niezatwierdzona.",
+  "ruleOrigin.manual": "Regułę dodano ręcznie na stronie reguł.",
+  "ruleOrigin.transaction":
+    "Regułę zapisano z zatwierdzonej transakcji przyciskiem „Zapamiętaj jako regułę”.",
+  "ruleOrigin.history_proposal":
+    "Regułę dodano z propozycji z historii, czyli z opisu zatwierdzonego co najmniej dwa razy z tym samym celem.",
+  "ruleOrigin.legacy": "Regułę przeniesiono ze starej wersji aplikacji razem z jej licznikiem użyć.",
+  ruleProposals:
+    "Opisy zatwierdzone co najmniej dwa razy z tym samym celem i nigdy z innym, których nie obejmuje jeszcze żadna reguła. Przyjęta propozycja staje się regułą „opis jest równy”.",
+  rulePreviewMatches:
+    "Ile transakcji, w każdym stanie, pasuje do wzorca i zawężeń reguły. Podgląd niczego nie zapisuje.",
+  rulePreviewToCheck:
+    "Dopasowane transakcje, które mają części, ale nie są zatwierdzone. Reguła im nie podpowie, bo podpowiedzi dostają tylko transakcje bez części.",
+  chatProposals:
+    "Zmiany kategorii, które zaproponował czat, każda dla grupy transakcji. Nic się nie zmienia, dopóki propozycji nie zatwierdzisz, a zatwierdzenie zapisuje wszystkie jej transakcje albo żadnej.",
+  history:
+    "Każda decyzja o danych, od najnowszej: Twoja, pobierania z banku, czatu albo migracji. Wpisów nie da się zmienić ani usunąć.",
+  "historySource.manual":
+    "Decyzję podjąłeś Ty w aplikacji, na przykład zatwierdzając kategorię albo decydując o operacji z banku.",
+  "historySource.migration":
+    "Wpis zapisało jednorazowe polecenie porządkujące dane, na przykład przeniesienie danych ze starej wersji.",
+  "historySource.bank": "Wpis zapisało pobieranie operacji z banku, uruchomione przyciskiem albo automatycznie.",
+  "historySource.chat":
+    "Wpis zapisało zatwierdzenie propozycji czatu, po jednym wpisie na każdą zmienioną transakcję.",
+  historyOperation:
+    "Rodzaj decyzji zapisanej we wpisie, na przykład „Zatwierdzono podpowiedź”. Można wybrać jeden rodzaj albo cały obszar, na przykład „Klasyfikacja”.",
+  batch:
+    "Wpisy jednej decyzji o wielu transakcjach naraz, na przykład o zatwierdzeniu kilku podpowiedzi albo przeniesieniu transakcji na inne konto. Każda transakcja ma w partii swój wpis.",
 } satisfies Record<TermKey, string>;
 
 /** The explanation of a term, as its panel and its accessible description give it. */
@@ -833,6 +1021,9 @@ export const bankAccountUsageNames: Record<EnumValue<typeof bankAccountUsage>, s
   unknown: "Nieznane",
 };
 
+/** The field of the first day an account of a bank is downloaded from. */
+export const syncFromFieldName = "Pobieraj od";
+
 /** Why a download skipped a transaction of a bank, in its summary. */
 export const bankSkipReasonNames: Record<SkipReason, string> = {
   pending: "Oczekujące",
@@ -911,6 +1102,15 @@ export const historyMissingSubjectNames: Record<EnumValue<typeof historySubjectK
   fixed_plan_item: "Usunięta stała pozycja",
   classification_rule: "Usunięta reguła",
 };
+
+/** The title of the history page. */
+export const historyPageTitle = "Historia zmian";
+
+/** The field of the history filters for the area or kind of an entry. */
+export const historyOperationFieldName = "Operacja";
+
+/** The card of the batch the history is narrowed to, followed by ":" and its number of entries. */
+export const historyBatchFieldName = "Partia";
 
 /** The link from an entry to every entry of its batch, followed by their number. */
 export const historyBatchLinkName = "Cała partia";
@@ -1790,6 +1990,9 @@ export function accountMergeBalancesText(
     .join(" ");
 }
 
+/** The checkbox of a root category whose parts take labels instead of subcategories. */
+export const labeledCategoryFieldName = "Etykiety zamiast podkategorii";
+
 /** The mark of a built-in category, which keeps its kind and labels and is not deleted. */
 export const builtinCategoryName = "Wbudowana";
 
@@ -2181,33 +2384,111 @@ export function skippedTotal(skipped: Record<SkipReason, number>): number {
   return Object.values(skipped).reduce((sum, count) => sum + count, 0);
 }
 
-/**
- * The result of "Pobierz teraz": "Pobrano: 3 nowe, 2 już były, 1 do decyzji,
- * 2 pominięte", with those decided on before when there are any.
- */
-export function bankSyncResultText(counts: BankSyncResultCounts): string {
-  return `Pobrano: ${[
-    pluralForm(counts.inserted, "nowa", "nowe", "nowych"),
-    pluralForm(counts.alreadyPresent, "już była", "już były", "już było"),
-    ...(counts.alreadyDecided > 0
-      ? [
-          pluralForm(
-            counts.alreadyDecided,
-            "rozstrzygnięta wcześniej",
-            "rozstrzygnięte wcześniej",
-            "rozstrzygniętych wcześniej",
-          ),
-        ]
-      : []),
-    `${counts.held} do decyzji`,
-    ...unreadablePart(counts.unreadable ?? 0),
-    pluralForm(skippedTotal(counts.skipped), "pominięta", "pominięte", "pominiętych"),
-  ].join(", ")}`;
+/** The word of a count in its plural form: "nowa", "nowe", "nowych". */
+function pluralWord(count: number, one: string, few: string, many: string): string {
+  const rule = polishPlural.select(count);
+  return rule === "one" ? one : rule === "few" ? few : many;
+}
+
+/** The words of the numbers of a download in the plural form of their count, each its term. */
+const syncNumberWords = {
+  inserted: (count: number): TermSentencePart => ({
+    text: pluralWord(count, "nowa", "nowe", "nowych"),
+    term: "syncInserted",
+  }),
+  alreadyPresent: (count: number): TermSentencePart => ({
+    text: pluralWord(count, "już była", "już były", "już było"),
+    term: "syncAlreadyPresent",
+  }),
+  alreadyDecided: (count: number): TermSentencePart => ({
+    text: pluralWord(
+      count,
+      "rozstrzygnięta wcześniej",
+      "rozstrzygnięte wcześniej",
+      "rozstrzygniętych wcześniej",
+    ),
+    term: "syncAlreadyDecided",
+  }),
+  held: (): TermSentencePart => ({ text: "do decyzji", term: "heldRecords" }),
+  unreadable: (): TermSentencePart => ({ text: "z nieczytelną kwotą", term: "syncUnreadable" }),
+  skipped: (count: number): TermSentencePart => ({
+    text: pluralWord(count, "pominięta", "pominięte", "pominiętych"),
+    term: "syncSkipped",
+  }),
+};
+
+/** One number of a download: the count, then its word as its term ("3 " and "nowe"). */
+function syncNumberParts(
+  count: number,
+  word: (count: number) => TermSentencePart,
+): TermSentencePart[] {
+  return [{ text: `${count} ` }, word(count)];
 }
 
 /** "1 z nieczytelną kwotą" when a download met transactions whose amount it cannot read. */
-function unreadablePart(count: number): string[] {
-  return count > 0 ? [`${count} z nieczytelną kwotą`] : [];
+function unreadableParts(count: number): TermSentencePart[][] {
+  return count > 0 ? [syncNumberParts(count, syncNumberWords.unreadable)] : [];
+}
+
+/**
+ * The numbers of a download joined by `separator` after `lead`, each plain
+ * text next to plain text merged into one part.
+ */
+function joinSyncNumbers(
+  lead: string,
+  numbers: readonly TermSentencePart[][],
+  separator: string,
+): TermSentencePart[] {
+  const parts: TermSentencePart[] = [];
+  const push = (part: TermSentencePart) => {
+    const last = parts.at(-1);
+    if (part.term === undefined && last !== undefined && last.term === undefined) {
+      parts[parts.length - 1] = { text: last.text + part.text };
+    } else if (part.text !== "") {
+      parts.push(part);
+    }
+  };
+  push({ text: lead });
+  numbers.forEach((number, index) => {
+    if (index > 0) {
+      push({ text: separator });
+    }
+    number.forEach(push);
+  });
+  return parts;
+}
+
+/** Joins the parts of a sentence into its text. */
+function joinedText(parts: ReadonlyArray<TermSentencePart>): string {
+  return parts.map((part) => part.text).join("");
+}
+
+/**
+ * The result of "Pobierz teraz" as the parts of its sentence, each name of a
+ * number as its term: "Pobrano: 3 nowe, 2 już były, 1 do decyzji, 2
+ * pominięte", with those decided on before when there are any.
+ */
+export function bankSyncResultParts(counts: BankSyncResultCounts): ReadonlyArray<TermSentencePart> {
+  const words = syncNumberWords;
+  return joinSyncNumbers(
+    "Pobrano: ",
+    [
+      syncNumberParts(counts.inserted, words.inserted),
+      syncNumberParts(counts.alreadyPresent, words.alreadyPresent),
+      ...(counts.alreadyDecided > 0
+        ? [syncNumberParts(counts.alreadyDecided, words.alreadyDecided)]
+        : []),
+      syncNumberParts(counts.held, words.held),
+      ...unreadableParts(counts.unreadable ?? 0),
+      syncNumberParts(skippedTotal(counts.skipped), words.skipped),
+    ],
+    ", ",
+  );
+}
+
+/** The result of "Pobierz teraz" as one text: the parts of `bankSyncResultParts` joined. */
+export function bankSyncResultText(counts: BankSyncResultCounts): string {
+  return joinedText(bankSyncResultParts(counts));
 }
 
 /** The summary that opens the list of skipped transactions by reason. */
@@ -2348,6 +2629,7 @@ export function bankHeldOnDeletedText(count: number): string {
 
 /** The terms of a connection in the list of the page of banks. */
 export const bankConnectionListTexts = {
+  consentValidUntil: "Zgoda ważna do",
   lastError: "Ostatni błąd",
   nextSync: "Następne automatyczne pobranie",
 } as const;
@@ -2373,21 +2655,38 @@ export const bankSyncRunListTexts = {
   errorCode: (code: string) => `Kod: ${code}`,
 } as const;
 
-/** The numbers of a download in the list of the last downloads: "2 nowe · 5 już było · 0 do decyzji · 1 pominięta". */
-export function bankSyncRunNumbersText(run: {
+/** The numbers of a download in the list of the last downloads. */
+type BankSyncRunNumbers = {
   inserted: number;
   alreadyPresent: number;
   held: number;
   unreadable?: number;
   skipped: number;
-}): string {
-  return [
-    pluralForm(run.inserted, "nowa", "nowe", "nowych"),
-    pluralForm(run.alreadyPresent, "już była", "już były", "już było"),
-    `${run.held} do decyzji`,
-    ...unreadablePart(run.unreadable ?? 0),
-    pluralForm(run.skipped, "pominięta", "pominięte", "pominiętych"),
-  ].join(" · ");
+};
+
+/**
+ * The numbers of a download in the list of the last downloads as the parts
+ * of their line, each name of a number as its term: "2 nowe · 5 już było · 0
+ * do decyzji · 1 pominięta".
+ */
+export function bankSyncRunNumbersParts(run: BankSyncRunNumbers): ReadonlyArray<TermSentencePart> {
+  const words = syncNumberWords;
+  return joinSyncNumbers(
+    "",
+    [
+      syncNumberParts(run.inserted, words.inserted),
+      syncNumberParts(run.alreadyPresent, words.alreadyPresent),
+      syncNumberParts(run.held, words.held),
+      ...unreadableParts(run.unreadable ?? 0),
+      syncNumberParts(run.skipped, words.skipped),
+    ],
+    " · ",
+  );
+}
+
+/** The numbers of a download as one text: the parts of `bankSyncRunNumbersParts` joined. */
+export function bankSyncRunNumbersText(run: BankSyncRunNumbers): string {
+  return joinedText(bankSyncRunNumbersParts(run));
 }
 
 /** The texts of the chat page that are not names of values. */
@@ -2769,7 +3068,8 @@ export const rulesPageTexts = {
   direction: (name: string) => `kierunek: ${name}`,
   account: (name: string) => `konto: ${name}`,
   neverUsed: "nigdy",
-  origin: (name: string) => `Pochodzenie: ${name}`,
+  /** Followed by ":" and the origin of a rule as its term. */
+  originName: "Pochodzenie",
   emptyTitle: "Nie ma jeszcze reguł",
   emptyDescription:
     "Reguła podpowie kategorię transakcjom, których opis pasuje do wzorca. Przed zapisem zobaczysz, które transakcje dopasuje.",

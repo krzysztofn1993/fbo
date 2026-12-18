@@ -14,6 +14,7 @@ import {
   UnknownSubjectHistory,
   UnknownTransactionHistory,
 } from "@/components/history/history-list";
+import { historyPageTitle } from "@/i18n/pl";
 import { verifySession } from "@/lib/auth/dal";
 import { listCategoryTree } from "@/lib/catalog/queries";
 import { getDb } from "@/lib/db/client";
@@ -42,7 +43,8 @@ export default function HistoryPage({ searchParams }: PageProps<"/history">) {
   return (
     <>
       <PageHeader
-        title="Historia zmian"
+        title={historyPageTitle}
+        titleTerm="history"
         description="Decyzje o danych, od najnowszej; zawęź je filtrami."
       />
       {/* The session, the query string and the data are read at request time, inside this boundary. */}

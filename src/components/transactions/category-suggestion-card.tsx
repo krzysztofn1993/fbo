@@ -24,7 +24,7 @@ import { type FormEvent, useActionState, useEffect, useState, useTransition } fr
 import { Spinner } from "@/components/form-field";
 import { Alert, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { TermBadge } from "@/components/ui/term";
+import { Term, TermBadge } from "@/components/ui/term";
 import {
   categorySuggestionSourceNames,
   categorySuggestionTexts,
@@ -190,7 +190,7 @@ function CardView({
         {model === "pending" && (
           <p className="flex items-center gap-2 rounded-lg border border-border px-4 py-3 text-sm text-muted-foreground">
             <Spinner className="size-4 shrink-0" />
-            {categorySuggestionTexts.modelPending}
+            <Term term="modelPending">{categorySuggestionTexts.modelPending}</Term>
           </p>
         )}
         {model === "failed" && (

@@ -15,7 +15,7 @@ import {
   EmptyTitle,
 } from "@/components/ui/empty";
 import { Skeleton } from "@/components/ui/skeleton";
-import { TermBadge } from "@/components/ui/term";
+import { Term, TermBadge } from "@/components/ui/term";
 import {
   builtinCategoryName,
   categoryKindNames,
@@ -35,7 +35,15 @@ function RootHeader({ root }: { root: CategoryTreeRoot }) {
   return (
     <div className="flex min-w-0 flex-col gap-1">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-        <h2 className="fbo-label text-base font-semibold">{root.name}</h2>
+        <h2 className="fbo-label text-base font-semibold">
+          {/* The name of the built-in category, whatever it is called, explains it:
+              a button, which the fold of the row leaves to itself. */}
+          {root.builtinRole === "refunds" ? (
+            <Term term="builtinRefunds">{root.name}</Term>
+          ) : (
+            root.name
+          )}
+        </h2>
         {root.builtinRole !== null && (
           <TermBadge term="builtinCategory" variant="secondary">
             <Lock aria-hidden="true" />
@@ -50,7 +58,8 @@ function RootHeader({ root }: { root: CategoryTreeRoot }) {
         )}
       </div>
       <p className="text-sm text-muted-foreground">
-        {categoryKindNames[root.kind]} · {subcategoryCountName(root.children.length)}
+        <Term term={`categoryKind.${root.kind}`}>{categoryKindNames[root.kind]}</Term> ·{" "}
+        {subcategoryCountName(root.children.length)}
       </p>
     </div>
   );
@@ -134,7 +143,9 @@ export function CategoryTree({
                     <div className="flex min-w-0 flex-col gap-0.5">
                       <span className="fbo-label text-sm font-medium">{child.name}</span>
                       <span className="text-xs text-muted-foreground">
-                        {categoryKindNames[child.kind]}
+                        <Term term={`categoryKind.${child.kind}`}>
+                          {categoryKindNames[child.kind]}
+                        </Term>
                       </span>
                     </div>
                     <div className="ml-auto flex items-center gap-1">

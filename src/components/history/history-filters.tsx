@@ -18,12 +18,15 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Term } from "@/components/ui/term";
 import {
   allHistorySourcesName,
   historyAreaNames,
+  historyBatchFieldName,
   historyEntryCountName,
   historyEntryKindNames,
   historyMissingSubjectNames,
+  historyOperationFieldName,
   historySourceFieldName,
   historySourceNames,
   historySubjectKindNames,
@@ -145,7 +148,9 @@ function BatchFilter({ lookup }: { lookup: HistoryBatchLookup }) {
     <FilterCard>
       {lookup.status === "found" ? (
         <>
-          <span className="text-muted-foreground">Partia: </span>
+          <span className="text-muted-foreground">
+            <Term term="batch">{historyBatchFieldName}</Term>:{" "}
+          </span>
           <span className="font-medium">{historyEntryCountName(lookup.size)}</span>
         </>
       ) : (
@@ -324,7 +329,8 @@ function FilterFields({ filters }: { filters: HistoryFilters }) {
           <div className={WIDE_ON_PHONE}>
             <SearchCombobox
               name="kind"
-              label="Operacja"
+              label={historyOperationFieldName}
+              term="historyOperation"
               labelTone="muted"
               groups={operationGroups()}
               defaultValue={operation === "" ? undefined : operation}

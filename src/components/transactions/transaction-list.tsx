@@ -20,7 +20,8 @@ import { Amount } from "@/components/amount";
 import { DateText } from "@/components/date-text";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { quickApprovalTexts, transactionCountName } from "@/i18n/pl";
+import { Term } from "@/components/ui/term";
+import { classificationStateColumnName, quickApprovalTexts, transactionCountName } from "@/i18n/pl";
 import { formatDate } from "@/lib/dates/format";
 import {
   Empty,
@@ -256,7 +257,9 @@ function TransactionTable({
           <TableHead scope="col" className="text-right">
             Kwota
           </TableHead>
-          <TableHead scope="col">Stan</TableHead>
+          <TableHead scope="col">
+            <Term term="classificationStateColumn">{classificationStateColumnName}</Term>
+          </TableHead>
         </TableRow>
       </TableHeader>
       <TableBody>
@@ -331,7 +334,9 @@ function TransactionCards({
             <dd className="fbo-label">{item.accountName}</dd>
             <dt className="text-muted-foreground">Kategoria</dt>
             <dd className="fbo-label">{categoryLabel(item.parts)}</dd>
-            <dt className="text-muted-foreground">Stan</dt>
+            <dt className="text-muted-foreground">
+              <Term term="classificationStateColumn">{classificationStateColumnName}</Term>
+            </dt>
             <dd>
               <StateBadge state={item.state} />
             </dd>

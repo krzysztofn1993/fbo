@@ -19,6 +19,7 @@ import { Amount } from "@/components/amount";
 import { DateText } from "@/components/date-text";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
+import { Term } from "@/components/ui/term";
 import {
   Table,
   TableBody,
@@ -218,7 +219,9 @@ function TotalsBlock({ totals }: { totals: ChatTotalsEvidence }) {
               <TableRow>
                 <TableHead>{names.month}</TableHead>
                 <TableHead>{names.currency}</TableHead>
-                <TableHead>{names.view}</TableHead>
+                <TableHead>
+                  <Term term="reportingView">{names.view}</Term>
+                </TableHead>
                 <TableHead className="text-right">{names.income}</TableHead>
                 <TableHead className="text-right">{names.expense}</TableHead>
                 <TableHead className="text-right">{names.net}</TableHead>

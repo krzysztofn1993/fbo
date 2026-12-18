@@ -26,7 +26,8 @@ import { Input } from "@/components/ui/input";
 import { LabelInput } from "@/components/transactions/label-input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
-import { reportingClassNames } from "@/i18n/pl";
+import { Term } from "@/components/ui/term";
+import { reportingClassNames, splitEditorTexts, splitRemainingName } from "@/i18n/pl";
 import type { CategoryApprovalOption } from "@/lib/catalog/category-options";
 import type { CategoryId } from "@/lib/ids";
 import { formatAmount } from "@/lib/money/format";
@@ -532,7 +533,7 @@ export function SplitEditor({
                   )}
                   <div className="flex min-w-0 flex-col gap-2 lg:col-start-4">
                     <Label htmlFor={fieldId("class")} className="leading-snug text-muted-foreground">
-                      Klasa
+                      <Term term="reportingClassField">{splitEditorTexts.reportingClass}</Term>
                     </Label>
                     <ReportingClassSelect
                       id={fieldId("class")}
@@ -563,7 +564,7 @@ export function SplitEditor({
         >
           {remaining.remainingMinor > 0n ? (
             <span>
-              Pozostało do podziału:{" "}
+              <Term term="splitRemaining">{splitRemainingName}</Term>:{" "}
               <span className="fbo-number font-medium text-foreground">
                 {formatAmount(remaining.remainingMinor, currency)}
               </span>

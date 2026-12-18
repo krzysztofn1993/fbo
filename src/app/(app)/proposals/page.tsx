@@ -20,7 +20,11 @@ type SearchParams = PageProps<"/proposals">["searchParams"];
 export default function ProposalsPage({ searchParams }: PageProps<"/proposals">) {
   return (
     <>
-      <PageHeader title={proposalTexts.title} description={proposalTexts.description} />
+      <PageHeader
+        title={proposalTexts.title}
+        titleTerm="chatProposals"
+        description={proposalTexts.description}
+      />
       {/* The session, the query string and the data are read at request time, inside this boundary. */}
       <Suspense fallback={<ProposalListSkeleton />}>
         <Proposals searchParams={searchParams} />

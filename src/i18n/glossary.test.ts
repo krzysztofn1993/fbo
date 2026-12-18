@@ -57,6 +57,12 @@ const BARE_BADGE_ALLOWED: ReadonlyArray<{ file: string; reason: string }> = [
   },
 ];
 
+/**
+ * An import of the shared badge, by the alias or by a relative path: a path
+ * that ends in `/ui/badge`, or `./badge` from a neighbour of the badge.
+ */
+const BADGE_IMPORT = /\b(from|import)\s*\(?\s*["'](@\/components\/ui|(\.\.?\/)+(components\/)?ui|\.)\/badge["']/;
+
 const MAX_LENGTH = 300;
 const MAX_SENTENCES = 2;
 
@@ -148,12 +154,31 @@ describe("the glossary of terms", () => {
     expect(isUsed(key), `${key} is used as a term in src/`).toBe(true);
   });
 
+  it("sees an import of the badge by the alias and by a relative path", () => {
+    for (const source of [
+      'import { Badge } from "@/components/ui/badge";',
+      "import { Badge } from '../ui/badge';",
+      'import { Badge } from "../../components/ui/badge";',
+      'import { Badge } from "./badge";',
+      'const { Badge } = await import("@/components/ui/badge");',
+      'export { Badge } from "@/components/ui/badge";',
+    ]) {
+      expect(BADGE_IMPORT.test(source), source).toBe(true);
+    }
+    for (const source of [
+      'import { TermBadge } from "@/components/ui/term";',
+      'import { Badge } from "@/components/ui/badge-group";',
+      'import { badges } from "./badges";',
+    ]) {
+      expect(BADGE_IMPORT.test(source), source).toBe(false);
+    }
+  });
+
   it("draws no bare Badge outside src/components/ui/ but the allowed files", () => {
-    const pattern = /(from|import)\s*\(?\s*["']@\/components\/ui\/badge["']/;
     const importers = SOURCES.filter(
       (path) =>
         !path.startsWith("src/components/ui/") &&
-        pattern.test(withoutComments(readFileSync(`${ROOT}${path}`, "utf8"))),
+        BADGE_IMPORT.test(withoutComments(readFileSync(`${ROOT}${path}`, "utf8"))),
     );
     for (const allowed of BARE_BADGE_ALLOWED) {
       expect(allowed.reason.trim(), allowed.file).not.toBe("");

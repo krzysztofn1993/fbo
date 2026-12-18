@@ -4,15 +4,7 @@
 // visual gate in e2e/visual.spec.ts screenshots it; hover and keyboard focus
 // are shown there by interacting with it.
 
-import {
-  Calculator,
-  CircleDashed,
-  History,
-  type LucideIcon,
-  Pencil,
-  RotateCw,
-  Search,
-} from "lucide-react";
+import { RotateCw, Search } from "lucide-react";
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
 
@@ -117,6 +109,7 @@ import { MatchedItemCardPreview } from "@/components/fixed-plan/matched-item-car
 import { CandidateListPreview } from "@/components/fixed-plan/occurrence-match";
 import { FixedItemsSkeleton, FixedItemsView } from "@/components/fixed-plan/fixed-items-view";
 import { CategoryMatrixView } from "@/components/annual-report/category-matrix";
+import { BalanceStatusBadge } from "@/components/month-overview/balance-status";
 import { MonthOverviewSkeleton, MonthOverviewView } from "@/components/month-overview/month-overview";
 import { MonthPlan } from "@/components/month-overview/month-plan";
 import { NoAccounts } from "@/components/no-accounts";
@@ -163,18 +156,11 @@ import {
 } from "@/components/transactions/transaction-list";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import {
-  Term,
-  TermBadge,
-  type TermBadgeVariant,
-  TermPanel,
-  TermSentence,
-} from "@/components/ui/term";
+import { Term, TermPanel, TermSentence } from "@/components/ui/term";
 import {
   bankSyncResultParts,
   categoryMatrixTexts,
   categorySuggestionErrors,
-  openingBalanceStatusNames,
   parentHasPlanItemsText,
   quickApprovalTexts,
   type TermKey,
@@ -457,17 +443,13 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-// The badges of where an opening balance comes from, as the month overview
-// draws them, each the trigger of its explanation.
-const sampleBalanceStatusBadges: ReadonlyArray<{
-  status: OpeningBalanceStatus;
-  variant: TermBadgeVariant;
-  icon: LucideIcon;
-}> = [
-  { status: "migrated", variant: "balanceMigrated", icon: History },
-  { status: "manual", variant: "balanceManual", icon: Pencil },
-  { status: "computed", variant: "balanceComputed", icon: Calculator },
-  { status: "missing", variant: "balanceMissing", icon: CircleDashed },
+// The states of where an opening balance comes from, drawn by the badge of the
+// month overview, each the trigger of its explanation.
+const sampleBalanceStatuses: ReadonlyArray<OpeningBalanceStatus> = [
+  "migrated",
+  "manual",
+  "computed",
+  "missing",
 ];
 
 // A made-up sentence with three terms of the app, each its own trigger.
@@ -4580,11 +4562,8 @@ export default function KitchenSinkPage() {
         </State>
         <State title="Plakietka z objaśnieniem">
           <div className="flex flex-wrap items-center gap-2">
-            {sampleBalanceStatusBadges.map(({ status, variant, icon: Icon }) => (
-              <TermBadge key={status} term={`openingBalanceStatus.${status}`} variant={variant}>
-                <Icon aria-hidden="true" />
-                {openingBalanceStatusNames[status]}
-              </TermBadge>
+            {sampleBalanceStatuses.map((status) => (
+              <BalanceStatusBadge key={status} status={status} />
             ))}
           </div>
         </State>

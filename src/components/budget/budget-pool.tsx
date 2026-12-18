@@ -54,9 +54,10 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { TermBadge } from "@/components/ui/term";
+import { Term, TermBadge } from "@/components/ui/term";
 import {
   budgetPoolTexts,
+  type TermKey,
   computedFromMonthText,
   missingPoolBalanceText,
   unresolvedBalanceDifferenceNote,
@@ -146,21 +147,25 @@ function BalanceRowForms({
   );
 }
 
-/** One line of the sum: its name and its amount, or "—" when unknown. */
+/** One line of the sum: its name (a term when `term` is given) and its amount, or "—" when unknown. */
 function SumLine({
   name,
+  term,
   amount,
   currency,
   className,
 }: {
   name: string;
+  term?: TermKey;
   amount: bigint | null;
   currency: string;
   className?: string;
 }) {
   return (
     <>
-      <dt className="pr-4 text-muted-foreground">{name}</dt>
+      <dt className="pr-4 text-muted-foreground">
+        {term === undefined ? name : <Term term={term}>{name}</Term>}
+      </dt>
       <dd className="text-right">
         {amount === null ? (
           <span className="text-muted-foreground">{budgetPoolTexts.unknown}</span>
@@ -244,7 +249,9 @@ export function BudgetPool({
     >
       <CardHeader>
         <CardTitle>
-          <Heading id={titleId}>{budgetPoolTexts.title}</Heading>
+          <Heading id={titleId}>
+            <Term term="budgetPool">{budgetPoolTexts.title}</Term>
+          </Heading>
         </CardTitle>
         <FoldRegion foldKey="pool">
           <CardDescription>
@@ -254,7 +261,9 @@ export function BudgetPool({
         </FoldRegion>
         <FoldRegion foldKey="pool" show="folded">
           <dl className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
-            <dt className="text-muted-foreground">{budgetPoolTexts.toAllocate}</dt>
+            <dt className="text-muted-foreground">
+              <Term term="budgetToAllocate">{budgetPoolTexts.toAllocate}</Term>
+            </dt>
             {/* Announced while the draft's pool is folded, as the copy in its body when open. */}
             <dd
               className="flex flex-wrap items-center gap-2"
@@ -306,6 +315,7 @@ export function BudgetPool({
               <dl className="grid grid-cols-[1fr_auto] items-baseline gap-y-2">
                 <SumLine
                   name={budgetPoolTexts.openingTotal}
+                  term="openingTotal"
                   amount={pool.openingTotal}
                   currency={currency}
                   className="text-foreground"
@@ -322,7 +332,9 @@ export function BudgetPool({
                 />
                 {/* One rule across both columns above the result. */}
                 <div className="col-span-2 grid grid-cols-subgrid items-baseline border-t pt-3">
-                  <dt className="pr-4 font-medium">{budgetPoolTexts.toAllocate}</dt>
+                  <dt className="pr-4 font-medium">
+                    <Term term="budgetToAllocate">{budgetPoolTexts.toAllocate}</Term>
+                  </dt>
                   <dd
                     className="flex flex-col items-end gap-1"
                     role={draft !== null ? "status" : undefined}

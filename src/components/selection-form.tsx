@@ -7,12 +7,13 @@
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import Form from "next/form";
 import Link from "next/link";
+import { useId } from "react";
 
 import { SelectionField } from "@/components/selection-field";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
-import { reportingViewNames } from "@/i18n/pl";
+import { reportingViewFieldName, reportingViewNames } from "@/i18n/pl";
 import { addMonths, type Month } from "@/lib/reporting/month";
 import { REPORTING_VIEWS, type ReportingView } from "@/lib/reporting/month-totals";
 
@@ -35,6 +36,11 @@ export function selectionQuery(month: Month, currency: string, view?: ReportingV
 }
 
 export function SelectionForm({ action, month, currency, currencies, view }: SelectionFormProps) {
+  // The IDs that tie each label to its control, unique in the document: by
+  // the page, as Next keeps a page left by client navigation hidden in it
+  // (where the same place in the tree gives the same `useId`), and by the
+  // form, as the kitchen sink shows several on one page.
+  const id = `selection-${action === "/" ? "overview" : action.slice(1)}${useId()}`;
   return (
     <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
       {/* Keyed by the selection: a page kept hidden after navigation must not keep stale values. */}
@@ -44,12 +50,17 @@ export function SelectionForm({ action, month, currency, currencies, view }: Sel
         className="grid grid-cols-2 gap-3 sm:flex sm:flex-wrap sm:items-end"
       >
         <div className="col-span-2 sm:w-48">
-          <SelectionField label="Miesiąc">
-            <Input type="month" name="month" defaultValue={month} required />
+          <SelectionField id={`${id}-month`} label="Miesiąc">
+            <Input id={`${id}-month`} type="month" name="month" defaultValue={month} required />
           </SelectionField>
         </div>
-        <SelectionField label="Waluta">
-          <NativeSelect name="currency" defaultValue={currency} className="w-full sm:w-28">
+        <SelectionField id={`${id}-currency`} label="Waluta">
+          <NativeSelect
+            id={`${id}-currency`}
+            name="currency"
+            defaultValue={currency}
+            className="w-full sm:w-28"
+          >
             {currencies.map((code) => (
               <NativeSelectOption key={code} value={code}>
                 {code}
@@ -58,8 +69,13 @@ export function SelectionForm({ action, month, currency, currencies, view }: Sel
           </NativeSelect>
         </SelectionField>
         {view !== undefined && (
-          <SelectionField label="Ujęcie">
-            <NativeSelect name="scope" defaultValue={view} className="w-full sm:w-36">
+          <SelectionField id={`${id}-scope`} label={reportingViewFieldName} term="reportingView">
+            <NativeSelect
+              id={`${id}-scope`}
+              name="scope"
+              defaultValue={view}
+              className="w-full sm:w-36"
+            >
               {REPORTING_VIEWS.map((option) => (
                 <NativeSelectOption key={option} value={option}>
                   {reportingViewNames[option]}

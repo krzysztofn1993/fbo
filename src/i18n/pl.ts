@@ -353,7 +353,36 @@ export type TermKey =
   | "candidateSameCategory"
   | "budgetPool"
   | "budgetToAllocate"
-  | "heldRecords";
+  | "heldRecords"
+  | `metric.${keyof typeof annualMetricNames}`
+  | `suggestionMethod.${SuggestionMethod}`
+  | "attentionSection"
+  | "classificationCompleteness"
+  | "reportingView"
+  | "monthPlan"
+  | "budgetExecution"
+  | "openingBalances"
+  | "openingTotal"
+  | "openingDifference"
+  | "differenceKept"
+  | "differencePending"
+  | "refundCandidates"
+  | "topOverruns"
+  | "plannedFixed"
+  | "plannedManual"
+  | "budgetLeft"
+  | "budgetItemToFix"
+  | "directInCategory"
+  | "budgetSuggestions"
+  | "totalWithFixed"
+  | "noHistory"
+  | "emptyLabel"
+  | "fixedItems"
+  | "occurrences"
+  | "termsHistory"
+  | "fixedMatchSuggested"
+  | "annualAverage"
+  | "noLabel";
 
 /**
  * The explanation of each term: plain Polish, at most two sentences and 300
@@ -476,6 +505,82 @@ export const termGlossary = {
     "Kwota, która zostaje z puli po planie: saldo na 1. dzień plus plan wpływów minus plan wydatków. Wynik poniżej zera znaczy, że plan wydaje więcej, niż jest.",
   heldRecords:
     "Operacje z banku, których aplikacja nie dodała sama, bo mogą już być zapisane albo mają nieczytelną kwotę. Czekają na Twoją decyzję na stronie połączenia z bankiem.",
+  "metric.income":
+    "Suma zatwierdzonych części w kategoriach przychodu, razem ze zwrotami. Wpływ zapisany w kategorii wydatku nie jest przychodem, tylko zmniejsza wydatki.",
+  "metric.incomeRefunds":
+    "Część przychodów z wbudowanej kategorii zwrotów i jej podkategorii, na przykład zwrot za oddany towar. Wpływ zapisany w kategorii wydatku się tu nie liczy, bo zmniejsza wydatki.",
+  "metric.expense":
+    "Suma zatwierdzonych części w kategoriach wydatku, razem z podatkami firmowymi i oszczędnościami. Wpływ zapisany w kategorii wydatku, na przykład stary zwrot, zmniejsza tę sumę.",
+  "metric.net":
+    "Przychody minus wydatki z zatwierdzonych transakcji. Wynik poniżej zera znaczy, że wydano więcej, niż wpłynęło.",
+  "metric.businessTax":
+    "Wydatki z klasą „Podatek firmowy”. Są już w wydatkach, a tu widać je osobno.",
+  "metric.savingsInvestment":
+    "Wydatki z klasą „Oszczędności i inwestycje”, czyli pieniądze odłożone albo zainwestowane. Są już w wydatkach, a tu widać je osobno.",
+  "metric.expenseWithoutBusinessTax":
+    "Wydatki minus podatki firmowe. Na przykład wydatki 5000 zł i podatki firmowe 800 zł dają 4200 zł.",
+  "metric.expenseWithoutBusinessTaxAndSavings":
+    "Wydatki minus podatki firmowe i minus oszczędności i inwestycje. Na przykład 5000 zł − 800 zł − 1000 zł daje 3200 zł.",
+  "metric.incomeAfterBusinessTax":
+    "Przychody minus podatki firmowe. Na przykład przychody 9000 zł i podatki firmowe 800 zł dają 8200 zł.",
+  "suggestionMethod.median":
+    "Środkowa kwota wykonania z wybranych miesięcy ułożonych od najmniejszej, a przy parzystej liczbie miesięcy średnia dwóch środkowych. Jeden nietypowy miesiąc zmienia ją mniej niż średnią.",
+  "suggestionMethod.average":
+    "Suma wykonania z wybranych miesięcy podzielona przez ich liczbę; miesiąc bez transakcji liczy się jako 0. Na przykład 300, 0 i 600 zł dają 300 zł.",
+  attentionSection:
+    "Sprawy, które czekają na Ciebie, na przykład transakcje do przeglądu, brak salda otwarcia albo stałe pozycje po terminie. Przycisk przy każdej sprawie prowadzi tam, gdzie ją załatwisz.",
+  classificationCompleteness:
+    "Jaka część transakcji wybranego okresu, waluty i ujęcia jest zatwierdzona. Sumy liczą tylko zatwierdzone, więc przy niepełnej kompletności są niepełne.",
+  reportingView:
+    "Które transakcje liczy raport: „Prywatne” te z zakresem prywatnym, „Firmowe” te z firmowym, a „Łącznie” wszystkie. Zakres transakcji to zakres jej konta, chyba że ustawiono go ręcznie.",
+  monthPlan:
+    "Plan budżetu miesiąca w tej walucie obok jego wykonania, osobno dla wpływów i wydatków, po kategoriach głównych. Plan jest wspólny dla całego gospodarstwa, a wykonanie liczy wybrane ujęcie.",
+  budgetExecution:
+    "Suma zatwierdzonych transakcji miesiąca w kategorii, w walucie planu. Na stronie budżetu liczy prywatne i firmowe razem, a na pulpicie tylko wybrane ujęcie.",
+  openingBalances:
+    "Stan każdego konta tej waluty i ujęcia na 1. dzień miesiąca, przed jego transakcjami. Saldo jest zapisane albo wyliczone z wcześniejszego salda i transakcji konta.",
+  openingTotal:
+    "Suma sald kont tej waluty na 1. dzień miesiąca. Na pulpicie liczy znane salda kont wybranego ujęcia, a w puli budżetu wszystkie konta i jest nieznana, gdy któremuś brakuje salda.",
+  openingDifference:
+    "Zapisane saldo minus saldo wyliczone z wcześniejszego salda i transakcji, na przykład 1000 zł minus 950 zł daje 50 zł. Może wynikać z brakującej albo zdublowanej transakcji.",
+  differenceKept:
+    "Zapisane saldo zostaje mimo różnicy, bo tak zdecydowano albo tak przeniesiono je ze starej wersji. Gdy wyliczone saldo się zmieni, różnica znów czeka na decyzję.",
+  differencePending:
+    "Zapisane saldo różni się od wyliczonego i nikt jeszcze nie wybrał, które jest dobre. Zdecyduj w puli budżetu; do tego czasu pula liczy z zapisanego salda.",
+  refundCandidates:
+    "Transakcje z dodatnią częścią w kategorii wydatku, na przykład zwrot zapisany w „Zakupach”. Zmniejszają wydatki zamiast liczyć się jako przychód; zwrot przepnij do kategorii zwrotów.",
+  topOverruns:
+    "Najwyżej trzy kategorie główne wydatków, których wykonanie najbardziej przekracza plan miesiąca. Przy każdej widać, o ile wydano więcej.",
+  plannedFixed:
+    "Część planu z wystąpień stałych pozycji w tym miesiącu, na przykład czynszu. Zmienia się ją na stronie „Stałe pozycje”, a pominięte wystąpienie nic nie planuje.",
+  plannedManual:
+    "Część planu z pozycji budżetu wpisanej w edytorze planu, kwotą albo z podpowiedzi z historii. Plan wiersza to suma „Stałe” i „Ręcznie”.",
+  budgetLeft:
+    "Plan minus wykonanie. Przy wydatkach kwota poniżej zera to przekroczenie, na przykład plan 500 zł i wykonanie 620 zł dają −120 zł.",
+  budgetItemToFix:
+    "Pozycja planu, której kategorii nie można już planować (to przelew albo ma podkategorie) albo której brakuje etykiety. Nie wchodzi do planu ani do sum, dopóki jej nie poprawisz w edytorze.",
+  directInCategory:
+    "Części zapisane na samej kategorii głównej, która ma też podkategorie. Na przykład wydatek na „Dom”, a nie na „Dom / Czynsz”.",
+  budgetSuggestions:
+    "Kwoty do planu z wykonania tej samej kategorii i etykiety w ostatnich 3, 6 albo 12 pełnych miesiącach, jako mediana albo średnia. Od wyniku odejmuje się stałe pozycje tego miesiąca, nigdy poniżej zera.",
+  totalWithFixed:
+    "Plan sekcji wpisany ręcznie razem z wystąpieniami stałych pozycji w tym miesiącu. Tyle sekcja zaplanuje po zapisie.",
+  noHistory:
+    "W wybranych miesiącach ta kategoria i etykieta nie miały wykonania, więc podpowiedź to 0. „Zastosuj do wszystkich” pomija takie pozycje, a „Zastosuj” przy pozycji wpisze 0.",
+  emptyLabel:
+    "Pozycja jest w kategorii z etykietami, ale nie ma jeszcze etykiety, więc nie wiadomo, której historii użyć. Wpisz etykietę, a podpowiedź się pojawi.",
+  fixedItems:
+    "Wpływ albo wydatek, który wraca co tydzień, co miesiąc albo co rok albo zdarza się raz, na przykład czynsz. Jego wystąpienia aplikacja sama wpisuje do planu budżetu.",
+  occurrences:
+    "Terminy stałych pozycji w wybranym miesiącu, każdy ze swoją kwotą i stanem. Wystąpienie można pominąć, dać mu inną kwotę albo dopasować do transakcji, która je zapłaciła.",
+  termsHistory:
+    "Kwota, kategoria, konto i klasa pozycji, każde warunki od pierwszego dnia miesiąca do następnej zmiany. Zmiana od miesiąca dodaje tu wiersz, a wcześniejsze miesiące zostają, jak były.",
+  fixedMatchSuggested:
+    "Transakcja, która najlepiej pasuje do wystąpienia: w walucie i kierunku pozycji, do 14 dni od terminu, najpierw z konta i kategorii pozycji. Nic się nie zmieni, dopóki jej nie potwierdzisz.",
+  annualAverage:
+    "Suma roku podzielona przez 12, a w bieżącym roku przez numer bieżącego miesiąca. Na przykład 6000 zł do końca marca daje średnią 2000 zł.",
+  noLabel:
+    "Części, które nie miały etykiety, gdy ich kategoria dostała etykiety. Tę etykietę można zmienić albo połączyć z inną na stronie etykiet kategorii.",
 } satisfies Record<TermKey, string>;
 
 /** The explanation of a term, as its panel and its accessible description give it. */
@@ -491,9 +596,14 @@ export const openingBalanceRowTexts = {
   /** In place of the amount of an account without a balance. */
   missingAmount: "brak",
   computed: "Wyliczone:",
-  difference: "różnica:",
-  differenceKept: "Różnica zostawiona.",
-  differenceWaiting: "Różnica czeka na decyzję.",
+  /** Followed by ":" and the amount, as its own term. */
+  difference: "różnica",
+  /** Followed by ".", as its own term. */
+  differenceKept: "Różnica zostawiona",
+  /** Before `differenceWaiting`: "Różnica czeka na decyzję." */
+  differenceWaitingSubject: "Różnica",
+  /** Followed by ".", as its own term. */
+  differenceWaiting: "czeka na decyzję",
   possibleDuplicates: (count: number) =>
     `Transakcje z możliwym duplikatem w okresie wyliczenia: ${count}`,
   showDuplicates: "Pokaż duplikaty z okresu wyliczenia",
@@ -815,6 +925,17 @@ export const reportingViewNames: Record<ReportingView, string> = {
   business: "Firmowe",
 };
 
+/** The field of the reporting view in the selection forms of the reports. */
+export const reportingViewFieldName = "Ujęcie";
+
+/** The texts of the month overview of the home page that are not names of values. */
+export const monthOverviewTexts = {
+  completenessTitle: "Kompletność klasyfikacji",
+  attentionTitle: "Wymaga uwagi",
+  /** The share of refunds under the income, followed by ":" and the amount. */
+  incomeRefunds: "w tym zwroty",
+} as const;
+
 /** In the order the overview lists them. */
 export const monthMetricNames: Record<MonthMetric, string> = {
   income: "Przychody",
@@ -842,6 +963,12 @@ export const annualMetricNames: Record<keyof AnnualAmounts, string> = {
   expenseWithoutBusinessTaxAndSavings: "Wydatki bez podatków firmowych i oszczędności",
   incomeAfterBusinessTax: "Przychody po podatkach firmowych",
 };
+
+/** The texts of the table of the months of the annual report that are not names of values. */
+export const annualReportTexts = {
+  completeness: "Kompletność",
+  average: "Średnia",
+} as const;
 
 /** The category matrices of the annual report: the title, and what an empty one says. */
 export const categoryMatrixTexts: Record<MatrixSide, { title: string; empty: string }> = {
@@ -1027,7 +1154,8 @@ export const fixedItemTexts = {
 
 /** The texts of matching an occurrence of a fixed item to the transaction that paid it. */
 export const fixedMatchTexts = {
-  suggestion: "Pasuje:",
+  /** Followed by ":" and the suggested transaction. */
+  suggestion: "Pasuje",
   confirm: "Potwierdź",
   other: "Inna…",
   dismiss: "Odrzuć",
@@ -1280,7 +1408,9 @@ export const budgetEditorTexts = {
   methodChangedNote: "Po zmianie kwoty pozycja będzie wpisana ręcznie.",
   unsavedWarning: "Plan ma niezapisane zmiany. Opuścić stronę bez zapisu?",
   amountUnread: "Kwoty, której nie da się odczytać, nie ma w sumie.",
-  fixedPlan: "Stałe pozycje (bez edycji tutaj)",
+  /** Followed by `fixedPlanNote`: "Stałe pozycje (bez edycji tutaj)". */
+  fixedPlan: "Stałe pozycje",
+  fixedPlanNote: "(bez edycji tutaj)",
   totalWithFixed: "Plan razem ze stałymi",
 } as const;
 
@@ -1304,34 +1434,50 @@ export const budgetSuggestionTexts = {
   emptyDraft: "Szkic nie ma pozycji. Dodaj pozycje, a potem zastosuj podpowiedzi.",
 } as const;
 
-/** Why "Zastosuj do wszystkich" skipped items, in the order of its report. */
-const applyAllSkipNames: Record<keyof ApplyAllCounts["skipped"], string> = {
-  noHistory: "brak historii",
-  noLabel: "pusta etykieta",
-  noCategory: "bez kategorii",
-  toFix: "do poprawy",
+/** A piece of a sentence, which is a term with its explanation when it has a `term`. */
+export type TermSentencePart = { text: string; term?: TermKey };
+
+/** Why "Zastosuj do wszystkich" skipped items, in the order of its report, each a term but one. */
+const applyAllSkipParts: Record<keyof ApplyAllCounts["skipped"], TermSentencePart> = {
+  noHistory: { text: "brak historii", term: "noHistory" },
+  noLabel: { text: "pusta etykieta", term: "emptyLabel" },
+  noCategory: { text: "bez kategorii" },
+  toFix: { text: "do poprawy", term: "budgetItemToFix" },
 };
 
 /**
- * What "Zastosuj do wszystkich" did: "Zmieniono 24 pozycje. Bez zmian, bo
- * kwota już jest równa podpowiedzi: 3. Pominięto 6: brak historii (4), pusta
- * etykieta (1), do poprawy (1)." The parts without items are left out, but
- * the changed ones always say their number.
+ * What "Zastosuj do wszystkich" did, as the parts of its sentence, the reasons
+ * of a skip as their terms: "Zmieniono 24 pozycje. Bez zmian, bo kwota już
+ * jest równa podpowiedzi: 3. Pominięto 6: brak historii (4), pusta etykieta
+ * (1), do poprawy (1)." The parts without items are left out, but the changed
+ * ones always say their number.
  */
-export function applyAllReportText(counts: ApplyAllCounts): string {
-  const parts = [`Zmieniono ${pluralForm(counts.changed, "pozycję", "pozycje", "pozycji")}.`];
+export function applyAllReportParts(counts: ApplyAllCounts): ReadonlyArray<TermSentencePart> {
+  const parts: TermSentencePart[] = [
+    { text: `Zmieniono ${pluralForm(counts.changed, "pozycję", "pozycje", "pozycji")}.` },
+  ];
   if (counts.unchanged > 0) {
-    parts.push(`Bez zmian, bo kwota już jest równa podpowiedzi: ${counts.unchanged}.`);
+    parts.push({ text: ` Bez zmian, bo kwota już jest równa podpowiedzi: ${counts.unchanged}.` });
   }
   const reasons = (["noHistory", "noLabel", "noCategory", "toFix"] as const).filter(
     (reason) => counts.skipped[reason] > 0,
   );
   const skipped = reasons.reduce((sum, reason) => sum + counts.skipped[reason], 0);
   if (skipped > 0) {
-    const named = reasons.map((reason) => `${applyAllSkipNames[reason]} (${counts.skipped[reason]})`);
-    parts.push(`Pominięto ${skipped}: ${named.join(", ")}.`);
+    parts.push({ text: ` Pominięto ${skipped}: ` });
+    reasons.forEach((reason, index) => {
+      const end = index === reasons.length - 1 ? "." : ", ";
+      parts.push(applyAllSkipParts[reason], { text: ` (${counts.skipped[reason]})${end}` });
+    });
   }
-  return parts.join(" ");
+  return parts;
+}
+
+/** What "Zastosuj do wszystkich" did, as one text: the parts of `applyAllReportParts` joined. */
+export function applyAllReportText(counts: ApplyAllCounts): string {
+  return applyAllReportParts(counts)
+    .map((part) => part.text)
+    .join("");
 }
 
 /** The texts of the pool of the budget page, "Pula", above the plan. */
@@ -1394,10 +1540,16 @@ export function suggestionPeriodText(months: number): string {
 
 /**
  * The chosen method and period of the suggestions, in the header of the
- * folded card: "Mediana, 12 miesięcy".
+ * folded card, the method as its term: "Mediana, 12 miesięcy".
  */
-export function suggestionChoiceText(method: SuggestionMethod, months: number): string {
-  return `${suggestionMethodNames[method]}, ${suggestionPeriodText(months)}`;
+export function suggestionChoiceParts(
+  method: SuggestionMethod,
+  months: number,
+): ReadonlyArray<TermSentencePart> {
+  return [
+    { text: suggestionMethodNames[method], term: `suggestionMethod.${method}` },
+    { text: `, ${suggestionPeriodText(months)}` },
+  ];
 }
 
 /**

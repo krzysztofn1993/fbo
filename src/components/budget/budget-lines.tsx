@@ -31,7 +31,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { TermBadge } from "@/components/ui/term";
+import { Term, TermBadge } from "@/components/ui/term";
 import {
   budgetItemProblemTexts,
   budgetPlanningMethodText,
@@ -49,11 +49,16 @@ import type {
 } from "@/lib/budget/budget-groups";
 import { rootFoldKey } from "@/lib/budget/folds";
 import type { BudgetLine } from "@/lib/budget/month-budget";
+import { planningSuggestionMethod } from "@/lib/budget/suggestions";
 
 import { FoldNameToggle, FoldRegion, FoldRow } from "./budget-folds";
 
-/** The name of a row in its group: the subcategory, the label, or the root itself. */
-function rowName(row: BudgetRow, group: BudgetGroup): string {
+/**
+ * The name of a row in its group: the subcategory, the label, or the root
+ * itself; the parts booked on a root next to its subcategories as the term
+ * that explains them.
+ */
+function rowName(row: BudgetRow, group: BudgetGroup): ReactNode {
   const { line } = row;
   if (!row.isRoot) {
     const name = row.categoryName ?? budgetTexts.unknownCategory;
@@ -64,9 +69,11 @@ function rowName(row: BudgetRow, group: BudgetGroup): string {
   }
   // The root alone in its group is the group itself; next to its subcategories,
   // the parts booked on the root.
-  return group.rows.length === 1
-    ? (group.rootName ?? budgetTexts.unknownCategory)
-    : categoryMatrixDirectRowName;
+  return group.rows.length === 1 ? (
+    (group.rootName ?? budgetTexts.unknownCategory)
+  ) : (
+    <Term term="directInCategory">{categoryMatrixDirectRowName}</Term>
+  );
 }
 
 /** The group is one row: a root without subcategories or labels, with no header and no fold. */
@@ -100,7 +107,14 @@ function RowMarks({ row }: { row: BudgetRow }) {
           {reportingClassNames[item.reportingClass]}
         </TermBadge>
       )}
-      {method !== null && <span className="text-xs text-muted-foreground">{method}</span>}
+      {item !== null && item.planningMethod !== "manual" && method !== null && (
+        <Term
+          term={`suggestionMethod.${planningSuggestionMethod[item.planningMethod]}`}
+          className="text-xs text-muted-foreground"
+        >
+          {method}
+        </Term>
+      )}
     </span>
   );
 }
@@ -277,10 +291,10 @@ function SectionTable({
           {showFixed && (
             <>
               <TableHead scope="col" className={amountColumn}>
-                {budgetTexts.plannedFixed}
+                <Term term="plannedFixed">{budgetTexts.plannedFixed}</Term>
               </TableHead>
               <TableHead scope="col" className={amountColumn}>
-                {budgetTexts.plannedManual}
+                <Term term="plannedManual">{budgetTexts.plannedManual}</Term>
               </TableHead>
             </>
           )}
@@ -288,10 +302,10 @@ function SectionTable({
             {budgetTexts.plan}
           </TableHead>
           <TableHead scope="col" className={amountColumn}>
-            {budgetTexts.executed}
+            <Term term="budgetExecution">{budgetTexts.executed}</Term>
           </TableHead>
           <TableHead scope="col" className={amountColumn}>
-            {budgetTexts.left}
+            <Term term="budgetLeft">{budgetTexts.left}</Term>
           </TableHead>
         </TableRow>
       </TableHeader>
@@ -398,17 +412,25 @@ function AmountList({
     <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
       {showFixed && (
         <>
-          <dt className="text-muted-foreground">{budgetTexts.plannedFixed}</dt>
+          <dt className="text-muted-foreground">
+            <Term term="plannedFixed">{budgetTexts.plannedFixed}</Term>
+          </dt>
           <dd className="text-right">{amounts.fixed}</dd>
-          <dt className="text-muted-foreground">{budgetTexts.plannedManual}</dt>
+          <dt className="text-muted-foreground">
+            <Term term="plannedManual">{budgetTexts.plannedManual}</Term>
+          </dt>
           <dd className="text-right">{amounts.manual}</dd>
         </>
       )}
       <dt className="text-muted-foreground">{budgetTexts.plan}</dt>
       <dd className="text-right">{amounts.planned}</dd>
-      <dt className="text-muted-foreground">{budgetTexts.executed}</dt>
+      <dt className="text-muted-foreground">
+        <Term term="budgetExecution">{budgetTexts.executed}</Term>
+      </dt>
       <dd className="text-right">{executed}</dd>
-      <dt className="text-muted-foreground">{budgetTexts.left}</dt>
+      <dt className="text-muted-foreground">
+        <Term term="budgetLeft">{budgetTexts.left}</Term>
+      </dt>
       <dd className="text-right">{amounts.left}</dd>
     </dl>
   );
@@ -554,7 +576,9 @@ export function BudgetToFix({
     <Card role="region" aria-labelledby="budzet-do-poprawy" className="gap-0 pb-0">
       <CardHeader className="border-b">
         <CardTitle>
-          <h2 id="budzet-do-poprawy">{budgetTexts.toFixTitle}</h2>
+          <h2 id="budzet-do-poprawy">
+            <Term term="budgetItemToFix">{budgetTexts.toFixTitle}</Term>
+          </h2>
         </CardTitle>
         <CardDescription>{budgetTexts.toFixDescription}</CardDescription>
       </CardHeader>

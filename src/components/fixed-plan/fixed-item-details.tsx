@@ -22,7 +22,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { TermBadge } from "@/components/ui/term";
+import { Term, TermBadge } from "@/components/ui/term";
 import {
   fixedItemTexts,
   fixedPlanDirectionNames,
@@ -131,7 +131,7 @@ export function FixedItemTermsHistory({
       <CardHeader className="border-b">
         <CardTitle>
           <h2 id={titleId} className="font-heading text-base">
-            {fixedItemTexts.termsTitle}
+            <Term term="termsHistory">{fixedItemTexts.termsTitle}</Term>
           </h2>
         </CardTitle>
         <CardDescription>{fixedItemTexts.termsDescription}</CardDescription>

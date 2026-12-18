@@ -16,6 +16,7 @@ import {
   EmptyTitle,
 } from "@/components/ui/empty";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Term } from "@/components/ui/term";
 import { fixedItemTexts, olderOverdueText } from "@/i18n/pl";
 import { formatMonthName } from "@/lib/dates/format";
 import type { DatedOccurrence, FixedItemLists } from "@/lib/fixed-plan/queries";
@@ -109,7 +110,9 @@ export function FixedItemsView({
                 {formatMonthName(month)}, {currency}
               </h2>
             </CardTitle>
-            <CardDescription>{fixedItemTexts.monthTitle}</CardDescription>
+            <CardDescription>
+              <Term term="occurrences">{fixedItemTexts.monthTitle}</Term>
+            </CardDescription>
           </CardHeader>
           {occurrences.length === 0 ? (
             <Empty>

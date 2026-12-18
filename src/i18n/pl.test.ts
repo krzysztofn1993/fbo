@@ -7,6 +7,7 @@ import {
   accountPersonImpactText,
   accountScopeImpactText,
   accountsWithoutBalanceText,
+  applyAllReportParts,
   applyAllReportText,
   bankSyncModelText,
   categoryKindMixedSplitsText,
@@ -19,6 +20,7 @@ import {
   personInUseText,
   personOverrideCountName,
   subcategoryCountName,
+  suggestionChoiceParts,
   transactionCountName,
 } from "@/i18n/pl";
 
@@ -322,5 +324,74 @@ describe("applyAllReportText", () => {
     [22, "Zmieniono 22 pozycje."],
   ])("says %i changed in its plural form", (changed, text) => {
     expect(applyAllReportText({ changed, unchanged: 0, skipped: none })).toBe(text);
+  });
+});
+
+describe("applyAllReportParts", () => {
+  const none = { noHistory: 0, noLabel: 0, noCategory: 0, toFix: 0 };
+  const cases = [
+    { changed: 24, unchanged: 3, skipped: { noHistory: 4, noLabel: 1, noCategory: 0, toFix: 1 } },
+    { changed: 2, unchanged: 0, skipped: { noHistory: 1, noLabel: 1, noCategory: 1, toFix: 1 } },
+    { changed: 1, unchanged: 0, skipped: { ...none, noHistory: 4 } },
+    { changed: 0, unchanged: 5, skipped: none },
+    { changed: 22, unchanged: 0, skipped: none },
+  ];
+
+  it.each(cases)("joins into the text of the report", (counts) => {
+    expect(
+      applyAllReportParts(counts)
+        .map((part) => part.text)
+        .join(""),
+    ).toBe(applyAllReportText(counts));
+  });
+
+  it("puts each term on the name of its reason, and none on the rest", () => {
+    expect(
+      applyAllReportParts({
+        changed: 2,
+        unchanged: 0,
+        skipped: { noHistory: 1, noLabel: 1, noCategory: 1, toFix: 1 },
+      }),
+    ).toEqual([
+      { text: "Zmieniono 2 pozycje." },
+      { text: " Pominięto 4: " },
+      { text: "brak historii", term: "noHistory" },
+      { text: " (1), " },
+      { text: "pusta etykieta", term: "emptyLabel" },
+      { text: " (1), " },
+      { text: "bez kategorii" },
+      { text: " (1), " },
+      { text: "do poprawy", term: "budgetItemToFix" },
+      { text: " (1)." },
+    ]);
+  });
+
+  it("marks the term of a reason the sentence names, and leaves out the reasons without items", () => {
+    const parts = applyAllReportParts({
+      changed: 0,
+      unchanged: 1,
+      skipped: { ...none, noHistory: 4 },
+    });
+    expect(parts.filter((part) => part.term !== undefined)).toEqual([
+      { text: "brak historii", term: "noHistory" },
+    ]);
+    expect(applyAllReportParts({ changed: 0, unchanged: 5, skipped: none })).toEqual([
+      { text: "Zmieniono 0 pozycji." },
+      { text: " Bez zmian, bo kwota już jest równa podpowiedzi: 5." },
+    ]);
+  });
+});
+
+describe("suggestionChoiceParts", () => {
+  it("names the method as its term, then the period", () => {
+    expect(suggestionChoiceParts("median", 12)).toEqual([
+      { text: "Mediana", term: "suggestionMethod.median" },
+      { text: ", 12 miesięcy" },
+    ]);
+    expect(
+      suggestionChoiceParts("average", 3)
+        .map((part) => part.text)
+        .join(""),
+    ).toBe("Średnia, 3 miesiące");
   });
 });

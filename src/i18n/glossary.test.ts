@@ -82,20 +82,26 @@ function withoutComments(source: string): string {
   return source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:\\])\/\/.*$/gm, "$1");
 }
 
-const code = SOURCES.map((path) => withoutComments(readFileSync(`${ROOT}${path}`, "utf8"))).join(
-  "\n",
-);
+/**
+ * The code a term may be used in: the sources above, plus the glossary's own
+ * file, whose sentences built of parts (`term: "key"`) are terms too. Its
+ * entries (`key: "text"`) take none of the forms of a term, so they never
+ * count as a use of themselves.
+ */
+const code = [...SOURCES, "src/i18n/pl.ts"]
+  .map((path) => withoutComments(readFileSync(`${ROOT}${path}`, "utf8")))
+  .join("\n");
 
 function escaped(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
 /**
- * Whether a key is used in one of the forms a term takes: a single key as
- * `term="key"`, `term: "key"` or `titleTerm="key"`; a key of a family as a
- * `term` value that starts with `` `family.${ `` or `"family.`. Any other
- * literal does not count, since many keys are also routes, properties or
- * parameters.
+ * Whether a key is used in `code` in one of the forms a term takes: a single
+ * key as `term="key"`, `term: "key"` or `titleTerm="key"`; a key of a family
+ * as a `term` value that starts with `` `family.${ `` or `"family.`. Any
+ * other literal does not count, since many keys are also routes, properties
+ * or parameters.
  */
 function isUsed(key: TermKey): boolean {
   const dot = key.indexOf(".");

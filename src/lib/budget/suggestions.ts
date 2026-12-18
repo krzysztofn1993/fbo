@@ -50,6 +50,15 @@ export const suggestionPlanningMethod: Record<
   median: "historical_median",
 };
 
+/** The suggestion an item planned from history was worked out with: `suggestionPlanningMethod` reversed. */
+export const planningSuggestionMethod: Record<
+  Exclude<BudgetPlanningMethod, "manual">,
+  SuggestionMethod
+> = {
+  historical_average: "average",
+  historical_median: "median",
+};
+
 /**
  * The key of the line of a category and label key (`labelKey`, null outside a
  * labeled category) in the history and the fixed plan of the suggestions. Its

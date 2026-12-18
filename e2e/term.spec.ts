@@ -1,0 +1,224 @@
+import { expect, test } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
+
+import { password, username } from "./fixtures/test-account";
+
+// The explanation of a term of the app (`Term` and `TermBadge` of
+// `src/components/ui/term.tsx`) on the section "Objaśnienia pojęć" of the
+// kitchen sink, made-up and stable: the three ways in (mouse hover, keyboard
+// focus, a click or a tap) and the ways out (leaving, Escape, a press outside
+// or a second press), at desktop width and on a phone with touch.
+
+/** The text of the issue for a balance moved over from the old version. */
+const MIGRATED_TEXT =
+  "Przeniesione ze starej wersji przy migracji; wartość nie była wpisana w tej aplikacji.";
+// Longer than the delay before a hover opens a panel and the grace time after
+// the mouse leaves, so a panel that would open or close again has done so.
+const SETTLE_MS = 600;
+
+async function signIn(page: Page): Promise<void> {
+  await page.goto("/login");
+  await page.getByLabel("Nazwa użytkownika").fill(username);
+  await page.getByLabel("Hasło").fill(password);
+  await page.getByRole("button", { name: "Zaloguj się" }).click();
+  await expect(page).toHaveURL("/");
+}
+
+/**
+ * Waits until React has hydrated the triggers of the section: the kitchen
+ * sink is long and its server HTML shows well before, and React replays a
+ * click sent before hydration, but not a pointer that entered or a focus.
+ */
+async function hydrated(section: Locator): Promise<void> {
+  const triggers = section.locator("[data-slot=term]");
+  await expect
+    .poll(() =>
+      triggers.evaluateAll(
+        (elements) =>
+          elements.length > 0 &&
+          elements.every((element) =>
+            Object.keys(element).some((key) => key.startsWith("__reactProps")),
+          ),
+      ),
+    )
+    .toBe(true);
+}
+
+/** Opens the kitchen sink and gives its section of terms, hydrated. */
+async function termsSection(page: Page): Promise<Locator> {
+  await signIn(page);
+  await page.goto("/kitchen-sink");
+  await expect(page.getByRole("heading", { level: 1, name: "Stany komponentów" })).toBeVisible();
+  const section = page.getByRole("region", { name: "Objaśnienia pojęć", exact: true });
+  await expect(section).toBeVisible();
+  await hydrated(section);
+  return section;
+}
+
+/** The term "Do rozdzielenia" of the sample sentence, the last state of the section. */
+function sentenceTerm(section: Locator): Locator {
+  return section.getByRole("button", { name: "Do rozdzielenia", exact: true }).last();
+}
+
+/** The open panel of a term, labelled by its term. */
+function panel(page: Page, name: string): Locator {
+  return page.getByRole("dialog", { name, exact: true });
+}
+
+/** A place in the section that is no control: its heading. */
+function outside(section: Locator): Locator {
+  return section.getByRole("heading", { level: 2, name: "Objaśnienia pojęć" });
+}
+
+test.describe("on a desktop", () => {
+  test("a hover opens the explanation and leaving closes it", async ({ page }) => {
+    const section = await termsSection(page);
+    const term = sentenceTerm(section);
+
+    await term.hover();
+    await expect(panel(page, "Do rozdzielenia")).toBeVisible();
+    await expect(term).toHaveAttribute("aria-expanded", "true");
+
+    await page.mouse.move(0, 0);
+    await expect(panel(page, "Do rozdzielenia")).toBeHidden();
+    await expect(term).toHaveAttribute("aria-expanded", "false");
+  });
+
+  test("a hover while a text field has the focus leaves the focus in the field", async ({
+    page,
+  }) => {
+    const section = await termsSection(page);
+    const field = page.getByRole("searchbox", { name: "Szukaj" }).last();
+    await field.focus();
+    await expect(field).toBeFocused();
+
+    const term = sentenceTerm(section);
+    await term.hover();
+    await expect(panel(page, "Do rozdzielenia")).toBeVisible();
+    await expect(field).toBeFocused();
+
+    await page.mouse.move(0, 0);
+    await expect(panel(page, "Do rozdzielenia")).toBeHidden();
+    await expect(field).toBeFocused();
+    await page.waitForTimeout(SETTLE_MS);
+    await expect(panel(page, "Do rozdzielenia")).toBeHidden();
+    await expect(field).toBeFocused();
+  });
+
+  test("keyboard focus opens it, and Escape closes it for good with the focus kept", async ({
+    page,
+  }) => {
+    const section = await termsSection(page);
+    const term = sentenceTerm(section);
+
+    // Focus from the keyboard, so that it is :focus-visible.
+    await term.focus();
+    await page.keyboard.press("Shift+Tab");
+    await expect(term).not.toBeFocused();
+    await expect(panel(page, "Do rozdzielenia")).toBeHidden();
+    await page.keyboard.press("Tab");
+    await expect(term).toBeFocused();
+    await expect(panel(page, "Do rozdzielenia")).toBeVisible();
+
+    await page.keyboard.press("Escape");
+    await expect(panel(page, "Do rozdzielenia")).toBeHidden();
+    await expect(term).toBeFocused();
+    await page.waitForTimeout(SETTLE_MS);
+    await expect(panel(page, "Do rozdzielenia")).toBeHidden();
+    await expect(term).toBeFocused();
+  });
+
+  test("a click pins it open and a second click closes it", async ({ page }) => {
+    const section = await termsSection(page);
+    const term = sentenceTerm(section);
+
+    await term.click();
+    await expect(panel(page, "Do rozdzielenia")).toBeVisible();
+    // Pinned: the mouse leaving does not close it.
+    await page.mouse.move(0, 0);
+    await page.waitForTimeout(SETTLE_MS);
+    await expect(panel(page, "Do rozdzielenia")).toBeVisible();
+
+    await term.click();
+    await expect(panel(page, "Do rozdzielenia")).toBeHidden();
+    await page.waitForTimeout(SETTLE_MS);
+    await expect(panel(page, "Do rozdzielenia")).toBeHidden();
+  });
+
+  test("a click outside closes it", async ({ page }) => {
+    const section = await termsSection(page);
+    const term = sentenceTerm(section);
+
+    await term.click();
+    await expect(panel(page, "Do rozdzielenia")).toBeVisible();
+    await outside(section).click();
+    await expect(panel(page, "Do rozdzielenia")).toBeHidden();
+  });
+
+  test("the term is the name of its button and the explanation its description", async ({
+    page,
+  }) => {
+    const section = await termsSection(page);
+    const badge = section.getByRole("button", { name: "przeniesione", exact: true });
+
+    await expect(badge).toHaveAccessibleDescription(MIGRATED_TEXT);
+    await badge.click();
+    await expect(panel(page, "przeniesione")).toHaveText(MIGRATED_TEXT);
+    await expect(badge).toHaveAccessibleDescription(MIGRATED_TEXT);
+  });
+});
+
+test.describe("on a phone", () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+  test("a tap opens it, a second tap closes it, and a tap outside closes it", async ({ page }) => {
+    const section = await termsSection(page);
+    const term = sentenceTerm(section);
+
+    await term.tap();
+    await expect(panel(page, "Do rozdzielenia")).toBeVisible();
+    await term.tap();
+    await expect(panel(page, "Do rozdzielenia")).toBeHidden();
+    await page.waitForTimeout(SETTLE_MS);
+    await expect(panel(page, "Do rozdzielenia")).toBeHidden();
+
+    await term.tap();
+    await expect(panel(page, "Do rozdzielenia")).toBeVisible();
+    await outside(section).tap();
+    await expect(panel(page, "Do rozdzielenia")).toBeHidden();
+  });
+
+  test("a short term takes the presses of a 44 px box and does not move", async ({ page }) => {
+    const section = await termsSection(page);
+    // "Pula", alone in its heading, narrower and lower than 44 px.
+    const term = section.getByRole("button", { name: "Pula", exact: true }).first();
+    await term.scrollIntoViewIfNeeded();
+    const before = await term.boundingBox();
+    expect(before).not.toBeNull();
+    if (before === null) return;
+    expect(before.width).toBeLessThan(44);
+    expect(before.height).toBeLessThan(44);
+
+    // The corners of the box, a pixel inside, so a rounding of its edge does
+    // not decide the result.
+    const hits = await term.evaluate((trigger) => {
+      const rect = trigger.getBoundingClientRect();
+      const x = rect.left + rect.width / 2;
+      const y = rect.top + rect.height / 2;
+      const reach = 21;
+      return [
+        [x - reach, y - reach],
+        [x + reach, y - reach],
+        [x - reach, y + reach],
+        [x + reach, y + reach],
+      ].map(([px, py]) => document.elementFromPoint(px, py) === trigger);
+    });
+    expect(hits).toEqual([true, true, true, true]);
+
+    // A change of its hover state (the mouse over it opens its panel) does
+    // not move it.
+    await term.hover();
+    await expect(panel(page, "Pula")).toBeVisible();
+    expect(await term.boundingBox()).toEqual(before);
+  });
+});

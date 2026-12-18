@@ -1106,3 +1106,50 @@ test("hover, keyboard focus and a folded group are visible on the category tree"
   await expect(page.getByRole("button", { name: "Rozwiń podkategorie: Kategoria B" })).toBeFocused();
   await expect(root("Kategoria B")).toHaveScreenshot("categories-folded-focus.png", STATE);
 });
+
+// The explanation of a term of the app on the section "Objaśnienia pojęć" of
+// the kitchen sink, open for real (the slices show it closed, and its open
+// look drawn in the page): from the keyboard on a desktop, with the focus ring
+// of its term, and from a tap on a phone. The panel lies over the section, so
+// the capture of the section shows it.
+test("keyboard focus opens the explanation of a term in the kitchen sink", async ({ page }) => {
+  await signIn(page);
+  await page.goto("/kitchen-sink");
+  await settled(page, "Stany komponentów");
+  const section = page.getByRole("region", { name: "Objaśnienia pojęć", exact: true });
+  const term = section.getByRole("button", { name: "Do rozdzielenia", exact: true }).last();
+  // The long page shows its server HTML well before React hydrates it, and a
+  // focus before that opens nothing.
+  await expect
+    .poll(() =>
+      term.evaluate((element) =>
+        Object.keys(element).some((key) => key.startsWith("__reactProps")),
+      ),
+    )
+    .toBe(true);
+
+  // Focus from the keyboard, so that it is :focus-visible.
+  await page.mouse.move(0, 0);
+  await term.focus();
+  await page.keyboard.press("Shift+Tab");
+  await page.keyboard.press("Tab");
+  await expect(term).toBeFocused();
+  await expect(page.getByRole("dialog", { name: "Do rozdzielenia", exact: true })).toBeVisible();
+  await expect(section).toHaveScreenshot("kitchen-sink-term-focus.png", STATE);
+});
+
+test.describe("phone with touch", () => {
+  test.use({ viewport: PHONE, hasTouch: true, isMobile: true });
+
+  test("a tap opens the explanation of a term in the kitchen sink", async ({ page }) => {
+    await signIn(page);
+    await page.goto("/kitchen-sink");
+    await settled(page, "Stany komponentów");
+    const section = page.getByRole("region", { name: "Objaśnienia pojęć", exact: true });
+    const term = section.getByRole("button", { name: "Do rozdzielenia", exact: true }).last();
+
+    await term.tap();
+    await expect(page.getByRole("dialog", { name: "Do rozdzielenia", exact: true })).toBeVisible();
+    await expect(section).toHaveScreenshot("kitchen-sink-term-open-phone.png");
+  });
+});

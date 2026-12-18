@@ -316,6 +316,46 @@ export function computedFromMonthText(month: string): string {
 }
 
 /**
+ * The key of a term of the app's own that the user can open an explanation
+ * of where it is shown (`Term` and `TermBadge` in `src/components/ui/term.tsx`).
+ * A key names a meaning, never the visible word, since one word may mean
+ * several things: a family of states is `family.value` over every value of
+ * the name map behind its badge, a single term a camel-case name.
+ */
+export type TermKey =
+  | `openingBalanceStatus.${OpeningBalanceStatus}`
+  | "budgetPool"
+  | "budgetToAllocate"
+  | "heldRecords";
+
+/**
+ * The explanation of each term: plain Polish, at most two sentences and 300
+ * characters, ending with a full stop, with made-up examples only
+ * (`src/i18n/glossary.test.ts` checks the rules and that each key is used).
+ */
+export const termGlossary = {
+  "openingBalanceStatus.migrated":
+    "Przeniesione ze starej wersji przy migracji; wartość nie była wpisana w tej aplikacji.",
+  "openingBalanceStatus.manual":
+    "Saldo wpisane ręcznie w tej aplikacji na 1. dzień miesiąca. Salda kolejnych miesięcy liczą się od niego.",
+  "openingBalanceStatus.computed":
+    "Saldo nie jest zapisane: aplikacja liczy je przy każdym odczycie z najbliższego wcześniejszego salda i transakcji konta między nimi.",
+  "openingBalanceStatus.missing":
+    "Konto nie ma salda na 1. dzień miesiąca ani wcześniejszego, od którego dałoby się je policzyć. Wpisz saldo, żeby sumy sald i pula były znane.",
+  budgetPool:
+    "Rachunek miesiąca w jednej walucie: salda wszystkich kont na 1. dzień, prywatnych i firmowych razem, plus plan wpływów, minus plan wydatków. Pokazuje, czy plan mieści się w pieniądzach, które są.",
+  budgetToAllocate:
+    "Kwota, która zostaje z puli po planie: saldo na 1. dzień plus plan wpływów minus plan wydatków. Wynik poniżej zera znaczy, że plan wydaje więcej, niż jest.",
+  heldRecords:
+    "Operacje z banku, których aplikacja nie dodała sama, bo mogą już być zapisane albo mają nieczytelną kwotę. Czekają na Twoją decyzję na stronie połączenia z bankiem.",
+} satisfies Record<TermKey, string>;
+
+/** The explanation of a term, as its panel and its accessible description give it. */
+export function termExplanation(term: TermKey): string {
+  return termGlossary[term];
+}
+
+/**
  * The read-only part of the row of an account's opening balance, on the
  * month overview and in the pool of the budget.
  */

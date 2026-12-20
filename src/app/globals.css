@@ -303,9 +303,10 @@
   z-index: 20;
 }
 
-/* A sticky cell is a layer of its own with one term at most, so the upper box
-   of the term's press area (`::before`) decides nothing there; with it the
-   text of the term loses its subpixel anti-aliasing. */
-.sticky [data-slot="term"]::before {
+/* A sticky cell of a table is a layer of its own with one term at most, so the
+   upper box of the term's press area (`::before`) decides nothing there; with
+   it the text of the term loses its subpixel anti-aliasing. Cells only:
+   another sticky element may hold several terms, which need that box. */
+th.sticky [data-slot="term"]::before {
   content: none;
 }

@@ -292,14 +292,20 @@
 
 /* A control next to a term of the app's own (`Term`, `TermBadge` in
    `src/components/ui/term.tsx`) takes the presses where the term's 44 px
-   press area reaches over it: the term is raised (`z-10`) above the link
-   that covers a card on a phone, and a link or field right above or below it
-   is raised higher, so a press on its edge does what the user aimed at. A
-   link or button next to a term takes `fbo-term-neighbour`; the control
-   that a label with a term names, right after that label, is raised by the
-   second rule. */
+   press area reaches over it: a link or field right above or below a term is
+   raised above both boxes of that area, so a press on its edge does what the
+   user aimed at. A link or button next to a term takes `fbo-term-neighbour`;
+   the control that a label with a term names, right after that label, is
+   raised by the second rule. */
 .fbo-term-neighbour,
 [data-slot="label"]:has([data-slot="term"]) + * {
   position: relative;
   z-index: 20;
+}
+
+/* A sticky cell is a layer of its own with one term at most, so the upper box
+   of the term's press area (`::before`) decides nothing there; with it the
+   text of the term loses its subpixel anti-aliasing. */
+.sticky [data-slot="term"]::before {
+  content: none;
 }

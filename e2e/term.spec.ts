@@ -16,7 +16,8 @@ import { password, username } from "./fixtures/test-account";
 // sits in the label of its list. Then the other pages: the result line of a
 // download from a bank, each name of a number its own term; the labels of
 // the filters of the transactions and of the history, which still name their
-// fields; and the source of an entry of the history.
+// fields; and the source of an entry of the history. Last, on a phone, the
+// rule of every term: a press on its text opens it, whatever stands next to it.
 
 /** The text of the issue for a balance moved over from the old version. */
 const MIGRATED_TEXT =
@@ -131,6 +132,55 @@ async function expectTakesItsPresses(control: Locator): Promise<void> {
       });
   });
   expect(missed, "points of the control taken by a term").toEqual([]);
+}
+
+/**
+ * The presses on the visible text of the terms of the page that another
+ * element takes: the centre of each line box of each visible term (and of its
+ * icon), scrolled to the middle of the screen, has to hit that term. Asks the
+ * page where a press lands instead of tapping each term, so the whole kitchen
+ * sink takes one call. `checked` counts the points, so that a page without
+ * terms does not pass.
+ */
+async function pressesTakenFromTerms(page: Page): Promise<{ checked: number; taken: string[] }> {
+  return page.evaluate(() => {
+    const nameOf = (element: Element | null): string => {
+      if (element === null) return "nothing";
+      const term = element.closest("[data-slot=term]");
+      const text = (term ?? element).textContent?.trim().slice(0, 60) ?? "";
+      return `${term === null ? `<${element.tagName.toLowerCase()}>` : "the term"} "${text}"`;
+    };
+    /** The boxes of what is seen of a term: each line of its text, and its icons. */
+    const boxesOf = (term: Element): DOMRect[] => {
+      const boxes = [...term.querySelectorAll("svg")].map((icon) => icon.getBoundingClientRect());
+      const texts = document.createTreeWalker(term, NodeFilter.SHOW_TEXT);
+      while (texts.nextNode()) {
+        // A text for screen readers only is not seen, so it is not pressed.
+        if (texts.currentNode.parentElement?.closest(".sr-only")) continue;
+        const range = document.createRange();
+        range.selectNodeContents(texts.currentNode);
+        boxes.push(...range.getClientRects());
+      }
+      return boxes.filter((box) => box.width > 0 && box.height > 0);
+    };
+
+    let checked = 0;
+    const taken: string[] = [];
+    for (const term of document.querySelectorAll("[data-slot=term]")) {
+      if (!term.checkVisibility({ visibilityProperty: true })) continue;
+      term.scrollIntoView({ block: "center", inline: "center", behavior: "instant" });
+      boxesOf(term).forEach((box, index) => {
+        checked += 1;
+        const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+        if (hit !== null && term.contains(hit)) return;
+        const around = term.parentElement?.textContent?.trim().slice(0, 80) ?? "";
+        taken.push(
+          `box ${index + 1} of ${nameOf(term)} (in "${around}") is taken by ${nameOf(hit)}`,
+        );
+      });
+    }
+    return { checked, taken };
+  });
 }
 
 test.describe("on a desktop", () => {
@@ -422,6 +472,78 @@ test.describe("on a phone", () => {
     await page.waitForTimeout(SETTLE_MS);
     await expect(panel(page, "już były")).toBeHidden();
     await expect(panel(page, "do decyzji")).toBeVisible();
+  });
+
+  test("a press on the text of any term of the kitchen sink opens that term, not one next to it", async ({
+    page,
+  }) => {
+    await termsSection(page);
+    const { checked, taken } = await pressesTakenFromTerms(page);
+    expect(checked).toBeGreaterThan(100);
+    expect(taken, "texts of terms whose press something else takes").toEqual([]);
+  });
+
+  test("in a result line that wraps, a tap on a term above another one opens its own explanation", async ({
+    page,
+  }) => {
+    await termsSection(page);
+    // The line breaks before "1 do decyzji", so on a phone "nowe" and "już
+    // było" stand right above "do decyzji" and "pominiętych", 20 px lower.
+    const line = page
+      .getByText("Pobrano: 3 nowe, 12 już było, 1 do decyzji, 7 pominiętych", { exact: true })
+      .first();
+    await hydrated(line);
+
+    for (const name of ["nowe", "już było"]) {
+      const term = line.getByRole("button", { name, exact: true });
+      await line.evaluate((element) =>
+        element.scrollIntoView({ block: "center", behavior: "instant" }),
+      );
+      // The middle of the word, and how far below it the last term stands,
+      // measured in one call: the long page may still move between two.
+      const word = await term.evaluate((element) => {
+        const rect = element.getBoundingClientRect();
+        const last = [...(element.parentElement?.querySelectorAll("[data-slot=term]") ?? [])].at(-1);
+        return {
+          x: rect.left + rect.width / 2,
+          y: rect.top + rect.height / 2,
+          toLast: (last?.getBoundingClientRect().top ?? rect.top) - rect.top,
+        };
+      });
+      // Still two neighbouring lines, or the test proves nothing.
+      expect(word.toLast).toBeGreaterThan(0);
+      expect(word.toLast).toBeLessThan(44);
+
+      // A raw touch at the middle of the word, as a finger does: `tap()` would
+      // refuse a covered word instead of opening what covers it.
+      await page.touchscreen.tap(word.x, word.y);
+      await expect(page.getByRole("dialog")).toHaveCount(1);
+      await expect(page.getByRole("dialog")).toHaveAccessibleName(name);
+      await expectExplains(page, term, name);
+      await page.keyboard.press("Escape");
+      await expect(page.getByRole("dialog")).toHaveCount(0);
+    }
+  });
+
+  test("the state badge of a proposal takes the presses around it from the link that covers its card", async ({
+    page,
+  }) => {
+    await termsSection(page);
+    // The badge comes before the link in the card, so the link would lie over
+    // the press area of the badge if the badge were not raised.
+    const cards = page
+      .getByRole("list", { name: "Propozycje", exact: true })
+      .filter({ visible: true })
+      .getByRole("listitem");
+    const badge = cards.first().locator("[data-slot=term]").first();
+    const hits = await badge.evaluate((trigger) => {
+      trigger.scrollIntoView({ block: "center", behavior: "instant" });
+      const rect = trigger.getBoundingClientRect();
+      const x = rect.left + rect.width / 2;
+      const y = rect.top + rect.height / 2;
+      return [y - 21, y + 21].map((py) => document.elementFromPoint(x, py) === trigger);
+    });
+    expect(hits).toEqual([true, true]);
   });
 
   test("a short term takes the presses of a 44 px box and does not move", async ({ page }) => {

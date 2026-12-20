@@ -251,7 +251,7 @@ function CompletenessCell({ completeness }: { completeness: AnnualCompleteness |
 }
 
 // The first column stays in view while the table scrolls sideways on a phone,
-// above the terms of the column headers, which sit on `z-10` themselves.
+// above the terms of the column headers and the controls next to them.
 const STICKY = "sticky left-0 z-20 bg-card";
 
 function MonthRow({ month, report }: { month: AnnualMonth; report: AnnualReport }) {

@@ -21,8 +21,8 @@
 // of a field whose `<label>` holds it, and a hidden element next to it would
 // join the text of every cell, row or card around the term. The touch target
 // is at least 44 × 44 px from a centred invisible pseudo-element, never
-// padding, so the text does not move; the trigger sits above the stretched
-// links of the cards of a phone (`relative z-10`).
+// padding, so the text does not move. Where terms stand closer than that, a
+// press on the text of a term opens that term (see `HIT_AREA`).
 
 import * as React from "react"
 import { Popover as PopoverPrimitive } from "radix-ui"
@@ -41,10 +41,20 @@ export type TermBadgeVariant = NonNullable<React.ComponentProps<typeof Badge>["v
 
 type OpenedBy = "hover" | "focus" | "pin"
 
-// The hit area: a box centred on the trigger, its own size but at least
-// 44 × 44 px, which takes the presses around a short word or a badge.
+// The hit area is two invisible boxes in two layers shared by all terms:
+// - `::after`, centred on the trigger, its own size but at least 44 × 44 px,
+//   takes the presses around a short word or a badge. A line of text is lower
+//   than that, so it reaches over the lines above and below;
+// - `::before`, exactly the trigger, one layer higher (`z-1`), so a press on
+//   the text of a term opens it, whatever term's larger box reaches over it.
+// For this the trigger makes no stacking context: a `z-index` on it would lift
+// its larger box over the text of an earlier term. One goes only on a term, or
+// on a wrapper of one, with no other term within reach. The larger box lies in
+// the order of the document: over a link that covers a card when the term
+// comes after that link; a term before it is raised by its wrapper.
+// The text itself is not raised: that changes its anti-aliasing.
 const HIT_AREA =
-  "relative z-10 cursor-help after:absolute after:top-1/2 after:left-1/2 after:size-full after:min-h-11 after:min-w-11 after:-translate-x-1/2 after:-translate-y-1/2"
+  "relative cursor-help before:absolute before:inset-0 before:z-1 after:absolute after:top-1/2 after:left-1/2 after:size-full after:min-h-11 after:min-w-11 after:-translate-x-1/2 after:-translate-y-1/2"
 
 /**
  * The look of the open panel: the explanation, then the line that depends on

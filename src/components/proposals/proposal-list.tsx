@@ -145,7 +145,10 @@ function ProposalCards({ items }: { items: readonly ProposalListItem[] }) {
         <li key={item.id} className="relative flex flex-col gap-3 px-4 py-4 hover:bg-muted/50">
           <div className="flex items-center justify-between gap-4">
             <DateTimeText value={item.createdAt} className="text-sm text-muted-foreground" />
-            <ProposalStatusBadge state={proposalShownState(item)} />
+            {/* Above the link that covers the card, which comes after it. */}
+            <span className="relative z-10 flex">
+              <ProposalStatusBadge state={proposalShownState(item)} />
+            </span>
           </div>
           <ProposalLink proposal={item} stretched />
           <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-sm">

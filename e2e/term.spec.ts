@@ -137,10 +137,12 @@ async function expectTakesItsPresses(control: Locator): Promise<void> {
 /**
  * The presses on the visible text of the terms of the page that another
  * element takes: the centre of each line box of each visible term (and of its
- * icon), scrolled to the middle of the screen, has to hit that term. Asks the
- * page where a press lands instead of tapping each term, so the whole kitchen
- * sink takes one call. `checked` counts the points, so that a page without
- * terms does not pass.
+ * icon) and the middle of each of its edges, a pixel inside, have to hit that
+ * term, scrolled to the middle of the screen. The edges count, since the press
+ * area of a term one line away reaches over an edge of the text long before
+ * its centre. Asks the page where a press lands instead of tapping each term,
+ * so the whole kitchen sink takes one call. `checked` counts the boxes, so
+ * that a page without terms does not pass.
  */
 async function pressesTakenFromTerms(page: Page): Promise<{ checked: number; taken: string[] }> {
   return page.evaluate(() => {
@@ -171,12 +173,26 @@ async function pressesTakenFromTerms(page: Page): Promise<{ checked: number; tak
       term.scrollIntoView({ block: "center", inline: "center", behavior: "instant" });
       boxesOf(term).forEach((box, index) => {
         checked += 1;
-        const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
-        if (hit !== null && term.contains(hit)) return;
-        const around = term.parentElement?.textContent?.trim().slice(0, 80) ?? "";
-        taken.push(
-          `box ${index + 1} of ${nameOf(term)} (in "${around}") is taken by ${nameOf(hit)}`,
-        );
+        const x = box.left + box.width / 2;
+        const y = box.top + box.height / 2;
+        const points = [
+          ["centre", x, y],
+          ["top", x, box.top + 1],
+          ["bottom", x, box.bottom - 1],
+          ["left", box.left + 1, y],
+          ["right", box.right - 1, y],
+        ] as const;
+        for (const [place, px, py] of points) {
+          const hit = document.elementFromPoint(px, py);
+          if (hit !== null && term.contains(hit)) continue;
+          // Scrolled under the frozen first column of a table, so not seen.
+          const frozen = hit?.closest("th.sticky") ?? null;
+          if (frozen !== null && !frozen.contains(term)) continue;
+          const around = term.parentElement?.textContent?.trim().slice(0, 80) ?? "";
+          taken.push(
+            `${place} of box ${index + 1} of ${nameOf(term)} (in "${around}") is taken by ${nameOf(hit)}`,
+          );
+        }
       });
     }
     return { checked, taken };
@@ -396,8 +412,13 @@ test.describe("on a desktop", () => {
   test("the field under a label with a term takes the presses on its top edge", async ({
     page,
   }) => {
-    const overview = await monthOverview(page);
-    await expectTakesItsPresses(overview.getByRole("combobox", { name: "Ujęcie", exact: true }));
+    // "Operacja" of the history, a button that wins only by the rule of
+    // `globals.css`; a native list, as "Ujęcie", sits in a positioned box that
+    // lies over the press area of its label anyway, so it proves nothing.
+    const form = await openHydrated(page, "/history", (p) =>
+      p.getByRole("search", { name: "Filtry historii" }),
+    );
+    await expectTakesItsPresses(form.getByRole("combobox", { name: "Operacja" }));
   });
 
   test("the description of a transaction with a comment takes the presses next to the comment mark", async ({

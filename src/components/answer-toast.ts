@@ -8,16 +8,30 @@
 // change nothing on screen and stay silent for a screen reader. Base ids are
 // per instance, never per kind of form, so two rows of a list never close
 // each other's refusals. How long a toast stays is the rule of
-// `src/lib/answer-toast.ts`.
+// `src/lib/answer-toast.ts`. An answer belongs to the page where the user
+// acted: once the address moves to another page, the toasts opened on the
+// one before close (`DismissStaleAnswerToasts`), so a refusal never stays
+// over the page a later save or a link led to.
 
+import { usePathname } from "next/navigation";
 import { useEffect, useId, useRef } from "react";
 import { toast } from "sonner";
 
 import { type Answer, answerToastOptions } from "@/lib/answer-toast";
 
-/** The full id of the toast each base id opened last. */
+/** The full id of the toast each base id opened last, while it is open. */
 const lastToastIds = new Map<string, string>();
+/** The page (path of the address) each open toast was opened on, by its full id. */
+const openToastPages = new Map<string, string>();
 let toastCounter = 0;
+
+/** Forgets a toast once it closed, so neither map grows with every answer. */
+function forgetToast(baseId: string, fullId: string): void {
+  openToastPages.delete(fullId);
+  if (lastToastIds.get(baseId) === fullId) {
+    lastToastIds.delete(baseId);
+  }
+}
 
 /**
  * Shows `answer` as the toast of the form with the base id `id`, closing the
@@ -32,7 +46,16 @@ export function showAnswerToast(answer: Answer, id: string): void {
   toastCounter += 1;
   const next = `${id}-${toastCounter}`;
   lastToastIds.set(id, next);
-  const options = { id: next, ...answerToastOptions(answer.tone) };
+  // The address has already moved when a page that a redirect led to fires
+  // its notice, so that toast belongs to the new page.
+  openToastPages.set(next, window.location.pathname);
+  const forget = () => forgetToast(id, next);
+  const options = {
+    id: next,
+    ...answerToastOptions(answer.tone),
+    onDismiss: forget,
+    onAutoClose: forget,
+  };
   switch (answer.tone) {
     case "success":
       toast.success(answer.message, options);
@@ -68,4 +91,24 @@ export function useAnswerToast(answer: Answer | null, key: unknown, id?: string)
       showAnswerToast(answer, baseId);
     }
   }, [answer, key, baseId]);
+}
+
+/**
+ * Closes the toasts opened on another page whenever the address moves to a
+ * new page: a failed sign-in does not stay over the home page, and a refusal
+ * does not stay next to the success of the save that redirected. A toast the
+ * new page opened itself, such as the notice of that redirect, stays,
+ * whichever effect runs first. Mounted once, next to the toaster.
+ */
+export function DismissStaleAnswerToasts(): null {
+  const pathname = usePathname();
+  useEffect(() => {
+    for (const [fullId, page] of openToastPages) {
+      if (page !== pathname) {
+        toast.dismiss(fullId);
+        openToastPages.delete(fullId);
+      }
+    }
+  }, [pathname]);
+  return null;
 }

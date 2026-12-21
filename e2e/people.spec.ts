@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 
 import { password, username } from "./fixtures/test-account";
-import { expectRedirectToast, expectToast } from "./toast";
+import { expectRedirectToast, expectToast, toast } from "./toast";
 
 // The people come from e2e/fixtures/catalog.ts, written by the global setup,
 // beside the starter person of the database. The test that adds a person
@@ -79,6 +79,8 @@ test("a person is added, refused under a taken name, renamed and deleted", async
 
   await page.getByRole("link", { name: "Edytuj: osoba D" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Osoba" })).toBeVisible();
+  // The refusal belonged to the list's form: it closes on the next page.
+  await expect(toast(page, "Jest już osoba o tej nazwie.")).toHaveCount(0);
   await nameField(page).fill("osoba E");
   await page.getByRole("button", { name: "Zapisz" }).click();
   await expect(page).toHaveURL("/people");

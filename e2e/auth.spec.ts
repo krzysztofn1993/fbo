@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import type { BrowserContext, Page } from "@playwright/test";
 
 import { password, username } from "./fixtures/test-account";
-import { expectToast } from "./toast";
+import { expectToast, toast } from "./toast";
 
 // The scenarios run in order: the sign-in throttle is shared by the whole
 // server, so the number of failed attempts before each success matters.
@@ -77,6 +77,15 @@ test("a wrong username and a wrong password give the same message", async ({ pag
 
   await submitLogin(page, username, "wrong-password-0123");
   await expectRefused(page);
+
+  // Corrected on the same page, the sign-in opens the home page, and the
+  // refusal does not stay over it.
+  await page.getByLabel("Nazwa użytkownika").fill(username);
+  await page.getByLabel("Hasło").fill(password);
+  await page.getByRole("button", { name: "Zaloguj się" }).click();
+  await expect(page).toHaveURL("/");
+  await expect(page.getByText(`Zalogowano jako ${username}`)).toBeVisible();
+  await expect(toast(page, INVALID_CREDENTIALS)).toHaveCount(0);
 });
 
 test("signing in opens the home page with a strict session cookie", async ({ page, context }) => {

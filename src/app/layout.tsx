@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import { Inter, Roboto_Slab } from "next/font/google";
+import { Suspense } from "react";
 
+import { DismissStaleAnswerToasts } from "@/components/answer-toast";
 import { Toaster } from "@/components/ui/sonner";
 
 import "./globals.css";
@@ -36,6 +38,11 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         {/* The one toaster of the app, after the page so Tab reaches an open
             toast after the page's last control. */}
         <Toaster />
+        {/* The address of a page with an unknown parameter is not known
+            while it is prerendered. */}
+        <Suspense fallback={null}>
+          <DismissStaleAnswerToasts />
+        </Suspense>
       </body>
     </html>
   );

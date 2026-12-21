@@ -403,7 +403,8 @@ function HeldRecordView({
         ))}
       </form>
       {shown.status === "error" && (
-        <Alert variant="destructive">
+        // The toast announces the refusal; this copy stays without a live role.
+        <Alert role="note" variant="destructive">
           <CircleAlert aria-hidden="true" />
           <AlertTitle>{shown.message}</AlertTitle>
         </Alert>

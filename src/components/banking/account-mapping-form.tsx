@@ -316,7 +316,8 @@ function ChoiceFields({
     <div className="flex flex-col gap-4">
       <input type="hidden" name="connectionAccountId" value={account.id} />
       {rowError !== null && (
-        <Alert variant="destructive">
+        // The toast announces the refusal; this copy stays without a live role.
+        <Alert role="note" variant="destructive">
           <CircleAlert aria-hidden="true" />
           <AlertTitle>{rowError}</AlertTitle>
         </Alert>

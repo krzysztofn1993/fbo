@@ -9,7 +9,8 @@
 // categories, or that they could not be counted, and how many new
 // transactions went to the local model just now. Each result is also said in
 // a one-line toast (`syncAnswer`), which is the one a screen reader
-// announces, so the detail under the button has no live region. The view
+// announces, so the detail under the button has no live region (its boxes
+// are notes, not the alerts `Alert` draws by default). The view
 // takes its state as props, so the kitchen sink shows each result with a
 // form that never submits, and fires no toast.
 
@@ -139,7 +140,7 @@ function SyncResult({ state }: { state: SyncActionState }) {
       const { newSuggestions, modelQueued = 0, modelMore = false } = state.counts;
       return (
         <div className="flex flex-col gap-2">
-          <Alert data-testid="sync-result">
+          <Alert role="note" data-testid="sync-result">
             <CircleCheck aria-hidden="true" />
             <AlertTitle>
               <TermSentence parts={bankSyncResultParts(state.counts)} />
@@ -187,14 +188,14 @@ function SyncResult({ state }: { state: SyncActionState }) {
     }
     case "rate_limited":
       return (
-        <Alert data-testid="sync-result">
+        <Alert role="note" data-testid="sync-result">
           <TriangleAlert aria-hidden="true" />
           <AlertTitle>{bankSyncRateLimitedText(new Date(state.nextAttemptAt), state.nextAttemptTomorrow)}</AlertTitle>
         </Alert>
       );
     case "running":
       return (
-        <Alert data-testid="sync-result">
+        <Alert role="note" data-testid="sync-result">
           <Info aria-hidden="true" />
           <AlertTitle>{BANK_SYNC_RUNNING}</AlertTitle>
         </Alert>
@@ -214,7 +215,7 @@ function SyncResult({ state }: { state: SyncActionState }) {
 
 function SyncProblem({ children }: { children: string }) {
   return (
-    <Alert variant="destructive" data-testid="sync-result">
+    <Alert role="note" variant="destructive" data-testid="sync-result">
       <CircleAlert aria-hidden="true" />
       <AlertTitle>{children}</AlertTitle>
     </Alert>

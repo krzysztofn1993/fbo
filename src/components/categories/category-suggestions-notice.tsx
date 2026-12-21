@@ -5,7 +5,9 @@
 // nothing is new), and, when the local model is set up, how many transactions
 // were sent to it just now and how many still wait for it, now that its
 // earlier answers without a category no longer hold for the new list; or that
-// the run failed. Takes the data as props and reads nothing, so the kitchen
+// the run failed. The action that redirects here also leaves a short toast
+// (`setRedirectNotice`), which is what a screen reader hears, so the box has
+// no live role. Takes the data as props and reads nothing, so the kitchen
 // sink shows its states with made-up numbers.
 
 import { CircleCheck, TriangleAlert } from "lucide-react";
@@ -29,10 +31,7 @@ export function CategorySuggestionsNoticeView({
 }) {
   if (notice.status === "failed") {
     return (
-      <div
-        role="status"
-        className="flex flex-col gap-3 rounded-lg bg-warning px-4 py-3 text-sm font-medium text-warning-foreground sm:flex-row sm:items-center sm:justify-between"
-      >
+      <div className="flex flex-col gap-3 rounded-lg bg-warning px-4 py-3 text-sm font-medium text-warning-foreground sm:flex-row sm:items-center sm:justify-between">
         <p className="flex items-start gap-2">
           <TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
           {categorySuggestionsTexts.failed}
@@ -44,10 +43,7 @@ export function CategorySuggestionsNoticeView({
     );
   }
   return (
-    <div
-      role="status"
-      className="flex flex-col gap-3 rounded-lg bg-success px-4 py-3 text-sm font-medium text-success-foreground sm:flex-row sm:items-center sm:justify-between"
-    >
+    <div className="flex flex-col gap-3 rounded-lg bg-success px-4 py-3 text-sm font-medium text-success-foreground sm:flex-row sm:items-center sm:justify-between">
       <div className="flex items-start gap-2">
         <CircleCheck aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
         <div className="flex flex-col gap-1">

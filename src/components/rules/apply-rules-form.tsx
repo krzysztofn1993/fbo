@@ -2,10 +2,9 @@
 
 // "Zastosuj reguły" on the rules page: runs the suggestions of categories for
 // every transaction without parts and says in a toast what the run did, in
-// words. Also the warning that a rule was written while its suggestions
-// failed (`?suggestions=failed`, after an add or a delete of a rule).
+// words.
 
-import { Play, TriangleAlert } from "lucide-react";
+import { Play } from "lucide-react";
 import { useActionState } from "react";
 
 import { useAnswerToast } from "@/components/answer-toast";
@@ -21,10 +20,7 @@ import {
 import { applyRulesAction } from "@/lib/rules/actions";
 
 type ViewProps = {
-  state: ApplyRulesActionState;
   pending: boolean;
-  /** The rule was written, its suggestions were not counted. */
-  failedAfterRule: boolean;
   action?: () => void;
 };
 
@@ -40,7 +36,7 @@ function applyRulesAnswer(state: ApplyRulesActionState): Answer | null {
   }
 }
 
-function ApplyRulesView({ state, pending, failedAfterRule, action }: ViewProps) {
+function ApplyRulesView({ pending, action }: ViewProps) {
   return (
     <Card className="px-4 py-4">
       <form
@@ -56,41 +52,19 @@ function ApplyRulesView({ state, pending, failedAfterRule, action }: ViewProps) 
             {applyRulesTexts.button}
           </Button>
         </div>
-        {state.status === "idle" && failedAfterRule && (
-          <p className="flex items-start gap-2 rounded-lg bg-warning px-4 py-3 text-sm font-medium text-warning-foreground">
-            <TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-            {applyRulesTexts.failedAfterRule}
-          </p>
-        )}
       </form>
     </Card>
   );
 }
 
 /** The button with its action, for the rules page. */
-export function ApplyRulesForm({ failedAfterRule }: { failedAfterRule: boolean }) {
+export function ApplyRulesForm() {
   const [state, action, pending] = useActionState(applyRulesAction, initialApplyRulesActionState);
   useAnswerToast(applyRulesAnswer(state), state);
-  return (
-    <ApplyRulesView
-      state={state}
-      pending={pending}
-      failedAfterRule={failedAfterRule}
-      action={action}
-    />
-  );
+  return <ApplyRulesView pending={pending} action={action} />;
 }
 
 /** The button with made-up data for the kitchen sink; it never submits. */
-export function ApplyRulesFormPreview({
-  pending = false,
-  failedAfterRule = false,
-}: Partial<Omit<ViewProps, "action" | "state">>) {
-  return (
-    <ApplyRulesView
-      state={initialApplyRulesActionState}
-      pending={pending}
-      failedAfterRule={failedAfterRule}
-    />
-  );
+export function ApplyRulesFormPreview({ pending = false }: { pending?: boolean }) {
+  return <ApplyRulesView pending={pending} />;
 }

@@ -11,7 +11,8 @@
 // of now, which the writes read the current month in Poland from), answers
 // with a Polish message, and after a write that changed something refreshes
 // every page (the lists, the budget, the history). A new item goes to its
-// page, a deleted one to the list. Nothing from the form is logged: names,
+// page, a deleted one to the list, each with a toast that says so
+// (`setRedirectNotice`). Nothing from the form is logged: names,
 // amounts, labels and notes are data of the user.
 
 import "server-only";
@@ -43,6 +44,7 @@ import {
 } from "@/lib/fixed-plan/fixed-item-write";
 import { confirmMatch, dismissCandidate, undoMatch } from "@/lib/fixed-plan/match-write";
 import { type OccurrenceChange, setOccurrence } from "@/lib/fixed-plan/occurrence-write";
+import { readFixedItem } from "@/lib/fixed-plan/queries";
 import type { FixedPlanSchedule } from "@/lib/fixed-plan/recurrence";
 import {
   FIXED_ITEM_NAME_MAX_LENGTH,
@@ -56,6 +58,7 @@ import {
   TransactionIdSchema,
 } from "@/lib/ids";
 import { AMOUNT_INPUT_MAX_LENGTH, parseAmountInput } from "@/lib/money/parse";
+import { setRedirectNotice } from "@/lib/redirect-notice-server";
 import { MonthSchema } from "@/lib/reporting/month";
 import { LABEL_MAX_LENGTH } from "@/lib/transactions/classification-approval";
 import { tryWrite } from "@/lib/write-attempt";
@@ -221,6 +224,7 @@ export async function createFixedItemAction(
     return fixedItemInvalidState(result.problems, form.currency);
   }
   refreshPages();
+  await setRedirectNotice({ kind: "fixed-item-created", name: form.name.trim() });
   redirect(`/fixed-items/${result.itemId}`);
 }
 
@@ -364,6 +368,18 @@ export async function deleteFixedItemAction(
   if (!db.ok) {
     return fixedItemErrorState("database-not-configured");
   }
+  // Its name for the toast, read before it is gone.
+  const found = await tryWrite(
+    async () => ({ item: await readFixedItem(db.db, id.data) }),
+    "Deleting a fixed item failed:",
+  );
+  if (found === null) {
+    return fixedItemErrorState("write-failed");
+  }
+  if (found.item === null) {
+    return fixedItemErrorState("not-found");
+  }
+  const { name } = found.item;
   const result = await tryWrite(
     () => deleteFixedItem(db.db, { itemId: id.data, version: version.data }, new Date()),
     "Deleting a fixed item failed:",
@@ -375,6 +391,7 @@ export async function deleteFixedItemAction(
     return fixedItemErrorState(result.reason);
   }
   refreshPages();
+  await setRedirectNotice({ kind: "fixed-item-deleted", name });
   redirect("/fixed-items");
 }
 

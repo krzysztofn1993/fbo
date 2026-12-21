@@ -15,8 +15,9 @@
 // never changes the outcome of the write), then, unless that run failed, sends
 // the newest transactions that wait for the local model to it, asked after the
 // response (`startModelSuggestions`), and the tree says what the run did and
-// how many went to the model (`categoriesHref`). A change of the order among
-// siblings does not.
+// how many went to the model (`categoriesHref`), with a short toast that the
+// suggestions were updated, or that their run failed (`setRedirectNotice`). A
+// change of the order among siblings does not.
 //
 // The IDs (and the key of a renamed label) are bound by the form
 // (`action.bind(null, id)`); like every other argument they come from the
@@ -57,12 +58,14 @@ import {
   updateCategory,
 } from "@/lib/catalog/category-write";
 import { renameLabel } from "@/lib/catalog/label-write";
+import { capitalizeLabel } from "@/lib/catalog/labels";
 import { startModelSuggestions } from "@/lib/category-suggestions/model-after";
 import { MODEL_NOW_LIMIT } from "@/lib/category-suggestions/model-now";
 import { suggestForTransactions, suggestionsFailed } from "@/lib/category-suggestions/new-transactions";
 import { type AppDb, getDb } from "@/lib/db/client";
 import { categoryKind } from "@/lib/db/schema";
 import { CategoryIdSchema } from "@/lib/ids";
+import { setRedirectNotice } from "@/lib/redirect-notice-server";
 import { tryWrite } from "@/lib/write-attempt";
 
 // A missing field or a file in place of the text is an empty one, which the
@@ -105,15 +108,18 @@ function refreshPages(): void {
 /**
  * Runs the suggestions of every transaction after a change of the tree, then
  * sends the newest transactions that wait for the local model to it (at most
- * `MODEL_NOW_LIMIT` in flight), and gives the address of the tree that says
- * what the run did and how many went to the model.
+ * `MODEL_NOW_LIMIT` in flight), leaves the toast of the run for the tree, and
+ * gives the address of the tree that says what the run did and how many went
+ * to the model.
  */
 async function treeAfterSuggestions(db: AppDb): Promise<string> {
   const run = await suggestForTransactions(db, "all", "category_change");
   if (suggestionsFailed(run)) {
+    await setRedirectNotice({ kind: "category-suggestions-failed" });
     return categoriesHref({ status: "failed" });
   }
   const model = await startModelSuggestions(db, "all", MODEL_NOW_LIMIT);
+  await setRedirectNotice({ kind: "category-suggestions-updated" });
   return categoriesHref({
     status: "counted",
     created: run.created,
@@ -220,6 +226,7 @@ export async function updateCategoryAction(
     return categoryErrorState(result.reason, form.typed);
   }
   if (!result.changed) {
+    await setRedirectNotice({ kind: "unchanged" });
     redirect("/categories");
   }
   const href = await treeAfterSuggestions(db.db);
@@ -440,6 +447,7 @@ export async function renameLabelAction(
     return renameLabelErrorState(result.reason);
   }
   refreshPages();
+  await setRedirectNotice({ kind: "label-renamed", label: capitalizeLabel(form.to.trim()) });
   redirect(categoryLabelsHref(id.data));
 }
 

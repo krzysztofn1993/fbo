@@ -18,7 +18,6 @@ import {
 } from "@/components/banking/account-mapping-form";
 import { BankConnectionSkeleton, ConnectionSummary } from "@/components/banking/bank-connection";
 import {
-  AuthorizationErrorAlert,
   BankConnectionList,
   BankConnectionsSkeleton,
   BankListError,
@@ -146,10 +145,8 @@ import {
   NothingToDecide,
   SuggestionConfirmationSkeleton,
   SuggestionDecisionFormPreview,
-  SuggestionsDecidedNotice,
 } from "@/components/transactions/suggestion-confirm";
 import {
-  MovedNotice,
   NoMatchingTransactions,
   NoTransactions,
   TransactionList,
@@ -1552,9 +1549,8 @@ export default function KitchenSinkPage() {
         />
       </Section>
 
-      <Section title="Lista transakcji — wszystkie z filtra, po przeniesieniu">
+      <Section title="Lista transakcji — wszystkie z filtra">
         <div className="flex flex-col gap-4">
-          <MovedNotice moved={12} alreadyThere={2} accountName="bank 1" />
           <TransactionList
             approvalOptions={sampleApprovalOptions}
             taxLabels={sampleTaxLabels}
@@ -2956,13 +2952,6 @@ export default function KitchenSinkPage() {
         </div>
       </Section>
 
-      <Section title="Banki — bank nie potwierdził połączenia">
-        <div className="flex flex-col gap-6">
-          <AuthorizationErrorAlert error="bank-denied" />
-          <ConnectBankFormPreview banks={SAMPLE_BANKS.slice(2)} />
-        </div>
-      </Section>
-
       <Section title="Banki — łączenie w toku">
         <ConnectBankFormPreview banks={SAMPLE_BANKS} pending />
       </Section>
@@ -3931,14 +3920,8 @@ export default function KitchenSinkPage() {
         <State title="Propozycje z historii — z etykietą i klasą, wpływ, długi opis">
           <RuleProposalList proposals={sampleRuleProposals} />
         </State>
-        <State title="Propozycje z historii — po przyjęciu propozycji, pusta lista">
-          <RuleProposalList
-            proposals={[]}
-            notice={{ status: "accepted", created: 1, conflicts: 0 }}
-          />
-        </State>
-        <State title="Propozycje z historii — podpowiedzi nie policzono">
-          <RuleProposalList proposals={sampleRuleProposals.slice(1, 2)} notice={{ status: "suggestions-failed" }} />
+        <State title="Propozycje z historii — pusta lista">
+          <RuleProposalList proposals={[]} />
         </State>
         <State title="Propozycje z historii — ładowanie">
           <RuleProposalsSkeleton />
@@ -4183,9 +4166,8 @@ export default function KitchenSinkPage() {
             />
           </FilteredList>
         </State>
-        <State title="Lista — pasek z akcjami podpowiedzi, wszystkie z filtra, po zatwierdzeniu">
+        <State title="Lista — pasek z akcjami podpowiedzi, wszystkie z filtra">
           <div className="flex flex-col gap-4">
-            <SuggestionsDecidedNotice decision="approve" count={12} />
             <TransactionList
               approvalOptions={sampleApprovalOptions}
               taxLabels={sampleTaxLabels}
@@ -4198,9 +4180,8 @@ export default function KitchenSinkPage() {
             />
           </div>
         </State>
-        <State title="Lista — pasek z akcjami podpowiedzi, nic nie zaznaczone, po odrzuceniu">
+        <State title="Lista — pasek z akcjami podpowiedzi, nic nie zaznaczone">
           <div className="flex flex-col gap-4">
-            <SuggestionsDecidedNotice decision="reject" count={1} />
             <TransactionList
               approvalOptions={sampleApprovalOptions}
               taxLabels={sampleTaxLabels}
@@ -4248,9 +4229,6 @@ export default function KitchenSinkPage() {
         </State>
         <State title="Zastosuj reguły — trwające uruchomienie">
           <ApplyRulesFormPreview pending />
-        </State>
-        <State title="Zastosuj reguły — reguła zapisana, podpowiedzi nie policzone">
-          <ApplyRulesFormPreview failedAfterRule />
         </State>
         <State title="Historia zmian — zatwierdzenie z podpowiedzi">
           <HistoryList

@@ -14,7 +14,7 @@
 // and never submits, and both render the same view. The rest takes its data
 // as props and reads nothing.
 
-import { Check, Lightbulb, SearchX, X } from "lucide-react";
+import { Check, SearchX, X } from "lucide-react";
 import Link from "next/link";
 import { type FormEvent, useActionState } from "react";
 
@@ -248,24 +248,5 @@ export function SuggestionConfirmationSkeleton() {
         </CardContent>
       </Card>
     </div>
-  );
-}
-
-/** The notice of the list after a decision about many suggestions. */
-export function SuggestionsDecidedNotice({
-  decision,
-  count,
-}: {
-  decision: SuggestionDecision;
-  count: number;
-}) {
-  return (
-    <p
-      role="status"
-      className="fbo-label flex items-start gap-2 rounded-lg bg-success px-4 py-3 text-sm font-medium text-success-foreground"
-    >
-      <Lightbulb aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-      {bulkSuggestionTexts.notice[decision](count)}
-    </p>
   );
 }

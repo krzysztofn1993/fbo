@@ -3188,7 +3188,6 @@ export const ruleProposalTexts = {
     `Utworzono regułę, nowe podpowiedzi: ${created}${conflicts > 0 ? `, sprzeczne reguły: ${conflicts}` : ""}.`,
   acceptedFailed:
     "Utworzono regułę, ale podpowiedzi nie udało się policzyć. Użyj „Zastosuj reguły” na stronie reguł.",
-  rules: "Przejdź do reguł",
   notFound: "Tej propozycji już nie ma. Odśwież stronę.",
   targetChanged: "Cel propozycji nie nadaje się już na regułę. Odśwież stronę.",
 } as const;
@@ -3557,4 +3556,47 @@ export const toastDemoTexts = {
   success: "Zapisano zmiany.",
   warning: "Bank 1 prosi o przerwę. Spróbuj za kilka minut.",
   error: "Nie zapisano: kwota musi być większa od zera.",
+} as const;
+
+/**
+ * The toasts of a save that ends on another page, or on its own page loaded
+ * again (a redirect), carried there by a one-shot cookie
+ * (`src/lib/redirect-notice.ts`). The notices of a few other flows reuse the
+ * texts of their area: the decision about many suggestions
+ * (`bulkSuggestionTexts.notice`), an accepted proposal of a rule
+ * (`ruleProposalTexts`), a rule whose suggestions failed
+ * (`applyRulesTexts.failedAfterRule`), the suggestions after a change of the
+ * categories (`categorySuggestionsTexts.failed`) and the return from a bank
+ * (`authorizationErrorMessages`).
+ */
+export const redirectNoticeTexts = {
+  accountCreated: (name: string) => `Dodano konto „${name}”.`,
+  accountSaved: (name: string) => `Zapisano konto „${name}”.`,
+  accountDeleted: (name: string) => `Usunięto konto „${name}”.`,
+  accountsMerged: (source: string, target: string) => `Połączono konto „${source}” z „${target}”.`,
+  personSaved: (name: string) => `Zapisano osobę „${name}”.`,
+  personDeleted: (name: string) => `Usunięto osobę „${name}”.`,
+  /** An edit that wrote nothing, since every field stayed the same. */
+  unchanged: "Nic się nie zmieniło.",
+  labelRenamed: (label: string) => `Zmieniono etykietę na „${label}”.`,
+  categorySuggestionsUpdated: "Podpowiedzi zaktualizowane.",
+  ruleCreated: "Dodano regułę.",
+  fixedItemCreated: (name: string) => `Dodano stałą pozycję „${name}”.`,
+  fixedItemDeleted: (name: string) => `Usunięto stałą pozycję „${name}”.`,
+  transactionCreated: "Dodano transakcję.",
+  transactionDeleted: "Usunięto transakcję.",
+  proposalRefreshed: "Odświeżono propozycję.",
+  proposalDeleted: "Usunięto propozycję.",
+  bankConnected: (bank: string) => `Połączono z bankiem „${bank}”.`,
+  bankDisconnected: (bank: string) => `Usunięto połączenie z bankiem „${bank}”.`,
+  /**
+   * What a move to another account did: how many moved, to which account
+   * (null for one gone since), and how many were on it already.
+   */
+  moved: (moved: number, alreadyThere: number, accountName: string | null) => {
+    const account = accountName === null ? "" : ` na konto „${accountName}”`;
+    const skipped =
+      alreadyThere === 0 ? "" : ` Pominięto ${transactionCountName(alreadyThere)} już na tym koncie.`;
+    return `Przeniesiono ${transactionCountName(moved)}${account}.${skipped}`;
+  },
 } as const;

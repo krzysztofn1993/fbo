@@ -8,7 +8,7 @@ import { fixedPlanItems, transactions } from "../src/lib/db/schema.ts";
 import { expectEscapeTakesBack } from "./delete-question";
 import { password, username } from "./fixtures/test-account";
 import { e2eDatabaseUrl } from "./global-setup";
-import { expectToast } from "./toast";
+import { expectRedirectToast, expectToast } from "./toast";
 
 // The pages of fixed items on the made-up data of e2e/fixtures/. The server
 // has no test clock, so the test adds its own item from today (in Poland),
@@ -164,6 +164,8 @@ test("a fixed expense from today plans the budget, changes, skips, ends and is d
     await expect(form.getByLabel("Od (pierwszy termin)")).toHaveValue(day);
     await form.getByRole("button", { name: "Dodaj stałą pozycję" }).click();
     await expect(page).toHaveURL(/\/fixed-items\/[0-9a-f-]{36}$/);
+    // Its page says it was added, once: a reload shows it no more.
+    await expectRedirectToast(page, `Dodano stałą pozycję „${NAME}”.`, { type: "success" });
     await expect(page.getByRole("heading", { name: NAME })).toBeVisible();
   });
   const itemUrl = new URL(page.url()).pathname;
@@ -248,6 +250,7 @@ test("a fixed expense from today plans the budget, changes, skips, ends and is d
     await ask.click();
     await remove.getByRole("button", { name: "Tak, usuń pozycję" }).click();
     await expect(page).toHaveURL("/fixed-items");
+    await expectToast(page, `Usunięto stałą pozycję „${NAME}”.`, { type: "success" });
     await expect(page.getByRole("link", { name: NAME })).toHaveCount(0);
 
     await page.goto(itemUrl);

@@ -1,6 +1,5 @@
 // The page "Reguły": "Zastosuj reguły", which runs the suggestions of
-// categories (with the warning of `?suggestions=failed` after a rule whose
-// suggestions were not counted), the line about the local model (off, set up
+// categories, the line about the local model (off, set up
 // wrong, or its last answer and the transactions waiting for it), the link to the proposals of rules out of
 // the history with their number, and the rules not deleted in the order they
 // are tried, each with what it matches, its target and whether it is to fix,
@@ -79,7 +78,7 @@ async function RulesContent({ searchParams }: { searchParams: SearchParams }) {
 
   return (
     <div className="flex flex-col gap-6">
-      <ApplyRulesForm failedAfterRule={params.suggestions === "failed"} />
+      <ApplyRulesForm />
       <ModelStatusLine status={modelStatus} />
       <RuleList
         rules={rules.map((rule) => ({

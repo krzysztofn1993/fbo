@@ -11,7 +11,7 @@
 // approval). Takes the data as props and reads nothing, so the
 // kitchen sink can show it with made-up rows.
 
-import { ChevronLeft, ChevronRight, CircleCheck, Inbox, SearchX } from "lucide-react";
+import { ChevronLeft, ChevronRight, Inbox, SearchX } from "lucide-react";
 import Link from "next/link";
 
 import { cn } from "@/lib/utils";
@@ -21,7 +21,7 @@ import { DateText } from "@/components/date-text";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Term } from "@/components/ui/term";
-import { classificationStateColumnName, quickApprovalTexts, transactionCountName } from "@/i18n/pl";
+import { classificationStateColumnName, quickApprovalTexts } from "@/i18n/pl";
 import { formatDate } from "@/lib/dates/format";
 import {
   Empty,
@@ -555,34 +555,6 @@ export function TransactionListSkeleton() {
         </div>
       </Card>
     </div>
-  );
-}
-
-/**
- * What a move to another account did, above the list it went back to: how
- * many moved, to which account, and how many were on it already.
- */
-export function MovedNotice({
-  moved,
-  alreadyThere,
-  accountName,
-}: {
-  moved: number;
-  alreadyThere: number;
-  /** Null for an account that is gone since. */
-  accountName: string | null;
-}) {
-  const account = accountName === null ? "" : ` na konto „${accountName}”`;
-  const skipped =
-    alreadyThere === 0 ? "" : ` Pominięto ${transactionCountName(alreadyThere)} już na tym koncie.`;
-  return (
-    <p
-      role="status"
-      className="fbo-label flex items-start gap-2 rounded-lg bg-success px-4 py-3 text-sm font-medium text-success-foreground"
-    >
-      <CircleCheck aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-      {`Przeniesiono ${transactionCountName(moved)}${account}.${skipped}`}
-    </p>
   );
 }
 

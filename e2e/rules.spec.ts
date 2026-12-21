@@ -16,7 +16,7 @@ import type { TransactionId } from "../src/lib/ids.ts";
 import { expectEscapeTakesBack } from "./delete-question";
 import { password, username } from "./fixtures/test-account";
 import { e2eDatabaseUrl } from "./global-setup";
-import { closeToasts, expectToast, toast } from "./toast";
+import { closeToasts, expectRedirectToast, expectToast, toast } from "./toast";
 
 // The rules page: a rule "opis zawiera" added after a preview of what it
 // matches, a save refused by the keyboard with the focus on the refused
@@ -229,6 +229,7 @@ test("a rule is added after its preview, refused when unsafe, and deleted", asyn
   await test.step("the rule is saved and listed in words", async () => {
     await form(page).getByRole("button", { name: "Zapisz regułę" }).click();
     await expect(page).toHaveURL("/rules");
+    await expectRedirectToast(page, "Dodano regułę.", { type: "success" });
     const row = ruleRows(page).filter({ hasText: `opis zawiera „${TEXT}”` });
     await expect(row).toHaveCount(1);
     await expect(row).toContainText("Kategoria B / Podkategoria 1");
@@ -474,10 +475,10 @@ test("a proposal out of the history becomes a rule, and another one is dismissed
       .getByRole("button", { name: `Utwórz regułę: opis jest równy „${PROPOSAL_TEXT}”` })
       .filter({ visible: true })
       .click();
-    await expect(page).toHaveURL("/rules/proposals?accepted=1&conflicts=0");
-    await expect(page.getByRole("status").filter({ hasText: "Utworzono regułę" })).toContainText(
-      "Utworzono regułę, nowe podpowiedzi: 1.",
-    );
+    // The same address again, with a toast of what the rule gave, once: a
+    // reload shows it no more.
+    await expect(page).toHaveURL("/rules/proposals");
+    await expectRedirectToast(page, "Utworzono regułę, nowe podpowiedzi: 1.", { type: "success" });
     await expect(proposalRow(page, PROPOSAL_TEXT)).toHaveCount(0);
     const [rule] = await database()
       .select({ origin: classificationRules.origin, direction: classificationRules.direction })

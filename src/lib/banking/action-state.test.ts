@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  AuthorizationErrorSchema,
+  AUTHORIZATION_ERRORS,
   authorizationErrorMessages,
   BANK_DENIED_MESSAGE,
   connectAnswer,
@@ -44,14 +44,6 @@ import { BankConnectionAccountIdSchema } from "@/lib/ids";
 const ACCOUNT = BankConnectionAccountIdSchema.parse("01900000-0000-7000-8000-0000000000c1");
 
 describe("the return from a bank", () => {
-  it("reads a known error of the address and drops any other", () => {
-    expect(AuthorizationErrorSchema.parse("bank-denied")).toBe("bank-denied");
-    expect(AuthorizationErrorSchema.parse("state-expired")).toBe("state-expired");
-    expect(AuthorizationErrorSchema.parse("<script>")).toBeNull();
-    expect(AuthorizationErrorSchema.parse(["bank-denied", "state-used"])).toBeNull();
-    expect(AuthorizationErrorSchema.parse(undefined)).toBeNull();
-  });
-
   it("says that the bank did not confirm", () => {
     expect(authorizationErrorMessages["bank-denied"]).toBe(BANK_DENIED_MESSAGE);
     expect(BANK_DENIED_MESSAGE).toBe("Bank nie potwierdził połączenia.");
@@ -71,9 +63,7 @@ describe("connectErrorState", () => {
       status: "error",
       message: CONNECTION_NOT_RENEWABLE_MESSAGE,
     });
-    expect(AuthorizationErrorSchema.parse("connection-not-renewable")).toBe(
-      "connection-not-renewable",
-    );
+    expect(AUTHORIZATION_ERRORS).toContain("connection-not-renewable");
     expect(authorizationErrorMessages["connection-not-renewable"]).toBe(
       CONNECTION_NOT_RENEWABLE_MESSAGE,
     );

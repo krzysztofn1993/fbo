@@ -8,7 +8,7 @@ import { accounts, categories, classificationRules, transactions } from "../src/
 import type { TransactionId } from "../src/lib/ids.ts";
 import { password, username } from "./fixtures/test-account";
 import { e2eDatabaseUrl } from "./global-setup";
-import { expectToast } from "./toast";
+import { expectRedirectToast, expectToast } from "./toast";
 
 // The suggestions of categories from the rules: a rule added on the rules page
 // gives its transactions a suggestion, which the filter "Podpowiedź" of the
@@ -344,8 +344,8 @@ test("suggestions chosen on the list are approved together after a confirmation"
       .getByRole("form", { name: "Zatwierdzenie podpowiedzi" })
       .getByRole("button", { name: "Zatwierdź 2 podpowiedzi" })
       .click();
-    await expect(page).toHaveURL(`${BULK_LIST_URL}&suggestionsApproved=2`);
-    await expect(page.getByRole("status").filter({ hasText: "Zatwierdzono 2 podpowiedzi." })).toBeVisible();
+    await expect(page).toHaveURL(BULK_LIST_URL);
+    await expectRedirectToast(page, "Zatwierdzono 2 podpowiedzi.", { type: "success" });
     await expect(listRows(page)).toHaveCount(0);
 
     await page.goto(BULK_OVERVIEW_URL);
@@ -395,10 +395,10 @@ test("every suggestion of the filter is rejected after a confirmation", async ({
     .getByRole("form", { name: "Odrzucenie podpowiedzi" })
     .getByRole("button", { name: "Odrzuć 2 podpowiedzi" })
     .click();
-  await expect(page).toHaveURL(`${BULK_LIST_URL}&suggestionsRejected=2`);
-  await expect(
-    page.getByRole("status").filter({ hasText: "Odrzucono 2 podpowiedzi. Te same podpowiedzi nie wrócą." }),
-  ).toBeVisible();
+  await expect(page).toHaveURL(BULK_LIST_URL);
+  await expectToast(page, "Odrzucono 2 podpowiedzi. Te same podpowiedzi nie wrócą.", {
+    type: "success",
+  });
   await expect(page.getByText("Brak transakcji dla tych filtrów")).toBeVisible();
 
   // Nothing approved, and a new run does not bring them back.

@@ -4,7 +4,7 @@
 // of a proposal: applying it (every item approved with its suggested class,
 // all or none), rejecting it, refreshing a stale one (a new proposal at the
 // current versions, which the page then opens) and deleting a stale one (back
-// to the list). Each takes the session first, then the proposal ID bound by
+// to the list), the last two with a toast that says so (`setRedirectNotice`). Each takes the session first, then the proposal ID bound by
 // the form (`action.bind(null, id)`), which comes from the browser and is
 // parsed here like the form, then the database, the write of
 // `proposal-write.ts`, a Polish message from `proposal-action-state.ts` (for a
@@ -38,6 +38,7 @@ import {
   rejectProposal,
 } from "@/lib/chat/proposal-write";
 import { getDb } from "@/lib/db/client";
+import { setRedirectNotice } from "@/lib/redirect-notice-server";
 import { ChatProposalIdSchema } from "@/lib/ids";
 import { tryWrite } from "@/lib/write-attempt";
 
@@ -171,6 +172,7 @@ export async function refreshProposalAction(
     return refused("refresh", result.reason);
   }
   refreshPages();
+  await setRedirectNotice({ kind: "proposal-refreshed" });
   redirect(`/proposals/${result.id}`);
 }
 
@@ -200,5 +202,6 @@ export async function deleteProposalAction(
     return refused("delete", result.reason);
   }
   refreshPages();
+  await setRedirectNotice({ kind: "proposal-deleted" });
   redirect("/proposals");
 }

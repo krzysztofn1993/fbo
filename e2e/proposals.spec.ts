@@ -17,7 +17,7 @@ import type { TransactionId } from "../src/lib/ids.ts";
 import { FAKE_ANSWERS } from "./fake-model-server";
 import { password, username } from "./fixtures/test-account";
 import { e2eDatabaseUrl } from "./global-setup";
-import { expectToast } from "./toast";
+import { expectRedirectToast, expectToast } from "./toast";
 
 // The proposals of the chat, from the question to the decision, against the
 // fake model of `e2e/fake-model-server.ts`: asked to "zaproponuj" a category
@@ -334,6 +334,8 @@ test("a transaction approved by hand makes the proposal stale, and Odśwież mak
   await decision(page).getByRole("button", { name: "Odśwież", exact: true }).click();
   await expect(page).not.toHaveURL(staleUrl);
   await expect(page).toHaveURL(/\/proposals\/[0-9a-f-]{36}$/);
+  // The new proposal says it was refreshed, once: a reload shows it no more.
+  await expectRedirectToast(page, "Odświeżono propozycję.", { type: "success" });
   await expect(summary(page)).toContainText("Czeka");
   await expect(itemRows(page)).toHaveCount(2);
   await expect(itemRows(page).filter({ hasText: "zmieniona" })).toHaveCount(0);

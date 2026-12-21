@@ -21,7 +21,7 @@ import { expectEscapeTakesBack } from "./delete-question";
 import { e2ePort, fakeBankPort } from "./e2e-env";
 import { password, username } from "./fixtures/test-account";
 import { e2eDatabaseUrl } from "./global-setup";
-import { expectToast, toast } from "./toast";
+import { expectRedirectToast, expectToast, toast } from "./toast";
 
 // The connection to a bank, with the fake intermediary of
 // `e2e/fake-bank-provider.ts` on 127.0.0.1: another site than the app on
@@ -189,19 +189,20 @@ test("connects a bank through the bank's site and saves its accounts", async ({ 
   // The connection of the fixtures.
   await expect(page.getByRole("link", { name: "Konta banku: bank 1" })).toBeVisible();
 
-  // A refusal at the bank comes back as a message.
+  // A refusal at the bank comes back as an error toast, with no box on the
+  // page and nothing in the address, and a reload shows it no more.
   await page.route("http://127.0.0.1:*/fake-bank/authorize/*", (route) =>
     route.continue({ url: `${route.request().url()}?deny=1` }),
   );
   await connect(page, "2", BANK);
-  await expect(page).toHaveURL("/bank-connections?error=bank-denied");
-  await expect(
-    page.getByRole("alert").filter({ hasText: "Bank nie potwierdził połączenia." }),
-  ).toBeVisible();
+  await expect(page).toHaveURL("/bank-connections");
+  await expect(page.getByRole("main").getByText("Bank nie potwierdził połączenia.")).toHaveCount(0);
+  await expectRedirectToast(page, "Bank nie potwierdził połączenia.", { type: "error" });
   await page.unroute("http://127.0.0.1:*/fake-bank/authorize/*");
 
   await connect(page, "2", BANK);
   await expect(page).toHaveURL(/\/bank-connections\/[0-9a-f-]{36}$/);
+  await expectToast(page, `Połączono z bankiem „${BANK}”.`, { type: "success" });
   await expect(page.getByRole("heading", { level: 2, name: BANK })).toBeVisible();
   const pln = page.getByRole("listitem").filter({ hasText: "konto 2" });
   const eur = page.getByRole("listitem").filter({ hasText: "konto 3" });
@@ -708,6 +709,7 @@ test("removes a connection after a question in its card, and the trace keeps the
 
   await ask.click();
   await confirm.click();
+  await expectToast(page, `Usunięto połączenie z bankiem „${BANK}”.`, { type: "success" });
   await expectDeleted(page, BANK);
   // The bank can be connected again.
   await page.getByRole("combobox", { name: /^Bank/ }).click();
@@ -762,6 +764,7 @@ test("a removal the intermediary did not confirm waits for a retry", async ({ pa
   await expect(page.getByRole("button", { name: `Pobierz teraz: ${BANK}` })).toHaveCount(0);
 
   await card.getByRole("button", { name: `Spróbuj ponownie: ${BANK}` }).click();
+  await expectToast(page, `Usunięto połączenie z bankiem „${BANK}”.`, { type: "success" });
   await expectDeleted(page, BANK);
 
   // Two entries: the try the intermediary did not confirm, then the removal.

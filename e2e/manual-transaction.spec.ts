@@ -8,7 +8,7 @@ import { transactions } from "../src/lib/db/schema.ts";
 import { expectEscapeCloses, expectEscapeTakesBack } from "./delete-question";
 import { password, username } from "./fixtures/test-account";
 import { e2eDatabaseUrl } from "./global-setup";
-import { expectToast } from "./toast";
+import { expectRedirectToast, expectToast } from "./toast";
 
 // A transaction added by hand on the fixture cash account "Dom": with a
 // category it is approved at once and counted in the month overview, without
@@ -117,6 +117,7 @@ async function startNew(
 async function addAndOpen(form: Locator, page: Page): Promise<void> {
   await form.getByRole("button", { name: "Dodaj transakcję", exact: true }).click();
   await expect(page).toHaveURL(/\/transactions\/[0-9a-f-]{36}$/);
+  await expectToast(page, "Dodano transakcję.", { type: "success" });
 }
 
 async function expectMonthExpenses(page: Page, amount: string): Promise<void> {
@@ -260,6 +261,8 @@ test("a transaction added by hand is deleted from its details, the entry kept in
   await deletion.getByRole("button", { name: "Tak, usuń transakcję" }).click();
 
   await expect(page).toHaveURL("/transactions");
+  // The list says it was deleted, once: a reload shows it no more.
+  await expectRedirectToast(page, "Usunięto transakcję.", { type: "success" });
   await page.goto(`/transactions?q=${encodeURIComponent(TO_DELETE)}`);
   await expect(page.getByRole("link", { name: TO_DELETE, exact: true })).toHaveCount(0);
 

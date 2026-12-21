@@ -10,10 +10,11 @@
 // changed something refreshes every page (the list, the history); a new rule
 // goes to the list, and one made from a transaction (the hidden field `from`)
 // shows its result in the form, with the number of new suggestions; an
-// accepted proposal goes back to the proposals with that number. A rule
-// added (also from a proposal) or deleted runs the suggestions after its
-// write, in a write of its own: when that run fails, the rule stays written and the list (or the
-// result) says the suggestions were not counted (`?suggestions=failed`).
+// accepted proposal goes back to the proposals, with a toast of that number
+// (`setRedirectNotice`). A rule added (also from a proposal) or deleted runs
+// the suggestions after its write, in a write of its own: when that run
+// fails, the rule stays written and a toast on the list (or the result) says
+// the suggestions were not counted.
 // Nothing from the form is logged: a pattern and a label are data of the user.
 
 import "server-only";
@@ -23,6 +24,7 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 
 import { verifySession } from "@/lib/auth/dal";
+import { setRedirectNotice } from "@/lib/redirect-notice-server";
 import {
   applyCategorySuggestions,
   type SuggestionTrigger,
@@ -125,9 +127,6 @@ function readForm(formData: FormData) {
 function refreshPages() {
   revalidatePath("/", "layout");
 }
-
-/** The list of rules after a rule was written but its suggestions failed. */
-const SUGGESTIONS_FAILED_HREF = "/rules?suggestions=failed";
 
 /** Runs the suggestions of every transaction; null when the run failed (logged). */
 function runSuggestions(db: Parameters<typeof applyCategorySuggestions>[0], trigger: SuggestionTrigger) {
@@ -251,7 +250,10 @@ export async function createRuleAction(
       conflicts: applied?.conflicts ?? 0,
     };
   }
-  redirect(applied === null ? SUGGESTIONS_FAILED_HREF : "/rules");
+  await setRedirectNotice(
+    applied === null ? { kind: "rule-suggestions-failed" } : { kind: "rule-created" },
+  );
+  redirect("/rules");
 }
 
 /**
@@ -279,7 +281,8 @@ export async function deleteRuleAction(ruleId: string): Promise<DeleteRuleAction
   const applied = result.deleted ? await runSuggestions(db.db, "rule_deleted") : true;
   refreshPages();
   if (applied === null) {
-    redirect(SUGGESTIONS_FAILED_HREF);
+    await setRedirectNotice({ kind: "rule-suggestions-failed" });
+    redirect("/rules");
   }
   return { status: "idle" };
 }
@@ -315,9 +318,9 @@ function parseProposalKey(normalizedDescription: unknown, direction: unknown): R
 
 /**
  * "Utwórz regułę" of a proposal out of the history: adds its rule, runs the
- * suggestions and goes back to the proposals, which say how many the rule
- * gave (`?accepted=N&conflicts=M`, or `?accepted=failed` when the run
- * failed). Bound to the key of the proposal; the form has no fields.
+ * suggestions and goes back to the proposals, with a toast of how many the
+ * rule gave, or that the run failed. Bound to the key of the proposal; the
+ * form has no fields.
  */
 export async function acceptRuleProposalAction(
   normalizedDescription: string,
@@ -345,11 +348,12 @@ export async function acceptRuleProposalAction(
   }
   const applied = await runSuggestions(db.db, "rule_created");
   refreshPages();
-  redirect(
+  await setRedirectNotice(
     applied === null
-      ? "/rules/proposals?accepted=failed"
-      : `/rules/proposals?accepted=${applied.created}&conflicts=${applied.conflicts}`,
+      ? { kind: "rule-proposal-suggestions-failed" }
+      : { kind: "rule-proposal-accepted", created: applied.created, conflicts: applied.conflicts },
   );
+  redirect("/rules/proposals");
 }
 
 /**

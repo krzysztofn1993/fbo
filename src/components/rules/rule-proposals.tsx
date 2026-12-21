@@ -6,11 +6,10 @@
 // history approved it and how many transactions without a category it would
 // cover, with "Utwórz regułę" and "Odrzuć", whose refusals are said in
 // toasts. A table on wide screens, cards on
-// a phone. Above them the result of a proposal just accepted, and a real empty
-// state for none. Takes the proposals as props and reads nothing, so the
+// a phone, and a real empty state for none. Takes the proposals as props and reads nothing, so the
 // kitchen sink can show it with made-up data.
 
-import { CircleCheck, History, Plus, TriangleAlert, X } from "lucide-react";
+import { History, Plus, X } from "lucide-react";
 import Link from "next/link";
 import { useActionState, useId } from "react";
 
@@ -49,11 +48,6 @@ import { initialRuleProposalActionState } from "@/lib/rules/rule-action-state";
 
 /** A proposal as the list shows it: its target with the path of its category. */
 export type RuleProposalRow = RuleProposal;
-
-/** The result of a proposal just accepted, from the address. */
-export type RuleProposalNotice =
-  | { status: "accepted"; created: number; conflicts: number }
-  | { status: "suggestions-failed" };
 
 /** The rule of a proposal in words: "opis jest równy „…”". */
 function matchText(proposal: RuleProposalRow): string {
@@ -198,35 +192,6 @@ function proposalKey(proposal: RuleProposalRow): string {
   return `${proposal.key.direction}:${proposal.key.normalizedDescription}`;
 }
 
-/** The result of a proposal just accepted, with the way to the rules. */
-function Notice({ notice }: { notice: RuleProposalNotice }) {
-  const failed = notice.status === "suggestions-failed";
-  return (
-    <div
-      role="status"
-      className={
-        failed
-          ? "flex flex-col gap-3 rounded-lg bg-warning px-4 py-3 text-sm font-medium text-warning-foreground sm:flex-row sm:items-center sm:justify-between"
-          : "flex flex-col gap-3 rounded-lg bg-success px-4 py-3 text-sm font-medium text-success-foreground sm:flex-row sm:items-center sm:justify-between"
-      }
-    >
-      <p className="flex items-start gap-2">
-        {failed ? (
-          <TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-        ) : (
-          <CircleCheck aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-        )}
-        {failed
-          ? ruleProposalTexts.acceptedFailed
-          : ruleProposalTexts.accepted(notice.created, notice.conflicts)}
-      </p>
-      <Button variant="outline" asChild className="sm:shrink-0">
-        <Link href="/rules">{ruleProposalTexts.rules}</Link>
-      </Button>
-    </div>
-  );
-}
-
 function NoProposals() {
   return (
     <Empty className="border">
@@ -246,17 +211,10 @@ function NoProposals() {
   );
 }
 
-/** The proposals of the page, with the result of the one just accepted. */
-export function RuleProposalList({
-  proposals,
-  notice = null,
-}: {
-  proposals: readonly RuleProposalRow[];
-  notice?: RuleProposalNotice | null;
-}) {
+/** The proposals of the page. */
+export function RuleProposalList({ proposals }: { proposals: readonly RuleProposalRow[] }) {
   return (
     <div className="flex flex-col gap-4">
-      {notice !== null && <Notice notice={notice} />}
       {proposals.length === 0 ? (
         <NoProposals />
       ) : (

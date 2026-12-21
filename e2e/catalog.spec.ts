@@ -3,7 +3,7 @@ import type { Locator, Page } from "@playwright/test";
 
 import { expectEscapeTakesBack } from "./delete-question";
 import { password, username } from "./fixtures/test-account";
-import { expectToast } from "./toast";
+import { expectRedirectToast, expectToast } from "./toast";
 
 // The data comes from e2e/fixtures/catalog.ts, written by the global setup.
 // Only correct sign-ins here: the sign-in throttle is shared by the server.
@@ -209,6 +209,8 @@ test("an account is added from the list, shown with its fields and deleted when 
   await page.getByRole("button", { name: "Dodaj konto" }).click();
 
   await expect(page).toHaveURL("/accounts");
+  // The redirect says what was done once: a reload shows no toast again.
+  await expectRedirectToast(page, "Dodano konto „Portfel”.", { type: "success" });
   await expect(accountRows(page).filter({ hasText: "Portfel" }).getByRole("cell")).toHaveText([
     "Portfel",
     "osoba C",
@@ -237,6 +239,7 @@ test("an account is added from the list, shown with its fields and deleted when 
   await page.getByRole("button", { name: "Tak, usuń konto" }).click();
 
   await expect(page).toHaveURL("/accounts");
+  await expectToast(page, "Usunięto konto „Portfel”.", { type: "success" });
   await expect(accountRows(page)).toHaveCount(3);
   await expect(accountRows(page).filter({ hasText: "Portfel" })).toHaveCount(0);
 });

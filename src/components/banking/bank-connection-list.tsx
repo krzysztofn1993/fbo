@@ -3,8 +3,7 @@
 // end, and "Połącz ponownie" then and once a new sign-in is needed), the last
 // download, the last error and the next automatic download, the empty state, the states
 // of a missing configuration of the intermediary and of a list of banks that
-// could not be read, the message of a return from a bank that did not end in
-// a connection, and the skeleton. Takes the data and the current moment
+// could not be read, and the skeleton. Takes the data and the current moment
 // (`now`) as props and reads nothing, so the kitchen sink shows each state
 // with made-up rows and a fixed moment.
 
@@ -48,7 +47,6 @@ import {
   bankSyncErrorNames,
   consentExpiredName,
 } from "@/i18n/pl";
-import { type AuthorizationError, authorizationErrorMessages } from "@/lib/banking/action-state";
 import { consentAttention } from "@/lib/banking/attention";
 import type {
   BankConnectionDetails,
@@ -424,16 +422,6 @@ export function BankListError() {
       </Alert>
       <RefreshButton />
     </div>
-  );
-}
-
-/** Why the last return from a bank did not end in a connection. */
-export function AuthorizationErrorAlert({ error }: { error: AuthorizationError }) {
-  return (
-    <Alert variant="destructive">
-      <CircleAlert aria-hidden="true" />
-      <AlertTitle>{authorizationErrorMessages[error]}</AlertTitle>
-    </Alert>
   );
 }
 

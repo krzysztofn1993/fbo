@@ -4,10 +4,8 @@ import { AccountIdSchema, TransactionIdSchema } from "@/lib/ids";
 import { parseTransactionFilters, type TransactionFilters } from "@/lib/transactions/filters";
 import {
   MOVE_SELECTION_LIMIT,
-  parseMoveNotice,
   parseMoveSelection,
   parseSuggestionDecision,
-  parseSuggestionsNotice,
   pruneSelection,
   searchParamValues,
   transactionMoveHref,
@@ -73,31 +71,11 @@ describe("transactionMoveHref", () => {
 });
 
 describe("transactionsMovedHref", () => {
-  it("keeps a date filter apart from the account of the notice", () => {
-    const filters: TransactionFilters = { from: "2026-03-01", to: "2026-03-31" };
-    const href = transactionsMovedHref(filters, { moved: 1, alreadyThere: 0, accountId: ACCOUNT });
-    expect(parseTransactionFilters(paramsOf(href))).toEqual(filters);
-    expect(parseMoveNotice(paramsOf(href))?.accountId).toBe(ACCOUNT);
-  });
-
-  it("leads back to the list with its filters and the notice of the move", () => {
-    const href = transactionsMovedHref(FILTERS, { moved: 12, alreadyThere: 2, accountId: ACCOUNT });
-    expect(href).toBe(
-      `/transactions?q=zakupy&account=${ACCOUNT}&direction=expense&moved=12&skipped=2&movedTo=${ACCOUNT}`,
-    );
+  it("leads back to the list with its filters only", () => {
+    const href = transactionsMovedHref(FILTERS);
+    expect(href).toBe(`/transactions?q=zakupy&account=${ACCOUNT}&direction=expense`);
     expect(parseTransactionFilters(paramsOf(href))).toEqual(FILTERS);
-    expect(parseMoveNotice(paramsOf(href))).toEqual({
-      moved: 12,
-      alreadyThere: 2,
-      accountId: ACCOUNT,
-    });
-  });
-
-  it("reads no notice when there is none or it is malformed", () => {
-    expect(parseMoveNotice({})).toBeNull();
-    expect(parseMoveNotice({ moved: "2", skipped: "0", movedTo: "bank 1" })).toBeNull();
-    expect(parseMoveNotice({ moved: "-1", skipped: "0", movedTo: ACCOUNT })).toBeNull();
-    expect(parseMoveNotice({ moved: ["1", "2"], skipped: "0", movedTo: ACCOUNT })).toBeNull();
+    expect(transactionsMovedHref({})).toBe("/transactions");
   });
 });
 
@@ -134,22 +112,12 @@ describe("transactionSuggestionsHref", () => {
 });
 
 describe("transactionsSuggestionsDecidedHref", () => {
-  it("leads back to the list with its filters and the notice of the decision", () => {
+  it("leads back to the list with its filters only", () => {
     const filters: TransactionFilters = { q: "zakupy", suggestion: "pending" };
-    const approved = transactionsSuggestionsDecidedHref(filters, { decision: "approve", count: 12 });
-    expect(approved).toBe("/transactions?q=zakupy&suggestion=pending&suggestionsApproved=12");
-    expect(parseTransactionFilters(paramsOf(approved))).toEqual(filters);
-    expect(parseSuggestionsNotice(paramsOf(approved))).toEqual({ decision: "approve", count: 12 });
-
-    const rejected = transactionsSuggestionsDecidedHref({}, { decision: "reject", count: 1 });
-    expect(rejected).toBe("/transactions?suggestionsRejected=1");
-    expect(parseSuggestionsNotice(paramsOf(rejected))).toEqual({ decision: "reject", count: 1 });
-  });
-
-  it("reads no notice for none or a malformed count", () => {
-    expect(parseSuggestionsNotice({})).toBeNull();
-    expect(parseSuggestionsNotice({ suggestionsApproved: "-1" })).toBeNull();
-    expect(parseSuggestionsNotice({ suggestionsRejected: ["1", "2"] })).toBeNull();
+    const href = transactionsSuggestionsDecidedHref(filters);
+    expect(href).toBe("/transactions?q=zakupy&suggestion=pending");
+    expect(parseTransactionFilters(paramsOf(href))).toEqual(filters);
+    expect(transactionsSuggestionsDecidedHref({})).toBe("/transactions");
   });
 });
 

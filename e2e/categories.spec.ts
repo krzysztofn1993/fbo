@@ -17,7 +17,7 @@ import type { BudgetId, CategoryId, TransactionId } from "../src/lib/ids.ts";
 import { expectEscapeTakesBack } from "./delete-question";
 import { password, username } from "./fixtures/test-account";
 import { e2eDatabaseUrl } from "./global-setup";
-import { expectToast } from "./toast";
+import { expectRedirectToast, expectToast } from "./toast";
 
 // Editing the category tree: a root and its subcategories added, moved and
 // deleted through the pages; the labels of a category turned on and off; a
@@ -236,7 +236,9 @@ test("a root category and its subcategories are added, reordered and deleted", a
     // at most 3 of them at once, right after the change, and the others wait
     // (none when no more than 3 waited). At least one of the two lines shows,
     // since the change makes transactions wait for the model again.
-    const notice = page.getByRole("status").filter({ hasText: "Podpowiedzi policzone od nowa" });
+    // A short toast says so, and the box under the header gives the numbers.
+    await expectToast(page, "Podpowiedzi zaktualizowane.", { type: "success" });
+    const notice = page.getByText(/^Podpowiedzi policzone od nowa/).locator("..");
     await expect(notice).toContainText("Podpowiedzi policzone od nowa po zmianie kategorii: nowe 0.");
     const noticeText = await notice.innerText();
     expect(noticeText).toMatch(/Do modelu lokalnego wysłano teraz|Na model lokalny czek/);
@@ -437,6 +439,9 @@ test("a label is renamed and then joined with another label of its category", as
     await expect(page.getByText("„Etykieta próbna” → „Etykieta nowa”: 2 części")).toBeVisible();
     await button(page, "Zapisz").click();
     await expect(page).toHaveURL(`/categories/${category}/labels`);
+    // The save goes back to the page it was sent from, which shows its toast
+    // once: a reload shows it no more.
+    await expectRedirectToast(page, "Zmieniono etykietę na „Etykieta nowa”.", { type: "success" });
     await expect(labels).toHaveText([/^Etykieta druga\s*1 część/, /^Etykieta nowa\s*2 części/]);
 
     await page.goto(`/transactions/${renamed}`);

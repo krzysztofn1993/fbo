@@ -52,3 +52,27 @@ export async function closeToasts(page: Page): Promise<void> {
     await expect(closeButtons).toHaveCount(count);
   }
 }
+
+/** The one-shot cookie that carries the toast of a save across its redirect. */
+const REDIRECT_NOTICE_COOKIE = "fbo_notice";
+
+/**
+ * Expects the toast with `text` that a save left for the page it redirected
+ * to, then that the page deleted its cookie, and that a reload shows it no
+ * more.
+ */
+export async function expectRedirectToast(
+  page: Page,
+  text: string | RegExp,
+  options: { type?: "success" | "error" | "warning" } = {},
+): Promise<void> {
+  await expectToast(page, text, options);
+  await expect
+    .poll(async () =>
+      (await page.context().cookies()).some((cookie) => cookie.name === REDIRECT_NOTICE_COOKIE),
+    )
+    .toBe(false);
+  await page.reload();
+  await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible();
+  await expect(toast(page, text)).toHaveCount(0);
+}

@@ -1,7 +1,7 @@
 // The states the actions of the connections to banks give their forms, and
 // the Polish message for each outcome: the start of a connection, the save of
-// the assignment of the accounts of a bank, and the return from a bank, which
-// the page of banks reads from its address (`?error=`), a download with
+// the assignment of the accounts of a bank, the return from a bank, which
+// ends in a toast on the page of banks when it fails, a download with
 // "Pobierz teraz", and a decision about a transaction of a bank that waits
 // for one. Apart from the actions because a "use server" file may
 // export async functions only, while a form needs the initial state too; and
@@ -10,8 +10,6 @@
 // Loaded by the unit tests and by the browser, so it imports only packages,
 // relative `.ts` paths and the Polish texts of `src/i18n/pl.ts`, and from the
 // other modules only types.
-
-import { z } from "zod";
 
 import {
   BANK_SYNC_CONSENT_EXPIRED,
@@ -108,12 +106,12 @@ export function connectErrorState(problem: ConnectActionProblem): ConnectActionS
   return { status: "error", message: messages[problem] };
 }
 
-// The return from a bank, which ends on the page of banks with `?error=`
+// The return from a bank, which ends on the page of banks with an error toast
 // when it does not end in a connection.
 
 /**
- * Why the return from a bank did not end in a connection, as the address
- * names it: every `AuthorizationFailure`, a refusal at the bank and a missing
+ * Why the return from a bank did not end in a connection, as its toast names
+ * it: every `AuthorizationFailure`, a refusal at the bank and a missing
  * configuration.
  */
 export const AUTHORIZATION_ERRORS = [
@@ -129,9 +127,6 @@ export const AUTHORIZATION_ERRORS = [
 ] as const;
 
 export type AuthorizationError = (typeof AUTHORIZATION_ERRORS)[number];
-
-/** The error of the address of the page of banks; null for none or an unknown one. */
-export const AuthorizationErrorSchema = z.enum(AUTHORIZATION_ERRORS).nullable().catch(null);
 
 export const BANK_DENIED_MESSAGE = "Bank nie potwierdził połączenia.";
 

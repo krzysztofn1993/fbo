@@ -40,6 +40,7 @@ import {
 import { NoPeople, PeopleList, PeopleListSkeleton } from "@/components/people/people-list";
 import { AddPersonFormPreview, EditPersonFormsPreview } from "@/components/people/person-forms";
 import { Amount } from "@/components/amount";
+import { AnswerToastDemo } from "@/components/answer-toast-demo";
 import { NavLinks } from "@/components/app-shell/nav-links";
 import { OpenProposalsBadge } from "@/components/app-shell/open-proposals-count";
 import { PageHeader } from "@/components/app-shell/page-header";
@@ -4583,6 +4584,12 @@ export default function KitchenSinkPage() {
             <TermSentence parts={bankSyncResultParts(sampleTermSyncCounts)} />
           </p>
         </State>
+      </Section>
+
+      {/* Live toasts at the bottom right of the page, the last section so the
+          slices above it stay as they were. */}
+      <Section title="Powiadomienia">
+        <AnswerToastDemo />
       </Section>
     </>
   );

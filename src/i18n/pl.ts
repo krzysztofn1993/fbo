@@ -3522,3 +3522,23 @@ export const suggestionAttentionTexts = {
   ruleProblems: "Reguły do poprawy",
   ruleProblemsLink: "Pokaż reguły do poprawy",
 } as const;
+
+/**
+ * The toaster that shows the answer of a save on top of the page
+ * (`src/components/ui/sonner.tsx`): the name of its region, which the screen
+ * reader hears with its shortcut, and the label of the close button of a toast.
+ */
+export const toastTexts = {
+  region: "Powiadomienia",
+  close: "Zamknij powiadomienie",
+} as const;
+
+/** The live example toasts of the kitchen sink, with made-up messages. */
+export const toastDemoTexts = {
+  showError: "Pokaż błąd",
+  showStack: "Pokaż trzy",
+  longError: "Nie udało się zapisać zmian na koncie 1. Spróbuj ponownie za chwilę.",
+  success: "Zapisano zmiany.",
+  warning: "Bank 1 prosi o przerwę. Spróbuj za kilka minut.",
+  error: "Nie zapisano: kwota musi być większa od zera.",
+} as const;

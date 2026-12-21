@@ -57,7 +57,10 @@ export default function AppLayout({ children }: LayoutProps<"/">) {
           <Brand />
           <MobileMenu user={<User />} badges={NAV_BADGES} />
         </header>
-        <main className="flex-1 px-4 py-6 md:px-8 md:py-8">
+        {/* On a phone the bottom padding leaves the room of a toast (sonner
+            lays it over the bottom edge), so the last control of a page can
+            scroll out from under one that stays until it is closed. */}
+        <main className="flex-1 px-4 pt-6 pb-toast-clearance md:px-8 md:pt-8 md:pb-8">
           <div className="mx-auto flex w-full max-w-6xl flex-col gap-6">{children}</div>
         </main>
       </div>

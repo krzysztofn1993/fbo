@@ -84,6 +84,7 @@
   --balance-computed: oklch(0.92 0.025 250);
   --balance-computed-foreground: oklch(0.32 0.045 250);
   --radius: 0.25rem;
+  --toast-clearance: 5rem;
 }
 
 .dark {
@@ -154,6 +155,12 @@
   --balance-computed: oklch(0.27 0.03 250);
   --balance-computed-foreground: oklch(0.87 0.045 250);
   --radius: 0.25rem;
+  /* The room a toast takes at the bottom of a phone screen: a toast with its
+     44 px close button (60 px with its padding and border) plus sonner's
+     16 px offset from the bottom edge, rounded up. The shell's <main> keeps it
+     free below md, so the end of a page scrolls out from under a toast that
+     stays until it is closed. */
+  --toast-clearance: 5rem;
 }
 
 @theme inline {
@@ -228,6 +235,7 @@
   --radius-md: calc(var(--radius) * 0.8);
   --radius-lg: var(--radius);
   --radius-xl: calc(var(--radius) * 1.4);
+  --spacing-toast-clearance: var(--toast-clearance);
 }
 
 /* Type scale of the theme that Tailwind lacks: the page title is 26/32 px and

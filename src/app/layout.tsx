@@ -1,5 +1,8 @@
 import type { Metadata } from "next";
 import { Inter, Roboto_Slab } from "next/font/google";
+
+import { Toaster } from "@/components/ui/sonner";
+
 import "./globals.css";
 
 // Fetched at build time and served by the app itself; the browser never
@@ -28,7 +31,12 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       lang="pl"
       className={`dark ${inter.variable} ${robotoSlab.variable} h-full antialiased`}
     >
-      <body className="flex min-h-full flex-col">{children}</body>
+      <body className="flex min-h-full flex-col">
+        {children}
+        {/* The one toaster of the app, after the page so Tab reaches an open
+            toast after the page's last control. */}
+        <Toaster />
+      </body>
     </html>
   );
 }

@@ -53,6 +53,9 @@ export async function closeToasts(page: Page): Promise<void> {
   }
 }
 
+/** How long a reload is watched for a toast that must not come back, in milliseconds. */
+const NO_TOAST_WATCH_MS = 750;
+
 /** The one-shot cookie that carries the toast of a save across its redirect. */
 const REDIRECT_NOTICE_COOKIE = "fbo_notice";
 
@@ -74,5 +77,11 @@ export async function expectRedirectToast(
     .toBe(false);
   await page.reload();
   await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible();
+  // The heading is in the static shell; the toast would come from the part
+  // of the shell that streams in and fires once the page is hydrated. Wait
+  // for the stream and the scripts, then watch for a moment: a check made at
+  // once would pass before that part could fire.
+  await page.waitForLoadState("networkidle");
+  await page.waitForTimeout(NO_TOAST_WATCH_MS);
   await expect(toast(page, text)).toHaveCount(0);
 }

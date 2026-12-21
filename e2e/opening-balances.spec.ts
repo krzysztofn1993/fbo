@@ -206,8 +206,11 @@ test("balances entered in the pool of a month without any are counted in what is
   await test.step("an amount that cannot be read is refused on its field", async () => {
     await balanceField(page, "bank 1").fill("12,34,56");
     await bank.getByRole("button", { name: "Zapisz", exact: true }).click();
-    await expect(bank.getByRole("alert")).toHaveText(
-      "Wpisz kwotę salda, np. 1 234,56 albo -250,00.",
+    await expect(
+      bank.getByText("Wpisz kwotę salda, np. 1 234,56 albo -250,00.", { exact: true }),
+    ).toBeVisible();
+    await expect(balanceField(page, "bank 1")).toHaveAccessibleDescription(
+      /^Wpisz kwotę salda, np\. 1 234,56 albo -250,00\./,
     );
     await expectToast(page, "Wpisz kwotę salda, np. 1 234,56 albo -250,00.", { type: "error" });
     await expect(balanceField(page, "bank 1")).toHaveAttribute("aria-invalid", "true");

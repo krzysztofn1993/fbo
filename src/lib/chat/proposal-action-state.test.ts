@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { proposalTexts } from "@/i18n/pl";
 import {
   APPLY_PROPOSAL_PROBLEMS,
   initialProposalActionState,
@@ -15,6 +16,7 @@ import {
   type ProposalAction,
   type ProposalActionProblem,
   proposalErrorState,
+  proposalSavedState,
 } from "@/lib/chat/proposal-action-state";
 import {
   DATABASE_NOT_CONFIGURED_MESSAGE,
@@ -67,5 +69,19 @@ describe("proposalErrorState", () => {
 
   it("starts idle", () => {
     expect(initialProposalActionState).toEqual({ status: "idle" });
+  });
+});
+
+describe("proposalSavedState", () => {
+  it("says that an apply or a reject went through, each in its own words", () => {
+    expect(proposalSavedState("apply")).toEqual({
+      status: "saved",
+      message: proposalTexts.appliedAnswer,
+    });
+    expect(proposalSavedState("reject")).toEqual({
+      status: "saved",
+      message: proposalTexts.rejectedAnswer,
+    });
+    expect(proposalTexts.appliedAnswer).not.toBe(proposalTexts.rejectedAnswer);
   });
 });

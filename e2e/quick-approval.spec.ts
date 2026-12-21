@@ -309,7 +309,8 @@ test("a suggestion changed by a merge since the list was read is refused", async
 
   await approveButton(page, rowName).click();
   await expectToast(page, TARGET_CHANGED, { type: "error" });
-  await expect(listRows(page).getByRole("alert").filter({ hasText: TARGET_CHANGED })).toBeVisible();
+  await expect(listRows(page).getByText(TARGET_CHANGED, { exact: true })).toBeVisible();
+  await expect(approveButton(page, rowName)).toHaveAccessibleDescription(TARGET_CHANGED);
   // The list refreshed: the row is still there with the new target.
   await expect(listRows(page)).toHaveCount(1);
   await expect(
@@ -421,10 +422,13 @@ test("an empty label in a labeled category is refused in the sheet", async ({ pa
   await chooseCategory(page, category);
   await sheet(page).getByRole("button", { name: "Zatwierdź kategorię", exact: true }).click();
 
-  await expect(sheet(page).getByRole("alert").filter({ hasText: "Podaj etykietę." })).toBeVisible();
+  await expect(sheet(page).getByText("Podaj etykietę.", { exact: true })).toBeVisible();
   await expect(sheet(page).getByLabel("Etykieta", { exact: true })).toHaveAttribute(
     "aria-invalid",
     "true",
+  );
+  await expect(sheet(page).getByLabel("Etykieta", { exact: true })).toHaveAccessibleDescription(
+    /^Podaj etykietę\./,
   );
   const parts = await database()
     .select({ id: transactionParts.id })

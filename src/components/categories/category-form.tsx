@@ -6,9 +6,10 @@
 // what a change of the kind and of the labels does to the transactions, locks
 // what the built-in category keeps (its kind and its labels; it is not
 // deleted) and what the tree does not allow; a kind chosen other than the
-// one saved warns how many items of the plan it concerns. Each form has a view that takes
-// its state as props, so the kitchen sink shows the states with made-up data
-// and a form that never submits.
+// one saved warns how many items of the plan it concerns. Each answer is said
+// in a toast, and a refusal tied to a field also stays under it. Each form has
+// a view that takes its state as props, so the kitchen sink shows the refusals
+// of fields with made-up data and a form that never submits.
 
 import { CircleAlert, ListFilter, Plus, Save, Trash2 } from "lucide-react";
 import Link from "next/link";
@@ -20,6 +21,7 @@ import {
   useState,
 } from "react";
 
+import { useAnswerToast } from "@/components/answer-toast";
 import { useDeleteQuestion, useDeleteQuestionKeyboard } from "@/components/delete-question";
 import { Field, keepChoice, Spinner, useFieldIds } from "@/components/form-field";
 import { FieldError, FieldWarning } from "@/components/transactions/split-editor";
@@ -43,6 +45,7 @@ import {
   labelsOffImpactText,
   labelsOnImpactText,
 } from "@/i18n/pl";
+import { messageAnswer } from "@/lib/answer-toast";
 import {
   type CategoryActionState,
   type CategoryFormField,
@@ -84,19 +87,6 @@ const DEFAULT_KIND: CategoryKind = "expense";
 /** The refusal of `field`, when the state names it. */
 function fieldError(state: CategoryActionState, field: CategoryFormField): string | null {
   return state.status === "error" && state.field === field ? state.message : null;
-}
-
-/** A refusal that names no field, above the form. */
-function GeneralError({ state }: { state: CategoryActionState }) {
-  if (state.status !== "error" || state.field !== undefined) {
-    return null;
-  }
-  return (
-    <Alert variant="destructive">
-      <CircleAlert aria-hidden="true" />
-      <AlertTitle>{state.message}</AlertTitle>
-    </Alert>
-  );
 }
 
 /** The fields of the form before anything is typed. */
@@ -223,7 +213,6 @@ function CategoryFieldsForm({
       aria-busy={pending}
       className="flex flex-col gap-5"
     >
-      <GeneralError state={shown} />
       <div className="grid gap-5 md:grid-cols-2">
         <Field label="Nazwa" error={fieldError(shown, "name")}>
           {({ id, describedBy, invalid }) => (
@@ -362,6 +351,7 @@ export function NewCategoryForm({ parent }: { parent: NewCategoryParent | null }
     createCategoryAction.bind(null, parent?.id ?? null),
     initialCategoryActionState,
   );
+  useAnswerToast(messageAnswer(state), state);
   return <NewCategoryFormView parent={parent} state={state} pending={pending} submit={{ action }} />;
 }
 
@@ -420,6 +410,9 @@ function NewCategoryFormView({
 
 type FormBinding = { state: CategoryActionState; pending: boolean; submit: Submit };
 
+/** The deletion draws no answer of its own: its toast says it. */
+type DeleteBinding = Omit<FormBinding, "state">;
+
 /** The forms of the edit page: the fields, and the deletion of a category nothing points at. */
 export function EditCategoryForms({
   category,
@@ -436,12 +429,16 @@ export function EditCategoryForms({
     deleteCategoryAction.bind(null, category.id),
     initialCategoryActionState,
   );
+  // The two forms of the page answer in one toast.
+  const toastId = useId();
+  useAnswerToast(messageAnswer(editState), editState, toastId);
+  useAnswerToast(messageAnswer(deleteState), deleteState, toastId);
   return (
     <EditCategoryFormsView
       category={category}
       impact={impact}
       edit={{ state: editState, pending: saving, submit: { action: editAction } }}
-      remove={{ state: deleteState, pending: deleting, submit: { action: deleteAction } }}
+      remove={{ pending: deleting, submit: { action: deleteAction } }}
     />
   );
 }
@@ -451,14 +448,12 @@ export function EditCategoryFormsPreview({
   category,
   impact,
   editState = initialCategoryActionState,
-  deleteState = initialCategoryActionState,
   confirmingDelete = false,
   chosenKind,
 }: {
   category: CategoryDetails;
   impact: CategoryEditImpact;
   editState?: CategoryActionState;
-  deleteState?: CategoryActionState;
   /** Shows the question that confirms the deletion. */
   confirmingDelete?: boolean;
   /** A kind chosen in the list in place of the one saved. */
@@ -470,7 +465,7 @@ export function EditCategoryFormsPreview({
       impact={impact}
       chosenKind={chosenKind}
       edit={{ state: editState, pending: false, submit: preventSubmit }}
-      remove={{ state: deleteState, pending: false, submit: preventSubmit }}
+      remove={{ pending: false, submit: preventSubmit }}
       confirmingDelete={confirmingDelete}
     />
   );
@@ -487,7 +482,7 @@ function EditCategoryFormsView({
   category: CategoryDetails;
   impact: CategoryEditImpact;
   edit: FormBinding;
-  remove: FormBinding;
+  remove: DeleteBinding;
   confirmingDelete?: boolean;
   chosenKind?: CategoryKind;
 }) {
@@ -542,7 +537,7 @@ function DeleteCategoryCard({
 }: {
   category: CategoryDetails;
   impact: CategoryEditImpact;
-  binding: FormBinding;
+  binding: DeleteBinding;
   busy: boolean;
   initiallyConfirming: boolean;
 }) {
@@ -560,7 +555,6 @@ function DeleteCategoryCard({
   // The rules keep it only when nothing before them does: then lead to them.
   const rulesLink =
     category.builtinRole === null && impact.children === 0 && impact.rules > 0;
-  const shown = busy ? initialCategoryActionState : binding.state;
   return (
     <FormCard
       title="Usuń kategorię"
@@ -572,7 +566,6 @@ function DeleteCategoryCard({
         aria-busy={binding.pending}
         className="flex flex-col gap-4"
       >
-        <GeneralError state={shown} />
         {reason !== null ? (
           <>
             <p id={reasonId} className="text-sm text-muted-foreground">

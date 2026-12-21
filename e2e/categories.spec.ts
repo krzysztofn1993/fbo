@@ -17,6 +17,7 @@ import type { BudgetId, CategoryId, TransactionId } from "../src/lib/ids.ts";
 import { expectEscapeTakesBack } from "./delete-question";
 import { password, username } from "./fixtures/test-account";
 import { e2eDatabaseUrl } from "./global-setup";
+import { expectToast } from "./toast";
 
 // Editing the category tree: a root and its subcategories added, moved and
 // deleted through the pages; the labels of a category turned on and off; a
@@ -275,6 +276,7 @@ test("a root category and its subcategories are added, reordered and deleted", a
     await expect(field(page, "Nazwa")).toHaveAccessibleDescription(
       /^Na tym poziomie jest już kategoria o tej nazwie/,
     );
+    await expectToast(page, /Na tym poziomie jest już kategoria o tej nazwie/, { type: "error" });
     await expect(field(page, "Nazwa")).toHaveValue("PODKATEGORIA TESTOWA 1");
     await page.getByRole("link", { name: "Anuluj" }).filter({ visible: true }).click();
     await expect(page).toHaveURL("/categories");

@@ -5,12 +5,13 @@
 // subcategory, labeled, with parts of their own or with items of the plan,
 // listed with their reasons but never chosen), or the level of the roots for a
 // subcategory, sent in the address so the server checks it; the preview of
-// where it goes; and "Przenieś kategorię". A category that cannot move (the
+// where it goes; and "Przenieś kategorię", whose refusal is said in a toast.
+// A category that cannot move (the
 // built-in one, a root with subcategories, a labeled root, or one with no
 // place to go) gets an explanation instead of the form.
 //
 // `CategoryMoveForm` holds the action state, `CategoryMoveFormPreview` shows
-// made-up states in the kitchen sink and never submits, and both render the
+// made-up previews in the kitchen sink and never submits, and both render the
 // same view; `CategoryMoveListPreview` shows the list of places open. The rest
 // takes its data as props and reads nothing.
 
@@ -19,6 +20,7 @@ import Form from "next/form";
 import Link from "next/link";
 import { type FormEvent, useActionState, useId } from "react";
 
+import { useAnswerToast } from "@/components/answer-toast";
 import { SearchListPreview } from "@/components/search-combobox";
 import {
   CategoryCombobox,
@@ -37,9 +39,9 @@ import {
   EmptyTitle,
 } from "@/components/ui/empty";
 import { categoryKindNames, categoryMoveTexts, moveParentUnavailableText } from "@/i18n/pl";
+import { messageAnswer } from "@/lib/answer-toast";
 import { moveCategoryToParentAction } from "@/lib/catalog/category-actions";
 import {
-  type CategoryPlaceActionState,
   categoryMoveMessage,
   initialCategoryPlaceActionState,
 } from "@/lib/catalog/category-action-state";
@@ -169,34 +171,17 @@ function PlaceForm({
   );
 }
 
-/** A refusal of the move, above its button. */
-function GeneralError({ state }: { state: CategoryPlaceActionState }) {
-  if (state.status !== "error") {
-    return null;
-  }
-  return (
-    <Alert variant="destructive">
-      <CircleAlert aria-hidden="true" />
-      <AlertTitle>{state.message}</AlertTitle>
-    </Alert>
-  );
-}
-
 /** The preview of the move to the chosen place and the form that confirms it. */
 function PreviewCard({
   preview,
-  state,
   pending,
   submit,
 }: {
   preview: Extract<CategoryMovePreview, { ok: true }>;
-  state: CategoryPlaceActionState;
   pending: boolean;
   submit: Submit;
 }) {
   const { category, from, to } = preview;
-  // A message from before a new submit would be stale while it runs.
-  const shown = pending ? initialCategoryPlaceActionState : state;
   return (
     <Card>
       <CardHeader>
@@ -224,7 +209,6 @@ function PreviewCard({
               więc sumy miesięcy się nie zmienią.
             </p>
           </div>
-          <GeneralError state={shown} />
           <div className="flex flex-col gap-3 sm:flex-row">
             <Button type="submit" disabled={pending}>
               {pending ? (
@@ -264,11 +248,9 @@ function CategoryMoveView({
   parents,
   chosen,
   preview,
-  state,
   pending,
   submit,
 }: MoveViewProps & {
-  state: CategoryPlaceActionState;
   pending: boolean;
   submit: Submit;
 }) {
@@ -281,7 +263,7 @@ function CategoryMoveView({
         refusal={preview !== null && !preview.ok ? preview : null}
       />
       {preview !== null && preview.ok && (
-        <PreviewCard preview={preview} state={state} pending={pending} submit={submit} />
+        <PreviewCard preview={preview} pending={pending} submit={submit} />
       )}
     </div>
   );
@@ -293,15 +275,13 @@ export function CategoryMoveForm(props: MoveViewProps) {
     moveCategoryToParentAction.bind(null, props.source.id),
     initialCategoryPlaceActionState,
   );
-  return <CategoryMoveView {...props} state={state} pending={pending} submit={{ action }} />;
+  useAnswerToast(messageAnswer(state), state);
+  return <CategoryMoveView {...props} pending={pending} submit={{ action }} />;
 }
 
-/** The move page with a made-up state; it never submits. */
-export function CategoryMoveFormPreview({
-  state = initialCategoryPlaceActionState,
-  ...props
-}: MoveViewProps & { state?: CategoryPlaceActionState }) {
-  return <CategoryMoveView {...props} state={state} pending={false} submit={preventSubmit} />;
+/** The move page with made-up data; it never submits. */
+export function CategoryMoveFormPreview(props: MoveViewProps) {
+  return <CategoryMoveView {...props} pending={false} submit={preventSubmit} />;
 }
 
 /**

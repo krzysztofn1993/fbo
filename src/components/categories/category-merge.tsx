@@ -8,11 +8,12 @@
 // months change, which labels the parts get, and how many items of budgets,
 // terms and matches of fixed items move, when any do), and "Scal kategorie" after
 // the warning that a merge cannot be undone. The confirmation sends the
-// numbers it showed, and the action refuses when they changed in between. A
-// category that cannot be merged gets an explanation instead of the form.
+// numbers it showed, and the action refuses when they changed in between; a
+// refusal is said in a toast. A category that cannot be merged gets an
+// explanation instead of the form.
 //
 // `CategoryMergeForm` holds the action state, `CategoryMergeFormPreview` shows
-// made-up states in the kitchen sink and never submits, and both render the
+// made-up previews in the kitchen sink and never submits, and both render the
 // same view. The rest takes its data as props and reads nothing.
 
 import { CircleAlert, Eye, FolderTree, Loader2, Merge, TriangleAlert } from "lucide-react";
@@ -20,6 +21,7 @@ import Form from "next/form";
 import Link from "next/link";
 import { type FormEvent, useActionState, useId } from "react";
 
+import { useAnswerToast } from "@/components/answer-toast";
 import { CategoryCombobox } from "@/components/transactions/category-combobox";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -39,9 +41,9 @@ import {
   categoryMergePlanNames,
   partCountName,
 } from "@/i18n/pl";
+import { messageAnswer } from "@/lib/answer-toast";
 import { mergeCategoriesAction } from "@/lib/catalog/category-actions";
 import {
-  type CategoryPlaceActionState,
   categoryMergeMessage,
   initialCategoryPlaceActionState,
 } from "@/lib/catalog/category-action-state";
@@ -210,34 +212,17 @@ function LabelsText({ preview }: { preview: Extract<CategoryMergePreview, { ok: 
   );
 }
 
-/** A refusal of the merge, above its button. */
-function GeneralError({ state }: { state: CategoryPlaceActionState }) {
-  if (state.status !== "error") {
-    return null;
-  }
-  return (
-    <Alert variant="destructive">
-      <CircleAlert aria-hidden="true" />
-      <AlertTitle>{state.message}</AlertTitle>
-    </Alert>
-  );
-}
-
 /** The preview of the merge into the chosen category and the form that confirms it. */
 function PreviewCard({
   preview,
-  state,
   pending,
   submit,
 }: {
   preview: Extract<CategoryMergePreview, { ok: true }>;
-  state: CategoryPlaceActionState;
   pending: boolean;
   submit: Submit;
 }) {
   const { source, target, counts } = preview;
-  // A message from before a new submit would be stale while it runs.
-  const shown = pending ? initialCategoryPlaceActionState : state;
   return (
     <Card>
       <CardHeader>
@@ -294,7 +279,6 @@ function PreviewCard({
               {source.path}”.
             </AlertDescription>
           </Alert>
-          <GeneralError state={shown} />
           <div className="flex flex-col gap-3 sm:flex-row">
             <Button type="submit" variant="destructive" disabled={pending}>
               {pending ? (
@@ -333,11 +317,9 @@ function CategoryMergeView({
   targets,
   chosenId,
   preview,
-  state,
   pending,
   submit,
 }: MergeViewProps & {
-  state: CategoryPlaceActionState;
   pending: boolean;
   submit: Submit;
 }) {
@@ -350,7 +332,7 @@ function CategoryMergeView({
         refusal={preview !== null && !preview.ok ? preview : null}
       />
       {preview !== null && preview.ok && (
-        <PreviewCard preview={preview} state={state} pending={pending} submit={submit} />
+        <PreviewCard preview={preview} pending={pending} submit={submit} />
       )}
     </div>
   );
@@ -362,15 +344,13 @@ export function CategoryMergeForm(props: MergeViewProps) {
     mergeCategoriesAction.bind(null, props.source.id),
     initialCategoryPlaceActionState,
   );
-  return <CategoryMergeView {...props} state={state} pending={pending} submit={{ action }} />;
+  useAnswerToast(messageAnswer(state), state);
+  return <CategoryMergeView {...props} pending={pending} submit={{ action }} />;
 }
 
-/** The merge page with a made-up state; it never submits. */
-export function CategoryMergeFormPreview({
-  state = initialCategoryPlaceActionState,
-  ...props
-}: MergeViewProps & { state?: CategoryPlaceActionState }) {
-  return <CategoryMergeView {...props} state={state} pending={false} submit={preventSubmit} />;
+/** The merge page with made-up data; it never submits. */
+export function CategoryMergeFormPreview(props: MergeViewProps) {
+  return <CategoryMergeView {...props} pending={false} submit={preventSubmit} />;
 }
 
 /** Why a category cannot be merged, in place of the form. */

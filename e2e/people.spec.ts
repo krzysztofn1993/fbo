@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 
 import { password, username } from "./fixtures/test-account";
+import { expectToast } from "./toast";
 
 // The people come from e2e/fixtures/catalog.ts, written by the global setup,
 // beside the starter person of the database. The test that adds a person
@@ -64,9 +65,7 @@ test("a person is added, refused under a taken name, renamed and deleted", async
 
   await name.fill("  osoba D ");
   await page.getByRole("button", { name: "Dodaj" }).click();
-  await expect(page.getByRole("status").filter({ visible: true })).toHaveText(
-    "Dodano osobę „osoba D”.",
-  );
+  await expectToast(page, "Dodano osobę „osoba D”.", { type: "success" });
   await expect(name).toHaveValue("");
   await expect(personRows(page).filter({ hasText: "osoba D" })).toHaveText(/osoba D\s*Bez kont/);
 
@@ -74,6 +73,7 @@ test("a person is added, refused under a taken name, renamed and deleted", async
   await name.fill("OSOBA d");
   await page.getByRole("button", { name: "Dodaj" }).click();
   await expect(name).toHaveAccessibleDescription("Jest już osoba o tej nazwie.");
+  await expectToast(page, "Jest już osoba o tej nazwie.", { type: "error" });
   await expect(name).toHaveValue("OSOBA d");
   await expect(name).toHaveAttribute("aria-invalid", "true");
 

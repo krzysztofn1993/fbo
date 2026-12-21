@@ -347,12 +347,15 @@ function useLeaveWarning(dirty: boolean): void {
 function RowField({
   label,
   error,
+  announce = false,
   note,
   className,
   children,
 }: {
   label: string;
   error: string | null;
+  /** The refusal is a check made in the browser, which no action answered: announced. */
+  announce?: boolean;
   note?: ReactNode;
   className?: string;
   children: (control: { id: string; describedBy: string | undefined; invalid: boolean }) => ReactNode;
@@ -364,7 +367,11 @@ function RowField({
         {label}
       </Label>
       {children({ id, describedBy, invalid: error !== null })}
-      {error !== null && <FieldError id={errorId}>{error}</FieldError>}
+      {error !== null && (
+        <FieldError id={errorId} announce={announce}>
+          {error}
+        </FieldError>
+      )}
       {note !== undefined && (
         <p id={noteId} className="text-sm text-muted-foreground">
           {note}
@@ -467,10 +474,10 @@ function RowEditor({
   const error = (field: PlanItemField) => errors.get(`${row.key}:${field}`) ?? null;
   const categoryError = error("categoryId");
   const typedProblem = row.amountLeft ? parseAmountInput(row.amount, currency) : null;
-  const amountError =
-    typedProblem !== null && !typedProblem.ok
-      ? budgetPlanFieldMessage(typedProblem.reason, currency)
-      : error("amount");
+  const amountChecked = typedProblem !== null && !typedProblem.ok;
+  const amountError = amountChecked
+    ? budgetPlanFieldMessage(typedProblem.reason, currency)
+    : error("amount");
   const method = rowMethod(row);
   const methodText = budgetPlanningMethodText(method.planningMethod, method.lookbackMonths);
   const fromHistory = budgetPlanningMethodText(row.planningMethod, row.lookbackMonths);
@@ -552,6 +559,7 @@ function RowEditor({
           <RowField
             label={budgetEditorTexts.amount}
             error={amountError}
+            announce={amountChecked}
             className="lg:col-start-3"
           >
             {({ id: fieldId, describedBy, invalid }) => (

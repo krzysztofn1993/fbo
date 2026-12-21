@@ -114,11 +114,32 @@ export function ReportingClassSelect({
   );
 }
 
-/** Why a field was refused, below it; the field points here with `aria-describedby`. */
-export function FieldError({ id, children }: { id: string; children: ReactNode }) {
-  return (
-    <p id={id} role="alert" className="flex items-start gap-2 text-sm text-warning-foreground">
-      <CircleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+/**
+ * Why a field was refused, below it; the field points here with
+ * `aria-describedby`. A refusal of a save is announced by the toast of the
+ * form, so it has no live role. Only a check made in the browser, which no
+ * action answered (an amount checked when its field is left, a problem the
+ * page reads from its address), passes `announce`, which keeps the alert role.
+ */
+export function FieldError({
+  id,
+  children,
+  announce = false,
+}: {
+  id: string;
+  children: ReactNode;
+  announce?: boolean;
+}) {
+  const className = "flex items-start gap-2 text-sm text-warning-foreground";
+  const icon = <CircleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />;
+  return announce ? (
+    <p id={id} role="alert" className={className}>
+      {icon}
+      {children}
+    </p>
+  ) : (
+    <p id={id} className={className}>
+      {icon}
       {children}
     </p>
   );
@@ -500,7 +521,10 @@ export function SplitEditor({
                       aria-describedby={amountError !== null ? fieldId("amount-error") : undefined}
                     />
                     {amountError !== null && (
-                      <FieldError id={fieldId("amount-error")}>{amountError}</FieldError>
+                      // The check of a left field is announced: no action answered it.
+                      <FieldError id={fieldId("amount-error")} announce={typedProblem !== null}>
+                        {amountError}
+                      </FieldError>
                     )}
                   </div>
                   {option?.type === "labeled" && (

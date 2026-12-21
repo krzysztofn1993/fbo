@@ -167,10 +167,6 @@ import {
   type TermKey,
 } from "@/i18n/pl";
 import { CHAT_ERROR_CODES } from "@/lib/chat/events";
-import {
-  APPLY_PROPOSAL_PROBLEMS,
-  proposalErrorState,
-} from "@/lib/chat/proposal-action-state";
 import type {
   OpeningBalanceStatus,
   OpeningBalancesSummary,
@@ -193,20 +189,11 @@ import type {
 } from "@/lib/banking/queries";
 import { accountErrorState } from "@/lib/catalog/account-action-state";
 import {
-  CATEGORY_NOT_FOUND_MESSAGE,
   CATEGORY_PARENT_HAS_PARTS_MESSAGE,
   categoryErrorState,
-  categoryMergeErrorState,
-  categoryMoveErrorState,
-  renameLabelErrorState,
 } from "@/lib/catalog/category-action-state";
-import { mergeErrorState } from "@/lib/catalog/merge-action-state";
 import type { AccountMergePreview, CategoryMergePreview } from "@/lib/catalog/merge-queries";
-import {
-  initialPersonActionState,
-  personCreatedState,
-  personErrorState,
-} from "@/lib/catalog/person-action-state";
+import { initialPersonActionState, personErrorState } from "@/lib/catalog/person-action-state";
 import type {
   AccountEditImpact,
   AccountListItem,
@@ -316,9 +303,6 @@ import {
   sampleRuleUnsafeError,
 } from "./rule-samples";
 import {
-  sampleApplyRulesFailed,
-  sampleApplyRulesNothing,
-  sampleApplyRulesSummary,
   sampleConflictSuggestion,
   sampleDeletedRuleSuggestion,
   sampleExactHistorySuggestion,
@@ -1754,14 +1738,6 @@ export default function KitchenSinkPage() {
           </Card>
           <Card>
             <CardContent>
-              <LoginFormPreview
-                state={{ error: "Nieprawidłowa nazwa użytkownika lub hasło.", username: "osoba-a" }}
-                pending={false}
-              />
-            </CardContent>
-          </Card>
-          <Card>
-            <CardContent>
               <LoginFormPreview state={{ username: "osoba-a" }} pending />
             </CardContent>
           </Card>
@@ -2485,11 +2461,8 @@ export default function KitchenSinkPage() {
         </div>
       </Section>
 
-      <Section title="Dodawanie osoby — zapisano i błąd nazwy">
-        <div className="flex flex-col gap-6">
-          <AddPersonFormPreview state={personCreatedState("osoba D")} />
-          <AddPersonFormPreview state={personErrorState("name-taken", "OSOBA A")} />
-        </div>
+      <Section title="Dodawanie osoby — błąd nazwy">
+        <AddPersonFormPreview state={personErrorState("name-taken", "OSOBA A")} />
       </Section>
 
       <Section title="Brak osób">
@@ -2504,11 +2477,10 @@ export default function KitchenSinkPage() {
         <EditPersonFormsPreview person={samplePeople[0]} />
       </Section>
 
-      <Section title="Edycja osoby bez kont — błąd nazwy i odmowa usunięcia">
+      <Section title="Edycja osoby bez kont — błąd nazwy">
         <EditPersonFormsPreview
           person={samplePeople[2]}
           renameState={personErrorState("name-required", "")}
-          deleteState={personErrorState("in-use")}
         />
       </Section>
 
@@ -2549,15 +2521,6 @@ export default function KitchenSinkPage() {
         />
       </Section>
 
-      <Section title="Edycja konta — odmowa usunięcia">
-        <EditAccountFormsPreview
-          account={sampleAccounts[2]}
-          impact={sampleEmptyAccountImpact}
-          people={samplePeople}
-          deleteState={accountErrorState("in-use")}
-        />
-      </Section>
-
       <Section title="Ładowanie konta">
         <AccountFormSkeleton withDelete />
       </Section>
@@ -2580,13 +2543,12 @@ export default function KitchenSinkPage() {
         />
       </Section>
 
-      <Section title="Scalanie kont — salda otwarcia, liczby zmieniły się od podglądu">
+      <Section title="Scalanie kont — salda otwarcia">
         <AccountMergeFormPreview
           source={sampleMergeSource}
           targets={sampleMergeTargets}
           chosenId={sampleAccounts[0].id}
           preview={sampleMergeIntoSameScope}
-          state={mergeErrorState("count-changed")}
         />
       </Section>
 
@@ -2656,7 +2618,7 @@ export default function KitchenSinkPage() {
         <CategoryTreeSkeleton />
       </Section>
 
-      <Section title="Kolejność kategorii — jedyna w grupie, błąd">
+      <Section title="Kolejność kategorii — jedyna w grupie i pierwsza w grupie">
         <div className="flex flex-wrap items-start gap-6">
           <CategoryOrderButtonsPreview id={categoryId(2)} name="Podkategoria 1" first last />
           <CategoryOrderButtonsPreview
@@ -2664,7 +2626,6 @@ export default function KitchenSinkPage() {
             name="Podkategoria 2"
             first
             last={false}
-            state={{ status: "error", message: CATEGORY_NOT_FOUND_MESSAGE }}
           />
         </div>
       </Section>
@@ -2699,11 +2660,10 @@ export default function KitchenSinkPage() {
         <EditCategoryFormsPreview category={sampleRootCategory} impact={sampleCategoryImpact} />
       </Section>
 
-      <Section title="Edycja kategorii z etykietami — wyłączenie zablokowane, odmowa usunięcia">
+      <Section title="Edycja kategorii z etykietami — wyłączenie zablokowane">
         <EditCategoryFormsPreview
           category={{ ...sampleRootCategory, type: "labeled" }}
           impact={{ ...sampleCategoryImpact, unlabeledParts: 0, otherLabelParts: 2 }}
-          deleteState={categoryErrorState("in-use")}
         />
       </Section>
 
@@ -2806,7 +2766,7 @@ export default function KitchenSinkPage() {
         />
       </Section>
 
-      <Section title="Etykiety — połączenie z inną etykietą, lista się zmieniła">
+      <Section title="Etykiety — połączenie z inną etykietą">
         <CategoryLabelsPreview
           category={sampleLabelCategory}
           labels={sampleLabelGroups}
@@ -2819,7 +2779,6 @@ export default function KitchenSinkPage() {
             joined: sampleLabelGroups[1],
             references: [],
           }}
-          state={renameLabelErrorState("stale")}
         />
       </Section>
 
@@ -2864,7 +2823,7 @@ export default function KitchenSinkPage() {
         />
       </Section>
 
-      <Section title="Przenoszenie kategorii — podgląd pod kategorię, nazwa zajęta">
+      <Section title="Przenoszenie kategorii — podgląd pod kategorię">
         <CategoryMoveFormPreview
           source={sampleMoveCategory}
           parents={sampleMoveParents}
@@ -2875,7 +2834,6 @@ export default function KitchenSinkPage() {
             from: { id: categoryId(1), name: "Kategoria A" },
             to: { id: categoryId(5), name: "Kategoria C" },
           }}
-          state={categoryMoveErrorState("name-taken")}
         />
       </Section>
 
@@ -2933,13 +2891,12 @@ export default function KitchenSinkPage() {
         />
       </Section>
 
-      <Section title="Scalanie kategorii — zmiana rodzaju, liczby zmieniły się od podglądu">
+      <Section title="Scalanie kategorii — zmiana rodzaju">
         <CategoryMergeFormPreview
           source={sampleCategoryMergeSource}
           targets={sampleCategoryMergeTargets}
           chosenId={categoryId(6)}
           preview={sampleCategoryMergeKindChange}
-          state={categoryMergeErrorState("count-changed")}
         />
       </Section>
 
@@ -3918,20 +3875,6 @@ export default function KitchenSinkPage() {
         <State title="Propozycja — ładowanie">
           <ProposalDetailsSkeleton />
         </State>
-        <State title="Każda odmowa zatwierdzenia">
-          <div className="flex flex-col gap-4">
-            {APPLY_PROPOSAL_PROBLEMS.map((problem) => (
-              <ProposalDecisionPreview
-                key={problem}
-                mode="current"
-                approvedCount={0}
-                itemCount={3}
-                refused="apply"
-                state={proposalErrorState("apply", problem)}
-              />
-            ))}
-          </div>
-        </State>
         <State title="Karta propozycji w czacie">
           <ChatViewPreview turns={sampleChatProposalTurn} />
         </State>
@@ -4303,17 +4246,8 @@ export default function KitchenSinkPage() {
         <State title="Zastosuj reguły — przed uruchomieniem">
           <ApplyRulesFormPreview />
         </State>
-        <State title="Zastosuj reguły — podsumowanie">
-          <ApplyRulesFormPreview state={sampleApplyRulesSummary} />
-        </State>
-        <State title="Zastosuj reguły — nic nie pasuje">
-          <ApplyRulesFormPreview state={sampleApplyRulesNothing} />
-        </State>
-        <State title="Zastosuj reguły — błąd i trwające uruchomienie">
-          <div className="flex flex-col gap-4">
-            <ApplyRulesFormPreview state={sampleApplyRulesFailed} />
-            <ApplyRulesFormPreview pending />
-          </div>
+        <State title="Zastosuj reguły — trwające uruchomienie">
+          <ApplyRulesFormPreview pending />
         </State>
         <State title="Zastosuj reguły — reguła zapisana, podpowiedzi nie policzone">
           <ApplyRulesFormPreview failedAfterRule />

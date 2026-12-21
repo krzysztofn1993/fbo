@@ -242,6 +242,8 @@ test("an approved proposal classifies every transaction with its class, as the o
   await test.step("Zatwierdź writes both transactions", async () => {
     await decision(page).getByRole("button", { name: "Zatwierdź", exact: true }).click();
     await expect(summary(page)).toContainText("Zatwierdzona");
+    // The card left with the answer, which its toast still says.
+    await expectToast(page, "Propozycja została zatwierdzona.", { type: "success" });
     await expect(decision(page)).toHaveCount(0);
     await expect(proposalsMenuLink(page)).toHaveAccessibleName("Propozycje");
     await expectOverviewExpenses(page, zloty("30,00"));
@@ -278,6 +280,7 @@ test("a rejected proposal leaves its transactions as they were", async ({ page }
   const proposalUrl = page.url();
   await decision(page).getByRole("button", { name: "Odrzuć", exact: true }).click();
   await expect(summary(page)).toContainText("Odrzucona");
+  await expectToast(page, "Propozycja została odrzucona.", { type: "success" });
   await expect(decision(page)).toHaveCount(0);
 
   await page.goto(`/transactions/${id}`);
@@ -411,6 +414,7 @@ test.describe("on a phone", () => {
 
     await decision(page).getByRole("button", { name: "Zatwierdź", exact: true }).click();
     await expect(summary(page)).toContainText("Zatwierdzona");
+    await expectToast(page, "Propozycja została zatwierdzona.", { type: "success" });
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
     ).toBe(true);

@@ -134,7 +134,7 @@ function suggestionCard(page: Page): Locator {
 async function applyRules(page: Page): Promise<void> {
   await page.goto("/rules");
   await page.getByRole("button", { name: "Zastosuj reguły" }).click();
-  await expect(page.getByRole("status").filter({ hasText: "Reguły zastosowane." })).toBeVisible();
+  await expectToast(page, "Reguły zastosowane.", { type: "success" });
 }
 
 function listRows(page: Page): Locator {

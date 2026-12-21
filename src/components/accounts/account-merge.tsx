@@ -8,12 +8,12 @@
 // totals of approved months change, and, when there are any, how many stored
 // opening balances are summed or deleted, without amounts), and "Scal konta"
 // after the warning that a merge cannot be undone. The confirmation sends the
-// numbers it showed, and the action refuses when they changed in between. An
-// account without another account of its currency gets an explanation
-// instead of the form.
+// numbers it showed, and the action refuses when they changed in between; a
+// refusal is said in a toast. An account without another account of its
+// currency gets an explanation instead of the form.
 //
 // `AccountMergeForm` holds the action state, `AccountMergeFormPreview` shows
-// made-up states in the kitchen sink and never submits, and both render the
+// made-up previews in the kitchen sink and never submits, and both render the
 // same view. The rest takes its data as props and reads nothing.
 
 import { CircleAlert, Eye, Loader2, Merge, TriangleAlert, WalletCards } from "lucide-react";
@@ -21,6 +21,7 @@ import Form from "next/form";
 import Link from "next/link";
 import { type FormEvent, useActionState, useId } from "react";
 
+import { useAnswerToast } from "@/components/answer-toast";
 import { keepChoice } from "@/components/form-field";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -43,6 +44,7 @@ import {
   accountMergeBalancesText,
   reportingScopeNames,
 } from "@/i18n/pl";
+import { messageAnswer } from "@/lib/answer-toast";
 import { mergeAccountsAction } from "@/lib/catalog/account-actions";
 import {
   initialMergeActionState,
@@ -50,7 +52,6 @@ import {
   MERGE_BANK_MAPPED_BOTH_MESSAGE,
   MERGE_CURRENCY_MESSAGE,
   MERGE_SAME_ACCOUNT_MESSAGE,
-  type MergeActionState,
 } from "@/lib/catalog/merge-action-state";
 import type {
   AccountMergeCounts,
@@ -198,34 +199,17 @@ function totalsText(counts: AccountMergeCounts, target: AccountMergeSide): strin
   return `Sumy miesięcy się zmienią. ${changed}, będą liczone w widoku „${reportingScopeNames[target.reportingScope]}”.`;
 }
 
-/** A refusal of the merge, above its button. */
-function GeneralError({ state }: { state: MergeActionState }) {
-  if (state.status !== "error") {
-    return null;
-  }
-  return (
-    <Alert variant="destructive">
-      <CircleAlert aria-hidden="true" />
-      <AlertTitle>{state.message}</AlertTitle>
-    </Alert>
-  );
-}
-
 /** The preview of the merge into the chosen account and the form that confirms it. */
 function PreviewCard({
   preview,
-  state,
   pending,
   submit,
 }: {
   preview: Extract<AccountMergePreview, { ok: true }>;
-  state: MergeActionState;
   pending: boolean;
   submit: Submit;
 }) {
   const { source, target, counts } = preview;
-  // A message from before a new submit would be stale while it runs.
-  const shown = pending ? initialMergeActionState : state;
   const balancesText = accountMergeBalancesText(
     { summed: counts.openingBalancesSummed, dropped: counts.openingBalancesDropped },
     target.name,
@@ -292,7 +276,6 @@ function PreviewCard({
               Historia zmian pokaże odtąd „{target.name}” także we wpisach o koncie „{source.name}”.
             </AlertDescription>
           </Alert>
-          <GeneralError state={shown} />
           <div className="flex flex-col gap-3 sm:flex-row">
             <Button type="submit" variant="destructive" disabled={pending}>
               {pending ? (
@@ -331,10 +314,9 @@ function AccountMergeView({
   targets,
   chosenId,
   preview,
-  state,
   pending,
   submit,
-}: MergeViewProps & { state: MergeActionState; pending: boolean; submit: Submit }) {
+}: MergeViewProps & { pending: boolean; submit: Submit }) {
   return (
     <div className="flex flex-col gap-6">
       <TargetForm
@@ -344,7 +326,7 @@ function AccountMergeView({
         refusal={preview !== null && !preview.ok ? preview.reason : null}
       />
       {preview !== null && preview.ok && (
-        <PreviewCard preview={preview} state={state} pending={pending} submit={submit} />
+        <PreviewCard preview={preview} pending={pending} submit={submit} />
       )}
     </div>
   );
@@ -356,15 +338,13 @@ export function AccountMergeForm(props: MergeViewProps) {
     mergeAccountsAction.bind(null, props.source.id),
     initialMergeActionState,
   );
-  return <AccountMergeView {...props} state={state} pending={pending} submit={{ action }} />;
+  useAnswerToast(messageAnswer(state), state);
+  return <AccountMergeView {...props} pending={pending} submit={{ action }} />;
 }
 
-/** The merge page with a made-up state; it never submits. */
-export function AccountMergeFormPreview({
-  state = initialMergeActionState,
-  ...props
-}: MergeViewProps & { state?: MergeActionState }) {
-  return <AccountMergeView {...props} state={state} pending={false} submit={preventSubmit} />;
+/** The merge page with made-up data; it never submits. */
+export function AccountMergeFormPreview(props: MergeViewProps) {
+  return <AccountMergeView {...props} pending={false} submit={preventSubmit} />;
 }
 
 /** An account without another account of its currency to merge into. */

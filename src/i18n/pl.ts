@@ -2929,6 +2929,10 @@ export const proposalTexts = {
   applying: "Zatwierdzanie…",
   reject: "Odrzuć",
   rejecting: "Odrzucanie…",
+  /** The toast of an apply that went through. */
+  appliedAnswer: "Propozycja została zatwierdzona.",
+  /** The toast of a reject that went through. */
+  rejectedAnswer: "Propozycja została odrzucona.",
   refresh: "Odśwież",
   refreshing: "Odświeżanie…",
   remove: "Usuń",

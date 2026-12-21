@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import type { BrowserContext, Page } from "@playwright/test";
 
 import { password, username } from "./fixtures/test-account";
+import { expectToast } from "./toast";
 
 // The scenarios run in order: the sign-in throttle is shared by the whole
 // server, so the number of failed attempts before each success matters.
@@ -61,17 +62,21 @@ test("visiting any path without a session ends on /login", async ({ page }) => {
   await expect(page).toHaveURL("/login");
 });
 
-test("a wrong username and a wrong password give the same message", async ({ page }) => {
-  // Scoped to the form: Next.js renders its own route announcer with role="alert".
-  const alert = page.locator("form").getByRole("alert");
-
-  await submitLogin(page, "wrong-user", password);
-  await expect(alert).toHaveText(INVALID_CREDENTIALS);
+/** Expects the refusal of a sign-in as a toast, with neither field marked invalid. */
+async function expectRefused(page: Page): Promise<void> {
+  await expectToast(page, INVALID_CREDENTIALS, { type: "error" });
   await expect(page).toHaveURL("/login");
+  for (const label of ["Nazwa użytkownika", "Hasło"]) {
+    await expect(page.getByLabel(label)).not.toHaveAttribute("aria-invalid", /.*/);
+  }
+}
+
+test("a wrong username and a wrong password give the same message", async ({ page }) => {
+  await submitLogin(page, "wrong-user", password);
+  await expectRefused(page);
 
   await submitLogin(page, username, "wrong-password-0123");
-  await expect(alert).toHaveText(INVALID_CREDENTIALS);
-  await expect(page).toHaveURL("/login");
+  await expectRefused(page);
 });
 
 test("signing in opens the home page with a strict session cookie", async ({ page, context }) => {

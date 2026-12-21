@@ -8,21 +8,23 @@
 // - one stale because its transactions changed: "Odśwież" (a new proposal at
 //   the current data, which the page then opens) and "Usuń";
 // - one whose category no longer accepts it: "Usuń" and "Odrzuć".
-// Each button is a form of its own action; the message of the last refusal
-// stays above them, also when the page shows the proposal stale after it (the
-// component stays mounted). The view takes its state as props, so the kitchen
-// sink shows each state with forms that never submit.
+// Each button is a form of its own action, and each answer is said in a toast,
+// fired from the action itself: an apply or a reject that went through, and a
+// refusal after which the proposal is decided, leave the page without this
+// card. The view takes its mode as props, so the kitchen sink shows each mode
+// with forms that never submit.
 
-import { CircleAlert, Check, RefreshCw, Trash2, X } from "lucide-react";
+import { Check, RefreshCw, Trash2, X } from "lucide-react";
 import { type FormEvent, type ReactNode, useActionState, useId, useState } from "react";
 
+import { showAnswerToast } from "@/components/answer-toast";
 import { Spinner } from "@/components/form-field";
-import { Alert, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import { proposalTexts } from "@/i18n/pl";
+import { messageAnswer } from "@/lib/answer-toast";
 import {
   initialProposalActionState,
   type ProposalAction,
@@ -45,29 +47,21 @@ type Submit = {
   onSubmit?: (event: FormEvent<HTMLFormElement>) => void;
 };
 
-type Forms = Record<
-  ProposalAction,
-  { submit: Submit; state: ProposalActionState; pending: boolean }
->;
+type Forms = Record<ProposalAction, { submit: Submit; pending: boolean }>;
 
 function ActionForm({
   submit,
-  onSubmit,
   pending,
   children,
 }: {
   submit: Submit;
-  onSubmit: () => void;
   pending: boolean;
   children: ReactNode;
 }) {
   return (
     <form
       action={submit.action}
-      onSubmit={(event) => {
-        onSubmit();
-        submit.onSubmit?.(event);
-      }}
+      onSubmit={submit.onSubmit}
       aria-busy={pending}
       className="contents"
     >
@@ -82,22 +76,18 @@ function ProposalDecisionView({
   itemCount,
   forms,
   initialConfirmed,
-  initialLast,
 }: {
   mode: ProposalDecisionMode;
   approvedCount: number;
   itemCount: number;
   forms: Forms;
   initialConfirmed: boolean;
-  initialLast: ProposalAction | null;
 }) {
   const texts = proposalTexts;
   const [confirmed, setConfirmed] = useState(initialConfirmed);
-  const [last, setLast] = useState<ProposalAction | null>(initialLast);
   const confirmId = useId();
   const noteId = useId();
   const anyPending = Object.values(forms).some((form) => form.pending);
-  const shown = last === null || anyPending ? initialProposalActionState : forms[last].state;
   const needsConfirmation = approvedCount > 0;
 
   const description =
@@ -119,7 +109,7 @@ function ProposalDecisionView({
   ) {
     const form = forms[action];
     return (
-      <ActionForm submit={form.submit} onSubmit={() => setLast(action)} pending={form.pending}>
+      <ActionForm submit={form.submit} pending={form.pending}>
         {action === "apply" && needsConfirmation && confirmed && (
           <input type="hidden" name="confirmApproved" value="on" />
         )}
@@ -171,12 +161,6 @@ function ProposalDecisionView({
         <CardDescription>{description}</CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
-        {shown.status === "error" && (
-          <Alert variant="destructive">
-            <CircleAlert aria-hidden="true" />
-            <AlertTitle>{shown.message}</AlertTitle>
-          </Alert>
-        )}
         {mode === "current" && needsConfirmation && (
           <div className="flex flex-col gap-2">
             {/* A label of the touch-target height around the box. */}
@@ -232,20 +216,35 @@ export function ProposalDecision({
   approvedCount: number;
   itemCount: number;
 }) {
-  const [applyState, apply, applyPending] = useActionState(
-    applyProposalAction.bind(null, proposalId),
+  // The four decisions answer in one toast. Each fires it from its action,
+  // since the card may be gone when the answer arrives.
+  const toastId = useId();
+  const answered =
+    (
+      action: (previous: ProposalActionState, formData: FormData) => Promise<ProposalActionState>,
+    ) =>
+    async (previous: ProposalActionState, formData: FormData) => {
+      const next = await action(previous, formData);
+      const answer = messageAnswer(next);
+      if (answer !== null) {
+        showAnswerToast(answer, toastId);
+      }
+      return next;
+    };
+  const [, apply, applyPending] = useActionState(
+    answered(applyProposalAction.bind(null, proposalId)),
     initialProposalActionState,
   );
-  const [rejectState, reject, rejectPending] = useActionState(
-    rejectProposalAction.bind(null, proposalId),
+  const [, reject, rejectPending] = useActionState(
+    answered(rejectProposalAction.bind(null, proposalId)),
     initialProposalActionState,
   );
-  const [refreshState, refresh, refreshPending] = useActionState(
-    refreshProposalAction.bind(null, proposalId),
+  const [, refresh, refreshPending] = useActionState(
+    answered(refreshProposalAction.bind(null, proposalId)),
     initialProposalActionState,
   );
-  const [deleteState, remove, deletePending] = useActionState(
-    deleteProposalAction.bind(null, proposalId),
+  const [, remove, deletePending] = useActionState(
+    answered(deleteProposalAction.bind(null, proposalId)),
     initialProposalActionState,
   );
   return (
@@ -254,13 +253,12 @@ export function ProposalDecision({
       approvedCount={approvedCount}
       itemCount={itemCount}
       forms={{
-        apply: { submit: { action: apply }, state: applyState, pending: applyPending },
-        reject: { submit: { action: reject }, state: rejectState, pending: rejectPending },
-        refresh: { submit: { action: refresh }, state: refreshState, pending: refreshPending },
-        delete: { submit: { action: remove }, state: deleteState, pending: deletePending },
+        apply: { submit: { action: apply }, pending: applyPending },
+        reject: { submit: { action: reject }, pending: rejectPending },
+        refresh: { submit: { action: refresh }, pending: refreshPending },
+        delete: { submit: { action: remove }, pending: deletePending },
       }}
       initialConfirmed={false}
-      initialLast={null}
     />
   );
 }
@@ -272,42 +270,33 @@ const preventSubmit: Submit = {
 };
 
 /**
- * The decision with a made-up state, for the kitchen sink; it never submits.
- * `state` is the answer of the `refused` action, `confirmed` ticks the box.
+ * The decision with made-up data, for the kitchen sink; it never submits.
+ * `confirmed` ticks the box.
  */
 export function ProposalDecisionPreview({
   mode,
   approvedCount,
   itemCount,
   confirmed = false,
-  refused,
-  state = initialProposalActionState,
 }: {
   mode: ProposalDecisionMode;
   approvedCount: number;
   itemCount: number;
   confirmed?: boolean;
-  refused?: ProposalAction;
-  state?: ProposalActionState;
 }) {
-  const form = (action: ProposalAction) => ({
-    submit: preventSubmit,
-    state: action === refused ? state : initialProposalActionState,
-    pending: false,
-  });
+  const form = () => ({ submit: preventSubmit, pending: false });
   return (
     <ProposalDecisionView
       mode={mode}
       approvedCount={approvedCount}
       itemCount={itemCount}
       forms={{
-        apply: form("apply"),
-        reject: form("reject"),
-        refresh: form("refresh"),
-        delete: form("delete"),
+        apply: form(),
+        reject: form(),
+        refresh: form(),
+        delete: form(),
       }}
       initialConfirmed={confirmed}
-      initialLast={refused ?? null}
     />
   );
 }

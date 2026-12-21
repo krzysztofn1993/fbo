@@ -1,18 +1,19 @@
 "use client";
 
 // "Zastosuj reguły" on the rules page: runs the suggestions of categories for
-// every transaction without parts and says what the run did, in words. Also
-// the warning that a rule was written while its suggestions failed
-// (`?suggestions=failed`, after an add or a delete of a rule).
+// every transaction without parts and says in a toast what the run did, in
+// words. Also the warning that a rule was written while its suggestions
+// failed (`?suggestions=failed`, after an add or a delete of a rule).
 
-import { CircleAlert, CircleCheck, Play, TriangleAlert } from "lucide-react";
+import { Play, TriangleAlert } from "lucide-react";
 import { useActionState } from "react";
 
+import { useAnswerToast } from "@/components/answer-toast";
 import { Spinner } from "@/components/form-field";
-import { Alert, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { applyRulesTexts } from "@/i18n/pl";
+import type { Answer } from "@/lib/answer-toast";
 import {
   type ApplyRulesActionState,
   initialApplyRulesActionState,
@@ -26,6 +27,18 @@ type ViewProps = {
   failedAfterRule: boolean;
   action?: () => void;
 };
+
+/** The toast of a run: what it did, or its refusal. */
+function applyRulesAnswer(state: ApplyRulesActionState): Answer | null {
+  switch (state.status) {
+    case "idle":
+      return null;
+    case "applied":
+      return { tone: "success", message: state.message };
+    case "error":
+      return { tone: "error", message: state.message };
+  }
+}
 
 function ApplyRulesView({ state, pending, failedAfterRule, action }: ViewProps) {
   return (
@@ -43,27 +56,12 @@ function ApplyRulesView({ state, pending, failedAfterRule, action }: ViewProps) 
             {applyRulesTexts.button}
           </Button>
         </div>
-        {/* Always there, so a screen reader announces the message when it appears. */}
-        <div role="status" className="empty:hidden">
-          {state.status === "applied" && (
-            <p className="flex items-start gap-2 rounded-lg bg-success px-4 py-3 text-sm font-medium text-success-foreground">
-              <CircleCheck aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-              {state.message}
-            </p>
-          )}
-          {state.status === "error" && (
-            <Alert variant="destructive">
-              <CircleAlert aria-hidden="true" />
-              <AlertTitle>{state.message}</AlertTitle>
-            </Alert>
-          )}
-          {state.status === "idle" && failedAfterRule && (
-            <p className="flex items-start gap-2 rounded-lg bg-warning px-4 py-3 text-sm font-medium text-warning-foreground">
-              <TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-              {applyRulesTexts.failedAfterRule}
-            </p>
-          )}
-        </div>
+        {state.status === "idle" && failedAfterRule && (
+          <p className="flex items-start gap-2 rounded-lg bg-warning px-4 py-3 text-sm font-medium text-warning-foreground">
+            <TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+            {applyRulesTexts.failedAfterRule}
+          </p>
+        )}
       </form>
     </Card>
   );
@@ -72,6 +70,7 @@ function ApplyRulesView({ state, pending, failedAfterRule, action }: ViewProps) 
 /** The button with its action, for the rules page. */
 export function ApplyRulesForm({ failedAfterRule }: { failedAfterRule: boolean }) {
   const [state, action, pending] = useActionState(applyRulesAction, initialApplyRulesActionState);
+  useAnswerToast(applyRulesAnswer(state), state);
   return (
     <ApplyRulesView
       state={state}
@@ -82,11 +81,16 @@ export function ApplyRulesForm({ failedAfterRule }: { failedAfterRule: boolean }
   );
 }
 
-/** The button with a made-up answer for the kitchen sink; it never submits. */
+/** The button with made-up data for the kitchen sink; it never submits. */
 export function ApplyRulesFormPreview({
-  state = initialApplyRulesActionState,
   pending = false,
   failedAfterRule = false,
-}: Partial<Omit<ViewProps, "action">>) {
-  return <ApplyRulesView state={state} pending={pending} failedAfterRule={failedAfterRule} />;
+}: Partial<Omit<ViewProps, "action" | "state">>) {
+  return (
+    <ApplyRulesView
+      state={initialApplyRulesActionState}
+      pending={pending}
+      failedAfterRule={failedAfterRule}
+    />
+  );
 }

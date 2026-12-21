@@ -7,8 +7,9 @@
 // to the list). Each takes the session first, then the proposal ID bound by
 // the form (`action.bind(null, id)`), which comes from the browser and is
 // parsed here like the form, then the database, the write of
-// `proposal-write.ts`, a Polish message from `proposal-action-state.ts`, and
-// after a write every page refreshed: the menu counts the open proposals, and
+// `proposal-write.ts`, a Polish message from `proposal-action-state.ts` (for a
+// refusal, or an apply or a reject that went through), and after a write
+// every page refreshed: the menu counts the open proposals, and
 // the totals and states of the transactions change with an apply.
 //
 // A refusal that means the proposal changed under the page (decided, stale,
@@ -28,6 +29,7 @@ import {
   type ProposalActionProblem,
   type ProposalActionState,
   proposalErrorState,
+  proposalSavedState,
 } from "@/lib/chat/proposal-action-state";
 import {
   applyProposal,
@@ -108,7 +110,7 @@ export async function applyProposalAction(
     return refused("apply", result.reason);
   }
   refreshPages();
-  return { status: "idle" };
+  return proposalSavedState("apply");
 }
 
 /** Rejects a pending proposal, current or stale; no data changes. No fields. */
@@ -137,7 +139,7 @@ export async function rejectProposalAction(
     return refused("reject", result.reason);
   }
   refreshPages();
-  return { status: "idle" };
+  return proposalSavedState("reject");
 }
 
 /**

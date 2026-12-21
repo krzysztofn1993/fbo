@@ -14,13 +14,14 @@
 // the transaction.
 //
 // The form is sent without being reset, so a refused one keeps what was typed
-// and marks the refused fields, and the focus goes to the first of them (or
-// stays on the button pressed, which is never disabled, only marked busy, so
-// the browser does not drop the focus to the page while the action runs). The view takes its state as props, so the
+// and marks the refused fields, its refusal is said in a toast, and the focus
+// goes to the first refused field (or stays on the button pressed, which is
+// never disabled, only marked busy, so the browser does not drop the focus to
+// the page while the action runs). The view takes its state as props, so the
 // kitchen sink shows the states with made-up data and a form that never
 // submits.
 
-import { CircleAlert, CircleCheck, Info, SearchCheck, Save, TriangleAlert } from "lucide-react";
+import { CircleCheck, Info, SearchCheck, Save, TriangleAlert } from "lucide-react";
 import Link from "next/link";
 import {
   type FormEvent,
@@ -32,12 +33,12 @@ import {
   useState,
 } from "react";
 
+import { useAnswerToast } from "@/components/answer-toast";
 import { Field, Spinner } from "@/components/form-field";
 import { RulePreviewView } from "@/components/rules/rule-preview";
 import { CategoryCombobox } from "@/components/transactions/category-combobox";
 import { LabelInput } from "@/components/transactions/label-input";
 import { FieldError, ReportingClassSelect } from "@/components/transactions/split-editor";
-import { Alert, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Term } from "@/components/ui/term";
 import { Card, CardContent } from "@/components/ui/card";
@@ -46,6 +47,7 @@ import { Label } from "@/components/ui/label";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ruleFormTexts, ruleFromTransactionTexts, rulePatternModeNames } from "@/i18n/pl";
+import type { Answer } from "@/lib/answer-toast";
 import type { CategoryApprovalOption } from "@/lib/catalog/category-options";
 import type { AccountId, TransactionId } from "@/lib/ids";
 import { createRuleAction, previewRuleAction } from "@/lib/rules/actions";
@@ -138,7 +140,7 @@ const DIRECTIONS = ["any", "expense", "income"] as const;
  * submits (the kitchen sink).
  */
 export function RuleFormView(props: RuleFormProps & {
-  /** The refusal shown above the form, with the values it was sent with, or the result of a save. */
+  /** The refusal with the values it was sent with, or the result of a save. */
   state: RuleActionState;
   /** The last preview, shown under the form. */
   preview: RulePreview | null;
@@ -163,7 +165,7 @@ function RuleFormFields({
   pending,
   send,
 }: RuleFormProps & {
-  /** The refusal shown above the form, with the values it was sent with. */
+  /** The refusal, with the values it was sent with and its refused fields. */
   state: RuleActionState;
   /** The last preview, shown under the form. */
   preview: RulePreview | null;
@@ -249,14 +251,6 @@ function RuleFormFields({
                 {ruleFromTransactionTexts.unavailable}
               </p>
             )}
-            <div role="status" className="empty:hidden">
-              {shown.status === "error" && (
-                <Alert variant="destructive">
-                  <CircleAlert aria-hidden="true" />
-                  <AlertTitle>{shown.message}</AlertTitle>
-                </Alert>
-              )}
-            </div>
             <div className="grid items-start gap-5 md:grid-cols-2">
               <Field label={ruleFormTexts.mode} error={null}>
                 {({ id: fieldId, describedBy }) => (
@@ -461,6 +455,15 @@ function RuleFormFields({
 }
 
 /**
+ * The toast of an answer of the form: only a refusal. A preview shows under
+ * the form, and a saved rule made from a transaction takes the place of the
+ * form (a saved rule without one goes to the list).
+ */
+function ruleAnswer(state: RuleActionState): Answer | null {
+  return state.status === "error" ? { tone: "error", message: state.message } : null;
+}
+
+/**
  * The form of a new rule with its preview, sent through the actions of the
  * rules; started from a transaction, with the preview counted for it until
  * the next one.
@@ -474,6 +477,10 @@ export function RuleForm(props: RuleFormProps) {
     createRuleAction,
     initialRuleActionState,
   );
+  // The two actions of the form answer in one toast.
+  const toastId = useId();
+  useAnswerToast(ruleAnswer(previewState), previewState, toastId);
+  useAnswerToast(ruleAnswer(saveState), saveState, toastId);
   const [last, setLast] = useState<Intent>("preview");
   const state = last === "save" ? saveState : previewState;
   return (

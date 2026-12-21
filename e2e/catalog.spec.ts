@@ -3,6 +3,7 @@ import type { Locator, Page } from "@playwright/test";
 
 import { expectEscapeTakesBack } from "./delete-question";
 import { password, username } from "./fixtures/test-account";
+import { expectToast } from "./toast";
 
 // The data comes from e2e/fixtures/catalog.ts, written by the global setup.
 // Only correct sign-ins here: the sign-in throttle is shared by the server.
@@ -256,6 +257,9 @@ test("a new account with a wrong currency keeps what was typed and says why", as
   await expect(field(page, "Waluta")).toHaveAccessibleDescription(
     /^Podaj kod waluty z trzech liter, np\. PLN albo EUR\./,
   );
+  await expectToast(page, /Podaj kod waluty z trzech liter, np\. PLN albo EUR\./, {
+    type: "error",
+  });
   await expect(page).toHaveURL("/accounts/new");
   await expect(field(page, "Nazwa")).toHaveValue("Portfel");
   await expect(field(page, "Waluta")).toHaveValue("Z1");

@@ -2,16 +2,11 @@
 // rule, of a rule deleted since, of two rules with one target, of the same
 // and of a similar description in the history, of the local model, and a conflict of two rules
 // of one priority; the rows of the list with a suggestion and a
-// conflict; the answers of "Zastosuj reguły"; and the targets of a
-// decision about many suggestions. Descriptions, names and amounts are made
-// up.
+// conflict; and the targets of a decision about many suggestions.
+// Descriptions, names and amounts are made up.
 
 import type { SuggestionGroup } from "@/lib/category-suggestions/bulk-queries";
 import type { CategorySuggestionDetails, SuggestionRule } from "@/lib/category-suggestions/queries";
-import {
-  applyRulesErrorState,
-  applyRulesSummaryState,
-} from "@/lib/category-suggestions/suggestion-action-state";
 import {
   CategoryIdSchema,
   CategorySuggestionIdSchema,
@@ -200,31 +195,6 @@ export const sampleSuggestionItems: TransactionListItem[] = [
     categorySuggestion: { status: "conflict", source: "description_rule" },
   },
 ];
-
-/** What a run of "Zastosuj reguły" did, and its failure. */
-export const sampleApplyRulesSummary = applyRulesSummaryState({
-  created: 3,
-  replaced: 1,
-  withdrawn: 1,
-  overridden: 0,
-  refreshed: 0,
-  unchanged: 12,
-  conflicts: 1,
-  skippedChanged: 0,
-});
-
-export const sampleApplyRulesNothing = applyRulesSummaryState({
-  created: 0,
-  replaced: 0,
-  withdrawn: 0,
-  overridden: 0,
-  refreshed: 0,
-  unchanged: 0,
-  conflicts: 0,
-  skippedChanged: 0,
-});
-
-export const sampleApplyRulesFailed = applyRulesErrorState("write-failed");
 
 /**
  * The targets of a decision about many suggestions: one root with a label and

@@ -1,22 +1,24 @@
 "use client";
 
 // The forms of the people: adding a person on the list page, and on the edit
-// page renaming one and deleting one no account has. Each form has a view
-// that takes its state as props, so the kitchen sink shows the states with
-// made-up data and a form that never submits.
+// page renaming one and deleting one no account has. Each answer is said in a
+// toast, and a refusal of the name also stays under it. Each form has a view
+// that takes its state as props, so the kitchen sink shows the refusals of the
+// name with made-up data and a form that never submits.
 
-import { CircleAlert, CircleCheck, Plus, Save, Trash2 } from "lucide-react";
+import { Plus, Save, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { type FormEvent, type ReactNode, useActionState, useId } from "react";
 
+import { useAnswerToast } from "@/components/answer-toast";
 import { Spinner } from "@/components/form-field";
 import { FieldError } from "@/components/transactions/split-editor";
-import { Alert, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { personInUseText } from "@/i18n/pl";
+import { messageAnswer } from "@/lib/answer-toast";
 import {
   initialPersonActionState,
   type PersonActionState,
@@ -80,33 +82,6 @@ function NameField({
   );
 }
 
-/** A refusal that names no field, above the form. */
-function GeneralError({ state }: { state: PersonActionState }) {
-  if (state.status !== "error" || state.field !== undefined) {
-    return null;
-  }
-  return (
-    <Alert variant="destructive">
-      <CircleAlert aria-hidden="true" />
-      <AlertTitle>{state.message}</AlertTitle>
-    </Alert>
-  );
-}
-
-/** The message of a saved form; always there, so a screen reader announces it. */
-function SavedMessage({ state }: { state: PersonActionState }) {
-  return (
-    <div role="status" className="empty:hidden">
-      {state.status === "saved" && (
-        <p className="flex items-start gap-2 rounded-lg bg-success px-4 py-3 text-sm font-medium text-success-foreground">
-          <CircleCheck aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-          {state.message}
-        </p>
-      )}
-    </div>
-  );
-}
-
 function FormCard({
   title,
   description,
@@ -130,6 +105,7 @@ function FormCard({
 /** The form "Dodaj osobę" of the list page. */
 export function AddPersonForm() {
   const [state, action, pending] = useActionState(createPersonAction, initialPersonActionState);
+  useAnswerToast(messageAnswer(state), state);
   return <AddPersonFormView state={state} pending={pending} submit={{ action }} />;
 }
 
@@ -157,8 +133,6 @@ function AddPersonFormView({
         aria-busy={pending}
         className="flex flex-col gap-4"
       >
-        <SavedMessage state={shown} />
-        <GeneralError state={shown} />
         <NameField
           state={shown}
           defaultValue=""
@@ -184,6 +158,10 @@ export function EditPersonForms({ person }: { person: PersonListItem }) {
     deletePersonAction.bind(null, person.id),
     initialPersonActionState,
   );
+  // The two forms of the page answer in one toast.
+  const toastId = useId();
+  useAnswerToast(messageAnswer(renameState), renameState, toastId);
+  useAnswerToast(messageAnswer(deleteState), deleteState, toastId);
   return (
     <EditPersonFormsView
       person={person}
@@ -192,11 +170,7 @@ export function EditPersonForms({ person }: { person: PersonListItem }) {
         pending: renaming,
         submit: { action: renameAction },
       }}
-      remove={{
-        state: deleteState,
-        pending: deleting,
-        submit: { action: deleteAction },
-      }}
+      remove={{ pending: deleting, submit: { action: deleteAction } }}
     />
   );
 }
@@ -205,17 +179,15 @@ export function EditPersonForms({ person }: { person: PersonListItem }) {
 export function EditPersonFormsPreview({
   person,
   renameState = initialPersonActionState,
-  deleteState = initialPersonActionState,
 }: {
   person: PersonListItem;
   renameState?: PersonActionState;
-  deleteState?: PersonActionState;
 }) {
   return (
     <EditPersonFormsView
       person={person}
       rename={{ state: renameState, pending: false, submit: preventSubmit }}
-      remove={{ state: deleteState, pending: false, submit: preventSubmit }}
+      remove={{ pending: false, submit: preventSubmit }}
     />
   );
 }
@@ -226,6 +198,9 @@ type FormBinding = {
   submit: Submit;
 };
 
+/** The deletion draws no answer of its own: its toast says it. */
+type DeleteBinding = Omit<FormBinding, "state">;
+
 function EditPersonFormsView({
   person,
   rename,
@@ -233,11 +208,10 @@ function EditPersonFormsView({
 }: {
   person: PersonListItem;
   rename: FormBinding;
-  remove: FormBinding;
+  remove: DeleteBinding;
 }) {
   const busy = rename.pending || remove.pending;
   const renameShown = busy ? initialPersonActionState : rename.state;
-  const removeShown = busy ? initialPersonActionState : remove.state;
   const inUseId = useId();
   const inUse = person.accountCount > 0 || person.overrideCount > 0;
   return (
@@ -249,7 +223,6 @@ function EditPersonFormsView({
           aria-busy={rename.pending}
           className="flex flex-col gap-4"
         >
-          <GeneralError state={renameShown} />
           <NameField state={renameShown} defaultValue={person.name} />
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
             <Button type="submit" disabled={busy} className="w-full sm:w-auto">
@@ -272,7 +245,6 @@ function EditPersonFormsView({
           aria-busy={remove.pending}
           className="flex flex-col gap-4"
         >
-          <GeneralError state={removeShown} />
           {inUse && (
             <p id={inUseId} className="text-sm text-muted-foreground">
               {personInUseText(person.accountCount, person.overrideCount)}

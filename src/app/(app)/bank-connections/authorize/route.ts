@@ -16,7 +16,7 @@ import { readBankReturn } from "@/lib/banking/bank-return";
 import { configuredBankProvider } from "@/lib/banking/configured-provider";
 import { connectionBank } from "@/lib/banking/queries";
 import { getDb } from "@/lib/db/client";
-import { noticeName, type RedirectNotice } from "@/lib/redirect-notice";
+import type { RedirectNotice } from "@/lib/redirect-notice";
 import { redirectNoticeHeader } from "@/lib/redirect-notice-server";
 
 /**
@@ -86,6 +86,6 @@ export async function GET(request: NextRequest): Promise<Response> {
   const bank = await connectionBank(db.db, result.connectionId).catch(() => null);
   return goTo(
     `/bank-connections/${result.connectionId}`,
-    bank === null ? null : { kind: "bank-connected", bank: noticeName(bank.name) },
+    bank === null ? null : { kind: "bank-connected", bank: bank.name },
   );
 }

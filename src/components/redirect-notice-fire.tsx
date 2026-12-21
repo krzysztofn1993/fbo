@@ -20,8 +20,7 @@ const REDIRECT_NOTICE_TOAST_ID = "redirect-notice";
 
 export function RedirectNoticeFire({ answer, noticeKey }: { answer: Answer; noticeKey: string }) {
   useEffect(() => {
-    // `Secure` where the browser accepts it: HTTPS, and localhost.
-    document.cookie = redirectNoticeDeleteCookie({ secure: window.isSecureContext });
+    document.cookie = redirectNoticeDeleteCookie();
     if (shownKeys.has(noticeKey)) {
       return;
     }

@@ -32,10 +32,23 @@ export const REDIRECT_NOTICE_COOKIE = "fbo_notice";
 /** How long the cookie lives when no page reads it, in seconds. */
 export const REDIRECT_NOTICE_MAX_AGE_SECONDS = 60;
 
-/** The longest name a notice carries; a longer one is cut by `noticeName`. */
-export const NOTICE_NAME_MAX_LENGTH = 200;
+/**
+ * The longest name a notice carries, in characters (code points); a longer
+ * one is cut by `noticeName` when the notice is set. Short enough that a
+ * notice with two names stays well under the 4 KB a browser keeps of a
+ * cookie, even when every character takes 12 bytes once encoded.
+ */
+export const NOTICE_NAME_MAX_LENGTH = 100;
 
-const NameSchema = z.string().min(1).max(NOTICE_NAME_MAX_LENGTH);
+/** The length of `text` in characters, so an emoji counts once. */
+function characterCount(text: string): number {
+  return Array.from(text).length;
+}
+
+const NameSchema = z
+  .string()
+  .min(1)
+  .refine((name) => characterCount(name) <= NOTICE_NAME_MAX_LENGTH);
 const CountSchema = z.number().int().min(0).max(999_999_999);
 
 /** Every notice, by its kind. */
@@ -92,14 +105,40 @@ const PayloadSchema = z.strictObject({
 /** A notice with the time it was set, as the cookie holds it. */
 export type RedirectNoticePayload = z.infer<typeof PayloadSchema>;
 
-/** A name cut to the length a notice carries, for a name of another system (a bank). */
+/**
+ * A name cut to the length a notice carries, by whole characters (an emoji is
+ * never split), ending in "…" when it was cut.
+ */
 export function noticeName(name: string): string {
-  return name.slice(0, NOTICE_NAME_MAX_LENGTH);
+  const characters = Array.from(name);
+  return characters.length <= NOTICE_NAME_MAX_LENGTH
+    ? name
+    : `${characters.slice(0, NOTICE_NAME_MAX_LENGTH - 1).join("")}…`;
 }
 
-/** The value of the cookie for `notice`, set at `at` (ms). */
+/** The fields of the kinds that hold a name. */
+const NAME_FIELDS = ["name", "source", "target", "label", "bank", "accountName"] as const;
+
+/**
+ * `notice` with each of its names cut by `noticeName`, so a long name (an
+ * account of the old version, which limits no length) never makes the page
+ * refuse the notice and show nothing.
+ */
+export function fitRedirectNotice(notice: RedirectNotice): RedirectNotice {
+  const fitted: Record<string, unknown> = { ...notice };
+  for (const field of NAME_FIELDS) {
+    const value = fitted[field];
+    if (typeof value === "string") {
+      fitted[field] = noticeName(value);
+    }
+  }
+  // Only the names changed, each to a shorter string of the same kind.
+  return fitted as RedirectNotice;
+}
+
+/** The value of the cookie for `notice`, set at `at` (ms), with its names cut to fit. */
 export function serializeRedirectNotice(notice: RedirectNotice, at: number): string {
-  return JSON.stringify({ notice, at });
+  return JSON.stringify({ notice: fitRedirectNotice(notice), at });
 }
 
 /** The notice of the value of the cookie (already decoded); null for none or anything invalid. */
@@ -212,7 +251,11 @@ export function redirectNoticeSetCookie(
   ].join("; ");
 }
 
-/** The whole `document.cookie` assignment that deletes the cookie, with its path. */
-export function redirectNoticeDeleteCookie(options: { secure: boolean }): string {
-  return [`${REDIRECT_NOTICE_COOKIE}=`, ...cookieAttributes(options, 0)].join("; ");
+/**
+ * The whole `document.cookie` assignment that deletes the cookie, with its
+ * path. Never `Secure`: a deletion needs no such attribute, and a browser that
+ * refuses a `Secure` cookie on a plain-HTTP address would ignore it.
+ */
+export function redirectNoticeDeleteCookie(): string {
+  return [`${REDIRECT_NOTICE_COOKIE}=`, ...cookieAttributes({ secure: false }, 0)].join("; ");
 }

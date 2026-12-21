@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { Answer } from "@/lib/answer-toast";
 import {
+  fitRedirectNotice,
   NOTICE_NAME_MAX_LENGTH,
   noticeName,
   parseRedirectNotice,
@@ -152,9 +153,43 @@ describe("the notice of a redirect", () => {
     }
   });
 
-  it("cuts a name of another system to the length a notice carries", () => {
+  it("cuts a long name by whole characters and marks the cut", () => {
     expect(noticeName("bank 1")).toBe("bank 1");
-    expect(noticeName("b".repeat(NOTICE_NAME_MAX_LENGTH + 5))).toHaveLength(NOTICE_NAME_MAX_LENGTH);
+    const exact = "b".repeat(NOTICE_NAME_MAX_LENGTH);
+    expect(noticeName(exact)).toBe(exact);
+    const cut = noticeName("b".repeat(NOTICE_NAME_MAX_LENGTH + 5));
+    expect(Array.from(cut)).toHaveLength(NOTICE_NAME_MAX_LENGTH);
+    expect(cut.endsWith("…")).toBe(true);
+    const emoji = Array.from(noticeName("😀".repeat(NOTICE_NAME_MAX_LENGTH + 1)));
+    expect(emoji).toHaveLength(NOTICE_NAME_MAX_LENGTH);
+    expect(emoji.slice(0, -1).every((character) => character === "😀")).toBe(true);
+  });
+
+  it("accepts a name of the longest length in characters, emoji included", () => {
+    const name = "😀".repeat(NOTICE_NAME_MAX_LENGTH);
+    const value = JSON.stringify({ notice: { kind: "account-deleted", name }, at: AT });
+    expect(parseRedirectNotice(value)).toEqual({ notice: { kind: "account-deleted", name }, at: AT });
+  });
+
+  it("sets a notice with long names that the page still reads, within the size of a cookie", () => {
+    const long = "ą".repeat(250);
+    const emoji = "😀".repeat(120);
+    const notices: RedirectNotice[] = [
+      { kind: "account-deleted", name: long },
+      { kind: "fixed-item-created", name: emoji },
+      { kind: "accounts-merged", source: emoji.repeat(2), target: emoji.repeat(2) },
+      { kind: "transactions-moved", moved: 2, alreadyThere: 0, accountName: long },
+      { kind: "label-renamed", label: long },
+      { kind: "bank-connected", bank: long },
+    ];
+    for (const notice of notices) {
+      const header = redirectNoticeSetCookie(notice, AT, { secure: true });
+      expect(new TextEncoder().encode(header).length).toBeLessThan(4096);
+      const value = decodeURIComponent(header.split("; ")[0].slice(REDIRECT_NOTICE_COOKIE.length + 1));
+      const payload = parseRedirectNotice(value);
+      expect(payload?.notice.kind).toBe(notice.kind);
+      expect(payload?.notice).toEqual(fitRedirectNotice(notice));
+    }
   });
 });
 
@@ -174,12 +209,7 @@ describe("the cookie of a notice", () => {
     );
   });
 
-  it("is deleted by the page with the same path", () => {
-    expect(redirectNoticeDeleteCookie({ secure: false })).toBe(
-      `${REDIRECT_NOTICE_COOKIE}=; Path=/; Max-Age=0; SameSite=Lax`,
-    );
-    expect(redirectNoticeDeleteCookie({ secure: true })).toBe(
-      `${REDIRECT_NOTICE_COOKIE}=; Path=/; Max-Age=0; SameSite=Lax; Secure`,
-    );
+  it("is deleted by the page with the same path, never as Secure", () => {
+    expect(redirectNoticeDeleteCookie()).toBe(`${REDIRECT_NOTICE_COOKIE}=; Path=/; Max-Age=0; SameSite=Lax`);
   });
 });

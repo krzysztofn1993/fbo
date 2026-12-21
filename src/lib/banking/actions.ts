@@ -76,7 +76,6 @@ import {
 } from "@/lib/banking/queries";
 import { nextSyncSlot } from "@/lib/banking/schedule";
 import { syncConnection } from "@/lib/banking/sync";
-import { noticeName } from "@/lib/redirect-notice";
 import { setRedirectNotice } from "@/lib/redirect-notice-server";
 
 /** The name of a bank as the list of the intermediary gives it. */
@@ -494,6 +493,6 @@ export async function disconnectBankConnection(
       : disconnectErrorState("revocation-failed-again");
   }
   // Outside any try: the redirect is thrown.
-  await setRedirectNotice({ kind: "bank-disconnected", bank: noticeName(bankName) });
+  await setRedirectNotice({ kind: "bank-disconnected", bank: bankName });
   redirect("/bank-connections");
 }

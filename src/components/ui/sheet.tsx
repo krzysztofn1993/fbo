@@ -45,11 +45,21 @@ function SheetOverlay({
   )
 }
 
+/**
+ * Whether a press or a focus outside the sheet landed on a toast. A toast is
+ * outside the sheet in the page, but a refusal answered there must be closable
+ * while the sheet stays open, so it never counts as a press outside it.
+ */
+function isOnToast(target: EventTarget | null): boolean {
+  return target instanceof Element && target.closest("[data-sonner-toaster]") !== null
+}
+
 function SheetContent({
   className,
   children,
   side = "right",
   showCloseButton = true,
+  onInteractOutside,
   ...props
 }: React.ComponentProps<typeof SheetPrimitive.Content> & {
   side?: "top" | "right" | "bottom" | "left"
@@ -66,6 +76,12 @@ function SheetContent({
           className
         )}
         {...props}
+        onInteractOutside={(event) => {
+          onInteractOutside?.(event)
+          if (isOnToast(event.target)) {
+            event.preventDefault()
+          }
+        }}
       >
         {children}
         {showCloseButton && (

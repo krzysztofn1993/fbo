@@ -23,7 +23,7 @@ import { insertRootCategory } from "../src/lib/db/test-rows.ts";
 import type { CategoryId, TransactionId } from "../src/lib/ids.ts";
 import { password, username } from "./fixtures/test-account";
 import { e2eDatabaseUrl } from "./global-setup";
-import { expectToast } from "./toast";
+import { expectToast, toast } from "./toast";
 
 // The approval of a suggestion straight from a row of the transaction list:
 // one click approves the target the row shows, the row leaves the filter of
@@ -551,7 +551,7 @@ test("the answer and the focus stay when the approval empties the list", async (
   await expect(page.getByRole("group", { name: "Transakcje", exact: true })).toBeFocused();
 });
 
-test("a refusal of the suggestion in the sheet stays in the sheet once the suggestion is gone", async ({
+test("a refusal of the suggestion in the sheet is a toast closed over the open sheet", async ({
   page,
 }) => {
   const category = `${PREFIX} kategoria`;
@@ -576,6 +576,14 @@ test("a refusal of the suggestion in the sheet stays in the sheet once the sugge
   await expectToast(page, "Tej podpowiedzi już nie ma.", { type: "error" });
   await expect(sheet(page)).toBeVisible();
   await expect(sheet(page).getByRole("button", { name: /^Zatwierdź podpowiedź/ })).toHaveCount(0);
+
+  // The refusal stays until closed, and a tap on its close button closes it
+  // without closing the sheet the user still works in.
+  await toast(page, "Tej podpowiedzi już nie ma.")
+    .getByRole("button", { name: "Zamknij powiadomienie" })
+    .click();
+  await expect(toast(page, "Tej podpowiedzi już nie ma.")).toHaveCount(0);
+  await expect(sheet(page)).toBeVisible();
   const parts = await database()
     .select({ id: transactionParts.id })
     .from(transactionParts)

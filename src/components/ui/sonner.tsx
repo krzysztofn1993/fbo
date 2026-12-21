@@ -33,8 +33,11 @@ function Toaster(): JSX.Element {
       theme="dark"
       position="bottom-right"
       visibleToasts={3}
-      // sonner sets a font family of its own on the list.
-      className="font-sans!"
+      // sonner sets a font family of its own on the list. A modal sheet turns
+      // off the pointer for the whole page but itself, and sonner sets none of
+      // its own, so the toasts take it back: a refusal answered in a sheet is
+      // still closed with a tap (the sheet ignores a press on a toast).
+      className="font-sans! pointer-events-auto!"
       containerAriaLabel={toastTexts.region}
       icons={{
         success: <CircleCheckIcon className="size-4" aria-hidden="true" />,

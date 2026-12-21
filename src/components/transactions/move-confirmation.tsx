@@ -9,11 +9,13 @@
 // when the set changed in between. A selection in several currencies cannot be
 // moved: the page says so and leads to the list narrowed to each currency.
 //
-// `MoveTransactionsForm` holds the action state, `MoveTransactionsFormPreview`
-// shows made-up states in the kitchen sink and never submits, and both render
-// the same view. The rest takes its data as props and reads nothing.
+// A refusal is said in a toast, and one tied to the account also stays under
+// its field. `MoveTransactionsForm` holds the action state,
+// `MoveTransactionsFormPreview` shows made-up refusals of the field in the
+// kitchen sink and never submits, and both render the same view. The rest
+// takes its data as props and reads nothing.
 
-import { ArrowRightLeft, CircleAlert, Loader2, SearchX, TriangleAlert } from "lucide-react";
+import { ArrowRightLeft, Loader2, SearchX, TriangleAlert } from "lucide-react";
 import Link from "next/link";
 import {
   type ChangeEvent,
@@ -24,6 +26,7 @@ import {
   useState,
 } from "react";
 
+import { useAnswerToast } from "@/components/answer-toast";
 import { FieldError } from "@/components/transactions/split-editor";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -41,6 +44,7 @@ import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { Skeleton } from "@/components/ui/skeleton";
 import { Term } from "@/components/ui/term";
 import { moveImpactTexts, reportingScopeNames, transactionCountName } from "@/i18n/pl";
+import { messageAnswer } from "@/lib/answer-toast";
 import type { AccountListItem } from "@/lib/catalog/queries";
 import type { AccountId } from "@/lib/ids";
 import { moveTransactionsAction } from "@/lib/transactions/actions";
@@ -143,19 +147,6 @@ function Impact({ groups, target }: { groups: readonly MoveGroup[]; target: Move
   );
 }
 
-/** A refusal that names no field, above the form. */
-function GeneralError({ state }: { state: MoveActionState }) {
-  if (state.status !== "error" || state.field !== undefined) {
-    return null;
-  }
-  return (
-    <Alert variant="destructive">
-      <CircleAlert aria-hidden="true" />
-      <AlertTitle>{state.message}</AlertTitle>
-    </Alert>
-  );
-}
-
 function MoveFormView({
   query,
   groups,
@@ -179,7 +170,7 @@ function MoveFormView({
   const errorId = `${id}-error`;
   const noteId = `${id}-note`;
   const [targetId, keepChoice] = useKeptChoice(initialTarget ?? "");
-  // A message from before a new submit would be stale while it runs.
+  // A refusal from before a new submit would be stale while it runs.
   const shown = pending ? initialMoveActionState : state;
   const fieldError = shown.status === "error" && shown.field !== undefined ? shown.message : null;
   const target = targets.find((account) => account.id === targetId);
@@ -209,7 +200,6 @@ function MoveFormView({
         >
           <input type="hidden" name="query" value={query} />
           <input type="hidden" name="expectedCount" value={total} />
-          <GeneralError state={shown} />
           <div className="flex flex-col gap-2 md:max-w-md">
             <Label htmlFor={id}>Konto docelowe</Label>
             <NativeSelect
@@ -280,6 +270,7 @@ export function MoveTransactionsForm({
   backHref: string;
 }) {
   const [state, action, pending] = useActionState(moveTransactionsAction, initialMoveActionState);
+  useAnswerToast(messageAnswer(state), state);
   return (
     <MoveFormView
       query={query}

@@ -7,8 +7,8 @@
 // approved from the list and has a pending suggestion shows its target and
 // "Zatwierdź podpowiedź" under its category, and every row that can be
 // approved from the list "Zatwierdź", which opens the sheet of the manual
-// approval (`quick-approval.tsx`, which also holds the notice above the rows
-// after an approval). Takes the data as props and reads nothing, so the
+// approval (`quick-approval.tsx`, which also moves the focus after an
+// approval). Takes the data as props and reads nothing, so the
 // kitchen sink can show it with made-up rows.
 
 import { ChevronLeft, ChevronRight, CircleCheck, Inbox, SearchX } from "lucide-react";
@@ -69,9 +69,7 @@ import {
   StateBadge,
 } from "./badges";
 import {
-  type QuickApprovalNotice,
   type QuickApprovalRowState,
-  QuickApprovalNoticeArea,
   QuickApprovalProvider,
   QuickApprovalSheet,
   QuickSuggestionApproval,
@@ -393,12 +391,11 @@ function PageLink({
 /**
  * One page of the list; the page links and the details links keep `filters`.
  * `requestedPage` is the page the address asked for, which may be past the
- * last one: the list keeps its notice and its choice under it while the page
+ * last one: the list keeps its focus and its choice under it while the page
  * shown moves back. Without a row (every one left the filters after an
- * approval), it shows `NoMatchingTransactions` with the notice above.
- * For the kitchen sink, `selection` chooses rows from the start,
- * `quickApprovalNotice` shows the notice of an approval from a row and
- * `quickApprovalErrors` the refusal next to the control of a row.
+ * approval), it shows `NoMatchingTransactions`, whose wrapper takes the focus.
+ * For the kitchen sink, `selection` chooses rows from the start and
+ * `quickApprovalErrors` shows the refusal next to the control of a row.
  * `approvalOptions` and `taxLabels` serve the manual approval of a row.
  */
 export function TransactionList({
@@ -411,7 +408,6 @@ export function TransactionList({
   selection,
   approvalOptions,
   taxLabels,
-  quickApprovalNotice,
   quickApprovalErrors,
 }: TransactionPage & {
   filters: TransactionFilters;
@@ -421,7 +417,6 @@ export function TransactionList({
   /** The labels with the business tax class in their category (`listTaxLabels`). */
   taxLabels: readonly string[];
   selection?: TransactionSelectionState;
-  quickApprovalNotice?: QuickApprovalNotice;
   quickApprovalErrors?: QuickApprovalErrors;
 }) {
   const position: ListPosition = { filters, page };
@@ -431,10 +426,10 @@ export function TransactionList({
     key: quickApprovalRowKey(item),
     hasControl: quickSuggestion(item) !== null,
   }));
-  // A new page or new filters start with nothing chosen and no notice; a
-  // refresh of the same list (after an approval from a row) keeps both, also
-  // when the approval emptied the last page, so the page shown moved back, or
-  // emptied the list. The provider stays at the root of both returns.
+  // A new page or new filters start with nothing chosen; a refresh of the
+  // same list (after an approval from a row) keeps the choice and the focus,
+  // also when the approval emptied the last page, so the page shown moved
+  // back, or emptied the list. The provider stays at the root of both returns.
   const listKey = transactionsHref(filters, requestedPage);
   if (items.length === 0) {
     return (
@@ -443,12 +438,8 @@ export function TransactionList({
         rows={rows}
         options={approvalOptions}
         taxLabels={taxLabels}
-        initialNotice={quickApprovalNotice}
       >
-        <div>
-          <QuickApprovalNoticeArea className="pb-4" />
-          <NoMatchingTransactions />
-        </div>
+        <NoMatchingTransactions />
       </QuickApprovalProvider>
     );
   }
@@ -458,10 +449,8 @@ export function TransactionList({
       rows={rows}
       options={approvalOptions}
       taxLabels={taxLabels}
-      initialNotice={quickApprovalNotice}
     >
       <Card className="gap-0 py-0">
-        <QuickApprovalNoticeArea className="border-b px-4 py-3" />
         <TransactionSelection
           key={listKey}
           pageIds={pageIds}

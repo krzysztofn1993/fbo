@@ -9,18 +9,18 @@
 // action, which refuses when the set changed in between and writes all or
 // nothing.
 //
-// `SuggestionDecisionForm` holds the action state,
-// `SuggestionDecisionFormPreview` shows made-up states in the kitchen sink and
-// never submits, and both render the same view. The rest takes its data as
-// props and reads nothing.
+// A refusal is said in a toast. `SuggestionDecisionForm` holds the action
+// state, `SuggestionDecisionFormPreview` shows the form in the kitchen sink
+// and never submits, and both render the same view. The rest takes its data
+// as props and reads nothing.
 
-import { Check, CircleAlert, Lightbulb, SearchX, X } from "lucide-react";
+import { Check, Lightbulb, SearchX, X } from "lucide-react";
 import Link from "next/link";
 import { type FormEvent, useActionState } from "react";
 
 import { Amount } from "@/components/amount";
+import { useAnswerToast } from "@/components/answer-toast";
 import { Spinner } from "@/components/form-field";
-import { Alert, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import {
@@ -33,15 +33,13 @@ import {
 } from "@/components/ui/empty";
 import { Skeleton } from "@/components/ui/skeleton";
 import { bulkSuggestionTexts, reportingClassNames, transactionCountName } from "@/i18n/pl";
+import { messageAnswer } from "@/lib/answer-toast";
 import {
   approveCategorySuggestionsAction,
   rejectCategorySuggestionsAction,
 } from "@/lib/category-suggestions/actions";
 import type { SuggestionGroup } from "@/lib/category-suggestions/bulk-queries";
-import {
-  type BulkSuggestionActionState,
-  initialBulkSuggestionActionState,
-} from "@/lib/category-suggestions/suggestion-action-state";
+import { initialBulkSuggestionActionState } from "@/lib/category-suggestions/suggestion-action-state";
 import type { SuggestionDecision } from "@/lib/transactions/move-selection";
 
 /** How a view submits: through its action, or not at all in the kitchen sink. */
@@ -102,7 +100,6 @@ function SuggestionDecisionView({
   query,
   groups,
   backHref,
-  state,
   pending,
   submit,
 }: {
@@ -110,12 +107,9 @@ function SuggestionDecisionView({
   query: string;
   groups: readonly SuggestionGroup[];
   backHref: string;
-  state: BulkSuggestionActionState;
   pending: boolean;
   submit: Submit;
 }) {
-  // A message from before a new submit would be stale while it runs.
-  const shown = pending ? initialBulkSuggestionActionState : state;
   const total = groups.reduce((sum, group) => sum + group.count, 0);
   const Icon = decision === "approve" ? Check : X;
 
@@ -137,12 +131,6 @@ function SuggestionDecisionView({
         >
           <input type="hidden" name="query" value={query} />
           <input type="hidden" name="expectedCount" value={total} />
-          {shown.status === "error" && (
-            <Alert variant="destructive">
-              <CircleAlert aria-hidden="true" />
-              <AlertTitle>{shown.message}</AlertTitle>
-            </Alert>
-          )}
           <Targets groups={groups} />
           <div className="flex flex-col gap-3 sm:flex-row">
             <Button
@@ -186,28 +174,26 @@ export function SuggestionDecisionForm({
     ACTIONS[decision],
     initialBulkSuggestionActionState,
   );
+  useAnswerToast(messageAnswer(state), state);
   return (
     <SuggestionDecisionView
       decision={decision}
       query={query}
       groups={groups}
       backHref={backHref}
-      state={state}
       pending={pending}
       submit={{ action }}
     />
   );
 }
 
-/** The confirmation form with a made-up state; it never submits. */
+/** The confirmation form with made-up targets; it never submits. */
 export function SuggestionDecisionFormPreview({
   decision,
   groups,
-  state = initialBulkSuggestionActionState,
 }: {
   decision: SuggestionDecision;
   groups: readonly SuggestionGroup[];
-  state?: BulkSuggestionActionState;
 }) {
   return (
     <SuggestionDecisionView
@@ -215,7 +201,6 @@ export function SuggestionDecisionFormPreview({
       query=""
       groups={groups}
       backHref="/transactions"
-      state={state}
       pending={false}
       submit={preventSubmit}
     />

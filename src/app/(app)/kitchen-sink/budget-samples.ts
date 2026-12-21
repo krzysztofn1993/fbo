@@ -28,11 +28,10 @@ import type { OpeningBalancePreviews } from "@/components/budget/opening-balance
 import type { BudgetPending } from "@/components/budget/budget-view";
 import {
   type BudgetPlanActionState,
-  budgetPlanErrorState,
   budgetPlanInvalidState,
 } from "@/lib/budget/budget-action-state";
 import type { BudgetFixedOccurrence, BudgetLine, MonthBudget } from "@/lib/budget/month-budget";
-import { balanceErrorState, balanceSavedState } from "@/lib/balances/balance-action-state";
+import { balanceErrorState } from "@/lib/balances/balance-action-state";
 import type { CategoryHistory } from "@/lib/budget/suggestion-history";
 import { suggestionLineKey } from "@/lib/budget/suggestions";
 import type {
@@ -335,8 +334,6 @@ export const sampleRefusedDraftState: BudgetPlanActionState = budgetPlanInvalidS
   "PLN",
 );
 
-export const sampleStaleState: BudgetPlanActionState = budgetPlanErrorState("stale");
-
 /**
  * The execution of the 12 months before March 2026 by line, oldest first:
  * income of "Kategoria C / Podkategoria 2" every month, an expense of
@@ -540,8 +537,6 @@ export const samplePoolFormBalances: OpeningBalancesSummary = balances([
 export const samplePoolFormPreviews: OpeningBalancePreviews = {
   editors: {
     [accountId(3)]: { saveState: balanceErrorState("amount-invalid", { amount: "12,34,56" }) },
-    [accountId(1)]: { saveState: balanceSavedState("set", "saved") },
     [accountId(6)]: { open: true, confirmingDelete: true },
   },
-  decisions: { [accountId(7)]: balanceErrorState("stale") },
 };

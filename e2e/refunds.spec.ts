@@ -8,6 +8,7 @@ import { accounts, categories, transactionParts, transactions } from "../src/lib
 import type { TransactionId } from "../src/lib/ids.ts";
 import { password, username } from "./fixtures/test-account";
 import { e2eDatabaseUrl } from "./global-setup";
+import { expectToast, toast } from "./toast";
 
 // Inflows booked in expense categories, such as refunds from before the
 // built-in refunds category: the filter of the list that finds them, and a
@@ -188,7 +189,7 @@ test("an inflow moved from an expense category to the refunds counts as income",
   await partsCard(page).getByLabel("Etykieta", { exact: true }).fill("zwrot testowy");
   await partsCard(page).getByRole("button", { name: "Zatwierdź kategorię", exact: true }).click();
 
-  await expect(partsCard(page).getByRole("status")).toHaveText(SAVED_MESSAGE);
+  await expectToast(page, SAVED_MESSAGE, { type: "success" });
   await expect(partsCard(page).getByRole("table").locator("tbody tr").getByRole("cell")).toHaveText([
     "Zwroty",
     AMOUNT,
@@ -241,7 +242,7 @@ test("the label field takes a suggestion from the keyboard", async ({ page }) =>
   await expect(field).toHaveValue(label);
   await expect(suggestions).toBeHidden();
   await expect(field).toHaveAttribute("aria-expanded", "false");
-  await expect(partsCard(page).getByText(SAVED_MESSAGE)).toHaveCount(0);
+  await expect(toast(page, SAVED_MESSAGE)).toHaveCount(0);
 
   // A fragment opens the list again (the label typed in full is no
   // suggestion); Escape closes it and keeps the text.

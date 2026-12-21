@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   initialSplitActionState,
+  splitAnswer,
   splitErrorState,
   splitProblemsState,
   splitSavedState,
@@ -120,6 +121,37 @@ describe("split action states", () => {
       status: "error",
       message: "Odśwież stronę i spróbuj ponownie.",
       problems: [],
+    });
+  });
+});
+
+describe("splitAnswer", () => {
+  it("shows nothing before the first save", () => {
+    expect(splitAnswer(initialSplitActionState)).toBeNull();
+  });
+
+  it("shows a save that went through as a success with its message", () => {
+    expect(splitAnswer(splitSavedState("parts-merged"))).toEqual({
+      tone: "success",
+      message: "Połączono części.",
+    });
+  });
+
+  it("shows the refusal of the whole split as an error with its message", () => {
+    expect(splitAnswer(splitErrorState("stale"))).toEqual({
+      tone: "error",
+      message: "Transakcja zmieniła się w międzyczasie. Odśwież stronę.",
+    });
+  });
+
+  it("points to the fields of the parts when only they were refused", () => {
+    const state = splitProblemsState(
+      [{ part: 0, field: "label", reason: "label-required" }],
+      "PLN",
+    );
+    expect(splitAnswer(state)).toEqual({
+      tone: "error",
+      message: "Popraw zaznaczone pola części.",
     });
   });
 });

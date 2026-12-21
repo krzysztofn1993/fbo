@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
 
 import { password, username } from "./fixtures/test-account";
+import { expectToast } from "./toast";
 
 // The move of transactions to another account of the same currency: many from
 // the list (chosen on its page, or every one of its filter) after the
@@ -205,7 +206,7 @@ test("one transaction moves to another account in its settings", async ({ page }
       settings(page).getByLabel("Osoba", { exact: true }).locator("option").first(),
     ).toHaveText("Jak konto (osoba A)");
     await settings(page).getByRole("button", { name: "Zapisz ustawienia" }).click();
-    await expect(settings(page).getByRole("status")).toHaveText("Zapisano ustawienia transakcji.");
+    await expectToast(page, "Zapisano ustawienia transakcji.", { type: "success" });
     await expect(detailsField(page, "Konto")).toHaveText("bank 1 (Prywatne)");
     await expect(detailsField(page, "Osoba")).toHaveText("osoba A (jak konto)");
 
@@ -218,9 +219,7 @@ test("one transaction moves to another account in its settings", async ({ page }
     await openRefund(page);
     await settings(page).getByLabel("Konto", { exact: true }).selectOption({ label: "Dom" });
     await settings(page).getByRole("button", { name: "Zapisz ustawienia" }).click();
-    await expect(settings(page).getByRole("status")).toHaveText(
-      /^(Zapisano ustawienia transakcji\.|Bez zmian)/,
-    );
+    await expectToast(page, /^(Zapisano ustawienia transakcji\.|Bez zmian)/, { type: "success" });
   }
   await expect(detailsField(page, "Konto")).toHaveText("Dom (Prywatne)");
 });

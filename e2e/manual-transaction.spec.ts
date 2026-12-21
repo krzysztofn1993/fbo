@@ -8,6 +8,7 @@ import { transactions } from "../src/lib/db/schema.ts";
 import { expectEscapeCloses, expectEscapeTakesBack } from "./delete-question";
 import { password, username } from "./fixtures/test-account";
 import { e2eDatabaseUrl } from "./global-setup";
+import { expectToast } from "./toast";
 
 // A transaction added by hand on the fixture cash account "Dom": with a
 // category it is approved at once and counted in the month overview, without
@@ -166,7 +167,7 @@ test("a cash expense with a category is approved at once, counted in the month a
   await page.goto(details);
   await settings(page).getByLabel("Kwota", { exact: true }).fill("50");
   await settings(page).getByRole("button", { name: "Zapisz ustawienia" }).click();
-  await expect(settings(page).getByRole("status")).toHaveText("Zapisano ustawienia transakcji.");
+  await expectToast(page, "Zapisano ustawienia transakcji.", { type: "success" });
   await expect(detailsField(page, "Stan")).toHaveText("Zatwierdzona");
   await expect(settings(page).getByLabel("Kwota", { exact: true })).toHaveValue("50,00");
 
@@ -214,7 +215,7 @@ test("a transaction added by hand is deleted from its details, the entry kept in
   await other.goto(page.url());
   await settings(other).getByLabel("Kwota", { exact: true }).fill("10");
   await settings(other).getByRole("button", { name: "Zapisz ustawienia" }).click();
-  await expect(settings(other).getByRole("status")).toHaveText("Zapisano ustawienia transakcji.");
+  await expectToast(other, "Zapisano ustawienia transakcji.", { type: "success" });
   await other.close();
 
   // While the delete is held, Escape leaves the question open. In Chromium
@@ -243,11 +244,12 @@ test("a transaction added by hand is deleted from its details, the entry kept in
   await expect(question).toBeVisible();
   release();
 
-  // The failed delete keeps the question with its message and gives the
+  // The failed delete keeps the question, answers with a toast and gives the
   // focus back to "Nie usuwaj", so Escape still takes the question back.
-  await expect(
-    deletion.getByText("Transakcja zmieniła się w międzyczasie. Odśwież stronę."),
-  ).toBeVisible();
+  await expectToast(page, "Transakcja zmieniła się w międzyczasie. Odśwież stronę.", {
+    type: "error",
+  });
+  await expect(question).toBeVisible();
   await page.unroute("**/*", hold);
   await expect(keep).toBeFocused();
   await expectEscapeCloses({ page, ask, question });

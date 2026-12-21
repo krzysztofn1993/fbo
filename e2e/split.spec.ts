@@ -9,6 +9,7 @@ import { insertRootCategory } from "../src/lib/db/test-rows.ts";
 import type { CategoryId, TransactionId } from "../src/lib/ids.ts";
 import { password, username } from "./fixtures/test-account";
 import { e2eDatabaseUrl } from "./global-setup";
+import { expectToast, toast } from "./toast";
 
 // The split of a transaction into parts in the split editor of its parts
 // card, and the reporting class of the quick form, from the details to the
@@ -216,12 +217,12 @@ function partCells(page: Page): Locator {
 }
 
 /**
- * The message of the card about a save that went through. It outlasts the
- * editor, which closes then and takes its own statuses with it.
+ * The toast of a save that went through. It outlasts the editor, which closes
+ * then.
  */
 async function expectSaved(page: Page, message: string): Promise<void> {
   await expect(editor(page)).toHaveCount(0);
-  await expect(partsCard(page).getByRole("status")).toHaveText(message);
+  await expectToast(page, message, { type: "success" });
 }
 
 function editor(page: Page): Locator {
@@ -479,8 +480,8 @@ test("a split of an expense with a part in a transfer category is refused", asyn
   await chooseCategory(page, part(page, 2), TRANSFER_CATEGORY);
   await saveButton(page).click();
 
-  await expect(editor(page).getByText(KINDS_MIXED_MESSAGE, { exact: true })).toBeVisible();
-  await expect(partsCard(page).getByText(SAVED_MESSAGE)).toHaveCount(0);
+  await expectToast(page, KINDS_MIXED_MESSAGE, { type: "error" });
+  await expect(toast(page, SAVED_MESSAGE)).toHaveCount(0);
   // The editor keeps what was typed.
   await expect(amountField(part(page, 1))).toHaveValue("70,00");
   await expect(part(page, 2).getByRole("combobox", { name: "Kategoria" })).toContainText(
@@ -606,8 +607,8 @@ test("a split from a tab that shows an older state is refused", async ({ page })
   await chooseCategory(page, part(page, 2), LABELED_CATEGORY);
   await labelField(part(page, 2)).fill("podatek testowy");
   await saveButton(page).click();
-  await expect(editor(page).getByText(STALE_MESSAGE, { exact: true })).toBeVisible();
-  await expect(partsCard(page).getByText(SAVED_MESSAGE)).toHaveCount(0);
+  await expectToast(page, STALE_MESSAGE, { type: "error" });
+  await expect(toast(page, SAVED_MESSAGE)).toHaveCount(0);
 
   // The split of the second tab stands.
   expect(await storedParts(id)).toEqual(saved);

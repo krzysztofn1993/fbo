@@ -10,11 +10,11 @@
 // it may still change), the end and the delete.
 //
 // A form is sent without being reset, so a refused one keeps what was typed
-// and marks the refused fields. Each form has a view that takes its state as
-// props, so the kitchen sink shows the states with made-up data and a form
-// that never submits.
+// and marks the refused fields. Every answer is said in a toast. Each form
+// has a view that takes its state as props, so the kitchen sink shows the
+// refused fields with made-up data and a form that never submits.
 
-import { CircleAlert, CircleCheck, Plus, Save, Trash2, X } from "lucide-react";
+import { Plus, Save, Trash2, X } from "lucide-react";
 import {
   type FormEvent,
   type ReactNode,
@@ -24,12 +24,12 @@ import {
   useState,
 } from "react";
 
+import { useAnswerToast } from "@/components/answer-toast";
 import { useDeleteQuestion, useDeleteQuestionKeyboard } from "@/components/delete-question";
 import { Field, Spinner } from "@/components/form-field";
 import { CategoryCombobox } from "@/components/transactions/category-combobox";
 import { LabelInput } from "@/components/transactions/label-input";
 import { FieldError, ReportingClassSelect } from "@/components/transactions/split-editor";
-import { Alert, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -42,6 +42,7 @@ import {
   fixedPlanDirectionNames,
   fixedPlanFrequencyNames,
 } from "@/i18n/pl";
+import { messageAnswer } from "@/lib/answer-toast";
 import type { CategoryApprovalOption } from "@/lib/catalog/category-options";
 import {
   changeFixedItemAction,
@@ -91,26 +92,6 @@ function submitWith(send: Send) {
 /** The refusal of a field, when the state names it. */
 function fieldError(state: FixedItemActionState, field: FixedItemFormField): string | null {
   return state.status === "error" ? (state.fields[field] ?? null) : null;
-}
-
-/** The answer above a form: a refusal, or a write that went through. */
-function FormMessage({ state }: { state: FixedItemActionState }) {
-  return (
-    <div role="status" className="empty:hidden">
-      {state.status === "error" && (
-        <Alert variant="destructive">
-          <CircleAlert aria-hidden="true" />
-          <AlertTitle>{state.message}</AlertTitle>
-        </Alert>
-      )}
-      {state.status === "saved" && (
-        <p className="flex items-start gap-2 rounded-lg bg-success px-4 py-3 text-sm font-medium text-success-foreground">
-          <CircleCheck aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-          {state.message}
-        </p>
-      )}
-    </div>
-  );
 }
 
 /** The terms and fields a form starts with. */
@@ -463,7 +444,6 @@ function NewFixedItemFormView({
           aria-busy={pending}
           className="flex flex-col gap-6"
         >
-          <FormMessage state={shown} />
           <div className="grid items-start gap-5 md:grid-cols-2">
             <Field label={fixedItemTexts.direction} error={error("direction")}>
               {({ id: fieldId, describedBy }) => (
@@ -558,6 +538,7 @@ function NewFixedItemFormView({
 /** "Dodaj stałą pozycję" and the form it opens. */
 export function NewFixedItemForm(props: NewFixedItemFormProps) {
   const [state, send, pending] = useActionState(createFixedItemAction, initialFixedItemActionState);
+  useAnswerToast(messageAnswer(state), state);
   return <NewFixedItemFormView {...props} state={state} pending={pending} send={send} />;
 }
 
@@ -630,7 +611,6 @@ function ChangeFixedItemFormView({
           aria-busy={pending}
           className="flex flex-col gap-6"
         >
-          <FormMessage state={shown} />
           <input type="hidden" name="version" value={version} />
           <input type="hidden" name="currency" value={currency} />
           <div className="grid items-start gap-5 md:grid-cols-2">
@@ -694,6 +674,7 @@ export function ChangeFixedItemForm(props: ChangeFixedItemFormProps) {
     changeFixedItemAction.bind(null, props.itemId),
     initialFixedItemActionState,
   );
+  useAnswerToast(messageAnswer(state), state);
   return <ChangeFixedItemFormView {...props} state={state} pending={pending} send={send} />;
 }
 
@@ -766,7 +747,6 @@ function EndFixedItemCardView({
         aria-busy={pending}
         className="flex flex-col gap-4"
       >
-        <FormMessage state={shown} />
         <input type="hidden" name="version" value={version} />
         <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
           <Field label={fixedItemTexts.endField} error={fieldError(shown, "endDate")}>
@@ -800,6 +780,7 @@ export function EndFixedItemCard(props: EndFixedItemCardProps) {
     endFixedItemAction.bind(null, props.itemId),
     initialFixedItemActionState,
   );
+  useAnswerToast(messageAnswer(state), state);
   return <EndFixedItemCardView {...props} state={state} pending={pending} send={send} />;
 }
 
@@ -824,12 +805,10 @@ function DeleteFixedItemCardView({
   version,
   name,
   allowed,
-  state,
   pending,
   send,
   initiallyConfirming,
 }: DeleteFixedItemCardProps & {
-  state: FixedItemActionState;
   pending: boolean;
   send: Send;
   initiallyConfirming: boolean;
@@ -838,7 +817,6 @@ function DeleteFixedItemCardView({
   const { onKeyDown } = useDeleteQuestionKeyboard(question, { busy: pending, deleting: pending });
   const { open, ask, takeBack, askRef, takeBackRef } = question;
   const questionId = useId();
-  const shown = pending ? initialFixedItemActionState : state;
   if (!allowed) {
     return (
       <CardShell title={fixedItemTexts.deleteTitle} description={fixedItemTexts.deleteNotAllowed}>
@@ -855,7 +833,6 @@ function DeleteFixedItemCardView({
         className="flex flex-col gap-4"
       >
         <input type="hidden" name="version" value={version} />
-        <FormMessage state={shown} />
         {open ? (
           <div
             role="group"
@@ -911,10 +888,10 @@ export function DeleteFixedItemCard(props: DeleteFixedItemCardProps) {
     deleteFixedItemAction.bind(null, props.itemId),
     initialFixedItemActionState,
   );
+  useAnswerToast(messageAnswer(state), state);
   return (
     <DeleteFixedItemCardView
       {...props}
-      state={state}
       pending={pending}
       send={send}
       initiallyConfirming={false}
@@ -922,16 +899,14 @@ export function DeleteFixedItemCard(props: DeleteFixedItemCardProps) {
   );
 }
 
-/** The delete with a made-up state; it never submits. */
+/** The delete, its question open with `confirming`; it never submits. */
 export function DeleteFixedItemCardPreview({
-  state = initialFixedItemActionState,
   confirming = false,
   ...props
-}: DeleteFixedItemCardProps & { state?: FixedItemActionState; confirming?: boolean }) {
+}: DeleteFixedItemCardProps & { confirming?: boolean }) {
   return (
     <DeleteFixedItemCardView
       {...props}
-      state={state}
       pending={false}
       send={null}
       initiallyConfirming={confirming}

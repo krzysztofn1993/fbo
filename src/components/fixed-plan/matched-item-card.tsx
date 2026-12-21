@@ -3,15 +3,18 @@
 // The card "Stała pozycja" on the page of a transaction that paid an
 // occurrence of a fixed item: the item with a link to its page, the due date,
 // what the occurrence planned, the differences of amount and days, and
-// "Cofnij dopasowanie". The view takes the match and the state of the form as
-// props, so the kitchen sink shows it with made-up data and a form that never
-// submits.
+// "Cofnij dopasowanie". Its answer is said in a toast: an undoing takes the
+// card off the refreshed page in the same render, so the toast is fired when
+// the answer comes; a refusal also stays on the card. The view takes the
+// match and the state of the form as props, so the kitchen sink shows it with
+// made-up data and a form that never submits.
 
 import { CalendarClock, Link2Off } from "lucide-react";
 import Link from "next/link";
-import { type FormEvent, startTransition, useActionState } from "react";
+import { type FormEvent, startTransition, useActionState, useId } from "react";
 
 import { Amount } from "@/components/amount";
+import { showAnswerToast } from "@/components/answer-toast";
 import { DateText } from "@/components/date-text";
 import { Spinner } from "@/components/form-field";
 import { FieldError } from "@/components/transactions/split-editor";
@@ -25,6 +28,7 @@ import {
 } from "@/components/ui/card";
 import { Term } from "@/components/ui/term";
 import { dayDifferenceText, fixedMatchTexts, reportingClassNames } from "@/i18n/pl";
+import { messageAnswer } from "@/lib/answer-toast";
 import { matchOccurrenceAction } from "@/lib/fixed-plan/actions";
 import {
   initialOccurrenceActionState,
@@ -124,11 +128,6 @@ export function MatchedItemCardView({ match, transactionId, state, pending, send
         {shown.status === "error" && (
           <FieldError id="stala-pozycja-blad">{shown.message}</FieldError>
         )}
-        {shown.status === "saved" && (
-          <p role="status" className="text-sm text-muted-foreground">
-            {shown.message}
-          </p>
-        )}
         <form onSubmit={submit} className="flex flex-col sm:flex-row">
           <Button type="submit" variant="outline" disabled={pending} className="w-full sm:w-auto">
             {pending ? <Spinner /> : <Link2Off aria-hidden="true" data-icon="inline-start" />}
@@ -169,8 +168,16 @@ export function MatchedItemCard({
   match: TransactionFixedPlanMatch;
   transactionId: string;
 }) {
+  const toastId = useId();
   const [state, send, pending] = useActionState(
-    matchOccurrenceAction,
+    async (previous: OccurrenceActionState, formData: FormData) => {
+      const next = await matchOccurrenceAction(previous, formData);
+      const answer = messageAnswer(next);
+      if (answer !== null) {
+        showAnswerToast(answer, toastId);
+      }
+      return next;
+    },
     initialOccurrenceActionState,
   );
   return (

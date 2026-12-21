@@ -3,17 +3,14 @@
 // and of a similar description in the history, of the local model, and a conflict of two rules
 // of one priority; the rows of the list with a suggestion and a
 // conflict; the answers of "Zastosuj reguły"; and the targets of a
-// decision about many suggestions with its refusals. Descriptions, names and
-// amounts are made up.
+// decision about many suggestions. Descriptions, names and amounts are made
+// up.
 
-import { categorySuggestionErrors } from "@/i18n/pl";
 import type { SuggestionGroup } from "@/lib/category-suggestions/bulk-queries";
 import type { CategorySuggestionDetails, SuggestionRule } from "@/lib/category-suggestions/queries";
 import {
   applyRulesErrorState,
   applyRulesSummaryState,
-  bulkSuggestionErrorState,
-  type SuggestionActionState,
 } from "@/lib/category-suggestions/suggestion-action-state";
 import {
   CategoryIdSchema,
@@ -160,12 +157,6 @@ export const sampleSuggestedTransactionDetails: TransactionDetails = {
   categorySuggestion: sampleRuleSuggestion,
 };
 
-/** The refusal of an approval from a page shown before the transaction changed. */
-export const sampleStaleSuggestionState: SuggestionActionState = {
-  status: "error",
-  message: categorySuggestionErrors.stale,
-};
-
 /** Rows of the list: a suggestion with a label, a conflict. */
 export const sampleSuggestionItems: TransactionListItem[] = [
   {
@@ -269,11 +260,3 @@ export const sampleSuggestionGroups: SuggestionGroup[] = [
   },
 ];
 
-/** The refusal of a decision about a set that changed since its page was shown. */
-export const sampleBulkCountChangedState = bulkSuggestionErrorState("count-changed");
-
-/** The refusal of an approval of many whose targets no longer fit their categories. */
-export const sampleBulkCategoryChangedState = bulkSuggestionErrorState({
-  reason: "category-changed",
-  count: 2,
-});

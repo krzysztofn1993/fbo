@@ -22,3 +22,29 @@ export function answerToastOptions(tone: AnswerTone): AnswerToastOptions {
     ? { duration: SUCCESS_TOAST_DURATION_MS, closeButton: false }
     : { duration: Infinity, closeButton: true };
 }
+
+/**
+ * The state of a form whose every answer is one message: none before the
+ * first answer, a save that went through, or a refusal. A state with more
+ * fields (a refused field, what was typed) fits it as well.
+ */
+export type MessageActionState =
+  | { status: "idle" }
+  | { status: "saved"; message: string }
+  | { status: "error"; message: string };
+
+/**
+ * The toast of such a state: its message, a success when saved, a refusal
+ * when refused (for one tied to a field, the message its field shows too);
+ * nothing before the first answer.
+ */
+export function messageAnswer(state: MessageActionState): Answer | null {
+  switch (state.status) {
+    case "idle":
+      return null;
+    case "saved":
+      return { tone: "success", message: state.message };
+    case "error":
+      return { tone: "error", message: state.message };
+  }
+}

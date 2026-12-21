@@ -8,25 +8,28 @@
 // description. A save writes only what changed, all of it or nothing, and
 // keeps the classification as it is, so an approved transaction stays approved
 // when its scope moves it to another view of the month; a new amount moves
-// onto the one part of a transaction added by hand. `TransactionSettingsForm` holds
-// the action state, `TransactionSettingsFormPreview` shows made-up states in
-// the kitchen sink and never submits, and both render the same view.
+// onto the one part of a transaction added by hand. Each answer is said in a
+// toast, and a refusal tied to a field also stays under it.
+// `TransactionSettingsForm` holds the action state,
+// `TransactionSettingsFormPreview` shows made-up refusals of fields in the
+// kitchen sink and never submits, and both render the same view.
 
-import { CircleAlert, CircleCheck, Loader2, Save } from "lucide-react";
+import { Loader2, Save } from "lucide-react";
 import {
   type FormEvent,
   useActionState,
   useState,
 } from "react";
 
+import { useAnswerToast } from "@/components/answer-toast";
 import { Field, keepChoice } from "@/components/form-field";
 import { ManualFieldInputs } from "@/components/transactions/manual-transaction-form";
-import { Alert, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
 import { accountFieldNames, asAccountName, reportingScopeNames } from "@/i18n/pl";
+import { messageAnswer } from "@/lib/answer-toast";
 import type { AccountListItem, PersonListItem } from "@/lib/catalog/queries";
 import { formatAmountInput } from "@/lib/money/parse";
 import { updateTransactionSettingsAction } from "@/lib/transactions/actions";
@@ -113,33 +116,6 @@ function fieldError(state: SettingsActionState, field: SettingsField): string | 
   return state.status === "error" && state.field === field ? state.message : null;
 }
 
-/** A refusal that names no field, above the form. */
-function GeneralError({ state }: { state: SettingsActionState }) {
-  if (state.status !== "error" || state.field !== undefined) {
-    return null;
-  }
-  return (
-    <Alert variant="destructive">
-      <CircleAlert aria-hidden="true" />
-      <AlertTitle>{state.message}</AlertTitle>
-    </Alert>
-  );
-}
-
-/** The message of a saved form; always there, so a screen reader announces it. */
-function SavedMessage({ state }: { state: SettingsActionState }) {
-  return (
-    <div role="status" className="empty:hidden">
-      {state.status === "saved" && (
-        <p className="flex items-start gap-2 rounded-lg bg-success px-4 py-3 text-sm font-medium text-success-foreground">
-          <CircleCheck aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-          {state.message}
-        </p>
-      )}
-    </div>
-  );
-}
-
 function SettingsFormView({
   transaction,
   accounts,
@@ -155,7 +131,7 @@ function SettingsFormView({
   pending: boolean;
   submit: Submit;
 }) {
-  // A message from before a new submit would be stale while it runs.
+  // A refusal from before a new submit would be stale while it runs.
   const shown = pending ? initialSettingsActionState : state;
   const typedComment = shown.status === "error" ? shown.comment : undefined;
   const options = accountOptions(transaction, accounts);
@@ -186,7 +162,6 @@ function SettingsFormView({
         >
           <input type="hidden" name="version" value={transaction.version} />
           {manual && <input type="hidden" name="manual" value="1" />}
-          <GeneralError state={shown} />
           <div className="grid gap-5 md:grid-cols-2">
             <Field
               label="Konto"
@@ -296,7 +271,6 @@ function SettingsFormView({
               )}
             </Field>
           </div>
-          <SavedMessage state={shown} />
           <div>
             <Button type="submit" disabled={pending} className="w-full sm:w-auto">
               {pending ? (
@@ -331,6 +305,7 @@ export function TransactionSettingsForm({
     updateTransactionSettingsAction.bind(null, transaction.id),
     initialSettingsActionState,
   );
+  useAnswerToast(messageAnswer(state), state);
   return (
     <SettingsFormView
       transaction={transaction}
@@ -343,7 +318,7 @@ export function TransactionSettingsForm({
   );
 }
 
-/** The settings card with a made-up state; it never submits. */
+/** The settings card with a made-up state, whose refusal of a field it shows; it never submits. */
 export function TransactionSettingsFormPreview({
   transaction,
   accounts,

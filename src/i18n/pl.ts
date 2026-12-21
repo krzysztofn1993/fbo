@@ -181,6 +181,8 @@ export const splitRemainingName = "Pozostało do podziału";
 /** The texts of the fields of a part in the split editor that are terms of their own. */
 export const splitEditorTexts = {
   reportingClass: "Klasa",
+  /** The toast of a save refused only at the fields of its parts, which say why. */
+  partsRefused: "Popraw zaznaczone pola części.",
 } as const;
 
 /** The numbers of the reporting scope on the confirmation of a move of transactions to another account. */
@@ -3358,6 +3360,8 @@ export const quickApprovalTexts = {
   approveSuggestionName: (rowName: string, target: string) =>
     `Zatwierdź podpowiedź: ${rowName} → ${target}`,
   approved: (rowName: string) => `Zatwierdzono: ${rowName}`,
+  /** The name of the list of the rows, which takes the focus when no row is left to move to. */
+  listName: "Transakcje",
   /** The button of a row that opens the sheet of the manual approval. */
   approve: "Zatwierdź",
   approveName: (rowName: string) => `Zatwierdź: ${rowName}`,

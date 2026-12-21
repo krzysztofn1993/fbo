@@ -133,7 +133,7 @@ async function Transactions({ searchParams }: { searchParams: SearchParams }) {
         categories={categories}
         currencies={currencies}
       />
-      {/* Shows the empty state itself, so a notice of its last approval stays. */}
+      {/* Shows the empty state itself, so the focus after its last approval stays. */}
       <TransactionList
         {...list}
         filters={filters}

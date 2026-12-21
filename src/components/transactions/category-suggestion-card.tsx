@@ -12,17 +12,18 @@
 // now ("Model lokalny szuka kategorii…"), polling `/api/model-suggestions`
 // until the mark goes and then refreshing the page once (which keeps what
 // was typed in the approval form below), or that the model did not answer a
-// moment ago. Always mounted by the page, so the message of a decision stays
-// after the page refreshes and the suggestion is gone; it renders nothing
-// without a suggestion, a message and a question to the model.
+// moment ago. A decision, or its refusal, is said in a toast. Always mounted
+// by the page, so the toast of a decision is fired after the page refreshes
+// and the suggestion is gone; it renders nothing without a suggestion and a
+// question to the model.
 
-import { Check, CircleAlert, CircleCheck, Info, Lightbulb, TriangleAlert, X } from "lucide-react";
+import { Check, Info, Lightbulb, TriangleAlert, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { type FormEvent, useActionState, useEffect, useState, useTransition } from "react";
+import { type FormEvent, useActionState, useEffect, useId, useState, useTransition } from "react";
 
+import { useAnswerToast } from "@/components/answer-toast";
 import { Spinner } from "@/components/form-field";
-import { Alert, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Term, TermBadge } from "@/components/ui/term";
 import {
@@ -35,6 +36,7 @@ import {
   approveCategorySuggestionAction,
   rejectCategorySuggestionAction,
 } from "@/lib/category-suggestions/actions";
+import { messageAnswer } from "@/lib/answer-toast";
 import type { ModelSuggestionState } from "@/lib/category-suggestions/model-in-flight";
 import {
   MODEL_POLL_INTERVAL_MS,
@@ -43,10 +45,7 @@ import {
   readModelPollResponse,
 } from "@/lib/category-suggestions/model-poll";
 import type { CategorySuggestionDetails, SuggestionRule } from "@/lib/category-suggestions/queries";
-import {
-  initialSuggestionActionState,
-  type SuggestionActionState,
-} from "@/lib/category-suggestions/suggestion-action-state";
+import { initialSuggestionActionState } from "@/lib/category-suggestions/suggestion-action-state";
 import type { TransactionId } from "@/lib/ids";
 import type { ReportingClass } from "@/lib/transactions/filters";
 
@@ -167,25 +166,22 @@ function CardView({
   suggestion,
   version,
   modelState,
-  state,
   pending,
   forms,
 }: CardProps & {
   modelState: ModelSuggestionState;
-  state: SuggestionActionState;
   pending: Decision | null;
   forms: Record<Decision, FormBinding>;
 }) {
-  const message = state.status === "idle" ? null : state;
   // A suggestion, or a conflict, always wins over the question to the model.
   const model = suggestion === null ? modelState : "none";
-  if (suggestion === null && message === null && model === "none") {
+  if (suggestion === null && model === "none") {
     return null;
   }
   return (
     <div className="flex flex-col gap-4">
-      {/* Always there, so a screen reader announces the message or the state
-          of the question to the model when it appears. */}
+      {/* Always there, so a screen reader announces the state of the question
+          to the model when it appears. */}
       <div role="status" className="flex flex-col gap-4 empty:hidden">
         {model === "pending" && (
           <p className="flex items-center gap-2 rounded-lg border border-border px-4 py-3 text-sm text-muted-foreground">
@@ -198,18 +194,6 @@ function CardView({
             <Info aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
             {categorySuggestionTexts.modelFailed}
           </p>
-        )}
-        {message?.status === "saved" && (
-          <p className="flex items-start gap-2 rounded-lg bg-success px-4 py-3 text-sm font-medium text-success-foreground">
-            <CircleCheck aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-            {message.message}
-          </p>
-        )}
-        {message?.status === "error" && (
-          <Alert variant="destructive">
-            <CircleAlert aria-hidden="true" />
-            <AlertTitle>{message.message}</AlertTitle>
-          </Alert>
         )}
       </div>
       {suggestion !== null && suggestion.status === "conflict" && (
@@ -384,42 +368,33 @@ export function CategorySuggestionCard({
     rejectCategorySuggestionAction.bind(null, id),
     initialSuggestionActionState,
   );
-  const [last, setLast] = useState<Decision | null>(null);
+  // One base ID for both decisions, so a new answer closes the toast of the last.
+  const toastId = useId();
+  useAnswerToast(messageAnswer(approveState), approveState, toastId);
+  useAnswerToast(messageAnswer(rejectState), rejectState, toastId);
   return (
     <CardView
       suggestion={suggestion}
       version={version}
       modelState={model}
-      state={
-        last === "approve"
-          ? approveState
-          : last === "reject"
-            ? rejectState
-            : initialSuggestionActionState
-      }
       pending={approving ? "approve" : rejecting ? "reject" : null}
-      forms={{
-        approve: { action: approve, onSubmit: () => setLast("approve") },
-        reject: { action: reject, onSubmit: () => setLast("reject") },
-      }}
+      forms={{ approve: { action: approve }, reject: { action: reject } }}
     />
   );
 }
 
 /**
- * The card with a made-up answer for the kitchen sink, a decision still
- * running with `pending`, or a question to the model with `modelState`. It
- * never submits and never polls.
+ * The card for the kitchen sink, with a decision still running with
+ * `pending`, or a question to the model with `modelState`. It never submits,
+ * never polls and fires no toast.
  */
 export function CategorySuggestionCardPreview({
   suggestion,
   version,
   modelState = "none",
-  state = initialSuggestionActionState,
   pending = null,
 }: CardProps & {
   modelState?: ModelSuggestionState;
-  state?: SuggestionActionState;
   pending?: Decision | null;
 }) {
   const preventSubmit = (event: FormEvent<HTMLFormElement>) => {
@@ -430,7 +405,6 @@ export function CategorySuggestionCardPreview({
       suggestion={suggestion}
       version={version}
       modelState={modelState}
-      state={state}
       pending={pending}
       forms={{ approve: { onSubmit: preventSubmit }, reject: { onSubmit: preventSubmit } }}
     />

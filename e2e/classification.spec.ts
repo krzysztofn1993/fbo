@@ -8,6 +8,7 @@ import { accounts, categories, transactionParts, transactions } from "../src/lib
 import type { TransactionId } from "../src/lib/ids.ts";
 import { password, username } from "./fixtures/test-account";
 import { e2eDatabaseUrl } from "./global-setup";
+import { expectToast, toast } from "./toast";
 
 // The approval of a classification and its withdrawal, from the month overview
 // to the details and back. Each test writes its own made-up transaction into a
@@ -318,7 +319,7 @@ test("a transaction without parts approved in a category counts in the month ove
   await approveCategoryButton(page).click();
 
   // The message outlasts the card turning from its empty state into the table.
-  await expect(partsCard(page).getByRole("status")).toHaveText(SAVED_MESSAGE);
+  await expectToast(page, SAVED_MESSAGE, { type: "success" });
   await expect(field(page, "Stan")).toHaveText("Zatwierdzona");
   await expect(partsCard(page).getByText("Transakcja nie ma części.")).toHaveCount(0);
   await expect(partRows(page).getByRole("cell")).toHaveText([
@@ -364,7 +365,7 @@ test("a transaction to review approved from the review queue leaves the queue an
 
   await approveButton(page).click();
 
-  await expect(partsCard(page).getByRole("status")).toHaveText(SAVED_MESSAGE);
+  await expectToast(page, SAVED_MESSAGE, { type: "success" });
   await expect(field(page, "Stan")).toHaveText("Zatwierdzona");
   await expect(approveButton(page)).toHaveCount(0);
   await expect(partRows(page).getByRole("cell")).toHaveText([
@@ -399,7 +400,7 @@ test("a labeled category needs a label before it is approved", async ({ page }) 
 
   await expect(partsCard(page).getByText("Podaj etykietę.", { exact: true })).toBeVisible();
   await expect(label).toHaveAttribute("aria-invalid", "true");
-  await expect(partsCard(page).getByText(SAVED_MESSAGE)).toHaveCount(0);
+  await expect(toast(page, SAVED_MESSAGE)).toHaveCount(0);
   await expect(field(page, "Stan")).toHaveText("Niesklasyfikowana");
   await expect(partsCard(page).getByText("Transakcja nie ma części.")).toBeVisible();
 
@@ -414,7 +415,7 @@ test("a labeled category needs a label before it is approved", async ({ page }) 
   await label.fill("etykieta testowa");
   await approveCategoryButton(page).click();
 
-  await expect(partsCard(page).getByRole("status")).toHaveText(SAVED_MESSAGE);
+  await expectToast(page, SAVED_MESSAGE, { type: "success" });
   await expect(field(page, "Stan")).toHaveText("Zatwierdzona");
   // A label new to the category, with a capital first letter.
   await expect(partRows(page).getByRole("cell")).toHaveText([
@@ -449,7 +450,7 @@ test("a label of the old version that is too long is shortened before the approv
   await label.fill("etykieta skrócona");
   await approveCategoryButton(page).click();
 
-  await expect(partsCard(page).getByRole("status")).toHaveText(SAVED_MESSAGE);
+  await expectToast(page, SAVED_MESSAGE, { type: "success" });
   await expect(field(page, "Stan")).toHaveText("Zatwierdzona");
   await expect(partRows(page).getByRole("cell")).toHaveText([
     "Kategoria A",
@@ -471,14 +472,14 @@ test("an approval from a tab that shows an older state is refused", async ({ pag
 
   await chooseCategory(page, "podkategoria 1", "Kategoria B / Podkategoria 1");
   await approveCategoryButton(page).click();
-  await expect(partsCard(page).getByRole("status")).toHaveText(SAVED_MESSAGE);
+  await expectToast(page, SAVED_MESSAGE, { type: "success" });
 
   // The second tab still shows the transaction without parts.
   await expect(field(second, "Stan")).toHaveText("Niesklasyfikowana");
   await chooseCategory(second, "podkategoria 3", "Kategoria C / Podkategoria 3");
   await approveCategoryButton(second).click();
-  await expect(partsCard(second).getByText(STALE_MESSAGE, { exact: true })).toBeVisible();
-  await expect(partsCard(second).getByText(SAVED_MESSAGE)).toHaveCount(0);
+  await expectToast(second, STALE_MESSAGE, { type: "error" });
+  await expect(toast(second, SAVED_MESSAGE)).toHaveCount(0);
 
   // The category of the first tab stays.
   await second.reload();
@@ -535,7 +536,7 @@ test("a withdrawn approval sends the transaction back to review until it is appr
 
   // The message outlasts the card turning from the approved parts into the
   // form that approves them again.
-  await expect(partsCard(page).getByRole("status")).toHaveText(WITHDRAWN_MESSAGE);
+  await expectToast(page, WITHDRAWN_MESSAGE, { type: "success" });
   await expect(field(page, "Stan")).toHaveText("Do przeglądu");
   await expect(withdrawButton(page)).toHaveCount(0);
   await expect(suggestedCategory(page)).toHaveText(category);
@@ -559,7 +560,7 @@ test("a withdrawn approval sends the transaction back to review until it is appr
   await page.goto(details);
   await expect(field(page, "Stan")).toHaveText("Do przeglądu");
   await approveButton(page).click();
-  await expect(partsCard(page).getByRole("status")).toHaveText(SAVED_MESSAGE);
+  await expectToast(page, SAVED_MESSAGE, { type: "success" });
   await expect(field(page, "Stan")).toHaveText("Zatwierdzona");
   await expect(withdrawButton(page)).toBeVisible();
 
@@ -586,13 +587,13 @@ test("a withdrawal from a tab that shows an older state is refused", async ({ pa
   await expect(withdrawButton(second)).toBeVisible();
 
   await withdrawButton(page).click();
-  await expect(partsCard(page).getByRole("status")).toHaveText(WITHDRAWN_MESSAGE);
+  await expectToast(page, WITHDRAWN_MESSAGE, { type: "success" });
 
   // The second tab still shows the approved transaction.
   await expect(field(second, "Stan")).toHaveText("Zatwierdzona");
   await withdrawButton(second).click();
-  await expect(partsCard(second).getByText(STALE_MESSAGE, { exact: true })).toBeVisible();
-  await expect(partsCard(second).getByText(WITHDRAWN_MESSAGE)).toHaveCount(0);
+  await expectToast(second, STALE_MESSAGE, { type: "error" });
+  await expect(toast(second, WITHDRAWN_MESSAGE)).toHaveCount(0);
 
   // The one withdrawal of the first tab stands.
   await second.reload();
@@ -651,7 +652,7 @@ test("a withdrawn approval of a split keeps its parts and one approval brings it
   await expect(partsCard(page).getByRole("button", { name: "Zmień podział" })).toBeVisible();
   await withdrawButton(page).click();
 
-  await expect(partsCard(page).getByRole("status")).toHaveText(WITHDRAWN_MESSAGE);
+  await expectToast(page, WITHDRAWN_MESSAGE, { type: "success" });
   await expect(field(page, "Stan")).toHaveText("Do przeglądu");
   await expect(withdrawButton(page)).toHaveCount(0);
   // Both parts stay, in their order, only their approval goes.
@@ -688,7 +689,7 @@ test("a withdrawn approval of a split keeps its parts and one approval brings it
 
   await page.goto(details);
   await approveButton(page).click();
-  await expect(partsCard(page).getByRole("status")).toHaveText(SAVED_MESSAGE);
+  await expectToast(page, SAVED_MESSAGE, { type: "success" });
   await expect(field(page, "Stan")).toHaveText("Zatwierdzona");
   await expect(partRows(page)).toHaveCount(2);
   await expect(withdrawButton(page)).toBeVisible();

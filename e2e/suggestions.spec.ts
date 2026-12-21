@@ -8,6 +8,7 @@ import { accounts, categories, classificationRules, transactions } from "../src/
 import type { TransactionId } from "../src/lib/ids.ts";
 import { password, username } from "./fixtures/test-account";
 import { e2eDatabaseUrl } from "./global-setup";
+import { expectToast } from "./toast";
 
 // The suggestions of categories from the rules: a rule added on the rules page
 // gives its transactions a suggestion, which the filter "Podpowiedź" of the
@@ -173,9 +174,9 @@ test("a rule suggests a category, which is found, rejected for good or approved"
 
   await test.step("a rejected suggestion goes and does not come back", async () => {
     await suggestionCard(page).getByRole("button", { name: "Odrzuć" }).click();
-    await expect(partsCard(page).getByRole("status").first()).toHaveText(
-      "Podpowiedź odrzucona. Ta sama podpowiedź już nie wróci.",
-    );
+    await expectToast(page, "Podpowiedź odrzucona. Ta sama podpowiedź już nie wróci.", {
+      type: "success",
+    });
     await expect(suggestionCard(page)).toHaveCount(0);
 
     await applyRules(page);
@@ -190,9 +191,7 @@ test("a rule suggests a category, which is found, rejected for good or approved"
   await test.step("an approved suggestion counts in the month overview", async () => {
     await page.goto(`/transactions/${second}`);
     await suggestionCard(page).getByRole("button", { name: "Zatwierdź podpowiedź" }).click();
-    await expect(partsCard(page).getByRole("status").first()).toHaveText(
-      "Zatwierdzono podpowiedź.",
-    );
+    await expectToast(page, "Zatwierdzono podpowiedź.", { type: "success" });
     await expect(suggestionCard(page)).toHaveCount(0);
     await expect(partsCard(page).getByText("Transakcja nie ma części.")).toHaveCount(0);
 
@@ -325,15 +324,17 @@ test("suggestions chosen on the list are approved together after a confirmation"
     const other = await context.newPage();
     await other.goto(`/transactions/${third}`);
     await suggestionCard(other).getByRole("button", { name: "Odrzuć" }).click();
-    await expect(partsCard(other).getByRole("status").first()).toHaveText(
-      "Podpowiedź odrzucona. Ta sama podpowiedź już nie wróci.",
-    );
+    await expectToast(other, "Podpowiedź odrzucona. Ta sama podpowiedź już nie wróci.", {
+      type: "success",
+    });
     await other.close();
 
     const form = page.getByRole("form", { name: "Zatwierdzenie podpowiedzi" });
     await form.getByRole("button", { name: "Zatwierdź 3 podpowiedzi" }).click();
-    await expect(form.getByRole("alert")).toHaveText(
+    await expectToast(
+      page,
       "Liczba transakcji z podpowiedzią zmieniła się od otwarcia tej strony. Sprawdź nową liczbę i potwierdź jeszcze raz.",
+      { type: "error" },
     );
     await expect(page.getByText("Wybrano 2 transakcje z podpowiedzią")).toBeVisible();
   });

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { messageAnswer } from "@/lib/answer-toast";
 import {
   AUTHORIZATION_ERRORS,
   authorizationErrorMessages,
@@ -19,7 +20,6 @@ import {
   initialHeldDecisionActionState,
   initialMappingActionState,
   type MappingActionProblem,
-  mappingAnswer,
   mappingErrorState,
   mappingSavedState,
   START_DATE_REQUIRED_MESSAGE,
@@ -465,7 +465,7 @@ describe("the removal of a connection", () => {
 describe("the toasts of the answers of the forms of banks", () => {
   it("say nothing before a first answer", () => {
     expect(connectAnswer(initialConnectActionState)).toBeNull();
-    expect(mappingAnswer(initialMappingActionState)).toBeNull();
+    expect(messageAnswer(initialMappingActionState)).toBeNull();
     expect(heldDecisionAnswer(initialHeldDecisionActionState)).toBeNull();
     expect(disconnectAnswer(initialDisconnectActionState)).toBeNull();
   });
@@ -476,11 +476,11 @@ describe("the toasts of the answers of the forms of banks", () => {
       message: "Ten bank jest już połączony.",
     });
     // A refusal tied to one account of the bank: the exact text of its card.
-    expect(mappingAnswer(mappingErrorState("currency-mismatch", ACCOUNT))).toEqual({
+    expect(messageAnswer(mappingErrorState("currency-mismatch", ACCOUNT))).toEqual({
       tone: "error",
       message: "Wybierz konto w walucie tego konta banku.",
     });
-    expect(mappingAnswer(mappingErrorState("account-not-found"))).toEqual({
+    expect(messageAnswer(mappingErrorState("account-not-found"))).toEqual({
       tone: "error",
       message: "Nie ma już tego konta. Odśwież stronę i wybierz jeszcze raz.",
     });
@@ -495,11 +495,11 @@ describe("the toasts of the answers of the forms of banks", () => {
   });
 
   it("show a save, unchanged or not, and a decision taken as a success", () => {
-    expect(mappingAnswer(mappingSavedState(true))).toEqual({
+    expect(messageAnswer(mappingSavedState(true))).toEqual({
       tone: "success",
       message: "Zapisano przypisanie kont.",
     });
-    expect(mappingAnswer(mappingSavedState(false))).toEqual({
+    expect(messageAnswer(mappingSavedState(false))).toEqual({
       tone: "success",
       message: "Nic się nie zmieniło.",
     });

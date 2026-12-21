@@ -22,6 +22,7 @@
 import { BriefcaseBusiness, CircleAlert, Save, Unlink } from "lucide-react";
 import { type FormEvent, type Ref, useActionState, useEffect, useRef, useState } from "react";
 
+import { messageAnswer } from "@/lib/answer-toast";
 import { formatDate } from "@/lib/dates/format";
 import { Amount } from "@/components/amount";
 import { useAnswerToast } from "@/components/answer-toast";
@@ -50,7 +51,6 @@ import {
 } from "@/i18n/pl";
 import {
   initialMappingActionState,
-  mappingAnswer,
   type MappingActionState,
 } from "@/lib/banking/action-state";
 import { saveAccountMapping } from "@/lib/banking/actions";
@@ -91,7 +91,7 @@ export function AccountMappingForm({
     saveAccountMapping.bind(null, connectionId),
     initialMappingActionState,
   );
-  useAnswerToast(mappingAnswer(state), state);
+  useAnswerToast(messageAnswer(state), state);
   // The button is disabled while the save runs, and the browser then takes
   // the focus from it to the page; a save sent by that button gives it the
   // focus back with the answer, so the focus stays where the user acted.

@@ -236,22 +236,6 @@ export function mappingSavedState(changed: boolean): MappingActionState {
   return { status: "saved", message: changed ? MAPPING_SAVED_MESSAGE : MAPPING_UNCHANGED_MESSAGE };
 }
 
-/**
- * The toast of an answer of the save of the assignment: its message, a
- * success when saved or unchanged, a refusal otherwise (for one tied to an
- * account of the bank, the exact text its card shows).
- */
-export function mappingAnswer(state: MappingActionState): Answer | null {
-  switch (state.status) {
-    case "idle":
-      return null;
-    case "saved":
-      return { tone: "success", message: state.message };
-    case "error":
-      return { tone: "error", message: state.message };
-  }
-}
-
 // "Pobierz teraz". The state carries the outcome and its numbers; the form
 // says it in Polish with the texts of the translation file.
 

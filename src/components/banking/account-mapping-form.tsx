@@ -10,18 +10,21 @@
 // no longer has ("Brak w banku"), which keeps its choice for a later one.
 // Each account shows its last balance from the bank ("W banku: …"), read at a
 // download started by the user, when there is one. One
-// button saves all the choices; its answer at the top of the form (saved,
-// unchanged or a refusal not tied to one account) takes the focus, so on a
-// phone, where the button is far below, the answer scrolls into view. A
-// connection whose bank gave no account shows that instead of an empty form.
-// The view takes its state as props, so the kitchen sink shows it with
-// made-up rows and a form that never submits, and moves no focus.
+// button saves all the choices; every answer (saved, unchanged or a refusal)
+// is a toast on top of the page, so on a phone, where the top of the form is
+// far above the button, it is seen at once while the focus stays on the
+// button. A refusal tied to one account of the bank also stays on its card,
+// under its field. A connection whose bank gave no account shows that
+// instead of an empty form. The view takes its state as props, so the kitchen
+// sink shows it with made-up rows and a form that never submits, and fires no
+// toast.
 
-import { BriefcaseBusiness, CircleAlert, CircleCheck, Save, Unlink } from "lucide-react";
+import { BriefcaseBusiness, CircleAlert, Save, Unlink } from "lucide-react";
 import { type FormEvent, type Ref, useActionState, useEffect, useRef, useState } from "react";
 
 import { formatDate } from "@/lib/dates/format";
 import { Amount } from "@/components/amount";
+import { useAnswerToast } from "@/components/answer-toast";
 import { DateText } from "@/components/date-text";
 import { Field, keepChoice, Spinner } from "@/components/form-field";
 import { Alert, AlertTitle } from "@/components/ui/alert";
@@ -47,6 +50,7 @@ import {
 } from "@/i18n/pl";
 import {
   initialMappingActionState,
+  mappingAnswer,
   type MappingActionState,
 } from "@/lib/banking/action-state";
 import { saveAccountMapping } from "@/lib/banking/actions";
@@ -87,35 +91,33 @@ export function AccountMappingForm({
     saveAccountMapping.bind(null, connectionId),
     initialMappingActionState,
   );
-  const statusRef = useRef<HTMLDivElement>(null);
-  const alertRef = useRef<HTMLDivElement>(null);
-  // The answer that last took the focus: the page is kept hidden after a
-  // navigation away and runs its effects again when shown, with the same
-  // answer, which must not take the focus, and the scroll, a second time.
-  const focusedState = useRef(state);
-  // After the render that shows the answer: the status box is hidden while
-  // empty, so it cannot take the focus before. Each answer is a new state, so
-  // a repeat of the same message takes the focus again. A refusal tied to one
-  // account is said at its row and moves nothing.
+  useAnswerToast(mappingAnswer(state), state);
+  // The button is disabled while the save runs, and the browser then takes
+  // the focus from it to the page; a save sent by that button gives it the
+  // focus back with the answer, so the focus stays where the user acted.
+  const saveRef = useRef<HTMLButtonElement>(null);
+  const sentByButton = useRef(false);
   useEffect(() => {
-    if (state === focusedState.current) {
+    if (pending || !sentByButton.current) {
       return;
     }
-    focusedState.current = state;
-    if (state.status === "saved") {
-      statusRef.current?.focus();
-    } else if (state.status === "error" && state.connectionAccountId === undefined) {
-      alertRef.current?.focus();
+    sentByButton.current = false;
+    if (document.activeElement === null || document.activeElement === document.body) {
+      saveRef.current?.focus();
     }
-  }, [state]);
+  }, [pending]);
   return (
     <AccountMappingFormView
       {...props}
       state={state}
       pending={pending}
-      submit={{ action }}
-      statusRef={statusRef}
-      alertRef={alertRef}
+      submit={{
+        action,
+        onSubmit: () => {
+          sentByButton.current = document.activeElement === saveRef.current;
+        },
+      }}
+      saveRef={saveRef}
     />
   );
 }
@@ -136,19 +138,16 @@ function AccountMappingFormView({
   state,
   pending,
   submit,
-  statusRef,
-  alertRef,
+  saveRef,
 }: FormProps & {
   state: MappingActionState;
   pending: boolean;
   submit: Submit;
-  /** The status box and the general refusal, which the live form focuses after an answer. */
-  statusRef?: Ref<HTMLDivElement>;
-  alertRef?: Ref<HTMLDivElement>;
+  /** The button of the save, which the live form gives the focus back after an answer. */
+  saveRef?: Ref<HTMLButtonElement>;
 }) {
-  // A message from before a new submit would be stale while it runs.
+  // A refusal from before a new submit would be stale while it runs.
   const shown = pending ? initialMappingActionState : state;
-  const general = shown.status === "error" && shown.connectionAccountId === undefined;
   if (accounts.length === 0) {
     return (
       <p className="text-sm text-muted-foreground" data-testid="no-bank-accounts">
@@ -163,20 +162,6 @@ function AccountMappingFormView({
       aria-busy={pending}
       className="flex flex-col gap-4"
     >
-      <div ref={statusRef} tabIndex={-1} role="status" className="outline-none empty:hidden">
-        {shown.status === "saved" && (
-          <p className="flex items-start gap-2 rounded-lg bg-success px-4 py-3 text-sm font-medium text-success-foreground">
-            <CircleCheck aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-            {shown.message}
-          </p>
-        )}
-      </div>
-      {general && (
-        <Alert ref={alertRef} tabIndex={-1} variant="destructive" className="outline-none">
-          <CircleAlert aria-hidden="true" />
-          <AlertTitle>{shown.message}</AlertTitle>
-        </Alert>
-      )}
       <ul className="flex flex-col gap-4">
         {accounts.map((account) => (
           <li key={account.id}>
@@ -195,7 +180,7 @@ function AccountMappingFormView({
         ))}
       </ul>
       <div>
-        <Button type="submit" disabled={pending} className="w-full sm:w-auto">
+        <Button ref={saveRef} type="submit" disabled={pending} className="w-full sm:w-auto">
           {pending ? <Spinner /> : <Save aria-hidden="true" data-icon="inline-start" />}
           {pending ? "Zapisywanie…" : "Zapisz przypisanie"}
         </Button>

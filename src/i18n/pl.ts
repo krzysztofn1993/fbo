@@ -2491,6 +2491,14 @@ export function bankSyncResultText(counts: BankSyncResultCounts): string {
   return joinedText(bankSyncResultParts(counts));
 }
 
+/**
+ * The one line of the toast of "Pobierz teraz" that went through: the new
+ * transactions it added, "Pobrano 12 operacji.".
+ */
+export function bankSyncSummaryText(inserted: number): string {
+  return `Pobrano ${pluralForm(inserted, "operację", "operacje", "operacji")}.`;
+}
+
 /** The summary that opens the list of skipped transactions by reason. */
 export const BANK_SYNC_SKIPPED_DETAILS = "Pominięte według powodu";
 

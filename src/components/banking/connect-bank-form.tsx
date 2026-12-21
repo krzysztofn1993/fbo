@@ -3,22 +3,20 @@
 // The form "Połącz bank": a bank chosen from the list of the intermediary,
 // searched by a fragment of its name, and a button that sends the browser to
 // the bank's own page, where the connection is confirmed. A bank that is
-// already connected is not on the list. The view takes its state as props,
-// so the kitchen sink shows it with made-up banks and a form that never
-// submits.
+// already connected is not on the list. A start that did not send the
+// browser to the bank says why in a toast. The view takes the pending state
+// as a prop, so the kitchen sink shows it with made-up banks and a form that
+// never submits.
 
-import { CircleAlert, Landmark } from "lucide-react";
+import { Landmark } from "lucide-react";
 import { type FormEvent, useActionState } from "react";
 
+import { useAnswerToast } from "@/components/answer-toast";
 import { Spinner } from "@/components/form-field";
 import { SearchCombobox } from "@/components/search-combobox";
-import { Alert, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import {
-  type ConnectActionState,
-  initialConnectActionState,
-} from "@/lib/banking/action-state";
+import { connectAnswer, initialConnectActionState } from "@/lib/banking/action-state";
 import { startBankConnection } from "@/lib/banking/actions";
 import type { SearchGroup } from "@/lib/search-options";
 
@@ -37,38 +35,31 @@ const preventSubmit: Submit = {
 /** The form with the names of the banks that can be connected. */
 export function ConnectBankForm({ banks }: { banks: readonly string[] }) {
   const [state, action, pending] = useActionState(startBankConnection, initialConnectActionState);
-  return <ConnectBankFormView banks={banks} state={state} pending={pending} submit={{ action }} />;
+  useAnswerToast(connectAnswer(state), state);
+  return <ConnectBankFormView banks={banks} pending={pending} submit={{ action }} />;
 }
 
-/** The form with made-up banks and state; it never submits. */
+/** The form with made-up banks; it never submits. */
 export function ConnectBankFormPreview({
   banks,
-  state = initialConnectActionState,
   pending = false,
 }: {
   banks: readonly string[];
-  state?: ConnectActionState;
   pending?: boolean;
 }) {
-  return (
-    <ConnectBankFormView banks={banks} state={state} pending={pending} submit={preventSubmit} />
-  );
+  return <ConnectBankFormView banks={banks} pending={pending} submit={preventSubmit} />;
 }
 
 function ConnectBankFormView({
   banks,
-  state,
   pending,
   submit,
 }: {
   banks: readonly string[];
-  state: ConnectActionState;
   pending: boolean;
   submit: Submit;
 }) {
   const groups: SearchGroup[] = [{ options: banks.map((name) => ({ value: name, label: name })) }];
-  // A message from before a new submit would be stale while it runs.
-  const shown = pending ? initialConnectActionState : state;
   return (
     <Card>
       <CardHeader>
@@ -85,12 +76,6 @@ function ConnectBankFormView({
           aria-busy={pending}
           className="flex flex-col gap-4"
         >
-          {shown.status === "error" && (
-            <Alert variant="destructive">
-              <CircleAlert aria-hidden="true" />
-              <AlertTitle>{shown.message}</AlertTitle>
-            </Alert>
-          )}
           <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
             <div className="min-w-0 flex-1">
               <SearchCombobox

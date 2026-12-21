@@ -7,11 +7,23 @@
 // export async functions only, while a form needs the initial state too; and
 // so the messages can be tested without a request.
 //
-// Loaded by the unit tests and by the browser, so it imports only packages
-// and relative `.ts` paths, and from the other modules only types.
+// Loaded by the unit tests and by the browser, so it imports only packages,
+// relative `.ts` paths and the Polish texts of `src/i18n/pl.ts`, and from the
+// other modules only types.
 
 import { z } from "zod";
 
+import {
+  BANK_SYNC_CONSENT_EXPIRED,
+  BANK_SYNC_NOT_ACTIVE,
+  BANK_SYNC_RUNNING,
+  bankSyncConflictText,
+  bankSyncFailedText,
+  bankSyncRateLimitedText,
+  bankSyncSummaryText,
+} from "@/i18n/pl";
+
+import type { Answer } from "../answer-toast.ts";
 import {
   DATABASE_NOT_CONFIGURED_MESSAGE,
   WRITE_FAILED_MESSAGE,
@@ -59,6 +71,11 @@ export type BankSyncResultCounts = {
 export type ConnectActionState = { status: "idle" } | { status: "error"; message: string };
 
 export const initialConnectActionState: ConnectActionState = { status: "idle" };
+
+/** The toast of a start that did not send the user to the bank: its refusal. */
+export function connectAnswer(state: ConnectActionState): Answer | null {
+  return state.status === "error" ? { tone: "error", message: state.message } : null;
+}
 
 /** Why the start of a connection did not send the user to the bank. */
 export type ConnectActionProblem =
@@ -224,6 +241,22 @@ export function mappingSavedState(changed: boolean): MappingActionState {
   return { status: "saved", message: changed ? MAPPING_SAVED_MESSAGE : MAPPING_UNCHANGED_MESSAGE };
 }
 
+/**
+ * The toast of an answer of the save of the assignment: its message, a
+ * success when saved or unchanged, a refusal otherwise (for one tied to an
+ * account of the bank, the exact text its card shows).
+ */
+export function mappingAnswer(state: MappingActionState): Answer | null {
+  switch (state.status) {
+    case "idle":
+      return null;
+    case "saved":
+      return { tone: "success", message: state.message };
+    case "error":
+      return { tone: "error", message: state.message };
+  }
+}
+
 // "Pobierz teraz". The state carries the outcome and its numbers; the form
 // says it in Polish with the texts of the translation file.
 
@@ -358,6 +391,41 @@ function balanceWarningItem(warning: BalanceWarning): BankBalanceWarningItem {
     : { accountName: warning.accountName, reason: "read_failed" };
 }
 
+/**
+ * The one line of the toast of a download with "Pobierz teraz": a success
+ * with the number of new transactions it added, a warning when the
+ * download did not run or stopped for a reason the user can act on (the bank
+ * refused for now, the consent ended, another download runs, the connection
+ * does not download, one entry held twice), an error when it failed or was
+ * refused before it started; nothing before a first download. The detail
+ * under the button stays as the form shows it.
+ */
+export function syncAnswer(state: SyncActionState): Answer | null {
+  switch (state.status) {
+    case "idle":
+      return null;
+    case "succeeded":
+      return { tone: "success", message: bankSyncSummaryText(state.counts.inserted) };
+    case "rate_limited":
+      return {
+        tone: "warning",
+        message: bankSyncRateLimitedText(new Date(state.nextAttemptAt), state.nextAttemptTomorrow),
+      };
+    case "reconnect_required":
+      return { tone: "warning", message: BANK_SYNC_CONSENT_EXPIRED };
+    case "running":
+      return { tone: "warning", message: BANK_SYNC_RUNNING };
+    case "not_active":
+      return { tone: "warning", message: BANK_SYNC_NOT_ACTIVE };
+    case "conflict":
+      return { tone: "warning", message: bankSyncConflictText(state.accountName) };
+    case "failed":
+      return { tone: "error", message: bankSyncFailedText(state.errorCode) };
+    case "error":
+      return { tone: "error", message: state.message };
+  }
+}
+
 /** A refusal before the download started. */
 export function syncErrorState(
   problem: "database-not-configured" | "provider-not-configured" | "write-failed" | "not-found",
@@ -375,8 +443,8 @@ export function syncErrorState(
 }
 
 // A decision about a transaction of a bank that waits for one. A decision
-// taken takes the transaction off the list, so its message is said above the
-// list; a refusal stays with the transaction.
+// taken takes the transaction off the list, so its message is said in a
+// toast; a refusal is said in a toast too and stays with the transaction.
 
 export type HeldDecisionActionState =
   | { status: "idle" }
@@ -384,6 +452,18 @@ export type HeldDecisionActionState =
   | { status: "error"; message: string };
 
 export const initialHeldDecisionActionState: HeldDecisionActionState = { status: "idle" };
+
+/** The toast of a decision: what it decided, or why it was not taken. */
+export function heldDecisionAnswer(state: HeldDecisionActionState): Answer | null {
+  switch (state.status) {
+    case "idle":
+      return null;
+    case "decided":
+      return { tone: "success", message: state.message };
+    case "error":
+      return { tone: "error", message: state.message };
+  }
+}
 
 /** `2026-03` → "03.2026". */
 function monthText(month: string): string {
@@ -454,6 +534,11 @@ export function heldDecisionErrorState(
 export type DisconnectActionState = { status: "idle" } | { status: "error"; message: string };
 
 export const initialDisconnectActionState: DisconnectActionState = { status: "idle" };
+
+/** The toast of a removal that did not delete the connection: its refusal. */
+export function disconnectAnswer(state: DisconnectActionState): Answer | null {
+  return state.status === "error" ? { tone: "error", message: state.message } : null;
+}
 
 /** Why a removal did not delete the connection, and is not shown by the page itself. */
 export type DisconnectActionProblem =

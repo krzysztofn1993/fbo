@@ -178,12 +178,8 @@ import type {
 import {
   type BankBalanceWarningItem,
   type BankSyncResultCounts,
-  disconnectErrorState,
-  connectErrorState,
-  heldDecidedState,
   heldDecisionErrorState,
   mappingErrorState,
-  mappingSavedState,
   syncErrorState,
 } from "@/lib/banking/action-state";
 import type { BankAttention } from "@/lib/banking/attention";
@@ -3135,13 +3131,10 @@ export default function KitchenSinkPage() {
         </div>
       </Section>
 
-      <Section title="Banki — bank nie potwierdził połączenia, bank już połączony">
+      <Section title="Banki — bank nie potwierdził połączenia">
         <div className="flex flex-col gap-6">
           <AuthorizationErrorAlert error="bank-denied" />
-          <ConnectBankFormPreview
-            banks={SAMPLE_BANKS.slice(2)}
-            state={connectErrorState("bank-already-connected")}
-          />
+          <ConnectBankFormPreview banks={SAMPLE_BANKS.slice(2)} />
         </div>
       </Section>
 
@@ -3170,20 +3163,8 @@ export default function KitchenSinkPage() {
         />
       </Section>
 
-      <Section title="Połączenie z bankiem — zapisano przypisanie, błąd zapisu, bank bez kont">
-        <div className="flex flex-col gap-6">
-          <AccountMappingFormPreview
-            accounts={sampleBankAccounts.slice(0, 1)}
-            targets={sampleMappingTargets}
-            state={mappingSavedState(true)}
-          />
-          <AccountMappingFormPreview
-            accounts={sampleBankAccounts.slice(0, 1)}
-            targets={sampleMappingTargets}
-            state={mappingErrorState("write-failed")}
-          />
-          <AccountMappingFormPreview accounts={[]} targets={sampleMappingTargets} />
-        </div>
+      <Section title="Połączenie z bankiem — bank bez kont">
+        <AccountMappingFormPreview accounts={[]} targets={sampleMappingTargets} />
       </Section>
 
       <Section title="Połączenie z bankiem — ładowanie">
@@ -3327,21 +3308,10 @@ export default function KitchenSinkPage() {
         </div>
       </Section>
 
-      <Section title="Połączenie z bankiem — po decyzji i odmowy">
+      <Section title="Połączenie z bankiem — odmowy decyzji">
         <div className="flex flex-col gap-6">
           <HeldRecordsPreview
-            records={[]}
-            message={heldDecidedState("apply", { backToReview: true }).message}
-          />
-          <HeldRecordsPreview
-            records={[]}
-            message={
-              heldDecidedState("apply", { monthChange: { from: "2026-02", to: "2026-03" } }).message
-            }
-          />
-          <HeldRecordsPreview
             records={sampleHeldRecords.slice(1, 3)}
-            message={heldDecidedState("replace", {}).message}
             states={{
               [sampleHeldRecords[2].id]: heldDecisionErrorState("stale"),
             }}
@@ -3389,11 +3359,6 @@ export default function KitchenSinkPage() {
         <div className="flex flex-col gap-6">
           <DisconnectCardPreview bankName="bank 1" status="active" />
           <DisconnectCardPreview bankName="bank 1" status="active" confirming />
-          <DisconnectCardPreview
-            bankName="bank 1"
-            status="active"
-            state={disconnectErrorState("running")}
-          />
         </div>
       </Section>
 
@@ -3401,11 +3366,6 @@ export default function KitchenSinkPage() {
         <div className="flex flex-col gap-6">
           <ConnectionSummary connection={sampleRevocationFailedConnection} now={SAMPLE_NOW} />
           <DisconnectCardPreview bankName="bank 1" status="revocation_failed" />
-          <DisconnectCardPreview
-            bankName="bank 1"
-            status="revocation_failed"
-            state={disconnectErrorState("revocation-failed-again")}
-          />
           <DisconnectCardPreview bankName="bank 1" status="revocation_failed" pending />
         </div>
       </Section>
@@ -3466,16 +3426,6 @@ export default function KitchenSinkPage() {
             now={SAMPLE_NOW}
             syncForm={(connection) => <SyncNowFormPreview bankName={connection.aspspName} />}
             reconnectForm={reconnectPreview}
-          />
-          <BankConnectionList
-            connections={sampleConsentConnections.slice(1)}
-            now={SAMPLE_NOW}
-            reconnectForm={(connection) => (
-              <ReconnectFormPreview
-                bankName={connection.aspspName}
-                state={connectErrorState("connection-not-renewable")}
-              />
-            )}
           />
           <BankConnectionList
             connections={sampleConsentConnections.slice(1)}

@@ -7,12 +7,16 @@
 // an account of the bank it did not keep, or why nothing was downloaded;
 // under a download that went through, the number of new suggestions of
 // categories, or that they could not be counted, and how many new
-// transactions went to the local model just now. The view takes its state as props, so the kitchen sink shows
-// each result with a form that never submits.
+// transactions went to the local model just now. Each result is also said in
+// a one-line toast (`syncAnswer`), which is the one a screen reader
+// announces, so the detail under the button has no live region. The view
+// takes its state as props, so the kitchen sink shows each result with a
+// form that never submits, and fires no toast.
 
 import { CircleAlert, CircleCheck, Download, Info, TriangleAlert } from "lucide-react";
 import { type FormEvent, useActionState } from "react";
 
+import { useAnswerToast } from "@/components/answer-toast";
 import { Spinner } from "@/components/form-field";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -33,7 +37,11 @@ import {
   bankSyncResultParts,
   bankSyncSuggestionsText,
 } from "@/i18n/pl";
-import { initialSyncActionState, type SyncActionState } from "@/lib/banking/action-state";
+import {
+  initialSyncActionState,
+  syncAnswer,
+  type SyncActionState,
+} from "@/lib/banking/action-state";
 import { syncBankConnectionNow } from "@/lib/banking/actions";
 import type { SkipReason } from "@/lib/banking/entries";
 import type { BankConnectionId } from "@/lib/ids";
@@ -62,6 +70,7 @@ export function SyncNowForm({
     syncBankConnectionNow.bind(null, connectionId),
     initialSyncActionState,
   );
+  useAnswerToast(syncAnswer(state), state);
   return <SyncNowFormView bankName={bankName} state={state} pending={pending} submit={{ action }} />;
 }
 
@@ -109,7 +118,7 @@ function SyncNowFormView({
         {pending ? <Spinner /> : <Download aria-hidden="true" data-icon="inline-start" />}
         {pending ? "Pobieranie…" : "Pobierz teraz"}
       </Button>
-      <div aria-live="polite">
+      <div>
         <SyncResult state={shown} />
       </div>
     </form>

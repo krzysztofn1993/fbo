@@ -15,10 +15,17 @@ import type { BankConnectionDetails } from "@/lib/banking/queries";
 export function ConnectionSummary({
   connection,
   now,
+  headingId,
   children,
 }: {
   connection: Omit<BankConnectionDetails, "accounts">;
   now: Date;
+  /**
+   * The ID of the heading with the name of the bank, which then takes the
+   * focus a part of the page below hands back (after the last decision of
+   * "Do decyzji").
+   */
+  headingId?: string;
   /** "Pobierz teraz", under the dates. */
   children?: ReactNode;
 }) {
@@ -27,7 +34,13 @@ export function ConnectionSummary({
       <CardHeader className="flex flex-row flex-wrap items-center gap-3">
         <Landmark aria-hidden="true" className="size-5 shrink-0 text-muted-foreground" />
         <CardTitle className="fbo-label font-heading text-lg">
-          <h2>{connection.aspspName}</h2>
+          <h2
+            id={headingId}
+            tabIndex={headingId === undefined ? undefined : -1}
+            className="outline-none"
+          >
+            {connection.aspspName}
+          </h2>
         </CardTitle>
         <ConnectionStatusBadge connection={connection} now={now} />
       </CardHeader>

@@ -2,22 +2,19 @@
 
 // "Połącz ponownie" of a connection whose consent ends soon or ended: the
 // button that starts a new sign-in at its bank for the same connection and
-// sends the browser there, and why it did not, under it. The return from the
-// bank renews the connection and keeps the choices of its accounts. The view
-// takes its state as props, so the kitchen sink shows it with a form that
-// never submits.
+// sends the browser there, and why it did not, in a toast. The return from
+// the bank renews the connection and keeps the choices of its accounts. The
+// view takes the pending state as a prop, so the kitchen sink shows it with a
+// form that never submits.
 
-import { CircleAlert, RefreshCcw } from "lucide-react";
+import { RefreshCcw } from "lucide-react";
 import { type FormEvent, useActionState } from "react";
 
+import { useAnswerToast } from "@/components/answer-toast";
 import { Spinner } from "@/components/form-field";
-import { Alert, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { bankConsentTexts } from "@/i18n/pl";
-import {
-  type ConnectActionState,
-  initialConnectActionState,
-} from "@/lib/banking/action-state";
+import { connectAnswer, initialConnectActionState } from "@/lib/banking/action-state";
 import { reconnectBank } from "@/lib/banking/actions";
 import type { BankConnectionId } from "@/lib/ids";
 
@@ -45,38 +42,31 @@ export function ReconnectForm({
     reconnectBank.bind(null, connectionId),
     initialConnectActionState,
   );
-  return <ReconnectFormView bankName={bankName} state={state} pending={pending} submit={{ action }} />;
+  useAnswerToast(connectAnswer(state), state);
+  return <ReconnectFormView bankName={bankName} pending={pending} submit={{ action }} />;
 }
 
-/** The button with a made-up state; it never submits. */
+/** The button, pending or not; it never submits. */
 export function ReconnectFormPreview({
   bankName,
-  state = initialConnectActionState,
   pending = false,
 }: {
   bankName: string;
-  state?: ConnectActionState;
   pending?: boolean;
 }) {
-  return (
-    <ReconnectFormView bankName={bankName} state={state} pending={pending} submit={preventSubmit} />
-  );
+  return <ReconnectFormView bankName={bankName} pending={pending} submit={preventSubmit} />;
 }
 
 function ReconnectFormView({
   bankName,
-  state,
   pending,
   submit,
 }: {
   bankName: string;
-  state: ConnectActionState;
   pending: boolean;
   submit: Submit;
 }) {
   const texts = bankConsentTexts;
-  // A message from before a new try would be stale while it runs.
-  const shown = pending ? initialConnectActionState : state;
   return (
     <form
       action={submit.action}
@@ -93,12 +83,6 @@ function ReconnectFormView({
         {pending ? <Spinner /> : <RefreshCcw aria-hidden="true" data-icon="inline-start" />}
         {pending ? texts.reconnecting : texts.reconnect}
       </Button>
-      {shown.status === "error" && (
-        <Alert variant="destructive">
-          <CircleAlert aria-hidden="true" />
-          <AlertTitle>{shown.message}</AlertTitle>
-        </Alert>
-      )}
     </form>
   );
 }

@@ -7,8 +7,11 @@ import {
   accountPersonImpactText,
   accountScopeImpactText,
   accountsWithoutBalanceText,
+  applyAllReportParts,
   applyAllReportText,
   bankSyncModelText,
+  bankSyncResultParts,
+  bankSyncRunNumbersParts,
   categoryKindMixedSplitsText,
   categoryMoveTexts,
   categorySuggestionsTexts,
@@ -19,6 +22,7 @@ import {
   personInUseText,
   personOverrideCountName,
   subcategoryCountName,
+  suggestionChoiceParts,
   transactionCountName,
 } from "@/i18n/pl";
 
@@ -322,5 +326,172 @@ describe("applyAllReportText", () => {
     [22, "Zmieniono 22 pozycje."],
   ])("says %i changed in its plural form", (changed, text) => {
     expect(applyAllReportText({ changed, unchanged: 0, skipped: none })).toBe(text);
+  });
+});
+
+describe("applyAllReportParts", () => {
+  const none = { noHistory: 0, noLabel: 0, noCategory: 0, toFix: 0 };
+  const cases = [
+    { changed: 24, unchanged: 3, skipped: { noHistory: 4, noLabel: 1, noCategory: 0, toFix: 1 } },
+    { changed: 2, unchanged: 0, skipped: { noHistory: 1, noLabel: 1, noCategory: 1, toFix: 1 } },
+    { changed: 1, unchanged: 0, skipped: { ...none, noHistory: 4 } },
+    { changed: 0, unchanged: 5, skipped: none },
+    { changed: 22, unchanged: 0, skipped: none },
+  ];
+
+  it.each(cases)("joins into the text of the report", (counts) => {
+    expect(
+      applyAllReportParts(counts)
+        .map((part) => part.text)
+        .join(""),
+    ).toBe(applyAllReportText(counts));
+  });
+
+  it("puts each term on the name of its reason, and none on the rest", () => {
+    expect(
+      applyAllReportParts({
+        changed: 2,
+        unchanged: 0,
+        skipped: { noHistory: 1, noLabel: 1, noCategory: 1, toFix: 1 },
+      }),
+    ).toEqual([
+      { text: "Zmieniono 2 pozycje." },
+      { text: " Pominięto 4: " },
+      { text: "brak historii", term: "noHistory" },
+      { text: " (1), " },
+      { text: "pusta etykieta", term: "emptyLabel" },
+      { text: " (1), " },
+      { text: "bez kategorii" },
+      { text: " (1), " },
+      { text: "do poprawy", term: "budgetItemToFix" },
+      { text: " (1)." },
+    ]);
+  });
+
+  it("marks the term of a reason the sentence names, and leaves out the reasons without items", () => {
+    const parts = applyAllReportParts({
+      changed: 0,
+      unchanged: 1,
+      skipped: { ...none, noHistory: 4 },
+    });
+    expect(parts.filter((part) => part.term !== undefined)).toEqual([
+      { text: "brak historii", term: "noHistory" },
+    ]);
+    expect(applyAllReportParts({ changed: 0, unchanged: 5, skipped: none })).toEqual([
+      { text: "Zmieniono 0 pozycji." },
+      { text: " Bez zmian, bo kwota już jest równa podpowiedzi: 5." },
+    ]);
+  });
+});
+
+describe("suggestionChoiceParts", () => {
+  it("names the method as its term, then the period", () => {
+    expect(suggestionChoiceParts("median", 12)).toEqual([
+      { text: "Mediana", term: "suggestionMethod.median" },
+      { text: ", 12 miesięcy" },
+    ]);
+    expect(
+      suggestionChoiceParts("average", 3)
+        .map((part) => part.text)
+        .join(""),
+    ).toBe("Średnia, 3 miesiące");
+  });
+});
+
+describe("bankSyncResultParts", () => {
+  const skipped = {
+    pending: 2,
+    no_reference: 0,
+    no_date: 0,
+    currency: 0,
+    zero_amount: 0,
+    before_start: 0,
+  };
+  const none = { ...skipped, pending: 0 };
+  const joined = (parts: ReadonlyArray<{ text: string }>) =>
+    parts.map((part) => part.text).join("");
+
+  it.each([
+    [
+      { inserted: 3, alreadyPresent: 2, alreadyDecided: 0, held: 1, skipped },
+      "Pobrano: 3 nowe, 2 już były, 1 do decyzji, 2 pominięte",
+    ],
+    [
+      { inserted: 1, alreadyPresent: 5, alreadyDecided: 1, held: 0, skipped: none },
+      "Pobrano: 1 nowa, 5 już było, 1 rozstrzygnięta wcześniej, 0 do decyzji, 0 pominiętych",
+    ],
+    [
+      { inserted: 3, alreadyPresent: 2, alreadyDecided: 0, held: 1, unreadable: 1, skipped },
+      "Pobrano: 3 nowe, 2 już były, 1 do decyzji, 1 z nieczytelną kwotą, 2 pominięte",
+    ],
+  ])("joins into the text of the result", (counts, text) => {
+    expect(joined(bankSyncResultParts(counts))).toBe(text);
+  });
+
+  it("puts each term on the name of its number, and none on the counts", () => {
+    expect(
+      bankSyncResultParts({ inserted: 3, alreadyPresent: 2, alreadyDecided: 0, held: 1, skipped }),
+    ).toEqual([
+      { text: "Pobrano: 3 " },
+      { text: "nowe", term: "syncInserted" },
+      { text: ", 2 " },
+      { text: "już były", term: "syncAlreadyPresent" },
+      { text: ", 1 " },
+      { text: "do decyzji", term: "heldRecords" },
+      { text: ", 2 " },
+      { text: "pominięte", term: "syncSkipped" },
+    ]);
+  });
+
+  it("marks what waits for a decision and what was skipped also at 0", () => {
+    const terms = bankSyncResultParts({
+      inserted: 0,
+      alreadyPresent: 0,
+      alreadyDecided: 2,
+      held: 0,
+      unreadable: 1,
+      skipped: none,
+    }).filter((part) => part.term !== undefined);
+    expect(terms).toEqual([
+      { text: "nowych", term: "syncInserted" },
+      { text: "już było", term: "syncAlreadyPresent" },
+      { text: "rozstrzygnięte wcześniej", term: "syncAlreadyDecided" },
+      { text: "do decyzji", term: "heldRecords" },
+      { text: "z nieczytelną kwotą", term: "syncUnreadable" },
+      { text: "pominiętych", term: "syncSkipped" },
+    ]);
+  });
+});
+
+describe("bankSyncRunNumbersParts", () => {
+  const joined = (parts: ReadonlyArray<{ text: string }>) =>
+    parts.map((part) => part.text).join("");
+
+  it.each([
+    [
+      { inserted: 0, alreadyPresent: 1, held: 2, skipped: 22 },
+      "0 nowych · 1 już była · 2 do decyzji · 22 pominięte",
+    ],
+    [
+      { inserted: 0, alreadyPresent: 0, held: 1, unreadable: 1, skipped: 0 },
+      "0 nowych · 0 już było · 1 do decyzji · 1 z nieczytelną kwotą · 0 pominiętych",
+    ],
+  ])("joins into the line of the download", (run, text) => {
+    expect(joined(bankSyncRunNumbersParts(run))).toBe(text);
+  });
+
+  it("starts with the count and puts each term on the name of its number", () => {
+    expect(
+      bankSyncRunNumbersParts({ inserted: 2, alreadyPresent: 5, held: 0, skipped: 1 }),
+    ).toEqual([
+      { text: "2 " },
+      { text: "nowe", term: "syncInserted" },
+      { text: " · 5 " },
+      { text: "już było", term: "syncAlreadyPresent" },
+      { text: " · 0 " },
+      { text: "do decyzji", term: "heldRecords" },
+      { text: " · 1 " },
+      { text: "pominięta", term: "syncSkipped" },
+    ]);
   });
 });

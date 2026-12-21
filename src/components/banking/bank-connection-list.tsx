@@ -26,7 +26,6 @@ import { RefreshButton } from "@/components/banking/refresh-button";
 import { DateText } from "@/components/date-text";
 import { DateTimeText } from "@/components/date-time-text";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
@@ -38,6 +37,7 @@ import {
   EmptyTitle,
 } from "@/components/ui/empty";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Term, TermBadge } from "@/components/ui/term";
 import {
   bankAccountsSummaryText,
   bankConnectionListTexts,
@@ -46,6 +46,7 @@ import {
   bankDeletedConnectionsTexts,
   bankHeldOnDeletedText,
   bankSyncErrorNames,
+  consentExpiredName,
 } from "@/i18n/pl";
 import { type AuthorizationError, authorizationErrorMessages } from "@/lib/banking/action-state";
 import { consentAttention } from "@/lib/banking/attention";
@@ -78,25 +79,33 @@ export function ConnectionStatusBadge({
   const expired = connection.consentValidUntil.getTime() <= now.getTime();
   if (connection.status === "deleted") {
     return (
-      <Badge variant="outline">
+      <TermBadge term="bankConnectionStatus.deleted" variant="outline">
         <Unplug aria-hidden="true" />
         {bankConnectionStatusNames.deleted}
-      </Badge>
+      </TermBadge>
     );
   }
   if (connection.status === "active" && !expired) {
     return (
-      <Badge variant="approved">
+      <TermBadge term="bankConnectionStatus.active" variant="approved">
         <CircleCheck aria-hidden="true" />
         {bankConnectionStatusNames.active}
-      </Badge>
+      </TermBadge>
+    );
+  }
+  if (connection.status === "active") {
+    return (
+      <TermBadge term="consentExpired" variant="warning">
+        <TriangleAlert aria-hidden="true" />
+        {consentExpiredName}
+      </TermBadge>
     );
   }
   return (
-    <Badge variant="warning">
+    <TermBadge term={`bankConnectionStatus.${connection.status}`} variant="warning">
       <TriangleAlert aria-hidden="true" />
-      {connection.status === "active" ? "Zgoda wygasła" : bankConnectionStatusNames[connection.status]}
-    </Badge>
+      {bankConnectionStatusNames[connection.status]}
+    </TermBadge>
   );
 }
 
@@ -123,7 +132,9 @@ export function ConnectionDates({
           </dd>
         </>
       )}
-      <dt className="text-muted-foreground">Zgoda ważna do</dt>
+      <dt className="text-muted-foreground">
+        <Term term="consentValidUntil">{bankConnectionListTexts.consentValidUntil}</Term>
+      </dt>
       <dd data-testid="consent-valid-until">
         <DateText value={dayInWarsaw(connection.consentValidUntil)} />
       </dd>
@@ -161,7 +172,9 @@ export function ConnectionSyncState({
       )}
       {connection.nextSyncAt !== null && (
         <>
-          <dt className="text-muted-foreground">{bankConnectionListTexts.nextSync}</dt>
+          <dt className="text-muted-foreground">
+            <Term term="nextAutoSync">{bankConnectionListTexts.nextSync}</Term>
+          </dt>
           <dd data-testid="next-sync-at">
             <DateTimeText value={connection.nextSyncAt} />
           </dd>

@@ -23,10 +23,10 @@ import {
 } from "@/components/delete-question";
 import { Spinner } from "@/components/form-field";
 import { Alert, AlertTitle } from "@/components/ui/alert";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Term, TermBadge } from "@/components/ui/term";
 import {
   Empty,
   EmptyContent,
@@ -99,7 +99,8 @@ function MatchText({ rule }: { rule: RuleRow }) {
       <span className="fbo-label font-medium">{ruleMatchText(rule.match)}</span>
       {rule.origin !== "manual" && (
         <span className="text-sm text-muted-foreground">
-          {rulesPageTexts.origin(ruleOriginNames[rule.origin])}
+          {rulesPageTexts.originName}:{" "}
+          <Term term={`ruleOrigin.${rule.origin}`}>{ruleOriginNames[rule.origin]}</Term>
         </span>
       )}
     </div>
@@ -112,10 +113,10 @@ function TargetText({ rule }: { rule: RuleRow }) {
       <span className="fbo-label">{targetText(rule)}</span>
       {rule.problem !== null && (
         <>
-          <Badge variant="warning">
+          <TermBadge term="ruleToFix" variant="warning">
             <TriangleAlert aria-hidden="true" />
             {ruleProblemBadgeName}
-          </Badge>
+          </TermBadge>
           <span className="text-sm text-warning-foreground">{ruleProblemNames[rule.problem]}</span>
         </>
       )}
@@ -242,14 +243,18 @@ function RuleTable({ rules, confirmingId }: { rules: readonly RuleRow[]; confirm
     <Table className="hidden md:table">
       <TableHeader>
         <TableRow className="hover:bg-transparent">
-          <TableHead scope="col">{columns.match}</TableHead>
+          <TableHead scope="col">
+            <Term term="rulePattern">{columns.match}</Term>
+          </TableHead>
           <TableHead scope="col">{columns.target}</TableHead>
-          <TableHead scope="col">{columns.narrowing}</TableHead>
-          <TableHead scope="col" className="text-right">
-            {columns.priority}
+          <TableHead scope="col">
+            <Term term="ruleNarrowing">{columns.narrowing}</Term>
           </TableHead>
           <TableHead scope="col" className="text-right">
-            {columns.usage}
+            <Term term="rulePriority">{columns.priority}</Term>
+          </TableHead>
+          <TableHead scope="col" className="text-right">
+            <Term term="ruleUses">{columns.usage}</Term>
           </TableHead>
           <TableHead scope="col" className="text-right">
             {columns.lastUsed}
@@ -280,11 +285,17 @@ function RuleCard({ rule, confirming }: { rule: RuleRow; confirming: boolean }) 
         <dd>
           <TargetText rule={rule} />
         </dd>
-        <dt className="text-muted-foreground">{columns.narrowing}</dt>
+        <dt className="text-muted-foreground">
+          <Term term="ruleNarrowing">{columns.narrowing}</Term>
+        </dt>
         <dd className="fbo-label">{narrowingText(rule)}</dd>
-        <dt className="text-muted-foreground">{columns.priority}</dt>
+        <dt className="text-muted-foreground">
+          <Term term="rulePriority">{columns.priority}</Term>
+        </dt>
         <dd className="tabular-nums">{rule.priority}</dd>
-        <dt className="text-muted-foreground">{columns.usage}</dt>
+        <dt className="text-muted-foreground">
+          <Term term="ruleUses">{columns.usage}</Term>
+        </dt>
         <dd className="tabular-nums">{rule.usageCount}</dd>
         <dt className="text-muted-foreground">{columns.lastUsed}</dt>
         <dd>

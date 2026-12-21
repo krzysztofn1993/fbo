@@ -13,6 +13,8 @@ import {
 } from "@/components/ui/command";
 import { Label } from "@/components/ui/label";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Term } from "@/components/ui/term";
+import type { TermKey } from "@/i18n/pl";
 import {
   findSearchOption,
   type SearchGroup,
@@ -142,6 +144,11 @@ type SearchComboboxProps = SearchListTexts & {
   /** The visible label of the field. */
   label: string;
   /**
+   * For a label that is a term of the app's own: the key of its explanation,
+   * which makes the label text the term (the label sits next to the field).
+   */
+  term?: TermKey;
+  /**
    * The colour of the label: that of every other form label, or muted as the
    * other labels of a bar of filters.
    */
@@ -183,6 +190,7 @@ function allGroups(
 export function SearchCombobox({
   name,
   label,
+  term,
   labelTone = "default",
   groups,
   defaultValue,
@@ -228,7 +236,7 @@ export function SearchCombobox({
         htmlFor={id}
         className={cn("leading-snug", labelTone === "muted" && "text-muted-foreground")}
       >
-        {label}
+        {term === undefined ? label : <Term term={term}>{label}</Term>}
       </Label>
       <Popover open={open} onOpenChange={changeOpen}>
         <PopoverTrigger asChild>

@@ -109,6 +109,7 @@ import { MatchedItemCardPreview } from "@/components/fixed-plan/matched-item-car
 import { CandidateListPreview } from "@/components/fixed-plan/occurrence-match";
 import { FixedItemsSkeleton, FixedItemsView } from "@/components/fixed-plan/fixed-items-view";
 import { CategoryMatrixView } from "@/components/annual-report/category-matrix";
+import { BalanceStatusBadge } from "@/components/month-overview/balance-status";
 import { MonthOverviewSkeleton, MonthOverviewView } from "@/components/month-overview/month-overview";
 import { MonthPlan } from "@/components/month-overview/month-plan";
 import { NoAccounts } from "@/components/no-accounts";
@@ -155,18 +156,24 @@ import {
 } from "@/components/transactions/transaction-list";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { Term, TermPanel, TermSentence } from "@/components/ui/term";
 import {
+  bankSyncResultParts,
   categoryMatrixTexts,
   categorySuggestionErrors,
   parentHasPlanItemsText,
   quickApprovalTexts,
+  type TermKey,
 } from "@/i18n/pl";
 import { CHAT_ERROR_CODES } from "@/lib/chat/events";
 import {
   APPLY_PROPOSAL_PROBLEMS,
   proposalErrorState,
 } from "@/lib/chat/proposal-action-state";
-import type { OpeningBalancesSummary } from "@/lib/balances/opening-balances";
+import type {
+  OpeningBalanceStatus,
+  OpeningBalancesSummary,
+} from "@/lib/balances/opening-balances";
 import {
   type BankBalanceWarningItem,
   type BankSyncResultCounts,
@@ -435,6 +442,45 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
     </section>
   );
 }
+
+// The states of where an opening balance comes from, drawn by the badge of the
+// month overview, each the trigger of its explanation.
+const sampleBalanceStatuses: ReadonlyArray<OpeningBalanceStatus> = [
+  "migrated",
+  "manual",
+  "computed",
+  "missing",
+];
+
+// A made-up sentence with three terms of the app, each its own trigger.
+const sampleTermSentence: ReadonlyArray<{ text: string; term?: TermKey }> = [
+  { text: "Nad planem miesiąca stoi " },
+  { text: "Pula", term: "budgetPool" },
+  { text: " z kwotą " },
+  { text: "Do rozdzielenia", term: "budgetToAllocate" },
+  { text: ", a operacje z banku, których aplikacja nie dodała sama, czekają w " },
+  { text: "Do decyzji", term: "heldRecords" },
+  { text: "." },
+];
+
+/**
+ * The result line of "Pobierz teraz" in the section of terms: "Pobrano: 3
+ * nowe, 2 już były, 1 do decyzji, 2 pominięte", each name of a number a term.
+ */
+const sampleTermSyncCounts: BankSyncResultCounts = {
+  inserted: 3,
+  alreadyPresent: 2,
+  alreadyDecided: 0,
+  held: 1,
+  skipped: {
+    pending: 2,
+    no_reference: 0,
+    no_date: 0,
+    currency: 0,
+    zero_amount: 0,
+    before_start: 0,
+  },
+};
 
 const id = (n: number) => TransactionIdSchema.parse(`01900000-0000-7000-8000-00000000000${n}`);
 
@@ -4502,6 +4548,40 @@ export default function KitchenSinkPage() {
             filters={{}}
             categoryPaths={sampleHistoryCategoryPaths}
           />
+        </State>
+      </Section>
+
+      <Section title="Objaśnienia pojęć">
+        <State title="Pojęcie w tekście">
+          <h4 className="font-heading text-base font-medium">
+            <Term term="budgetPool">Pula</Term>
+          </h4>
+          <p className="text-sm">
+            Kwota <Term term="budgetToAllocate">Do rozdzielenia</Term> zmienia się razem z planem.
+          </p>
+        </State>
+        <State title="Plakietka z objaśnieniem">
+          <div className="flex flex-wrap items-center gap-2">
+            {sampleBalanceStatuses.map((status) => (
+              <BalanceStatusBadge key={status} status={status} />
+            ))}
+          </div>
+        </State>
+        <State title="Otwarte objaśnienie">
+          <div className="flex flex-wrap items-start gap-4">
+            <TermPanel term="openingBalanceStatus.migrated" />
+            <TermPanel term="heldRecords" extra="Na koncie bank 1 czekają 2 operacje." />
+          </div>
+        </State>
+        <State title="Zdanie z pojęciami">
+          <p className="text-sm">
+            <TermSentence parts={sampleTermSentence} />
+          </p>
+        </State>
+        <State title="Wynik pobierania">
+          <p className="text-sm">
+            <TermSentence parts={bankSyncResultParts(sampleTermSyncCounts)} />
+          </p>
         </State>
       </Section>
     </>

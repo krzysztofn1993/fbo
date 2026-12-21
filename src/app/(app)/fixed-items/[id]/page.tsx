@@ -26,6 +26,7 @@ export default function FixedItemPage({ params }: PageProps<"/fixed-items/[id]">
     <>
       <PageHeader
         title={fixedItemTexts.itemTitle}
+        titleTerm="fixedItems"
         back={{ href: "/fixed-items", label: fixedItemTexts.backToList }}
       />
       {/* The session, the ID, the clock and the data are read at request time, inside this boundary. */}

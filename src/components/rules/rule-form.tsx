@@ -39,6 +39,7 @@ import { LabelInput } from "@/components/transactions/label-input";
 import { FieldError, ReportingClassSelect } from "@/components/transactions/split-editor";
 import { Alert, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { Term } from "@/components/ui/term";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -341,7 +342,9 @@ function RuleFormFields({
                 </div>
               )}
               <div className="flex min-w-0 flex-col gap-2">
-                <Label htmlFor={`${id}-class`}>{ruleFormTexts.reportingClass}</Label>
+                <Label htmlFor={`${id}-class`}>
+                  <Term term="reportingClassField">{ruleFormTexts.reportingClass}</Term>
+                </Label>
                 <ReportingClassSelect
                   id={`${id}-class`}
                   name="reportingClass"

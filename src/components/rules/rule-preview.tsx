@@ -18,7 +18,8 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { ruleFromTransactionTexts, rulePreviewTexts } from "@/i18n/pl";
+import { Term } from "@/components/ui/term";
+import { ruleFromTransactionTexts, rulePreviewTexts, type TermKey } from "@/i18n/pl";
 import type { PreviewSampleItem, RulePreview } from "@/lib/rules/preview";
 
 /** The current category of a matched transaction: its path and label, a split, or none. */
@@ -30,10 +31,12 @@ function currentCategory(item: PreviewSampleItem): string {
   return item.parts > 1 ? rulePreviewTexts.split(item.parts) : rulePreviewTexts.noCategory;
 }
 
-function CountField({ name, value }: { name: string; value: number }) {
+function CountField({ name, term, value }: { name: string; term?: TermKey; value: number }) {
   return (
     <div className="flex flex-col gap-1">
-      <dt className="text-sm text-muted-foreground">{name}</dt>
+      <dt className="text-sm text-muted-foreground">
+        {term === undefined ? name : <Term term={term}>{name}</Term>}
+      </dt>
       <dd className="font-heading text-lg font-semibold tabular-nums">{value}</dd>
     </div>
   );
@@ -117,7 +120,8 @@ export function RulePreviewView({ preview }: { preview: RulePreview }) {
     <section aria-label={rulePreviewTexts.title} className="flex flex-col gap-4">
       <div className="flex flex-col gap-1">
         <h2 className="font-heading text-base font-semibold">
-          {rulePreviewTexts.matched(preview.matched)}
+          {/* The whole heading is the term, so it stays the name of the heading. */}
+          <Term term="rulePreviewMatches">{rulePreviewTexts.matched(preview.matched)}</Term>
         </h2>
         <p className="text-sm text-muted-foreground">{rulePreviewTexts.note}</p>
       </div>
@@ -148,7 +152,11 @@ export function RulePreviewView({ preview }: { preview: RulePreview }) {
         <>
           <dl className="grid grid-cols-2 gap-4 rounded-lg bg-muted px-4 py-3 md:grid-cols-4">
             <CountField name={rulePreviewTexts.unclassified} value={preview.unclassified} />
-            <CountField name={rulePreviewTexts.needsReview} value={preview.needsReview} />
+            <CountField
+              name={rulePreviewTexts.needsReview}
+              term="rulePreviewToCheck"
+              value={preview.needsReview}
+            />
             {approved.map((count) => (
               <CountField key={count.name} name={count.name} value={count.value} />
             ))}

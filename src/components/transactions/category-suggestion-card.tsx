@@ -23,8 +23,8 @@ import { type FormEvent, useActionState, useEffect, useState, useTransition } fr
 
 import { Spinner } from "@/components/form-field";
 import { Alert, AlertTitle } from "@/components/ui/alert";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Term, TermBadge } from "@/components/ui/term";
 import {
   categorySuggestionSourceNames,
   categorySuggestionTexts,
@@ -86,7 +86,11 @@ function RuleLine({ rule, withTarget }: { rule: SuggestionRule; withTarget: bool
         {categorySuggestionTexts.rule(ruleMatchText(rule.match), rule.priority)}
         {withTarget && ` → ${targetText(rule)}`}
       </span>
-      {rule.deleted && <Badge variant="outline">{categorySuggestionTexts.ruleDeleted}</Badge>}
+      {rule.deleted && (
+        <TermBadge term="suggestionRuleDeleted" variant="outline">
+          {categorySuggestionTexts.ruleDeleted}
+        </TermBadge>
+      )}
     </li>
   );
 }
@@ -100,7 +104,11 @@ function SourceText({ suggestion }: { suggestion: CategorySuggestionDetails }) {
         <span className="fbo-label">
           {categorySuggestionTexts.fromRule(ruleMatchText(only.match), only.priority)}
         </span>
-        {only.deleted && <Badge variant="outline">{categorySuggestionTexts.ruleDeleted}</Badge>}
+        {only.deleted && (
+          <TermBadge term="suggestionRuleDeleted" variant="outline">
+            {categorySuggestionTexts.ruleDeleted}
+          </TermBadge>
+        )}
       </p>
     );
   }
@@ -182,7 +190,7 @@ function CardView({
         {model === "pending" && (
           <p className="flex items-center gap-2 rounded-lg border border-border px-4 py-3 text-sm text-muted-foreground">
             <Spinner className="size-4 shrink-0" />
-            {categorySuggestionTexts.modelPending}
+            <Term term="modelPending">{categorySuggestionTexts.modelPending}</Term>
           </p>
         )}
         {model === "failed" && (

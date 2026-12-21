@@ -26,7 +26,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
-import { asAccountName, reportingScopeNames } from "@/i18n/pl";
+import { accountFieldNames, asAccountName, reportingScopeNames } from "@/i18n/pl";
 import type { AccountListItem, PersonListItem } from "@/lib/catalog/queries";
 import { formatAmountInput } from "@/lib/money/parse";
 import { updateTransactionSettingsAction } from "@/lib/transactions/actions";
@@ -250,7 +250,11 @@ function SettingsFormView({
                 </NativeSelect>
               )}
             </Field>
-            <Field label="Zakres" error={fieldError(shown, "scopeOverride")}>
+            <Field
+              label={accountFieldNames.reportingScope}
+              term="reportingScopeField"
+              error={fieldError(shown, "scopeOverride")}
+            >
               {({ id, describedBy, invalid }) => (
                 <NativeSelect
                   id={id}

@@ -11,6 +11,7 @@ export default function RuleProposalsPage({ searchParams }: PageProps<"/rules/pr
     <>
       <PageHeader
         title={ruleProposalTexts.title}
+        titleTerm="ruleProposals"
         description={ruleProposalTexts.description}
         back={{ href: "/rules", label: ruleProposalTexts.back }}
       />

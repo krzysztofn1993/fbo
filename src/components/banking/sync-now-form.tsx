@@ -1,7 +1,8 @@
 "use client";
 
 // "Pobierz teraz" of a connection: the button that downloads the transactions
-// of its accounts now, and the result under it in numbers, with the skipped
+// of its accounts now, and the result under it in numbers, each name of a
+// number a term that explains it, with the skipped
 // transactions by reason in details that open and a line for each balance of
 // an account of the bank it did not keep, or why nothing was downloaded;
 // under a download that went through, the number of new suggestions of
@@ -15,6 +16,7 @@ import { type FormEvent, useActionState } from "react";
 import { Spinner } from "@/components/form-field";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { Term, TermSentence } from "@/components/ui/term";
 import {
   BANK_SYNC_CONSENT_EXPIRED,
   BANK_SYNC_NOT_ACTIVE,
@@ -28,7 +30,7 @@ import {
   bankSyncFailedText,
   bankSyncModelText,
   bankSyncRateLimitedText,
-  bankSyncResultText,
+  bankSyncResultParts,
   bankSyncSuggestionsText,
 } from "@/i18n/pl";
 import { initialSyncActionState, type SyncActionState } from "@/lib/banking/action-state";
@@ -130,7 +132,9 @@ function SyncResult({ state }: { state: SyncActionState }) {
         <div className="flex flex-col gap-2">
           <Alert data-testid="sync-result">
             <CircleCheck aria-hidden="true" />
-            <AlertTitle>{bankSyncResultText(state.counts)}</AlertTitle>
+            <AlertTitle>
+              <TermSentence parts={bankSyncResultParts(state.counts)} />
+            </AlertTitle>
             {(reasons.length > 0 || state.psuHeadersMissing || balanceWarnings.length > 0) && (
               <AlertDescription>
                 {reasons.length > 0 && (
@@ -139,7 +143,10 @@ function SyncResult({ state }: { state: SyncActionState }) {
                     <ul className="mt-1 flex flex-col gap-0.5">
                       {reasons.map((reason) => (
                         <li key={reason}>
-                          {bankSkipReasonNames[reason]}: {state.counts.skipped[reason]}
+                          <Term term={`bankSkipReason.${reason}`}>
+                            {bankSkipReasonNames[reason]}
+                          </Term>
+                          : {state.counts.skipped[reason]}
                         </li>
                       ))}
                     </ul>

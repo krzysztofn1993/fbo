@@ -15,7 +15,14 @@
 
 import { ArrowRightLeft, CircleAlert, Loader2, SearchX, TriangleAlert } from "lucide-react";
 import Link from "next/link";
-import { type ChangeEvent, type FormEvent, useActionState, useId, useState } from "react";
+import {
+  type ChangeEvent,
+  type FormEvent,
+  type ReactNode,
+  useActionState,
+  useId,
+  useState,
+} from "react";
 
 import { FieldError } from "@/components/transactions/split-editor";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -32,7 +39,8 @@ import {
 import { Label } from "@/components/ui/label";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Skeleton } from "@/components/ui/skeleton";
-import { reportingScopeNames, transactionCountName } from "@/i18n/pl";
+import { Term } from "@/components/ui/term";
+import { moveImpactTexts, reportingScopeNames, transactionCountName } from "@/i18n/pl";
 import type { AccountListItem } from "@/lib/catalog/queries";
 import type { AccountId } from "@/lib/ids";
 import { moveTransactionsAction } from "@/lib/transactions/actions";
@@ -84,7 +92,7 @@ function useKeptChoice(initial: string) {
 }
 
 /** One number of the impact, its name above it. */
-function ImpactField({ name, value }: { name: string; value: number }) {
+function ImpactField({ name, value }: { name: ReactNode; value: number }) {
   return (
     <div className="flex min-w-0 flex-col gap-1">
       <dt className="text-sm text-muted-foreground">{name}</dt>
@@ -115,11 +123,19 @@ function Impact({ groups, target }: { groups: readonly MoveGroup[]; target: Move
         <ImpactField name="Już na tym koncie" value={impact.alreadyThere} />
         <ImpactField name="Zatwierdzone" value={impact.approved} />
         <ImpactField
-          name={`Przyjmą zakres „${reportingScopeNames[target.reportingScope]}”`}
+          name={
+            <>
+              <Term term="scopeFollowsAccount">{moveImpactTexts.scopeFollows}</Term> „
+              {reportingScopeNames[target.reportingScope]}”
+            </>
+          }
           value={impact.scopeChanges}
         />
         <ImpactField name={`Przyjmą osobę „${target.personName}”`} value={impact.personChanges} />
-        <ImpactField name="Zachowają własny zakres" value={impact.ownScope} />
+        <ImpactField
+          name={<Term term="scopeKept">{moveImpactTexts.scopeKept}</Term>}
+          value={impact.ownScope}
+        />
         <ImpactField name="Zachowają własną osobę" value={impact.ownPerson} />
       </dl>
       <p className="text-sm font-medium">{totalsText(impact, target)}</p>

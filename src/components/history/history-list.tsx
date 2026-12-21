@@ -21,6 +21,7 @@ import {
   EmptyTitle,
 } from "@/components/ui/empty";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Term } from "@/components/ui/term";
 import {
   Table,
   TableBody,
@@ -62,13 +63,19 @@ const TOUCH_LINK =
   "relative font-medium text-foreground underline-offset-4 hover:text-primary hover:underline after:absolute after:inset-x-0 after:top-1/2 after:h-11 after:-translate-y-1/2 md:after:h-10";
 
 /** The link to every entry of the batch of an entry, with their number. */
-function BatchLink({ item }: { item: HistoryListItem }) {
+function BatchLink({ item, belowTerm }: { item: HistoryListItem; belowTerm: boolean }) {
   if (item.batch === null) {
     return null;
   }
   return (
     // Smaller than the kind above it, so the two do not read as one name.
-    <Link href={historyHref({ batchId: item.batch.id })} className={cn(TOUCH_LINK, "text-sm")}>
+    // Below the source term its band and the term's press area meet without
+    // covering the other's text (12 px apart), and where they would overlap
+    // the link takes the press.
+    <Link
+      href={historyHref({ batchId: item.batch.id })}
+      className={cn(TOUCH_LINK, "fbo-term-neighbour text-sm", belowTerm && "mt-2.5")}
+    >
       {historyBatchLinkName} ({item.batch.size})
     </Link>
   );
@@ -89,11 +96,13 @@ function Operation({ item }: { item: HistoryListItem }) {
         <>
           <span className="font-medium">{historyEntryKindNames[item.kind]}</span>
           {item.source !== "manual" && (
-            <span className="text-sm text-muted-foreground">{historySourceNames[item.source]}</span>
+            <Term term={`historySource.${item.source}`} className="text-sm text-muted-foreground">
+              {historySourceNames[item.source]}
+            </Term>
           )}
         </>
       )}
-      <BatchLink item={item} />
+      <BatchLink item={item} belowTerm={item.kind !== null && item.source !== "manual"} />
     </div>
   );
 }

@@ -31,7 +31,6 @@ import { Amount } from "@/components/amount";
 import { DateText } from "@/components/date-text";
 import { Spinner } from "@/components/form-field";
 import { Alert, AlertTitle } from "@/components/ui/alert";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -40,6 +39,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { Term, TermBadge } from "@/components/ui/term";
 import { bankHeldDecisionNames, bankHeldReasonNames, bankHeldRecordsTexts } from "@/i18n/pl";
 import {
   type HeldDecisionActionState,
@@ -188,7 +188,9 @@ function HeldRecordsView({
             <Scale aria-hidden="true" className="size-5 shrink-0 text-muted-foreground" />
             <CardTitle className="font-heading text-base">
               <h2>
-                {bankHeldRecordsTexts.title}: {records.length}
+                <Term term="heldRecords">
+                  {bankHeldRecordsTexts.title}: {records.length}
+                </Term>
               </h2>
             </CardTitle>
             <CardDescription className="basis-full">{bankHeldRecordsTexts.description}</CardDescription>
@@ -255,7 +257,9 @@ function SideFields({
         </>
       ) : (
         <>
-          <dt className="text-muted-foreground">{bankHeldRecordsTexts.amountAsSent}</dt>
+          <dt className="text-muted-foreground">
+            <Term term="bankAmount">{bankHeldRecordsTexts.amountAsSent}</Term>
+          </dt>
           <dd className="fbo-label min-w-0" data-testid="held-amount-text">
             {amountText ?? "—"} {currency}
           </dd>
@@ -335,10 +339,10 @@ function HeldRecordView({
   return (
     <li className="flex flex-col gap-3 py-4 first:pt-0 last:pb-0" data-testid="held-record">
       <div className="flex flex-wrap items-center gap-2">
-        <Badge variant="warning">
+        <TermBadge term={`bankHeldReason.${record.reason}`} variant="warning">
           <TriangleAlert aria-hidden="true" />
           {bankHeldReasonNames[record.reason]}
-        </Badge>
+        </TermBadge>
         <span className="fbo-label text-sm text-muted-foreground">
           {bankHeldRecordsTexts.account}: {account.name}
         </span>

@@ -18,7 +18,6 @@ import { Amount } from "@/components/amount";
 import { DateText } from "@/components/date-text";
 import { DateTimeText } from "@/components/date-time-text";
 import { StateBadge } from "@/components/transactions/badges";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -37,6 +36,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { TermBadge } from "@/components/ui/term";
 import { proposalItemCountText, proposalTexts, reportingClassNames } from "@/i18n/pl";
 import type {
   ProposalDetails,
@@ -190,10 +190,10 @@ function Change({ from, to }: { from: string; to: ReactNode }) {
 
 function ChangedBadge() {
   return (
-    <Badge variant="warning">
+    <TermBadge term="proposalItemChanged" variant="warning">
       <TriangleAlert aria-hidden="true" />
       {proposalTexts.changed}
-    </Badge>
+    </TermBadge>
   );
 }
 

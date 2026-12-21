@@ -21,7 +21,6 @@ import { cn } from "@/lib/utils";
 
 import { Amount } from "@/components/amount";
 import { DateText } from "@/components/date-text";
-import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   Table,
@@ -32,6 +31,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { Term, TermBadge } from "@/components/ui/term";
 import {
   budgetItemProblemTexts,
   budgetPlanningMethodText,
@@ -49,11 +49,16 @@ import type {
 } from "@/lib/budget/budget-groups";
 import { rootFoldKey } from "@/lib/budget/folds";
 import type { BudgetLine } from "@/lib/budget/month-budget";
+import { planningSuggestionMethod } from "@/lib/budget/suggestions";
 
 import { FoldNameToggle, FoldRegion, FoldRow } from "./budget-folds";
 
-/** The name of a row in its group: the subcategory, the label, or the root itself. */
-function rowName(row: BudgetRow, group: BudgetGroup): string {
+/**
+ * The name of a row in its group: the subcategory, the label, or the root
+ * itself; the parts booked on a root next to its subcategories as the term
+ * that explains them.
+ */
+function rowName(row: BudgetRow, group: BudgetGroup): ReactNode {
   const { line } = row;
   if (!row.isRoot) {
     const name = row.categoryName ?? budgetTexts.unknownCategory;
@@ -64,9 +69,11 @@ function rowName(row: BudgetRow, group: BudgetGroup): string {
   }
   // The root alone in its group is the group itself; next to its subcategories,
   // the parts booked on the root.
-  return group.rows.length === 1
-    ? (group.rootName ?? budgetTexts.unknownCategory)
-    : categoryMatrixDirectRowName;
+  return group.rows.length === 1 ? (
+    (group.rootName ?? budgetTexts.unknownCategory)
+  ) : (
+    <Term term="directInCategory">{categoryMatrixDirectRowName}</Term>
+  );
 }
 
 /** The group is one row: a root without subcategories or labels, with no header and no fold. */
@@ -84,17 +91,30 @@ function RowMarks({ row }: { row: BudgetRow }) {
   }
   return (
     <span className="flex flex-wrap items-center gap-1.5">
-      {row.outsidePlan && <Badge variant="secondary">{budgetTexts.outsidePlan}</Badge>}
+      {row.outsidePlan && (
+        <TermBadge term="outsidePlan" variant="secondary">
+          {budgetTexts.outsidePlan}
+        </TermBadge>
+      )}
       {row.overrun && (
-        <Badge variant="warning">
+        <TermBadge term="overrun" variant="warning">
           <TriangleAlert aria-hidden="true" />
           {budgetTexts.overrun}
-        </Badge>
+        </TermBadge>
       )}
       {item !== null && item.reportingClass !== "standard" && (
-        <Badge variant="outline">{reportingClassNames[item.reportingClass]}</Badge>
+        <TermBadge term={`reportingClass.${item.reportingClass}`} variant="outline">
+          {reportingClassNames[item.reportingClass]}
+        </TermBadge>
       )}
-      {method !== null && <span className="text-xs text-muted-foreground">{method}</span>}
+      {item !== null && item.planningMethod !== "manual" && method !== null && (
+        <Term
+          term={`suggestionMethod.${planningSuggestionMethod[item.planningMethod]}`}
+          className="text-xs text-muted-foreground"
+        >
+          {method}
+        </Term>
+      )}
     </span>
   );
 }
@@ -123,7 +143,10 @@ function FixedOccurrenceList({ line, currency }: { line: BudgetLine; currency: s
   }
   return (
     <FoldRegion foldKey="fixed">
-      <ul aria-label={budgetTexts.fixedOccurrences} className="flex flex-col gap-1 text-sm">
+      {/* 12 px between the lines, so the press areas of the states meet without
+          covering the state of the next line; the names, links, take the press
+          where a press area of a term reaches over them. */}
+      <ul aria-label={budgetTexts.fixedOccurrences} className="flex flex-col gap-3 text-sm">
         {line.fixedOccurrences.map((occurrence) => (
           <li
             key={`${occurrence.itemId}-${occurrence.dueDate}`}
@@ -131,7 +154,7 @@ function FixedOccurrenceList({ line, currency }: { line: BudgetLine; currency: s
           >
             <Link
               href={`/fixed-items/${occurrence.itemId}`}
-              className="fbo-label font-medium text-foreground underline-offset-4 hover:underline"
+              className="fbo-label fbo-term-neighbour font-medium text-foreground underline-offset-4 hover:underline"
             >
               {occurrence.name}
             </Link>
@@ -144,7 +167,9 @@ function FixedOccurrenceList({ line, currency }: { line: BudgetLine; currency: s
                 occurrence.status === "skipped" && "line-through",
               )}
             />
-            <span>{occurrenceStatusNames[occurrence.status]}</span>
+            <Term term={`occurrenceStatus.${occurrence.status}`}>
+              {occurrenceStatusNames[occurrence.status]}
+            </Term>
           </li>
         ))}
       </ul>
@@ -271,10 +296,10 @@ function SectionTable({
           {showFixed && (
             <>
               <TableHead scope="col" className={amountColumn}>
-                {budgetTexts.plannedFixed}
+                <Term term="plannedFixed">{budgetTexts.plannedFixed}</Term>
               </TableHead>
               <TableHead scope="col" className={amountColumn}>
-                {budgetTexts.plannedManual}
+                <Term term="plannedManual">{budgetTexts.plannedManual}</Term>
               </TableHead>
             </>
           )}
@@ -282,10 +307,10 @@ function SectionTable({
             {budgetTexts.plan}
           </TableHead>
           <TableHead scope="col" className={amountColumn}>
-            {budgetTexts.executed}
+            <Term term="budgetExecution">{budgetTexts.executed}</Term>
           </TableHead>
           <TableHead scope="col" className={amountColumn}>
-            {budgetTexts.left}
+            <Term term="budgetLeft">{budgetTexts.left}</Term>
           </TableHead>
         </TableRow>
       </TableHeader>
@@ -392,17 +417,25 @@ function AmountList({
     <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
       {showFixed && (
         <>
-          <dt className="text-muted-foreground">{budgetTexts.plannedFixed}</dt>
+          <dt className="text-muted-foreground">
+            <Term term="plannedFixed">{budgetTexts.plannedFixed}</Term>
+          </dt>
           <dd className="text-right">{amounts.fixed}</dd>
-          <dt className="text-muted-foreground">{budgetTexts.plannedManual}</dt>
+          <dt className="text-muted-foreground">
+            <Term term="plannedManual">{budgetTexts.plannedManual}</Term>
+          </dt>
           <dd className="text-right">{amounts.manual}</dd>
         </>
       )}
       <dt className="text-muted-foreground">{budgetTexts.plan}</dt>
       <dd className="text-right">{amounts.planned}</dd>
-      <dt className="text-muted-foreground">{budgetTexts.executed}</dt>
+      <dt className="text-muted-foreground">
+        <Term term="budgetExecution">{budgetTexts.executed}</Term>
+      </dt>
       <dd className="text-right">{executed}</dd>
-      <dt className="text-muted-foreground">{budgetTexts.left}</dt>
+      <dt className="text-muted-foreground">
+        <Term term="budgetLeft">{budgetTexts.left}</Term>
+      </dt>
       <dd className="text-right">{amounts.left}</dd>
     </dl>
   );
@@ -548,7 +581,9 @@ export function BudgetToFix({
     <Card role="region" aria-labelledby="budzet-do-poprawy" className="gap-0 pb-0">
       <CardHeader className="border-b">
         <CardTitle>
-          <h2 id="budzet-do-poprawy">{budgetTexts.toFixTitle}</h2>
+          <h2 id="budzet-do-poprawy">
+            <Term term="budgetItemToFix">{budgetTexts.toFixTitle}</Term>
+          </h2>
         </CardTitle>
         <CardDescription>{budgetTexts.toFixDescription}</CardDescription>
       </CardHeader>

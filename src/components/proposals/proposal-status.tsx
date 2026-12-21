@@ -7,7 +7,7 @@ import { Check, CircleX, Clock, RefreshCw, TriangleAlert, type LucideIcon } from
 
 import { Amount } from "@/components/amount";
 import { cn } from "@/lib/utils";
-import { Badge } from "@/components/ui/badge";
+import { TermBadge } from "@/components/ui/term";
 import { chatProposalStatusNames, proposalApprovedText } from "@/i18n/pl";
 import type { ChatProposalStatus, ProposalTotal } from "@/lib/chat/proposal-queries";
 
@@ -41,10 +41,10 @@ const stateBadges: Record<
 export function ProposalStatusBadge({ state }: { state: ProposalShownState }) {
   const { variant, icon: Icon } = stateBadges[state];
   return (
-    <Badge variant={variant}>
+    <TermBadge term={`chatProposalStatus.${state}`} variant={variant}>
       <Icon aria-hidden="true" />
       {chatProposalStatusNames[state]}
-    </Badge>
+    </TermBadge>
   );
 }
 

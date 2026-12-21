@@ -24,6 +24,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { Term } from "@/components/ui/term";
 import { accountCountName, personOverrideCountName } from "@/i18n/pl";
 import type { PersonListItem } from "@/lib/catalog/queries";
 
@@ -46,7 +47,11 @@ function Usage({ person }: { person: PersonListItem }) {
   return (
     <span className="flex flex-col gap-0.5">
       <span>{accountCountName(person.accountCount)}</span>
-      {person.overrideCount > 0 && <span>{personOverrideCountName(person.overrideCount)}</span>}
+      {person.overrideCount > 0 && (
+        <span>
+          <Term term="personOverridden">{personOverrideCountName(person.overrideCount)}</Term>
+        </span>
+      )}
     </span>
   );
 }

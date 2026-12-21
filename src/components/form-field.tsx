@@ -8,6 +8,8 @@ import { type ChangeEvent, type ReactNode, useId } from "react";
 
 import { FieldError } from "@/components/transactions/split-editor";
 import { Label } from "@/components/ui/label";
+import { Term } from "@/components/ui/term";
+import type { TermKey } from "@/i18n/pl";
 import { cn } from "@/lib/utils";
 
 /**
@@ -49,16 +51,20 @@ export function useFieldIds(error: string | null, note: boolean) {
 /**
  * A field with its label, its refusal and a note under it; the control gets
  * its ID and the IDs that describe it. `className` replaces the column layout
- * of the field, for one that spans the columns of its form.
+ * of the field, for one that spans the columns of its form. A label that is a
+ * term of the app's own (`term`) is the trigger of its explanation; the label
+ * sits next to the control, so the term never becomes the labelled control.
  */
 export function Field({
   label,
+  term,
   error,
   note,
   className,
   children,
 }: {
   label: string;
+  term?: TermKey;
   error: string | null;
   note?: ReactNode;
   className?: string;
@@ -67,7 +73,7 @@ export function Field({
   const { id, errorId, noteId, describedBy } = useFieldIds(error, note !== undefined);
   return (
     <div className={className ?? "flex min-w-0 flex-col gap-2"}>
-      <Label htmlFor={id}>{label}</Label>
+      <Label htmlFor={id}>{term === undefined ? label : <Term term={term}>{label}</Term>}</Label>
       {children({ id, describedBy, invalid: error !== null })}
       {error !== null && <FieldError id={errorId}>{error}</FieldError>}
       {note !== undefined && (

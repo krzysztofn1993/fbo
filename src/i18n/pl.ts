@@ -142,6 +142,9 @@ export const classificationStateFilterNames: Record<ClassificationState, string>
   approved: "Zatwierdzone",
 };
 
+/** The column of the transaction list with the classification state of each row. */
+export const classificationStateColumnName = "Stan";
+
 /** The sign of an amount as a filter of the transaction list. */
 export const directionNames: Record<Direction, string> = {
   income: "Wpływy",
@@ -160,6 +163,32 @@ export const transactionOriginNames: Record<EnumValue<typeof transactionOrigin>,
   manual: "Dodana ręcznie",
   bank: "Pobrana z banku",
 };
+
+/** The texts of the details of a transaction that are terms of their own. */
+export const transactionDetailsTexts = {
+  /** The reporting scope set on the transaction by hand. */
+  scopeField: "Zakres transakcji",
+  sourceTrace: "Ślad źródła",
+  parts: "Części",
+  /** After the person of the transaction, in brackets: where it comes from. */
+  personFromAccount: "jak konto",
+  personOverridden: "ustawiona ręcznie",
+} as const;
+
+/** What is left of the amount of a transaction for its parts, in the split editor, followed by ":". */
+export const splitRemainingName = "Pozostało do podziału";
+
+/** The texts of the fields of a part in the split editor that are terms of their own. */
+export const splitEditorTexts = {
+  reportingClass: "Klasa",
+} as const;
+
+/** The numbers of the reporting scope on the confirmation of a move of transactions to another account. */
+export const moveImpactTexts = {
+  /** Followed by the name of the scope of the target account in quotes. */
+  scopeFollows: "Przyjmą zakres",
+  scopeKept: "Zachowają własny zakres",
+} as const;
 
 /** The badge of a transaction that may be a duplicate of another one. */
 export const possibleDuplicateName = "Możliwy duplikat";
@@ -226,6 +255,13 @@ export const LEGACY_TRACE_EMPTY = "Stara wersja nie zapisała dalszych danych o 
 export const attentionFilterNames: Record<AttentionFilter, string> = {
   "income-in-expense": "Wpływy w kategoriach wydatku",
 };
+
+/** The labels of the filters of the transaction list that are terms of their own. */
+export const transactionFilterTexts = {
+  reportingClass: "Klasa raportowania",
+  duplicates: "Duplikaty",
+  attention: "Do sprawdzenia",
+} as const;
 
 /** The filter of the transaction list by the label of a part, which a link sets. */
 export const labelFilterName = "Etykieta";
@@ -316,6 +352,431 @@ export function computedFromMonthText(month: string): string {
 }
 
 /**
+ * The key of a term of the app's own that the user can open an explanation
+ * of where it is shown (`Term` and `TermBadge` in `src/components/ui/term.tsx`).
+ * A key names a meaning, never the visible word, since one word may mean
+ * several things: a family of states is `family.value` over every value of
+ * the name map behind its badge, a single term a camel-case name.
+ */
+export type TermKey =
+  | `classificationState.${keyof typeof classificationStateNames}`
+  | `chatProposalStatus.${keyof typeof chatProposalStatusNames}`
+  | `openingBalanceStatus.${OpeningBalanceStatus}`
+  | `occurrenceStatus.${keyof typeof occurrenceStatusNames}`
+  | `bankSyncOutcome.${keyof typeof bankSyncOutcomeNames}`
+  | `bankConnectionStatus.${keyof typeof bankConnectionStatusNames}`
+  | `bankHeldReason.${keyof typeof bankHeldReasonNames}`
+  | `reportingScope.${keyof typeof reportingScopeNames}`
+  | `reportingClass.${keyof typeof reportingClassNames}`
+  | `bankAccountUsage.${keyof typeof bankAccountUsageNames}`
+  | `categoryType.${keyof typeof categoryTypeNames}`
+  | "possibleDuplicate"
+  | "scopeOverridden"
+  | "hasComment"
+  | "ruleToFix"
+  | "builtinCategory"
+  | "fixedTermsToFix"
+  | "outsidePlan"
+  | "overrun"
+  | "budgetOverPool"
+  | "proposalItemChanged"
+  | "bankAccountMissing"
+  | "consentExpired"
+  | "categorySuggestionPending"
+  | "categorySuggestionConflict"
+  | "suggestionRuleDeleted"
+  | "candidateSameAccount"
+  | "candidateSameCategory"
+  | "budgetPool"
+  | "budgetToAllocate"
+  | "heldRecords"
+  | `metric.${keyof typeof annualMetricNames}`
+  | `suggestionMethod.${SuggestionMethod}`
+  | "attentionSection"
+  | "classificationCompleteness"
+  | "reportingView"
+  | "monthPlan"
+  | "budgetExecution"
+  | "openingBalances"
+  | "openingTotal"
+  | "openingDifference"
+  | "differenceKept"
+  | "differencePending"
+  | "refundCandidates"
+  | "topOverruns"
+  | "plannedFixed"
+  | "plannedManual"
+  | "budgetLeft"
+  | "budgetItemToFix"
+  | "directInCategory"
+  | "budgetSuggestions"
+  | "totalWithFixed"
+  | "noHistory"
+  | "emptyLabel"
+  | "fixedItems"
+  | "occurrences"
+  | "termsHistory"
+  | "fixedMatchSuggested"
+  | "annualAverage"
+  | "noLabel"
+  | `transactionOrigin.${keyof typeof transactionOriginNames}`
+  | `categoryKind.${keyof typeof categoryKindNames}`
+  | `bankSyncTrigger.${keyof typeof bankSyncTriggerNames}`
+  | `bankSkipReason.${keyof typeof bankSkipReasonNames}`
+  | `ruleOrigin.${keyof typeof ruleOriginNames}`
+  | `historySource.${keyof typeof historySourceNames}`
+  | "classificationStateColumn"
+  | "categorySuggestion"
+  | "reportingClassField"
+  | "attentionFilter"
+  | "reportingScopeField"
+  | "personOverridden"
+  | "sourceTrace"
+  | "parts"
+  | "approvedFromProposal"
+  | "splitRemaining"
+  | "scopeFollowsAccount"
+  | "scopeKept"
+  | "matchedFixedItem"
+  | "modelPending"
+  | "builtinRefunds"
+  | "consentValidUntil"
+  | "nextAutoSync"
+  | "bankAmount"
+  | "syncFrom"
+  | "syncInserted"
+  | "syncAlreadyPresent"
+  | "syncAlreadyDecided"
+  | "syncUnreadable"
+  | "syncSkipped"
+  | "classificationRules"
+  | "rulePattern"
+  | "ruleNarrowing"
+  | "rulePriority"
+  | "ruleUses"
+  | "ruleProposals"
+  | "rulePreviewMatches"
+  | "rulePreviewToCheck"
+  | "chatProposals"
+  | "history"
+  | "historyOperation"
+  | "batch";
+
+/**
+ * The explanation of each term: plain Polish, at most two sentences and 300
+ * characters, ending with a full stop, with made-up examples only
+ * (`src/i18n/glossary.test.ts` checks the rules and that each key is used).
+ */
+export const termGlossary = {
+  "classificationState.unclassified":
+    "Transakcja nie ma jeszcze żadnej części z kategorią. Nie liczy się w sumach raportów ani w wykonaniu budżetu, dopóki nie zostanie zatwierdzona.",
+  "classificationState.needs_review":
+    "Transakcja ma części, ale nie wszystkie są zatwierdzone albo nie sumują się dokładnie do jej kwoty. Nie liczy się w sumach, dopóki nie zostanie zatwierdzona.",
+  "classificationState.approved":
+    "Wszystkie części transakcji są zatwierdzone i sumują się dokładnie do jej kwoty. Tylko takie transakcje liczą się w sumach raportów i w wykonaniu budżetu.",
+  "chatProposalStatus.pending":
+    "Propozycja czatu czeka na Twoją decyzję: zatwierdzenie zapisze jej kategorię we wszystkich transakcjach naraz, a odrzucenie niczego nie zmienia.",
+  "chatProposalStatus.applied":
+    "Propozycja została zatwierdzona: jej transakcje dostały proponowaną kategorię i klasę, a każda zmiana jest w historii zmian.",
+  "chatProposalStatus.rejected": "Propozycja została odrzucona i niczego nie zmieniła w transakcjach.",
+  "chatProposalStatus.superseded":
+    "Propozycja była nieaktualna, więc po odświeżeniu zastąpiła ją nowsza, z tymi samymi transakcjami na aktualnych danych.",
+  "chatProposalStatus.stale":
+    "Od utworzenia propozycji zmieniły się jej transakcje albo kategoria, więc nie można jej zatwierdzić. Gdy zmieniły się transakcje, odśwież ją; gdy kategoria, usuń ją albo odrzuć.",
+  "openingBalanceStatus.migrated":
+    "Przeniesione ze starej wersji przy migracji; wartość nie była wpisana w tej aplikacji.",
+  "openingBalanceStatus.manual":
+    "Saldo wpisane ręcznie w tej aplikacji na 1. dzień miesiąca. Salda kolejnych miesięcy liczą się od niego.",
+  "openingBalanceStatus.computed":
+    "Saldo nie jest zapisane: aplikacja liczy je przy każdym odczycie z najbliższego wcześniejszego salda i transakcji konta między nimi.",
+  "openingBalanceStatus.missing":
+    "Konto nie ma salda na 1. dzień miesiąca ani wcześniejszego, od którego dałoby się je policzyć. Wpisz saldo, żeby sumy sald i pula były znane.",
+  "occurrenceStatus.expected":
+    "Wystąpienie stałej pozycji czeka na płatność: nie ma dopasowanej transakcji, a od jego terminu nie minęło więcej niż 14 dni.",
+  "occurrenceStatus.overdue":
+    "Od terminu wystąpienia minęło ponad 14 dni, a nie ma dopasowanej transakcji i nie zostało pominięte. Dopasuj płatność albo pomiń wystąpienie.",
+  "occurrenceStatus.matched":
+    "Do wystąpienia dopasowano transakcję, która je zapłaciła. Wystąpienie planuje to, co planowało w chwili potwierdzenia dopasowania.",
+  "occurrenceStatus.skipped":
+    "Wystąpienie pominięto w tym miesiącu: zostaje na liście, ale niczego nie planuje. Można je przywrócić.",
+  "bankSyncOutcome.running": "Pobieranie operacji z banku jeszcze trwa. Gdy się skończy, jego wynik pojawi się w tym miejscu.",
+  "bankSyncOutcome.succeeded":
+    "Pobieranie skończyło się bez błędu: nowe operacje trafiły na przypisane konta albo do „Do decyzji”.",
+  "bankSyncOutcome.rate_limited":
+    "Bank odmówił pobrania, bo w krótkim czasie dostał za dużo zapytań. Spróbuj później albo poczekaj na następne automatyczne pobranie.",
+  "bankSyncOutcome.reconnect_required":
+    "Bank nie pozwolił pobrać operacji, na przykład dlatego, że zgoda wygasła. Połącz bank ponownie; przypisania kont zostaną.",
+  "bankSyncOutcome.failed":
+    "Pobieranie przerwał błąd. Spróbuj ponownie przyciskiem „Pobierz teraz” albo poczekaj na następne automatyczne pobranie.",
+  "bankConnectionStatus.active":
+    "Połączenie działa: zgoda banku jest ważna, a operacje pobierają się przyciskiem i automatycznie.",
+  "bankConnectionStatus.reconnect_required":
+    "Bank nie pozwala już pobierać operacji tym połączeniem. Połącz bank ponownie; przypisania kont zostaną.",
+  "bankConnectionStatus.revocation_failed":
+    "Usunięcie połączenia nie powiodło się, bo pośrednik nie potwierdził zakończenia zgody. Połączenie nic nie pobiera; spróbuj usunąć je jeszcze raz.",
+  "bankConnectionStatus.deleted":
+    "Połączenie zostało usunięte i nic już nie pobiera. Pobrane wcześniej transakcje zostały w danych.",
+  "bankHeldReason.changed":
+    "Bank przysłał inne dane operacji, która jest już zapisana. Zdecyduj, czy przyjąć zmianę banku, czy zostawić zapisaną.",
+  "bankHeldReason.uncertain":
+    "Aplikacja nie rozpoznała tej operacji, a jest ona nie późniejsza niż ostatnia przeniesiona ze starej wersji, więc mogła już zostać zapisana pod innym identyfikatorem. Zdecyduj, czy to nowa operacja, czy duplikat.",
+  "bankHeldReason.manual_match":
+    "Operacja ma tę samą kwotę co transakcja dodana ręcznie na tym koncie, z datą księgowania najwyżej 3 dni od niej. Zdecyduj, czy to ta sama transakcja, czy nowa.",
+  "bankHeldReason.unreadable":
+    "Bank przysłał kwotę, której aplikacja nie umie odczytać, więc operacji nie dodano. Dodaj ją ręcznie na tym koncie, a potem zamknij ją tutaj.",
+  "reportingScope.personal":
+    "Transakcje tego konta liczą się w ujęciu „Prywatne” i w „Łącznie”. Pojedynczej transakcji można ustawić inny zakres w jej ustawieniach.",
+  "reportingScope.business":
+    "Transakcje tego konta liczą się w ujęciu „Firmowe” i w „Łącznie”. Pojedynczej transakcji można ustawić inny zakres w jej ustawieniach.",
+  "reportingClass.standard": "Zwykły wpływ albo wydatek, bez osobnej sumy w raportach.",
+  "reportingClass.business_tax":
+    "Wydatek na podatek firmowy: liczy się w wydatkach, a raporty pokazują go też osobno jako podatki firmowe.",
+  "reportingClass.business_expense":
+    "Wydatek oznaczony jako koszt firmowy. W sumach raportów liczy się jak zwykły wydatek.",
+  "reportingClass.savings_investment":
+    "Pieniądze odłożone albo zainwestowane: liczą się w wydatkach, a raporty pokazują je też osobno, żeby dało się je odjąć od wydatków.",
+  "bankAccountUsage.private":
+    "Bank opisuje to konto jako prywatne. Zakres raportów ustawia jednak konto aplikacji, do którego je przypiszesz.",
+  "bankAccountUsage.business":
+    "Bank opisuje to konto jako firmowe. Zakres raportów ustawia jednak konto aplikacji, do którego je przypiszesz.",
+  "bankAccountUsage.unknown":
+    "Bank nie podał, czy to konto jest prywatne, czy firmowe. Zakres raportów ustawia konto aplikacji, do którego je przypiszesz.",
+  "categoryType.standard": "Zwykła kategoria: może mieć podkategorie, a jej części nie mają etykiet.",
+  "categoryType.labeled":
+    "Zamiast podkategorii każda część w tej kategorii może mieć etykietę, na przykład „Auto 1” albo „Auto 2” w kategorii „Paliwo”.",
+  possibleDuplicate:
+    "Inna transakcja może zapisywać ten sam ruch pieniędzy, na przykład tę samą płatność z pliku banku i z arkusza. Obie nadal liczą się w sumach.",
+  scopeOverridden:
+    "Zakres tej transakcji ustawiono ręcznie w jej ustawieniach, zamiast brać go z konta. Raporty liczą ją w ujęciu tego zakresu.",
+  hasComment: "Do transakcji dopisano komentarz. Jego treść jest w szczegółach transakcji.",
+  ruleToFix:
+    "Kategoria reguły zmieniła się i cel reguły już do niej nie pasuje, na przykład kategoria dostała podkategorie. Usuń regułę i dodaj nową z właściwym celem.",
+  builtinCategory:
+    "Kategoria, którą ma każda baza aplikacji, na przykład zwroty. Nie można jej usunąć, przenieść, scalić z inną ani zmienić jej rodzaju.",
+  fixedTermsToFix:
+    "Warunki tej stałej pozycji planują kategorię, która ma teraz podkategorie albo rodzaj niezgodny z kierunkiem pozycji. Wybierz inną kategorię od bieżącego miesiąca.",
+  outsidePlan:
+    "Wykonanie w kategorii, która w tym miesiącu nie ma planu: ani pozycji wpisanej ręcznie, ani wystąpienia stałej pozycji.",
+  overrun:
+    "Wydatki tej kategorii w miesiącu są większe niż jej plan. Na przykład plan 500 zł i wykonanie 620 zł to przekroczenie o 120 zł.",
+  budgetOverPool:
+    "Plan wydatków jest większy niż salda kont na 1. dzień razem z planem wpływów, więc „Do rozdzielenia” jest poniżej zera. Zmniejsz plan wydatków albo sprawdź salda.",
+  proposalItemChanged:
+    "Ta transakcja zmieniła się od utworzenia propozycji, na przykład dostała inną kategorię. Dlatego propozycja jest nieaktualna.",
+  bankAccountMissing:
+    "Bank nie udostępnił tego konta przy ostatnim połączeniu, więc operacje z niego się nie pobierają. Przypisanie zostaje na wypadek, gdyby konto wróciło.",
+  consentExpired:
+    "Zgoda banku na pobieranie operacji minęła, więc połączenie nic nie pobiera. Połącz bank ponownie; przypisania kont zostaną.",
+  categorySuggestionPending:
+    "Aplikacja podpowiada tę kategorię z reguły, z historii zatwierdzonych transakcji albo z modelu lokalnego. Podpowiedź nie zmienia sum, dopóki jej nie zatwierdzisz.",
+  categorySuggestionConflict:
+    "Pasuje kilka reguł o tym samym priorytecie, a każda wskazuje inną kategorię. Wybierz kategorię ręcznie albo popraw reguły.",
+  suggestionRuleDeleted:
+    "Reguła, z której wyszła ta podpowiedź, została usunięta po jej utworzeniu. Podpowiedź można nadal zatwierdzić albo odrzucić.",
+  candidateSameAccount:
+    "Transakcja jest na koncie, które ma ta stała pozycja. Takie transakcje są na liście najwyżej.",
+  candidateSameCategory:
+    "Transakcja ma już część w kategorii tej stałej pozycji, z jej etykietą. Na liście jest zaraz po transakcjach z konta pozycji.",
+  budgetPool:
+    "Rachunek miesiąca w jednej walucie: salda wszystkich kont na 1. dzień, prywatnych i firmowych razem, plus plan wpływów, minus plan wydatków. Pokazuje, czy plan mieści się w pieniądzach, które są.",
+  budgetToAllocate:
+    "Kwota, która zostaje z puli po planie: saldo na 1. dzień plus plan wpływów minus plan wydatków. Wynik poniżej zera znaczy, że plan wydaje więcej, niż jest.",
+  heldRecords:
+    "Operacje z banku, których aplikacja nie dodała sama, bo mogą już być zapisane albo mają nieczytelną kwotę. Czekają na Twoją decyzję na stronie połączenia z bankiem.",
+  "metric.income":
+    "Suma zatwierdzonych części w kategoriach przychodu, razem ze zwrotami. Wpływ zapisany w kategorii wydatku nie jest przychodem, tylko zmniejsza wydatki.",
+  "metric.incomeRefunds":
+    "Część przychodów z wbudowanej kategorii zwrotów i jej podkategorii, na przykład zwrot za oddany towar. Wpływ zapisany w kategorii wydatku się tu nie liczy, bo zmniejsza wydatki.",
+  "metric.expense":
+    "Suma zatwierdzonych części w kategoriach wydatku, razem z podatkami firmowymi i oszczędnościami. Wpływ zapisany w kategorii wydatku, na przykład stary zwrot, zmniejsza tę sumę.",
+  "metric.net":
+    "Przychody minus wydatki z zatwierdzonych transakcji. Wynik poniżej zera znaczy, że wydano więcej, niż wpłynęło.",
+  "metric.businessTax":
+    "Wydatki z klasą „Podatek firmowy”. Są już w wydatkach, a tu widać je osobno.",
+  "metric.savingsInvestment":
+    "Wydatki z klasą „Oszczędności i inwestycje”, czyli pieniądze odłożone albo zainwestowane. Są już w wydatkach, a tu widać je osobno.",
+  "metric.expenseWithoutBusinessTax":
+    "Wydatki minus podatki firmowe. Na przykład wydatki 5000 zł i podatki firmowe 800 zł dają 4200 zł.",
+  "metric.expenseWithoutBusinessTaxAndSavings":
+    "Wydatki minus podatki firmowe i minus oszczędności i inwestycje. Na przykład 5000 zł − 800 zł − 1000 zł daje 3200 zł.",
+  "metric.incomeAfterBusinessTax":
+    "Przychody minus podatki firmowe. Na przykład przychody 9000 zł i podatki firmowe 800 zł dają 8200 zł.",
+  "suggestionMethod.median":
+    "Środkowa kwota wykonania z wybranych miesięcy ułożonych od najmniejszej, a przy parzystej liczbie miesięcy średnia dwóch środkowych. Jeden nietypowy miesiąc zmienia ją mniej niż średnią.",
+  "suggestionMethod.average":
+    "Suma wykonania z wybranych miesięcy podzielona przez ich liczbę; miesiąc bez transakcji liczy się jako 0. Na przykład 300, 0 i 600 zł dają 300 zł.",
+  attentionSection:
+    "Sprawy, które czekają na Ciebie, na przykład transakcje do przeglądu, brak salda otwarcia albo stałe pozycje po terminie. Przycisk przy każdej sprawie prowadzi tam, gdzie ją załatwisz.",
+  classificationCompleteness:
+    "Jaka część transakcji wybranego okresu, waluty i ujęcia jest zatwierdzona. Sumy liczą tylko zatwierdzone, więc przy niepełnej kompletności są niepełne.",
+  reportingView:
+    "Które transakcje liczy raport: „Prywatne” te z zakresem prywatnym, „Firmowe” te z firmowym, a „Łącznie” wszystkie. Zakres transakcji to zakres jej konta, chyba że ustawiono go ręcznie.",
+  monthPlan:
+    "Plan budżetu miesiąca w tej walucie obok jego wykonania, osobno dla wpływów i wydatków, po kategoriach głównych. Plan jest wspólny dla całego gospodarstwa, a wykonanie liczy wybrane ujęcie.",
+  budgetExecution:
+    "Suma zatwierdzonych transakcji miesiąca w kategorii, w walucie planu. Na stronie budżetu liczy prywatne i firmowe razem, a na pulpicie tylko wybrane ujęcie.",
+  openingBalances:
+    "Stan każdego konta tej waluty i ujęcia na 1. dzień miesiąca, przed jego transakcjami. Saldo jest zapisane albo wyliczone z wcześniejszego salda i transakcji konta.",
+  openingTotal:
+    "Suma sald kont tej waluty na 1. dzień miesiąca. Na pulpicie liczy znane salda kont wybranego ujęcia, a w puli budżetu wszystkie konta i jest nieznana, gdy któremuś brakuje salda.",
+  openingDifference:
+    "Zapisane saldo minus saldo wyliczone z wcześniejszego salda i transakcji, na przykład 1000 zł minus 950 zł daje 50 zł. Może wynikać z brakującej albo zdublowanej transakcji.",
+  differenceKept:
+    "Zapisane saldo zostaje mimo różnicy, bo tak zdecydowano albo tak przeniesiono je ze starej wersji. Gdy wyliczone saldo się zmieni, różnica znów czeka na decyzję.",
+  differencePending:
+    "Zapisane saldo różni się od wyliczonego i nikt jeszcze nie wybrał, które jest dobre. Zdecyduj w puli budżetu; do tego czasu pula liczy z zapisanego salda.",
+  refundCandidates:
+    "Transakcje z dodatnią częścią w kategorii wydatku, na przykład zwrot zapisany w „Zakupach”. Zmniejszają wydatki zamiast liczyć się jako przychód; zwrot przepnij do kategorii zwrotów.",
+  topOverruns:
+    "Najwyżej trzy kategorie główne wydatków, których wykonanie najbardziej przekracza plan miesiąca. Przy każdej widać, o ile wydano więcej.",
+  plannedFixed:
+    "Część planu z wystąpień stałych pozycji w tym miesiącu, na przykład czynszu. Zmienia się ją na stronie „Stałe pozycje”, a pominięte wystąpienie nic nie planuje.",
+  plannedManual:
+    "Część planu z pozycji budżetu wpisanej w edytorze planu, kwotą albo z podpowiedzi z historii. Plan wiersza to suma „Stałe” i „Ręcznie”.",
+  budgetLeft:
+    "Plan minus wykonanie. Przy wydatkach kwota poniżej zera to przekroczenie, na przykład plan 500 zł i wykonanie 620 zł dają −120 zł.",
+  budgetItemToFix:
+    "Pozycja planu, której kategorii nie można już planować (to przelew albo ma podkategorie) albo której brakuje etykiety. Nie wchodzi do planu ani do sum, dopóki jej nie poprawisz w edytorze.",
+  directInCategory:
+    "Części zapisane na samej kategorii głównej, która ma też podkategorie. Na przykład wydatek na „Dom”, a nie na „Dom / Czynsz”.",
+  budgetSuggestions:
+    "Kwoty do planu z wykonania tej samej kategorii i etykiety w ostatnich 3, 6 albo 12 pełnych miesiącach, jako mediana albo średnia. Od wyniku odejmuje się stałe pozycje tego miesiąca, nigdy poniżej zera.",
+  totalWithFixed:
+    "Plan sekcji wpisany ręcznie razem z wystąpieniami stałych pozycji w tym miesiącu. Tyle sekcja zaplanuje po zapisie.",
+  noHistory:
+    "W wybranych miesiącach ta kategoria i etykieta nie miały wykonania, więc podpowiedź to 0. „Zastosuj do wszystkich” pomija takie pozycje, a „Zastosuj” przy pozycji wpisze 0.",
+  emptyLabel:
+    "Pozycja jest w kategorii z etykietami, ale nie ma jeszcze etykiety, więc nie wiadomo, której historii użyć. Wpisz etykietę, a podpowiedź się pojawi.",
+  fixedItems:
+    "Wpływ albo wydatek, który wraca co tydzień, co miesiąc albo co rok albo zdarza się raz, na przykład czynsz. Jego wystąpienia aplikacja sama wpisuje do planu budżetu.",
+  occurrences:
+    "Terminy stałych pozycji w wybranym miesiącu, każdy ze swoją kwotą i stanem. Wystąpienie można pominąć, dać mu inną kwotę albo dopasować do transakcji, która je zapłaciła.",
+  termsHistory:
+    "Kwota, kategoria, konto i klasa pozycji, każde warunki od pierwszego dnia miesiąca do następnej zmiany. Zmiana od miesiąca dodaje tu wiersz, a wcześniejsze miesiące zostają, jak były.",
+  fixedMatchSuggested:
+    "Transakcja, która najlepiej pasuje do wystąpienia: w walucie i kierunku pozycji, do 14 dni od terminu, najpierw z konta i kategorii pozycji. Nic się nie zmieni, dopóki jej nie potwierdzisz.",
+  annualAverage:
+    "Suma roku podzielona przez 12, a w bieżącym roku przez numer bieżącego miesiąca. Na przykład 6000 zł do końca marca daje średnią 2000 zł.",
+  noLabel:
+    "Części, które nie miały etykiety, gdy ich kategoria dostała etykiety. Tę etykietę można zmienić albo połączyć z inną na stronie etykiet kategorii.",
+  classificationStateColumn:
+    "Stan klasyfikacji transakcji: niesklasyfikowana, do przeglądu albo zatwierdzona. W sumach raportów i budżetu liczą się tylko zatwierdzone.",
+  categorySuggestion:
+    "Kategoria, którą aplikacja proponuje transakcji bez części: z reguły, z historii zatwierdzonych transakcji albo z modelu lokalnego. Filtr pokazuje transakcje z podpowiedzią albo ze sprzecznymi regułami.",
+  reportingClassField:
+    "Mówi raportom, czy część jest zwykła, czy to podatek firmowy, koszt firmowy albo oszczędności i inwestycje. Podatki firmowe oraz oszczędności i inwestycje raporty pokazują też osobno.",
+  attentionFilter:
+    "Transakcje, które warto przejrzeć, nawet zatwierdzone, na przykład wpływ zapisany w kategorii wydatku. Taki wpływ zmniejsza wydatki, zamiast liczyć się jako przychód.",
+  reportingScopeField:
+    "Czy transakcje liczą się w ujęciu „Prywatne”, czy „Firmowe”; oba liczą się w „Łącznie”. Transakcja bierze zakres swojego konta, chyba że ustawiono jej inny ręcznie.",
+  personOverridden:
+    "Osobę transakcji ustawiono ręcznie w jej ustawieniach, zamiast brać ją z konta. Filtr osoby na liście transakcji liczy transakcję przy tej osobie.",
+  "transactionOrigin.legacy_migration":
+    "Transakcja przeniesiona ze starej wersji aplikacji, razem z częściami i notatką jako komentarzem. To nazwa jej źródła w starej wersji, a szczegóły są w „Szczegółach technicznych”.",
+  "transactionOrigin.manual":
+    "Transakcja dodana ręcznie w tej aplikacji. Tylko taką można poprawić, czyli zmienić jej datę, kierunek, kwotę i opis, albo usunąć.",
+  "transactionOrigin.bank":
+    "Transakcja pobrana z banku przez połączenie w tej aplikacji, przyciskiem „Pobierz teraz” albo automatycznie. Jej dane z banku są w „Szczegółach technicznych”.",
+  sourceTrace:
+    "Gdzie transakcja jest w swoim źródle: plik, arkusz i komórka starej wersji albo bank i pośrednik, z którego ją pobrano. Pomaga odnaleźć ją tam, skąd przyszła.",
+  parts:
+    "Kwota transakcji rozdzielona na kategorie, każda część z etykietą i klasą. Transakcja liczy się w sumach, gdy wszystkie części są zatwierdzone i sumują się dokładnie do jej kwoty.",
+  approvedFromProposal:
+    "Ostatnią decyzję o kategorii tej transakcji zapisało zatwierdzenie propozycji czatu. Link obok prowadzi do tej propozycji.",
+  splitRemaining:
+    "Kwota transakcji minus suma części. Podział da się zapisać dopiero wtedy, gdy części sumują się dokładnie do kwoty, czyli gdy zostaje 0.",
+  scopeFollowsAccount:
+    "Przenoszone transakcje bez zakresu ustawionego ręcznie, które na nowym koncie dostaną jego zakres, inny niż miały. Zatwierdzone z nich przejdą do sum innego ujęcia.",
+  scopeKept:
+    "Przenoszone transakcje z zakresem ustawionym ręcznie. Zachowają go na nowym koncie, więc ich ujęcie w raportach się nie zmieni.",
+  matchedFixedItem:
+    "Wystąpienie stałej pozycji, które ta transakcja zapłaciła, wybrane przez potwierdzenie dopasowania. Wystąpienie planuje to, co planowało w chwili potwierdzenia.",
+  modelPending:
+    "Aplikacja pyta teraz model lokalny o kategorię tej transakcji. Jeśli model ją wskaże, pojawi się tu jako podpowiedź do zatwierdzenia.",
+  "categoryKind.income":
+    "Kategoria przychodu: jej części liczą się w przychodach raportów. W budżecie planuje się ją wśród wpływów.",
+  "categoryKind.expense":
+    "Kategoria wydatku: jej części liczą się w wydatkach, a wpływ zapisany w niej zmniejsza wydatki. W budżecie planuje się ją wśród wydatków.",
+  "categoryKind.transfer":
+    "Przelew między własnymi kontami, na przykład na konto oszczędnościowe. Nie liczy się ani w przychodach, ani w wydatkach i nie można go planować w budżecie.",
+  builtinRefunds:
+    "Wbudowana kategoria przychodu na zwroty pieniędzy, na przykład za oddany towar, z etykietami zamiast podkategorii. Raporty pokazują jej sumę osobno jako „w tym zwroty”.",
+  consentValidUntil:
+    "Do tego dnia bank pozwala aplikacji pobierać operacje. Przed tym dniem połącz bank ponownie, a przypisania kont zostaną.",
+  nextAutoSync:
+    "Kiedy aplikacja sama pobierze operacje tego połączenia; robi to codziennie o 8:00, 15:30 i 23:00. Godziny, w której aplikacja nie działała, nie nadrabia.",
+  bankAmount:
+    "Kwota dokładnie taka, jaką przysłał bank, bo aplikacja nie umie odczytać jej jako liczby. Na przykład „12.345” w walucie, która ma dwa miejsca po przecinku.",
+  syncFrom:
+    "Pierwszy dzień, od którego aplikacja bierze operacje tego konta banku; wcześniejsze pomija. Puste pole znaczy wszystko, co bank udostępnia.",
+  "bankSyncTrigger.manual": "Pobieranie uruchomione przyciskiem „Pobierz teraz”.",
+  "bankSyncTrigger.scheduled":
+    "Pobieranie uruchomione samo przez aplikację o jednej ze stałych godzin: 8:00, 15:30 albo 23:00.",
+  syncInserted:
+    "Operacje z banku, których konto jeszcze nie miało. Aplikacja dodała je jako nowe transakcje na przypisanym koncie.",
+  syncAlreadyPresent:
+    "Operacje, które konto już ma z tymi samymi danymi, pobrane wcześniej albo przeniesione ze starej wersji. Aplikacja nie dodaje ich drugi raz.",
+  syncAlreadyDecided:
+    "Operacje, o których już zdecydowano w „Do decyzji”, przysłane przez bank znowu w tej samej postaci. Aplikacja nie pyta o nie drugi raz.",
+  syncUnreadable:
+    "Operacje, których kwoty aplikacja nie umie odczytać, więc ich nie dodała. Czekają w „Do decyzji”, żeby dodać je ręcznie.",
+  syncSkipped:
+    "Operacje, których aplikacja nie bierze, na przykład jeszcze niezaksięgowane, w innej walucie niż konto albo sprzed „Pobieraj od”.",
+  "bankSkipReason.pending":
+    "Bank jeszcze nie zaksięgował tej operacji. Aplikacja weźmie ją przy pobraniu po zaksięgowaniu.",
+  "bankSkipReason.no_reference":
+    "Bank nie podał identyfikatora operacji, więc przy następnym pobraniu nie dałoby się jej rozpoznać. Aplikacja jej nie dodaje, żeby nie zapisać jej dwa razy.",
+  "bankSkipReason.no_date": "Bank nie podał żadnej daty operacji: ani księgowania, ani waluty, ani transakcji.",
+  "bankSkipReason.currency":
+    "Operacja jest w innej walucie niż konto aplikacji, do którego przypisano konto banku.",
+  "bankSkipReason.zero_amount": "Operacja ma kwotę 0, więc nic nie zmienia w saldach ani w sumach.",
+  "bankSkipReason.before_start":
+    "Operacja jest zaksięgowana przed dniem z pola „Pobieraj od” tego konta.",
+  classificationRules:
+    "Wzorce opisu albo nazwy kontrahenta, z których aplikacja podpowiada kategorię, etykietę i klasę transakcjom bez części. Podpowiedź nic nie zmienia w sumach, dopóki jej nie zatwierdzisz.",
+  rulePattern:
+    "Co musi mieć transakcja, żeby reguła ją dopasowała: fragment opisu, cały opis, wyrażenie regularne albo całą nazwę kontrahenta. Wielkość liter nie ma znaczenia.",
+  ruleNarrowing:
+    "Kierunek i konto, do których reguła się ogranicza, na przykład tylko wydatki z konta „bank 1”. „brak” znaczy, że reguła sprawdza każdą transakcję.",
+  rulePriority:
+    "Liczba od 0 do 10 000: gdy pasuje kilka reguł, podpowiada ta z najniższą liczbą. Kilka pasujących reguł z tą samą liczbą i różnymi celami daje sprzeczne reguły.",
+  ruleUses:
+    "Ile razy reguła dała transakcji nową podpowiedź kategorii, razem z licznikiem przeniesionym ze starej wersji. Liczy się podpowiedź, nawet niezatwierdzona.",
+  "ruleOrigin.manual": "Regułę dodano ręcznie na stronie reguł.",
+  "ruleOrigin.transaction":
+    "Regułę zapisano z zatwierdzonej transakcji przyciskiem „Zapamiętaj jako regułę”.",
+  "ruleOrigin.history_proposal":
+    "Regułę dodano z propozycji z historii, czyli z opisu zatwierdzonego co najmniej dwa razy z tym samym celem.",
+  "ruleOrigin.legacy": "Regułę przeniesiono ze starej wersji aplikacji razem z jej licznikiem użyć.",
+  ruleProposals:
+    "Opisy zatwierdzone co najmniej dwa razy z tym samym celem i nigdy z innym, których nie obejmuje jeszcze żadna reguła. Przyjęta propozycja staje się regułą „opis jest równy”.",
+  rulePreviewMatches:
+    "Ile transakcji, w każdym stanie, pasuje do wzorca i zawężeń reguły. Podgląd niczego nie zapisuje.",
+  rulePreviewToCheck:
+    "Dopasowane transakcje, które mają części, ale nie są zatwierdzone. Reguła im nie podpowie, bo podpowiedzi dostają tylko transakcje bez części.",
+  chatProposals:
+    "Zmiany kategorii, które zaproponował czat, każda dla grupy transakcji. Nic się nie zmienia, dopóki propozycji nie zatwierdzisz, a zatwierdzenie zapisuje wszystkie jej transakcje albo żadnej.",
+  history:
+    "Każda decyzja o danych, od najnowszej: Twoja, pobierania z banku, czatu albo migracji. Wpisów nie da się zmienić ani usunąć.",
+  "historySource.manual":
+    "Decyzję podjąłeś Ty w aplikacji, na przykład zatwierdzając kategorię albo decydując o operacji z banku.",
+  "historySource.migration":
+    "Wpis zapisało jednorazowe polecenie porządkujące dane, na przykład przeniesienie danych ze starej wersji.",
+  "historySource.bank": "Wpis zapisało pobieranie operacji z banku, uruchomione przyciskiem albo automatycznie.",
+  "historySource.chat":
+    "Wpis zapisało zatwierdzenie propozycji czatu, po jednym wpisie na każdą zmienioną transakcję.",
+  historyOperation:
+    "Rodzaj decyzji zapisanej we wpisie, na przykład „Zatwierdzono podpowiedź”. Można wybrać jeden rodzaj albo cały obszar, na przykład „Klasyfikacja”.",
+  batch:
+    "Wpisy jednej decyzji o wielu transakcjach naraz, na przykład o zatwierdzeniu kilku podpowiedzi albo przeniesieniu transakcji na inne konto. Każda transakcja ma w partii swój wpis.",
+} satisfies Record<TermKey, string>;
+
+/** The explanation of a term, as its panel and its accessible description give it. */
+export function termExplanation(term: TermKey): string {
+  return termGlossary[term];
+}
+
+/**
  * The read-only part of the row of an account's opening balance, on the
  * month overview and in the pool of the budget.
  */
@@ -323,9 +784,14 @@ export const openingBalanceRowTexts = {
   /** In place of the amount of an account without a balance. */
   missingAmount: "brak",
   computed: "Wyliczone:",
-  difference: "różnica:",
-  differenceKept: "Różnica zostawiona.",
-  differenceWaiting: "Różnica czeka na decyzję.",
+  /** Followed by ":" and the amount, as its own term. */
+  difference: "różnica",
+  /** Followed by ".", as its own term. */
+  differenceKept: "Różnica zostawiona",
+  /** Before `differenceWaiting`: "Różnica czeka na decyzję." */
+  differenceWaitingSubject: "Różnica",
+  /** Followed by ".", as its own term. */
+  differenceWaiting: "czeka na decyzję",
   possibleDuplicates: (count: number) =>
     `Transakcje z możliwym duplikatem w okresie wyliczenia: ${count}`,
   showDuplicates: "Pokaż duplikaty z okresu wyliczenia",
@@ -465,6 +931,9 @@ export const bankConnectionStatusNames: Record<EnumValue<typeof bankConnectionSt
   deleted: "Usunięte",
 };
 
+/** An active connection whose consent ended, as its badge says it. */
+export const consentExpiredName = "Zgoda wygasła";
+
 /** What started a download from a bank. */
 export const bankSyncTriggerNames: Record<EnumValue<typeof bankSyncTrigger>, string> = {
   manual: "Przycisk",
@@ -552,6 +1021,9 @@ export const bankAccountUsageNames: Record<EnumValue<typeof bankAccountUsage>, s
   unknown: "Nieznane",
 };
 
+/** The field of the first day an account of a bank is downloaded from. */
+export const syncFromFieldName = "Pobieraj od";
+
 /** Why a download skipped a transaction of a bank, in its summary. */
 export const bankSkipReasonNames: Record<SkipReason, string> = {
   pending: "Oczekujące",
@@ -631,6 +1103,15 @@ export const historyMissingSubjectNames: Record<EnumValue<typeof historySubjectK
   classification_rule: "Usunięta reguła",
 };
 
+/** The title of the history page. */
+export const historyPageTitle = "Historia zmian";
+
+/** The field of the history filters for the area or kind of an entry. */
+export const historyOperationFieldName = "Operacja";
+
+/** The card of the batch the history is narrowed to, followed by ":" and its number of entries. */
+export const historyBatchFieldName = "Partia";
+
 /** The link from an entry to every entry of its batch, followed by their number. */
 export const historyBatchLinkName = "Cała partia";
 
@@ -643,6 +1124,17 @@ export const reportingViewNames: Record<ReportingView, string> = {
   personal: "Prywatne",
   business: "Firmowe",
 };
+
+/** The field of the reporting view in the selection forms of the reports. */
+export const reportingViewFieldName = "Ujęcie";
+
+/** The texts of the month overview of the home page that are not names of values. */
+export const monthOverviewTexts = {
+  completenessTitle: "Kompletność klasyfikacji",
+  attentionTitle: "Wymaga uwagi",
+  /** The share of refunds under the income, followed by ":" and the amount. */
+  incomeRefunds: "w tym zwroty",
+} as const;
 
 /** In the order the overview lists them. */
 export const monthMetricNames: Record<MonthMetric, string> = {
@@ -671,6 +1163,12 @@ export const annualMetricNames: Record<keyof AnnualAmounts, string> = {
   expenseWithoutBusinessTaxAndSavings: "Wydatki bez podatków firmowych i oszczędności",
   incomeAfterBusinessTax: "Przychody po podatkach firmowych",
 };
+
+/** The texts of the table of the months of the annual report that are not names of values. */
+export const annualReportTexts = {
+  completeness: "Kompletność",
+  average: "Średnia",
+} as const;
 
 /** The category matrices of the annual report: the title, and what an empty one says. */
 export const categoryMatrixTexts: Record<MatrixSide, { title: string; empty: string }> = {
@@ -856,7 +1354,8 @@ export const fixedItemTexts = {
 
 /** The texts of matching an occurrence of a fixed item to the transaction that paid it. */
 export const fixedMatchTexts = {
-  suggestion: "Pasuje:",
+  /** Followed by ":" and the suggested transaction. */
+  suggestion: "Pasuje",
   confirm: "Potwierdź",
   other: "Inna…",
   dismiss: "Odrzuć",
@@ -1109,7 +1608,9 @@ export const budgetEditorTexts = {
   methodChangedNote: "Po zmianie kwoty pozycja będzie wpisana ręcznie.",
   unsavedWarning: "Plan ma niezapisane zmiany. Opuścić stronę bez zapisu?",
   amountUnread: "Kwoty, której nie da się odczytać, nie ma w sumie.",
-  fixedPlan: "Stałe pozycje (bez edycji tutaj)",
+  /** Followed by `fixedPlanNote`: "Stałe pozycje (bez edycji tutaj)". */
+  fixedPlan: "Stałe pozycje",
+  fixedPlanNote: "(bez edycji tutaj)",
   totalWithFixed: "Plan razem ze stałymi",
 } as const;
 
@@ -1133,34 +1634,50 @@ export const budgetSuggestionTexts = {
   emptyDraft: "Szkic nie ma pozycji. Dodaj pozycje, a potem zastosuj podpowiedzi.",
 } as const;
 
-/** Why "Zastosuj do wszystkich" skipped items, in the order of its report. */
-const applyAllSkipNames: Record<keyof ApplyAllCounts["skipped"], string> = {
-  noHistory: "brak historii",
-  noLabel: "pusta etykieta",
-  noCategory: "bez kategorii",
-  toFix: "do poprawy",
+/** A piece of a sentence, which is a term with its explanation when it has a `term`. */
+export type TermSentencePart = { text: string; term?: TermKey };
+
+/** Why "Zastosuj do wszystkich" skipped items, in the order of its report, each a term but one. */
+const applyAllSkipParts: Record<keyof ApplyAllCounts["skipped"], TermSentencePart> = {
+  noHistory: { text: "brak historii", term: "noHistory" },
+  noLabel: { text: "pusta etykieta", term: "emptyLabel" },
+  noCategory: { text: "bez kategorii" },
+  toFix: { text: "do poprawy", term: "budgetItemToFix" },
 };
 
 /**
- * What "Zastosuj do wszystkich" did: "Zmieniono 24 pozycje. Bez zmian, bo
- * kwota już jest równa podpowiedzi: 3. Pominięto 6: brak historii (4), pusta
- * etykieta (1), do poprawy (1)." The parts without items are left out, but
- * the changed ones always say their number.
+ * What "Zastosuj do wszystkich" did, as the parts of its sentence, the reasons
+ * of a skip as their terms: "Zmieniono 24 pozycje. Bez zmian, bo kwota już
+ * jest równa podpowiedzi: 3. Pominięto 6: brak historii (4), pusta etykieta
+ * (1), do poprawy (1)." The parts without items are left out, but the changed
+ * ones always say their number.
  */
-export function applyAllReportText(counts: ApplyAllCounts): string {
-  const parts = [`Zmieniono ${pluralForm(counts.changed, "pozycję", "pozycje", "pozycji")}.`];
+export function applyAllReportParts(counts: ApplyAllCounts): ReadonlyArray<TermSentencePart> {
+  const parts: TermSentencePart[] = [
+    { text: `Zmieniono ${pluralForm(counts.changed, "pozycję", "pozycje", "pozycji")}.` },
+  ];
   if (counts.unchanged > 0) {
-    parts.push(`Bez zmian, bo kwota już jest równa podpowiedzi: ${counts.unchanged}.`);
+    parts.push({ text: ` Bez zmian, bo kwota już jest równa podpowiedzi: ${counts.unchanged}.` });
   }
   const reasons = (["noHistory", "noLabel", "noCategory", "toFix"] as const).filter(
     (reason) => counts.skipped[reason] > 0,
   );
   const skipped = reasons.reduce((sum, reason) => sum + counts.skipped[reason], 0);
   if (skipped > 0) {
-    const named = reasons.map((reason) => `${applyAllSkipNames[reason]} (${counts.skipped[reason]})`);
-    parts.push(`Pominięto ${skipped}: ${named.join(", ")}.`);
+    parts.push({ text: ` Pominięto ${skipped}: ` });
+    reasons.forEach((reason, index) => {
+      const end = index === reasons.length - 1 ? "." : ", ";
+      parts.push(applyAllSkipParts[reason], { text: ` (${counts.skipped[reason]})${end}` });
+    });
   }
-  return parts.join(" ");
+  return parts;
+}
+
+/** What "Zastosuj do wszystkich" did, as one text: the parts of `applyAllReportParts` joined. */
+export function applyAllReportText(counts: ApplyAllCounts): string {
+  return applyAllReportParts(counts)
+    .map((part) => part.text)
+    .join("");
 }
 
 /** The texts of the pool of the budget page, "Pula", above the plan. */
@@ -1223,10 +1740,16 @@ export function suggestionPeriodText(months: number): string {
 
 /**
  * The chosen method and period of the suggestions, in the header of the
- * folded card: "Mediana, 12 miesięcy".
+ * folded card, the method as its term: "Mediana, 12 miesięcy".
  */
-export function suggestionChoiceText(method: SuggestionMethod, months: number): string {
-  return `${suggestionMethodNames[method]}, ${suggestionPeriodText(months)}`;
+export function suggestionChoiceParts(
+  method: SuggestionMethod,
+  months: number,
+): ReadonlyArray<TermSentencePart> {
+  return [
+    { text: suggestionMethodNames[method], term: `suggestionMethod.${method}` },
+    { text: `, ${suggestionPeriodText(months)}` },
+  ];
 }
 
 /**
@@ -1466,6 +1989,9 @@ export function accountMergeBalancesText(
     .filter((sentence) => sentence !== null)
     .join(" ");
 }
+
+/** The checkbox of a root category whose parts take labels instead of subcategories. */
+export const labeledCategoryFieldName = "Etykiety zamiast podkategorii";
 
 /** The mark of a built-in category, which keeps its kind and labels and is not deleted. */
 export const builtinCategoryName = "Wbudowana";
@@ -1858,33 +2384,111 @@ export function skippedTotal(skipped: Record<SkipReason, number>): number {
   return Object.values(skipped).reduce((sum, count) => sum + count, 0);
 }
 
-/**
- * The result of "Pobierz teraz": "Pobrano: 3 nowe, 2 już były, 1 do decyzji,
- * 2 pominięte", with those decided on before when there are any.
- */
-export function bankSyncResultText(counts: BankSyncResultCounts): string {
-  return `Pobrano: ${[
-    pluralForm(counts.inserted, "nowa", "nowe", "nowych"),
-    pluralForm(counts.alreadyPresent, "już była", "już były", "już było"),
-    ...(counts.alreadyDecided > 0
-      ? [
-          pluralForm(
-            counts.alreadyDecided,
-            "rozstrzygnięta wcześniej",
-            "rozstrzygnięte wcześniej",
-            "rozstrzygniętych wcześniej",
-          ),
-        ]
-      : []),
-    `${counts.held} do decyzji`,
-    ...unreadablePart(counts.unreadable ?? 0),
-    pluralForm(skippedTotal(counts.skipped), "pominięta", "pominięte", "pominiętych"),
-  ].join(", ")}`;
+/** The word of a count in its plural form: "nowa", "nowe", "nowych". */
+function pluralWord(count: number, one: string, few: string, many: string): string {
+  const rule = polishPlural.select(count);
+  return rule === "one" ? one : rule === "few" ? few : many;
+}
+
+/** The words of the numbers of a download in the plural form of their count, each its term. */
+const syncNumberWords = {
+  inserted: (count: number): TermSentencePart => ({
+    text: pluralWord(count, "nowa", "nowe", "nowych"),
+    term: "syncInserted",
+  }),
+  alreadyPresent: (count: number): TermSentencePart => ({
+    text: pluralWord(count, "już była", "już były", "już było"),
+    term: "syncAlreadyPresent",
+  }),
+  alreadyDecided: (count: number): TermSentencePart => ({
+    text: pluralWord(
+      count,
+      "rozstrzygnięta wcześniej",
+      "rozstrzygnięte wcześniej",
+      "rozstrzygniętych wcześniej",
+    ),
+    term: "syncAlreadyDecided",
+  }),
+  held: (): TermSentencePart => ({ text: "do decyzji", term: "heldRecords" }),
+  unreadable: (): TermSentencePart => ({ text: "z nieczytelną kwotą", term: "syncUnreadable" }),
+  skipped: (count: number): TermSentencePart => ({
+    text: pluralWord(count, "pominięta", "pominięte", "pominiętych"),
+    term: "syncSkipped",
+  }),
+};
+
+/** One number of a download: the count, then its word as its term ("3 " and "nowe"). */
+function syncNumberParts(
+  count: number,
+  word: (count: number) => TermSentencePart,
+): TermSentencePart[] {
+  return [{ text: `${count} ` }, word(count)];
 }
 
 /** "1 z nieczytelną kwotą" when a download met transactions whose amount it cannot read. */
-function unreadablePart(count: number): string[] {
-  return count > 0 ? [`${count} z nieczytelną kwotą`] : [];
+function unreadableParts(count: number): TermSentencePart[][] {
+  return count > 0 ? [syncNumberParts(count, syncNumberWords.unreadable)] : [];
+}
+
+/**
+ * The numbers of a download joined by `separator` after `lead`, each plain
+ * text next to plain text merged into one part.
+ */
+function joinSyncNumbers(
+  lead: string,
+  numbers: readonly TermSentencePart[][],
+  separator: string,
+): TermSentencePart[] {
+  const parts: TermSentencePart[] = [];
+  const push = (part: TermSentencePart) => {
+    const last = parts.at(-1);
+    if (part.term === undefined && last !== undefined && last.term === undefined) {
+      parts[parts.length - 1] = { text: last.text + part.text };
+    } else if (part.text !== "") {
+      parts.push(part);
+    }
+  };
+  push({ text: lead });
+  numbers.forEach((number, index) => {
+    if (index > 0) {
+      push({ text: separator });
+    }
+    number.forEach(push);
+  });
+  return parts;
+}
+
+/** Joins the parts of a sentence into its text. */
+function joinedText(parts: ReadonlyArray<TermSentencePart>): string {
+  return parts.map((part) => part.text).join("");
+}
+
+/**
+ * The result of "Pobierz teraz" as the parts of its sentence, each name of a
+ * number as its term: "Pobrano: 3 nowe, 2 już były, 1 do decyzji, 2
+ * pominięte", with those decided on before when there are any.
+ */
+export function bankSyncResultParts(counts: BankSyncResultCounts): ReadonlyArray<TermSentencePart> {
+  const words = syncNumberWords;
+  return joinSyncNumbers(
+    "Pobrano: ",
+    [
+      syncNumberParts(counts.inserted, words.inserted),
+      syncNumberParts(counts.alreadyPresent, words.alreadyPresent),
+      ...(counts.alreadyDecided > 0
+        ? [syncNumberParts(counts.alreadyDecided, words.alreadyDecided)]
+        : []),
+      syncNumberParts(counts.held, words.held),
+      ...unreadableParts(counts.unreadable ?? 0),
+      syncNumberParts(skippedTotal(counts.skipped), words.skipped),
+    ],
+    ", ",
+  );
+}
+
+/** The result of "Pobierz teraz" as one text: the parts of `bankSyncResultParts` joined. */
+export function bankSyncResultText(counts: BankSyncResultCounts): string {
+  return joinedText(bankSyncResultParts(counts));
 }
 
 /** The summary that opens the list of skipped transactions by reason. */
@@ -2025,6 +2629,7 @@ export function bankHeldOnDeletedText(count: number): string {
 
 /** The terms of a connection in the list of the page of banks. */
 export const bankConnectionListTexts = {
+  consentValidUntil: "Zgoda ważna do",
   lastError: "Ostatni błąd",
   nextSync: "Następne automatyczne pobranie",
 } as const;
@@ -2050,21 +2655,38 @@ export const bankSyncRunListTexts = {
   errorCode: (code: string) => `Kod: ${code}`,
 } as const;
 
-/** The numbers of a download in the list of the last downloads: "2 nowe · 5 już było · 0 do decyzji · 1 pominięta". */
-export function bankSyncRunNumbersText(run: {
+/** The numbers of a download in the list of the last downloads. */
+type BankSyncRunNumbers = {
   inserted: number;
   alreadyPresent: number;
   held: number;
   unreadable?: number;
   skipped: number;
-}): string {
-  return [
-    pluralForm(run.inserted, "nowa", "nowe", "nowych"),
-    pluralForm(run.alreadyPresent, "już była", "już były", "już było"),
-    `${run.held} do decyzji`,
-    ...unreadablePart(run.unreadable ?? 0),
-    pluralForm(run.skipped, "pominięta", "pominięte", "pominiętych"),
-  ].join(" · ");
+};
+
+/**
+ * The numbers of a download in the list of the last downloads as the parts
+ * of their line, each name of a number as its term: "2 nowe · 5 już było · 0
+ * do decyzji · 1 pominięta".
+ */
+export function bankSyncRunNumbersParts(run: BankSyncRunNumbers): ReadonlyArray<TermSentencePart> {
+  const words = syncNumberWords;
+  return joinSyncNumbers(
+    "",
+    [
+      syncNumberParts(run.inserted, words.inserted),
+      syncNumberParts(run.alreadyPresent, words.alreadyPresent),
+      syncNumberParts(run.held, words.held),
+      ...unreadableParts(run.unreadable ?? 0),
+      syncNumberParts(run.skipped, words.skipped),
+    ],
+    " · ",
+  );
+}
+
+/** The numbers of a download as one text: the parts of `bankSyncRunNumbersParts` joined. */
+export function bankSyncRunNumbersText(run: BankSyncRunNumbers): string {
+  return joinedText(bankSyncRunNumbersParts(run));
 }
 
 /** The texts of the chat page that are not names of values. */
@@ -2446,7 +3068,8 @@ export const rulesPageTexts = {
   direction: (name: string) => `kierunek: ${name}`,
   account: (name: string) => `konto: ${name}`,
   neverUsed: "nigdy",
-  origin: (name: string) => `Pochodzenie: ${name}`,
+  /** Followed by ":" and the origin of a rule as its term. */
+  originName: "Pochodzenie",
   emptyTitle: "Nie ma jeszcze reguł",
   emptyDescription:
     "Reguła podpowie kategorię transakcjom, których opis pasuje do wzorca. Przed zapisem zobaczysz, które transakcje dopasuje.",

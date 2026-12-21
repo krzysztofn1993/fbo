@@ -13,6 +13,7 @@ import Link from "next/link";
 import { Amount } from "@/components/amount";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Term } from "@/components/ui/term";
 import { accountsWithoutBalanceText, openingBalancesSectionTexts as texts } from "@/i18n/pl";
 import type { OpeningBalancesSummary } from "@/lib/balances/opening-balances";
 import type { Month } from "@/lib/reporting/month";
@@ -35,7 +36,9 @@ export function OpeningBalances({
     <Card id={OPENING_BALANCES_ID} role="region" aria-labelledby={titleId} className="scroll-mt-4">
       <CardHeader>
         <CardTitle>
-          <h2 id={titleId}>{texts.title}</h2>
+          <h2 id={titleId}>
+            <Term term="openingBalances">{texts.title}</Term>
+          </h2>
         </CardTitle>
         <CardDescription>{texts.description}</CardDescription>
       </CardHeader>
@@ -48,7 +51,9 @@ export function OpeningBalances({
         ) : (
           <>
             <dl className="flex flex-col gap-1">
-              <dt className="fbo-label font-medium text-muted-foreground">{texts.total}</dt>
+              <dt className="fbo-label font-medium text-muted-foreground">
+                <Term term="openingTotal">{texts.total}</Term>
+              </dt>
               <dd className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
                 <Amount
                   amountMinor={summary.total}

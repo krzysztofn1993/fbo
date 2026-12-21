@@ -23,6 +23,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { Term } from "@/components/ui/term";
 import { dayDifferenceText, fixedMatchTexts, reportingClassNames } from "@/i18n/pl";
 import { matchOccurrenceAction } from "@/lib/fixed-plan/actions";
 import {
@@ -65,7 +66,7 @@ export function MatchedItemCardView({ match, transactionId, state, pending, send
       <CardHeader>
         <CardTitle>
           <h2 id="stala-pozycja" className="font-heading text-base">
-            {fixedMatchTexts.cardTitle}
+            <Term term="matchedFixedItem">{fixedMatchTexts.cardTitle}</Term>
           </h2>
         </CardTitle>
         <CardDescription>{fixedMatchTexts.cardDescription}</CardDescription>

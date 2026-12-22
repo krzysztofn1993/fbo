@@ -334,9 +334,10 @@ function updatedAt() {
 // account. Names are unique regardless of case: Drizzle cannot declare an
 // expression index here, so `persons_lower_name_key` on lower(name) lives in a
 // custom migration in drizzle/. The same migration adds the SQL function
-// `fbo_seed_starter_rows()`, which inserts the starter person when there is
-// none (and, since a later migration, the built-in categories): the migrations
-// call it, and so do the test helpers after they empty the tables.
+// `kasa_nostra_seed_starter_rows()` (under the old name of the app, which a
+// later migration changes), which inserts the starter person when there is none
+// (and, since a later migration, the built-in categories): the migrations call
+// it, and so do the test helpers after they empty the tables.
 export const persons = pgTable("persons", {
   id: uuid("id").$type<PersonId>().primaryKey().default(sql`uuidv7()`),
   name: text("name").notNull(),
@@ -374,8 +375,8 @@ export const accounts = pgTable(
 //
 // A built-in category has a role, at most one category each, and keeps what
 // the app recognises it by: refunds are an income root with labels. The SQL
-// function `fbo_seed_starter_rows()` inserts it when there is none, last
-// among the roots, as it inserts the starter person.
+// function `kasa_nostra_seed_starter_rows()` inserts it when there is none,
+// last among the roots, as it inserts the starter person.
 export const categories = pgTable(
   "categories",
   {

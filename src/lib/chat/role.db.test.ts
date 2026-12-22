@@ -136,8 +136,8 @@ describe("ensureChatRole", () => {
 
   it("refuses, before any change, a chat role the owner may not manage, until it has ADMIN OPTION", async () => {
     // Names of their own: roles belong to the whole server, which other runs share.
-    const ownerName = "fbo_owner_other_test";
-    const chatName = "fbo_chat_other_test";
+    const ownerName = "kasa_nostra_owner_other_test";
+    const chatName = "kasa_nostra_chat_other_test";
     const ownerUrl = new URL(testDatabaseUrl());
     ownerUrl.username = ownerName;
     ownerUrl.password = "owner-other-1";
@@ -207,7 +207,7 @@ describe("ensureChatRole", () => {
 
 describe("scramVerifier", () => {
   it("gives the verifier PostgreSQL stores for a password, so the role is set without the password", async () => {
-    const probe = "fbo_scram_probe_test";
+    const probe = "kasa_nostra_scram_probe_test";
     try {
       for (const password of ["pencil-1", "zażółć gęślą", "a\u00A0b\uFB01"]) {
         await ownerPool.query(`DROP ROLE IF EXISTS ${probe}`);

@@ -154,7 +154,7 @@ let layoutFile: string;
 beforeAll(async () => {
   await createLegacySchema(legacyPool);
   // The layout file lives outside the repository, as the real one does.
-  layoutDir = await mkdtemp(join(tmpdir(), "fbo-category-layout-"));
+  layoutDir = await mkdtemp(join(tmpdir(), "kasa-nostra-category-layout-"));
   layoutFile = join(layoutDir, "layout.json");
 });
 

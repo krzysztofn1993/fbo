@@ -272,17 +272,17 @@ function SideFields({
           <dt className="text-muted-foreground">
             <Term term="bankAmount">{bankHeldRecordsTexts.amountAsSent}</Term>
           </dt>
-          <dd className="fbo-label min-w-0" data-testid="held-amount-text">
+          <dd className="kn-label min-w-0" data-testid="held-amount-text">
             {amountText ?? "—"} {currency}
           </dd>
         </>
       )}
       <dt className="text-muted-foreground">{bankHeldRecordsTexts.descriptionField}</dt>
-      <dd className="fbo-label min-w-0">{description ?? "—"}</dd>
+      <dd className="kn-label min-w-0">{description ?? "—"}</dd>
       {counterpartyName !== null && (
         <>
           <dt className="text-muted-foreground">{bankHeldRecordsTexts.counterparty}</dt>
-          <dd className="fbo-label min-w-0">{counterpartyName}</dd>
+          <dd className="kn-label min-w-0">{counterpartyName}</dd>
         </>
       )}
     </dl>
@@ -355,7 +355,7 @@ function HeldRecordView({
           <TriangleAlert aria-hidden="true" />
           {bankHeldReasonNames[record.reason]}
         </TermBadge>
-        <span className="fbo-label text-sm text-muted-foreground">
+        <span className="kn-label text-sm text-muted-foreground">
           {bankHeldRecordsTexts.account}: {account.name}
         </span>
       </div>

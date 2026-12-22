@@ -121,7 +121,7 @@ function PlaceForm({
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="fbo-label font-heading text-base">
+        <CardTitle className="kn-label font-heading text-base">
           Przenieś kategorię „{source.path}”
         </CardTitle>
         <CardDescription>
@@ -185,7 +185,7 @@ function PreviewCard({
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="fbo-label font-heading text-base">Skutki przeniesienia</CardTitle>
+        <CardTitle className="kn-label font-heading text-base">Skutki przeniesienia</CardTitle>
         <CardDescription>Sprawdź, gdzie znajdzie się kategoria, i potwierdź.</CardDescription>
       </CardHeader>
       <CardContent>
@@ -198,7 +198,7 @@ function PreviewCard({
         >
           <input type="hidden" name="parentId" value={to === null ? "" : to.id} />
           <div className="flex flex-col gap-2 rounded-lg bg-muted px-4 py-3">
-            <p className="fbo-label text-sm font-medium">
+            <p className="kn-label text-sm font-medium">
               „{category.name}”: {placeText(from)} → {placeText(to)}
             </p>
             <p className="text-sm">

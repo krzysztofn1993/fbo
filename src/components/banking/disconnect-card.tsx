@@ -196,7 +196,7 @@ function AskRemoval({
       onKeyDown={onKeyDown}
       className="flex flex-col gap-3"
     >
-      <p id={questionId} className="fbo-label text-sm font-medium">
+      <p id={questionId} className="kn-label text-sm font-medium">
         {texts.question(bankName)}
       </p>
       <p id={noteId} className="text-sm text-muted-foreground">

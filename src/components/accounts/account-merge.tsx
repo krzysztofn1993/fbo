@@ -116,7 +116,7 @@ function TargetForm({
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="fbo-label font-heading text-base">
+        <CardTitle className="kn-label font-heading text-base">
           Scal konto „{source.name}”
         </CardTitle>
         <CardDescription>
@@ -217,7 +217,7 @@ function PreviewCard({
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="fbo-label font-heading text-base">
+        <CardTitle className="kn-label font-heading text-base">
           Skutki scalenia z kontem „{target.name}”
         </CardTitle>
         <CardDescription>Sprawdź, co się zmieni, i potwierdź scalenie.</CardDescription>
@@ -266,12 +266,12 @@ function PreviewCard({
               )}
             </dl>
             <p className="text-sm font-medium">{totalsText(counts, target)}</p>
-            {balancesText !== "" && <p className="fbo-label text-sm">{balancesText}</p>}
+            {balancesText !== "" && <p className="kn-label text-sm">{balancesText}</p>}
           </div>
           <Alert>
             <TriangleAlert aria-hidden="true" />
             <AlertTitle>Scalenia nie da się cofnąć</AlertTitle>
-            <AlertDescription className="fbo-label">
+            <AlertDescription className="kn-label">
               Konto „{source.name}” zniknie, a jego transakcje zostaną na koncie „{target.name}”.
               Historia zmian pokaże odtąd „{target.name}” także we wpisach o koncie „{source.name}”.
             </AlertDescription>

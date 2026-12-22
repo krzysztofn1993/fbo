@@ -27,7 +27,7 @@ import { z } from "zod";
 
 import { type CategoryId, CategoryIdSchema } from "../ids.ts";
 
-export const BUDGET_FOLDS_COOKIE = "fbo_budget_folds";
+export const BUDGET_FOLDS_COOKIE = "kn_budget_folds";
 
 /** The most root keys the cookie keeps; the newest win. The named keys always stay. */
 export const BUDGET_FOLDS_MAX = 80;

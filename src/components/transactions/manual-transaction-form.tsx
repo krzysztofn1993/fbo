@@ -619,7 +619,7 @@ function DeleteTransactionCardView({
               onKeyDown={onKeyDown}
               className="flex flex-col gap-3"
             >
-              <p id={questionId} className="fbo-label text-sm font-medium">
+              <p id={questionId} className="kn-label text-sm font-medium">
                 Usunąć transakcję „{transaction.description ?? "Bez opisu"}”? Tego nie można
                 cofnąć.
               </p>

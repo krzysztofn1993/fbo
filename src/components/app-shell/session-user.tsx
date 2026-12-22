@@ -13,7 +13,7 @@ export async function SessionUser() {
 
   return (
     <div className="flex flex-col gap-3">
-      <p className="fbo-label text-sm text-sidebar-foreground">
+      <p className="kn-label text-sm text-sidebar-foreground">
         Zalogowano jako {username}
       </p>
       <form action={logout}>

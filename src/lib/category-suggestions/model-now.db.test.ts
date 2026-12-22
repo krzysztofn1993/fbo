@@ -73,7 +73,7 @@ let accountId: AccountId;
 let categoryA: CategoryId;
 
 function resetRegistry(): void {
-  (globalThis as { __fboModelSuggestionsInFlight?: Map<unknown, unknown> }).__fboModelSuggestionsInFlight?.clear();
+  (globalThis as { __knModelSuggestionsInFlight?: Map<unknown, unknown> }).__knModelSuggestionsInFlight?.clear();
 }
 
 beforeEach(async () => {

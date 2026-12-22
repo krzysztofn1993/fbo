@@ -102,7 +102,7 @@ function FilterCard({ children }: { children: ReactNode }) {
   return (
     <Card className="px-4 py-4">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <p className="fbo-label">{children}</p>
+        <p className="kn-label">{children}</p>
         <Button variant="outline" asChild>
           <Link href={historyHref({})}>Pokaż całą historię</Link>
         </Button>

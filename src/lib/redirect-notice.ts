@@ -27,7 +27,7 @@ import { AUTHORIZATION_ERRORS, authorizationErrorMessages } from "@/lib/banking/
 import { SUGGESTION_DECISIONS } from "@/lib/transactions/move-selection";
 
 /** The name of the cookie. */
-export const REDIRECT_NOTICE_COOKIE = "fbo_notice";
+export const REDIRECT_NOTICE_COOKIE = "kn_notice";
 
 /** How long the cookie lives when no page reads it, in seconds. */
 export const REDIRECT_NOTICE_MAX_AGE_SECONDS = 60;

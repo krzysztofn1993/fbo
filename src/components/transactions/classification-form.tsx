@@ -498,7 +498,7 @@ function ApproveForm({
       ) : (
         <p className="flex min-w-0 flex-col gap-1">
           <span className="text-sm text-muted-foreground">Podpowiedziana kategoria</span>
-          <span className="fbo-label font-medium">
+          <span className="kn-label font-medium">
             {categoryPath(only)}
             {only.label !== null && (
               <span className="font-normal text-muted-foreground"> · {only.label}</span>

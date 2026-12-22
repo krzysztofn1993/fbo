@@ -139,7 +139,7 @@ export class ModelQueue {
 
 // Kept on globalThis so that every copy of this module in one server process
 // shares one line, as the database pool of `src/lib/db/client.ts` is shared.
-const GLOBAL_KEY = "__fboModelQueue";
+const GLOBAL_KEY = "__knModelQueue";
 
 type QueueHolder = { [GLOBAL_KEY]?: ModelQueue };
 

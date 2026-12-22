@@ -57,7 +57,7 @@ export async function closeToasts(page: Page): Promise<void> {
 const NO_TOAST_WATCH_MS = 750;
 
 /** The one-shot cookie that carries the toast of a save across its redirect. */
-const REDIRECT_NOTICE_COOKIE = "fbo_notice";
+const REDIRECT_NOTICE_COOKIE = "kn_notice";
 
 /**
  * Expects the toast with `text` that a save left for the page it redirected

@@ -29,7 +29,10 @@ import { type ModelGate, type ModelGateRelease, ModelGateTimeoutError } from "./
 
 /**
  * The key of the advisory lock of the model: fixed, the same in every
- * process, and not used by anything else ("FBOGPU" in ASCII).
+ * process, and not used by anything else ("FBOGPU" in ASCII). It keeps the
+ * former name of the app on purpose: a process of an older version still running
+ * takes the lock by this key, and with another one both would use the model at
+ * once.
  */
 export const GPU_LOCK_KEY = 0x46424f475055n;
 

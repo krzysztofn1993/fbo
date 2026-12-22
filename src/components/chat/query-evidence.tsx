@@ -65,7 +65,7 @@ function Cell({
     case "empty":
       return <TableCell className="text-muted-foreground">—</TableCell>;
     case "text":
-      return <TableCell className="fbo-label-words">{cell.text}</TableCell>;
+      return <TableCell className="kn-label-words">{cell.text}</TableCell>;
   }
 }
 

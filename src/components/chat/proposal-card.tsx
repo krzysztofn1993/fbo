@@ -27,7 +27,7 @@ export function ProposalCard({ proposal }: { proposal: ChatProposalSummary }) {
         <ListChecks aria-hidden="true" className="size-4 shrink-0" />
         {texts.title}
       </h3>
-      <p className="fbo-label font-medium break-words">
+      <p className="kn-label font-medium break-words">
         {proposal.categoryPath}
         {proposal.label !== null && (
           <span className="text-muted-foreground"> · {proposal.label}</span>

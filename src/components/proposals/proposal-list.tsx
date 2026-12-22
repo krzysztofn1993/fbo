@@ -81,7 +81,7 @@ function ProposalLink({
     <Link
       href={`/proposals/${proposal.id}`}
       className={cn(
-        "fbo-label font-medium text-foreground underline-offset-4 hover:text-primary hover:underline",
+        "kn-label font-medium text-foreground underline-offset-4 hover:text-primary hover:underline",
         stretched && "after:absolute after:inset-0",
       )}
     >

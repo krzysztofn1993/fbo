@@ -1,6 +1,6 @@
 /*
- * Design tokens of FBO: the "08 Steel Index" theme (steel neutrals, ochre
- * accent, Inter for text and numbers, Roboto Slab for headings only), taken
+ * Design tokens of Kasa Nostra: the "08 Steel Index" theme (steel neutrals,
+ * ochre accent, Inter for text and numbers, Roboto Slab for headings only), taken
  * unchanged from the designer's theme package. The app is dark only: the root
  * layout sets `class="dark"`; the light values in `:root` are kept for later
  * and are not used yet.
@@ -263,14 +263,14 @@
   outline-offset: 3px;
 }
 
-.fbo-number {
+.kn-number {
   font-family: var(--font-inter), sans-serif;
   font-variant-numeric: tabular-nums lining-nums;
   text-align: right;
   white-space: nowrap;
 }
 
-.fbo-label {
+.kn-label {
   min-width: 0;
   white-space: normal;
   overflow-wrap: anywhere;
@@ -280,7 +280,7 @@
    of a table that scrolls sideways: with `overflow-wrap: anywhere` the table
    shrank the column until a name broke mid-word ("TELEKOMUNIKA CJA"); this
    one wraps only between words or after a "/". */
-.fbo-label-words {
+.kn-label-words {
   overflow-wrap: break-word;
 }
 
@@ -294,7 +294,7 @@
   overflow-wrap: break-word;
 }
 
-.fbo-heading {
+.kn-heading {
   font-family: var(--font-roboto-slab), serif;
 }
 
@@ -302,10 +302,10 @@
    `src/components/ui/term.tsx`) takes the presses where the term's 44 px
    press area reaches over it: a link or field right above or below a term is
    raised above both boxes of that area, so a press on its edge does what the
-   user aimed at. A link or button next to a term takes `fbo-term-neighbour`;
+   user aimed at. A link or button next to a term takes `kn-term-neighbour`;
    the control that a label with a term names, right after that label, is
    raised by the second rule. */
-.fbo-term-neighbour,
+.kn-term-neighbour,
 [data-slot="label"]:has([data-slot="term"]) + * {
   position: relative;
   z-index: 20;

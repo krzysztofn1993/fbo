@@ -21,7 +21,7 @@ type Entry = { state: "pending" } | { state: "failed"; until: number };
 // Kept on globalThis so that every copy of this module in one server process
 // (the Server Action, the page and the Route Handler may load their own)
 // shares one registry, as `modelQueue` is shared.
-const GLOBAL_KEY = "__fboModelSuggestionsInFlight";
+const GLOBAL_KEY = "__knModelSuggestionsInFlight";
 
 type RegistryHolder = { [GLOBAL_KEY]?: Map<TransactionId, Entry> };
 

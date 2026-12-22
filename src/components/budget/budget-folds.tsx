@@ -200,7 +200,7 @@ export function FoldNameToggle({
       )}
     >
       <Icon aria-hidden="true" data-icon="inline-start" />
-      <span className="fbo-label">{name}</span>
+      <span className="kn-label">{name}</span>
     </Button>
   );
 }

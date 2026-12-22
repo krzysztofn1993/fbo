@@ -154,7 +154,7 @@ function FixedOccurrenceList({ line, currency }: { line: BudgetLine; currency: s
           >
             <Link
               href={`/fixed-items/${occurrence.itemId}`}
-              className="fbo-label fbo-term-neighbour font-medium text-foreground underline-offset-4 hover:underline"
+              className="kn-label kn-term-neighbour font-medium text-foreground underline-offset-4 hover:underline"
             >
               {occurrence.name}
             </Link>
@@ -335,7 +335,7 @@ function SectionTable({
                 )}
               >
                 <div className="flex flex-col gap-1">
-                  <span className="fbo-label">{rowName(row, group)}</span>
+                  <span className="kn-label">{rowName(row, group)}</span>
                   <RowMarks row={row} />
                   <FixedOccurrenceList line={row.line} currency={currency} />
                 </div>
@@ -469,7 +469,7 @@ function SectionCards({
                 key={`${row.line.categoryId}-${row.line.labelKey ?? ""}`}
                 className="flex flex-col gap-2 px-4 py-3"
               >
-                <span className={cn("fbo-label", sole && "font-medium")}>
+                <span className={cn("kn-label", sole && "font-medium")}>
                   {rowName(row, group)}
                 </span>
                 <RowMarks row={row} />
@@ -594,7 +594,7 @@ export function BudgetToFix({
             className="flex flex-col gap-2 px-4 py-3 md:px-5"
           >
             <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-              <span className="fbo-label font-medium">
+              <span className="kn-label font-medium">
                 {categoryPath ?? budgetTexts.unknownCategory}
                 {line.label !== null && ` · ${line.label}`}
               </span>

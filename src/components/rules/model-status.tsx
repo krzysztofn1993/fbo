@@ -23,7 +23,7 @@ function StatusLine({ status }: { status: ModelStatus }) {
     case "off":
       return <span>{modelStatusTexts.off}</span>;
     case "misconfigured":
-      return <span className="fbo-label">{modelStatusTexts.misconfigured(status.variables)}</span>;
+      return <span className="kn-label">{modelStatusTexts.misconfigured(status.variables)}</span>;
     case "on":
       return (
         <span>

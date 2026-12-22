@@ -24,7 +24,7 @@ const NOW = 1_800_000_000_000;
 
 beforeEach(() => {
   // The registry lives on globalThis for the whole process: each test starts empty.
-  (globalThis as { __fboModelSuggestionsInFlight?: Map<unknown, unknown> }).__fboModelSuggestionsInFlight?.clear();
+  (globalThis as { __knModelSuggestionsInFlight?: Map<unknown, unknown> }).__knModelSuggestionsInFlight?.clear();
 });
 
 describe("the registry of questions to the model", () => {
@@ -61,10 +61,10 @@ describe("the registry of questions to the model", () => {
     markModelPending([A], NOW);
     failModelSuggestions([B], NOW);
     failModelSuggestions([C], NOW + 1000);
-    const holder = globalThis as { __fboModelSuggestionsInFlight?: Map<unknown, unknown> };
+    const holder = globalThis as { __knModelSuggestionsInFlight?: Map<unknown, unknown> };
     expect(pendingModelSuggestions(NOW + MODEL_FAILURE_NOTE_MS)).toEqual([A]);
     // B's note is gone without anyone asking about it; C's still holds.
-    expect([...(holder.__fboModelSuggestionsInFlight?.keys() ?? [])].sort()).toEqual([A, C]);
+    expect([...(holder.__knModelSuggestionsInFlight?.keys() ?? [])].sort()).toEqual([A, C]);
     expect(modelSuggestionState(C, NOW + MODEL_FAILURE_NOTE_MS)).toBe("failed");
   });
 

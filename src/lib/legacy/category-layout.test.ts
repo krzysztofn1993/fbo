@@ -701,7 +701,7 @@ describe("resolveLayoutPeople", () => {
 
 describe("readCategoryLayoutFile", () => {
   it("reads a file and reports one that cannot be read", async () => {
-    const dir = await mkdtemp(join(tmpdir(), "fbo-category-layout-"));
+    const dir = await mkdtemp(join(tmpdir(), "kasa-nostra-category-layout-"));
     try {
       const path = join(dir, "layout.json");
       await writeFile(path, JSON.stringify({ roots: [{ name: "Kategoria A" }] }));

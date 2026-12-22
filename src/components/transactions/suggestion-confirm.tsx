@@ -57,7 +57,7 @@ const preventSubmit: Submit = {
 /** The target of a group: its category path with the label, and a class other than the standard one. */
 function TargetName({ group }: { group: SuggestionGroup }) {
   return (
-    <span className="fbo-label font-medium">
+    <span className="kn-label font-medium">
       {group.categoryPath}
       {group.label !== null && ` (${group.label})`}
       {group.reportingClass !== "standard" && `, ${reportingClassNames[group.reportingClass]}`}

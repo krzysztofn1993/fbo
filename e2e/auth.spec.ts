@@ -9,7 +9,7 @@ import { expectToast, toast } from "./toast";
 // Never add a third wrong attempt in a row: the throttle starts after three.
 test.describe.configure({ mode: "serial" });
 
-const SESSION_COOKIE = "__Host-fbo_session";
+const SESSION_COOKIE = "__Host-kn_session";
 const INVALID_CREDENTIALS = "Nieprawidłowa nazwa użytkownika lub hasło.";
 
 async function submitLogin(page: Page, user: string, secret: string): Promise<void> {

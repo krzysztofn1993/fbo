@@ -305,7 +305,7 @@ export function QuickSuggestionApproval({
   return (
     <div className={cn("flex flex-col items-start gap-2", className)}>
       <p className="flex flex-col text-sm">
-        <span className="fbo-label font-medium">{target}</span>
+        <span className="kn-label font-medium">{target}</span>
         <span className="text-muted-foreground">
           {quickApprovalTexts.suggestionDetails(
             reportingClassNames[suggestion.reportingClass],
@@ -412,7 +412,7 @@ export function QuickApprovalPanel({
       <section aria-label={quickApprovalTexts.summaryName}>
         <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-sm">
           <dt className="text-muted-foreground">{quickApprovalTexts.summaryDescription}</dt>
-          <dd className="fbo-label font-medium">
+          <dd className="kn-label font-medium">
             {transaction.description ?? quickApprovalTexts.noDescription}
           </dd>
           <dt className="text-muted-foreground">{quickApprovalTexts.summaryDate}</dt>
@@ -420,7 +420,7 @@ export function QuickApprovalPanel({
             <DateText value={transaction.bookingDate} />
           </dd>
           <dt className="text-muted-foreground">{quickApprovalTexts.summaryAccount}</dt>
-          <dd className="fbo-label">{transaction.accountName}</dd>
+          <dd className="kn-label">{transaction.accountName}</dd>
           <dt className="text-muted-foreground">{quickApprovalTexts.summaryAmount}</dt>
           <dd>
             <Amount amountMinor={transaction.amountMinor} currency={transaction.currency} />

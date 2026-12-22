@@ -118,7 +118,7 @@ function PartText({
   markSuggestion: boolean;
 }) {
   return (
-    <span className="fbo-label">
+    <span className="kn-label">
       {categoryName(context.categoryPaths, part.categoryId)}
       {part.label !== null && ` (${part.label})`}
       {showAmount && context.currency !== null && (
@@ -235,7 +235,7 @@ function ClassificationPartsChange({
     const view = onePartChangeView(before[0], after[0], context.currency !== null);
     const showAmount = view.amounts === "shown";
     return (
-      <span className="fbo-label">
+      <span className="kn-label">
         {view.showBefore && (
           <>
             <PartText part={before[0]} context={context} showAmount={showAmount} markSuggestion />
@@ -316,7 +316,7 @@ function Lines({ lines }: { lines: readonly string[] }) {
   return (
     <ul className="flex flex-col gap-1">
       {lines.map((line) => (
-        <li key={line} className="fbo-label">
+        <li key={line} className="kn-label">
           {line}
         </li>
       ))}
@@ -402,7 +402,7 @@ function TransactionSnapshot({
   const { parts } = details;
   return (
     <div className="flex flex-col gap-1">
-      <span className="fbo-label">Konto: {subjectName(context, "account", details.accountId)}</span>
+      <span className="kn-label">Konto: {subjectName(context, "account", details.accountId)}</span>
       <span>
         Data księgowania: <DateText value={details.bookingDate} />
       </span>
@@ -412,7 +412,7 @@ function TransactionSnapshot({
       {parts.length === 0 ? (
         <span className="text-muted-foreground">Bez kategorii</span>
       ) : parts.length === 1 ? (
-        <span className="fbo-label">
+        <span className="kn-label">
           Kategoria:{" "}
           <PartText part={parts[0]} context={own} showAmount={false} markSuggestion={false} />
         </span>
@@ -630,7 +630,7 @@ function OpeningBalanceChange({
     before !== null && after !== null && before.amountMinor === after.amountMinor;
   return (
     <div className="flex flex-col gap-1">
-      <span className="fbo-label">Konto: {subjectName(context, "account", details.accountId)}</span>
+      <span className="kn-label">Konto: {subjectName(context, "account", details.accountId)}</span>
       <span>Miesiąc: {formatMonthName(details.month)}</span>
       <span>
         Saldo: <BalanceAmount snapshot={before} currency={currency} />
@@ -694,7 +694,7 @@ function BankAccountsAssigned({
   return (
     <ul className="flex flex-col gap-1">
       {details.changes.map((change) => (
-        <li key={change.connectionAccountId} className="fbo-label">
+        <li key={change.connectionAccountId} className="kn-label">
           <BankMappingText snapshot={change.before} context={context} />
           {" → "}
           <BankMappingText snapshot={change.after} context={context} />
@@ -725,7 +725,7 @@ function BankRecordResolved({
   const taken = parts?.after ?? [];
   return (
     <ul className="flex flex-col gap-1">
-      <li className="fbo-label">
+      <li className="kn-label">
         {bankHeldReasonNames[details.reason]} —{" "}
         {details.reason === "unreadable"
           ? bankHeldUnreadableDonePhrase
@@ -752,7 +752,7 @@ function BankRecordResolved({
       {change?.descriptionChanged === true && <li>Zmieniono opis</li>}
       {change?.counterpartyChanged === true && <li>Zmieniono kontrahenta</li>}
       {taken.length === 1 && (
-        <li className="fbo-label">
+        <li className="kn-label">
           Kategoria z ręcznej:{" "}
           <PartText part={taken[0]} context={context} showAmount={false} markSuggestion={false} />
         </li>
@@ -802,13 +802,13 @@ function BudgetSaved({
         {details.created && <span className="text-muted-foreground"> · nowy budżet</span>}
       </li>
       {details.added.map((item, index) => (
-        <li key={`added-${index}`} className="fbo-label">
+        <li key={`added-${index}`} className="kn-label">
           Dodano: {budgetItemName(item, context)}{" "}
           <Amount amountMinor={item.amountMinor} currency={currency} className="text-foreground" />
         </li>
       ))}
       {details.removed.map((item, index) => (
-        <li key={`removed-${index}`} className="fbo-label">
+        <li key={`removed-${index}`} className="kn-label">
           Usunięto: {budgetItemName(item, context)}{" "}
           <Amount amountMinor={item.amountMinor} currency={currency} className="text-foreground" />
         </li>
@@ -817,7 +817,7 @@ function BudgetSaved({
         const name = budgetItemName(before, context);
         const nameAfter = budgetItemName(after, context);
         return (
-          <li key={`changed-${index}`} className="fbo-label">
+          <li key={`changed-${index}`} className="kn-label">
             Zmieniono: {name === nameAfter ? name : `${name} → ${nameAfter}`}{" "}
             <Amount amountMinor={before.amountMinor} currency={currency} className="text-foreground" />
             {before.amountMinor !== after.amountMinor && (
@@ -880,7 +880,7 @@ function TermsText({
   context: ChangeContext;
 }) {
   return (
-    <span className="fbo-label">
+    <span className="kn-label">
       {categoryName(context.categoryPaths, terms.categoryId)}
       {terms.label !== null && ` (${terms.label})`}{" "}
       <Amount amountMinor={terms.amountMinor} currency={currency} className="text-foreground" />
@@ -1016,7 +1016,7 @@ function OccurrenceMatchChange({
         Termin <DateText value={details.dueDate} />:{" "}
         {matched ? "spodziewane → zapłacone" : "zapłacone → spodziewane"}
       </li>
-      <li className="fbo-label">
+      <li className="kn-label">
         W planie: <Amount amountMinor={resolved.amountMinor} currency={details.currency} />,{" "}
         {categoryName(context.categoryPaths, resolved.categoryId)}
         {resolved.label !== null && ` (${resolved.label})`}
@@ -1081,37 +1081,37 @@ const entryChangeRenderers: {
   split_saved: (details, context) => <ClassificationChange details={details} context={context} />,
   // The name a person has now; the history keeps no names of the past.
   person_created: (details, context) => (
-    <span className="fbo-label">Nazwa: {subjectName(context, "person", details.personId)}</span>
+    <span className="kn-label">Nazwa: {subjectName(context, "person", details.personId)}</span>
   ),
   person_renamed: (details, context) => (
-    <span className="fbo-label">
+    <span className="kn-label">
       Obecna nazwa: {subjectName(context, "person", details.personId)}
     </span>
   ),
   // The person is gone, so its entry keeps the name it had.
-  person_deleted: (details) => <span className="fbo-label">Nazwa: {details.removedName}</span>,
+  person_deleted: (details) => <span className="kn-label">Nazwa: {details.removedName}</span>,
   account_created: (details, context) => <AccountCreated details={details} context={context} />,
   account_updated: (details, context) => <AccountUpdated details={details} context={context} />,
   // The account is gone, so its entry keeps the name it had.
-  account_deleted: (details) => <span className="fbo-label">Nazwa: {details.removedName}</span>,
+  account_deleted: (details) => <span className="kn-label">Nazwa: {details.removedName}</span>,
   transaction_person_changed: (details, context) => (
-    <span className="fbo-label">
+    <span className="kn-label">
       Osoba: {transactionPersonText(details.before, context)} →{" "}
       {transactionPersonText(details.after, context)}
     </span>
   ),
   transaction_scope_changed: (details) => (
-    <span className="fbo-label">
+    <span className="kn-label">
       Zakres: {transactionScopeText(details.before)} → {transactionScopeText(details.after)}
     </span>
   ),
   // Never the text of the comment, only what happened to it.
   transaction_comment_changed: (details) => (
-    <span className="fbo-label">{commentChangeNames[details.change]}</span>
+    <span className="kn-label">{commentChangeNames[details.change]}</span>
   ),
   // Both accounts by the names they have now.
   transaction_account_changed: (details, context) => (
-    <span className="fbo-label">
+    <span className="kn-label">
       Konto: {subjectName(context, "account", details.fromAccountId)} →{" "}
       {subjectName(context, "account", details.toAccountId)}
     </span>
@@ -1157,7 +1157,7 @@ const entryChangeRenderers: {
     <div className="flex flex-col gap-1">
       <TransactionSnapshot details={details} context={context} />
       {details.fixedPlanMatch !== undefined && (
-        <span className="fbo-label">
+        <span className="kn-label">
           Zapłacone wystąpienie stałej pozycji{" "}
           {subjectName(context, "fixed_plan_item", details.fixedPlanMatch.itemId)} z terminem{" "}
           <DateText value={details.fixedPlanMatch.dueDate} /> jest znowu spodziewane
@@ -1228,7 +1228,7 @@ const entryChangeRenderers: {
     />
   ),
   // The category is gone, so its entry keeps the name it had.
-  category_deleted: (details) => <span className="fbo-label">Nazwa: {details.removedName}</span>,
+  category_deleted: (details) => <span className="kn-label">Nazwa: {details.removedName}</span>,
   label_renamed: (details, context) => <Lines lines={labelRenamedLines(details, context)} />,
   // The category and both places by the names they have now.
   category_moved: (details, context) => (
@@ -1309,7 +1309,7 @@ const entryChangeRenderers: {
     </ul>
   ),
   // The item is gone, so its entry keeps the name it had.
-  fixed_item_deleted: (details) => <span className="fbo-label">Nazwa: {details.removedName}</span>,
+  fixed_item_deleted: (details) => <span className="kn-label">Nazwa: {details.removedName}</span>,
   fixed_occurrence_set: (details) => (
     <span>
       Termin <DateText value={details.dueDate} />:{" "}

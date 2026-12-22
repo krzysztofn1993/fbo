@@ -97,7 +97,7 @@ function narrowingText(rule: RuleRow): string {
 function MatchText({ rule }: { rule: RuleRow }) {
   return (
     <div className="flex flex-col gap-1">
-      <span className="fbo-label font-medium">{ruleMatchText(rule.match)}</span>
+      <span className="kn-label font-medium">{ruleMatchText(rule.match)}</span>
       {rule.origin !== "manual" && (
         <span className="text-sm text-muted-foreground">
           {rulesPageTexts.originName}:{" "}
@@ -111,7 +111,7 @@ function MatchText({ rule }: { rule: RuleRow }) {
 function TargetText({ rule }: { rule: RuleRow }) {
   return (
     <div className="flex flex-col items-start gap-1.5">
-      <span className="fbo-label">{targetText(rule)}</span>
+      <span className="kn-label">{targetText(rule)}</span>
       {rule.problem !== null && (
         <>
           <TermBadge term="ruleToFix" variant="warning">
@@ -208,7 +208,7 @@ function RuleTableRow({ rule, confirming }: { rule: RuleRow; confirming: boolean
         <TableCell className="min-w-40 align-top">
           <TargetText rule={rule} />
         </TableCell>
-        <TableCell className="fbo-label align-top text-muted-foreground">
+        <TableCell className="kn-label align-top text-muted-foreground">
           {narrowingText(rule)}
         </TableCell>
         <TableCell className="text-right align-top tabular-nums">{rule.priority}</TableCell>
@@ -282,7 +282,7 @@ function RuleCard({ rule, confirming }: { rule: RuleRow; confirming: boolean }) 
         <dt className="text-muted-foreground">
           <Term term="ruleNarrowing">{columns.narrowing}</Term>
         </dt>
-        <dd className="fbo-label">{narrowingText(rule)}</dd>
+        <dd className="kn-label">{narrowingText(rule)}</dd>
         <dt className="text-muted-foreground">
           <Term term="rulePriority">{columns.priority}</Term>
         </dt>
@@ -318,7 +318,7 @@ function FilterCard({ filter }: { filter: RuleListFilter }) {
   return (
     <Card className="px-4 py-4">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <p className="fbo-label flex items-center gap-2">
+        <p className="kn-label flex items-center gap-2">
           <ListFilter aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
           {text}
         </p>

@@ -195,10 +195,10 @@ function RootRows({
               className="-ml-2 h-auto min-h-11 justify-start px-2 py-1 text-left whitespace-normal aria-expanded:bg-transparent aria-expanded:hover:bg-muted md:h-auto md:min-h-10"
             >
               <Icon aria-hidden="true" data-icon="inline-start" />
-              <span className="fbo-label fbo-label-words">{row.name}</span>
+              <span className="kn-label kn-label-words">{row.name}</span>
             </Button>
           ) : (
-            <span className="fbo-label fbo-label-words block pl-7">{row.name}</span>
+            <span className="kn-label kn-label-words block pl-7">{row.name}</span>
           )}
         </TableHead>
         <RowCells
@@ -216,7 +216,7 @@ function RootRows({
           className="hover:bg-transparent"
         >
           <TableHead scope="row" className={cn(STICKY, "pl-14 font-normal text-muted-foreground")}>
-            <span className="fbo-label fbo-label-words block">{childName(child)}</span>
+            <span className="kn-label kn-label-words block">{childName(child)}</span>
           </TableHead>
           <RowCells
             cells={child.cells}

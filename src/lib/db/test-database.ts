@@ -155,7 +155,7 @@ type Journal = { entries: { tag: string }[] };
  * Throws when no migration has the tag.
  */
 async function migrateUntil(pool: pg.Pool, tag: string): Promise<void> {
-  const dir = await mkdtemp(join(tmpdir(), "fbo-migrations-"));
+  const dir = await mkdtemp(join(tmpdir(), "kasa-nostra-migrations-"));
   try {
     await cp(MIGRATIONS_FOLDER, dir, { recursive: true });
     const journalPath = join(dir, "meta", "_journal.json");

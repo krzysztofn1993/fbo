@@ -10,7 +10,7 @@ type AmountProps = {
 
 /**
  * An amount with tabular digits, right-aligned and never wrapped (the theme's
- * `fbo-number`). Money coming in is in the income colour and money going out
+ * `kn-number`). Money coming in is in the income colour and money going out
  * in the expense colour; the sign carries the same meaning, so colour is
  * never the only cue.
  */
@@ -18,7 +18,7 @@ export function Amount({ amountMinor, currency, className }: AmountProps) {
   return (
     <span
       className={cn(
-        "fbo-number",
+        "kn-number",
         amountMinor > 0n && "text-income",
         amountMinor < 0n && "text-expense",
         className,

@@ -51,7 +51,7 @@ export function OpeningBalances({
         ) : (
           <>
             <dl className="flex flex-col gap-1">
-              <dt className="fbo-label font-medium text-muted-foreground">
+              <dt className="kn-label font-medium text-muted-foreground">
                 <Term term="openingTotal">{texts.total}</Term>
               </dt>
               <dd className="flex flex-wrap items-baseline gap-x-3 gap-y-1">

@@ -47,7 +47,7 @@ const HOME_PATH = "/";
 
 // Kept on globalThis so the warning is printed once per process even if the
 // bundler loads this module more than once.
-const INSECURE_WARNING_KEY = "__fboInsecureCookieWarned";
+const INSECURE_WARNING_KEY = "__knInsecureCookieWarned";
 
 type WarningHolder = { [INSECURE_WARNING_KEY]?: boolean };
 

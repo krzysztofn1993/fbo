@@ -82,7 +82,7 @@ export function MatchedItemCardView({ match, transactionId, state, pending, send
             <dd>
               <Link
                 href={`/fixed-items/${match.itemId}`}
-                className="fbo-label font-medium underline underline-offset-4"
+                className="kn-label font-medium underline underline-offset-4"
               >
                 {match.itemName}
               </Link>
@@ -106,7 +106,7 @@ export function MatchedItemCardView({ match, transactionId, state, pending, send
                 currency={match.currency}
                 className="self-start"
               />
-              <span className="fbo-label text-sm text-muted-foreground">
+              <span className="kn-label text-sm text-muted-foreground">
                 {match.categoryPath}
                 {match.label !== null && ` · ${match.label}`}
                 {match.reportingClass !== "standard" &&

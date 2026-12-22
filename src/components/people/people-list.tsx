@@ -37,7 +37,7 @@ function PersonName({ name }: { name: string }) {
   return (
     <span className="flex items-center gap-2.5">
       <UserRound aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
-      <span className="fbo-label font-medium text-foreground">{name}</span>
+      <span className="kn-label font-medium text-foreground">{name}</span>
     </span>
   );
 }

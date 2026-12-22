@@ -251,7 +251,7 @@ export function BankConnectionList({
           <Card>
             <CardHeader className="flex flex-row flex-wrap items-center gap-3">
               <Landmark aria-hidden="true" className="size-5 shrink-0 text-muted-foreground" />
-              <CardTitle className="fbo-label font-heading text-base">
+              <CardTitle className="kn-label font-heading text-base">
                 {connection.aspspName}
               </CardTitle>
               <ConnectionStatusBadge connection={connection} now={now} />
@@ -335,7 +335,7 @@ export function DeletedBankConnections({
                   className="flex flex-col gap-2 py-3 first:pt-0 last:pb-0 sm:flex-row sm:items-center sm:justify-between"
                 >
                   <div className="flex min-w-0 flex-col gap-0.5">
-                    <span className="fbo-label font-medium">{connection.aspspName}</span>
+                    <span className="kn-label font-medium">{connection.aspspName}</span>
                     <span className="text-sm text-muted-foreground">
                       {texts.deletedOn} <DateText value={dayInWarsaw(connection.deletedAt)} />
                       {connection.heldRecords > 0 && (

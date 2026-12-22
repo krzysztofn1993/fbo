@@ -67,7 +67,7 @@ function targetText(proposal: RuleProposalRow): string {
 function MatchText({ proposal }: { proposal: RuleProposalRow }) {
   return (
     <div className="flex flex-col gap-1">
-      <span className="fbo-label font-medium">{matchText(proposal)}</span>
+      <span className="kn-label font-medium">{matchText(proposal)}</span>
       <span className="text-sm text-muted-foreground">
         {rulesPageTexts.direction(ruleDirectionText(proposal.key.direction))}
       </span>
@@ -137,7 +137,7 @@ function ProposalTableRow({ proposal }: { proposal: RuleProposalRow }) {
       <TableCell className="min-w-48 align-top">
         <MatchText proposal={proposal} />
       </TableCell>
-      <TableCell className="fbo-label min-w-40 align-top">{targetText(proposal)}</TableCell>
+      <TableCell className="kn-label min-w-40 align-top">{targetText(proposal)}</TableCell>
       <TableCell className="align-top">
         <HistoryText proposal={proposal} />
       </TableCell>
@@ -177,7 +177,7 @@ function ProposalCard({ proposal }: { proposal: RuleProposalRow }) {
       <MatchText proposal={proposal} />
       <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-sm">
         <dt className="text-muted-foreground">{columns.target}</dt>
-        <dd className="fbo-label">{targetText(proposal)}</dd>
+        <dd className="kn-label">{targetText(proposal)}</dd>
         <dt className="text-muted-foreground">{columns.history}</dt>
         <dd>
           <HistoryText proposal={proposal} />

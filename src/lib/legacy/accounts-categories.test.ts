@@ -243,7 +243,7 @@ describe("renaming and merging accounts", () => {
       withAccounts(
         [kept, respelled],
         [
-          // Only a person for the account, as the README says.
+          // Only a person for the account, as `docs/migration.md` says.
           { name: "bank 3", legacyNames: ["bank 3"], person: "osoba A" },
           { name: "Bank 4", legacyNames: ["bank 4"] },
         ],

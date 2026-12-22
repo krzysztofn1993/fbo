@@ -18,7 +18,7 @@ import { bankProviderEnv, e2ePort, fakeBankPort } from "./e2e-env.ts";
 import { isFakeBankScenarioName } from "../src/lib/banking/fake-provider.ts";
 import { startFakeBankServer } from "./fake-bank-provider.ts";
 import { passwordHash, username } from "./fixtures/test-account.ts";
-import globalSetup, { e2eDatabaseUrl } from "./global-setup.ts";
+import globalSetup, { e2eChatDatabaseUrl, e2eDatabaseUrl } from "./global-setup.ts";
 
 function fail(message: string): never {
   process.stderr.write(`${message}\n`);
@@ -48,6 +48,13 @@ async function main(): Promise<void> {
       SESSION_SECRET: randomBytes(32).toString("base64url"),
       SESSION_COOKIE_SECURE: "true",
       DATABASE_URL: e2eDatabaseUrl(),
+      // Set here, or `next start` would take them from `.env.local`: the chat
+      // would then answer about the real data behind the public test account.
+      // The model is off unless the shell of this command names one.
+      CHAT_DATABASE_URL: e2eChatDatabaseUrl(),
+      MODEL_BASE_URL: process.env.MODEL_BASE_URL ?? "",
+      MODEL_NAME: process.env.MODEL_NAME ?? "",
+      MODEL_API_KEY: process.env.MODEL_API_KEY ?? "",
       ...bankProviderEnv(port, fakePort),
     },
   });

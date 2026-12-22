@@ -44,7 +44,7 @@ export function testLegacyDatabaseUrl(env: Env = process.env): string {
  * whole cluster, so one role serves every test database, each with its own
  * grants. Its name is one only tests use: the set-up sets this password on the
  * role, so a name an instance might give its own chat role on the same server
- * (`kasa_nostra_chat` in the README) would lose its password on every test run.
+ * (`kasa_nostra_chat` in `docs/chat.md`) would lose its password on every test run.
  */
 const DEFAULT_TEST_CHAT_CREDENTIALS = {
   user: "kasa_nostra_chat_test",

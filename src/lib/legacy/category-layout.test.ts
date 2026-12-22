@@ -337,7 +337,7 @@ describe("parseCategoryLayout with people", () => {
 });
 
 describe("parseCategoryLayout with the built-in refunds", () => {
-  /** A "builtin" entry with the made-up entries of the README, and `fields` on top. */
+  /** A "builtin" entry with the made-up entries of `docs/migration.md`, and `fields` on top. */
   function builtin(fields: Record<string, unknown> = {}) {
     return {
       builtin: "refunds",

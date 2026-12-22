@@ -35,7 +35,7 @@ function RootHeader({ root }: { root: CategoryTreeRoot }) {
   return (
     <div className="flex min-w-0 flex-col gap-1">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-        <h2 className="fbo-label text-base font-semibold">
+        <h2 className="kn-label text-base font-semibold">
           {/* The name of the built-in category, whatever it is called, explains it:
               a button, which the fold of the row leaves to itself. */}
           {root.builtinRole === "refunds" ? (
@@ -141,7 +141,7 @@ export function CategoryTree({
                     className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-b border-l py-2 pr-2 pl-4"
                   >
                     <div className="flex min-w-0 flex-col gap-0.5">
-                      <span className="fbo-label text-sm font-medium">{child.name}</span>
+                      <span className="kn-label text-sm font-medium">{child.name}</span>
                       <span className="text-xs text-muted-foreground">
                         <Term term={`categoryKind.${child.kind}`}>
                           {categoryKindNames[child.kind]}

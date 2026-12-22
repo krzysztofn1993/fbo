@@ -81,7 +81,7 @@ function targetText(target: {
 function RuleLine({ rule, withTarget }: { rule: SuggestionRule; withTarget: boolean }) {
   return (
     <li className="flex flex-wrap items-center gap-x-2 gap-y-1">
-      <span className="fbo-label">
+      <span className="kn-label">
         {categorySuggestionTexts.rule(ruleMatchText(rule.match), rule.priority)}
         {withTarget && ` → ${targetText(rule)}`}
       </span>
@@ -100,7 +100,7 @@ function SourceText({ suggestion }: { suggestion: CategorySuggestionDetails }) {
   if (suggestion.rules.length === 1) {
     return (
       <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
-        <span className="fbo-label">
+        <span className="kn-label">
           {categorySuggestionTexts.fromRule(ruleMatchText(only.match), only.priority)}
         </span>
         {only.deleted && (
@@ -136,7 +136,7 @@ function SourceText({ suggestion }: { suggestion: CategorySuggestionDetails }) {
   }
   if (suggestion.source === "model" && suggestion.confidenceBps !== null) {
     return (
-      <p className="fbo-label">
+      <p className="kn-label">
         {categorySuggestionTexts.fromModel(suggestion.confidenceBps, suggestion.reason)}
       </p>
     );
@@ -228,7 +228,7 @@ function CardView({
           <SourceText suggestion={suggestion} />
           <p>
             <span className="text-muted-foreground">{categorySuggestionTexts.target}: </span>
-            <span className="fbo-label font-medium">{targetText(suggestion.target)}</span>
+            <span className="kn-label font-medium">{targetText(suggestion.target)}</span>
           </p>
           {suggestion.rules.length > 0 && (
             <Link href="/rules" className={RULES_LINK}>

@@ -167,7 +167,7 @@ function OccurrenceRowView({
         <div className="flex min-w-0 flex-col gap-1">
           <Link
             href={`/fixed-items/${occurrence.itemId}`}
-            className="fbo-label font-medium underline-offset-4 hover:underline"
+            className="kn-label font-medium underline-offset-4 hover:underline"
           >
             {occurrence.name}
           </Link>
@@ -177,7 +177,7 @@ function OccurrenceRowView({
               <DateText value={occurrence.dueDate} />
             </span>
             <span>{fixedPlanDirectionNames[occurrence.direction]}</span>
-            <span className="fbo-label">
+            <span className="kn-label">
               {occurrence.category.path}
               {occurrence.label !== null && ` · ${occurrence.label}`}
             </span>

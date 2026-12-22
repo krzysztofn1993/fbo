@@ -16,9 +16,10 @@ import pg from "pg";
 import { ensureChatRole } from "../chat/role.ts";
 import { type Env, nonBlankOr } from "../env.ts";
 
-export const DEFAULT_TEST_DATABASE_URL = "postgres://fbo:fbo@127.0.0.1:5433/fbo_test";
+export const DEFAULT_TEST_DATABASE_URL =
+  "postgres://kasa_nostra:kasa_nostra@127.0.0.1:5433/kasa_nostra_test";
 export const DEFAULT_TEST_LEGACY_DATABASE_URL =
-  "postgres://fbo:fbo@127.0.0.1:5433/fbo_test_legacy";
+  "postgres://kasa_nostra:kasa_nostra@127.0.0.1:5433/kasa_nostra_test_legacy";
 
 const DISPOSABLE_SUFFIXES = ["_test", "_test_legacy", "_e2e"];
 
@@ -39,18 +40,21 @@ export function testLegacyDatabaseUrl(env: Env = process.env): string {
 
 /**
  * The made-up user and password of the chat role of the local test databases,
- * a local-only credential like `fbo:fbo`. Roles belong to the whole cluster, so
- * one role serves every test database, each with its own grants. Its name is
- * one only tests use: the set-up sets this password on the role, so a name an
- * instance might give its own chat role on the same server (`fbo_chat` in the
- * README) would lose its password on every test run.
+ * a local-only credential like `kasa_nostra:kasa_nostra`. Roles belong to the
+ * whole cluster, so one role serves every test database, each with its own
+ * grants. Its name is one only tests use: the set-up sets this password on the
+ * role, so a name an instance might give its own chat role on the same server
+ * (`kasa_nostra_chat` in the README) would lose its password on every test run.
  */
-const DEFAULT_TEST_CHAT_CREDENTIALS = { user: "fbo_chat_test", password: "fbo_chat_test" };
+const DEFAULT_TEST_CHAT_CREDENTIALS = {
+  user: "kasa_nostra_chat_test",
+  password: "kasa_nostra_chat_test",
+};
 
 /**
  * The URL of the chat role on the database of `databaseUrl`: its host, port
  * and database, with the user and password of `TEST_CHAT_DATABASE_URL` when
- * that is set, else the made-up `fbo_chat_test:fbo_chat_test`.
+ * that is set, else the made-up `kasa_nostra_chat_test:kasa_nostra_chat_test`.
  */
 export function chatRoleUrlOn(databaseUrl: string, env: Env = process.env): string {
   const url = new URL(databaseUrl);
@@ -155,7 +159,7 @@ type Journal = { entries: { tag: string }[] };
  * Throws when no migration has the tag.
  */
 async function migrateUntil(pool: pg.Pool, tag: string): Promise<void> {
-  const dir = await mkdtemp(join(tmpdir(), "fbo-migrations-"));
+  const dir = await mkdtemp(join(tmpdir(), "kasa-nostra-migrations-"));
   try {
     await cp(MIGRATIONS_FOLDER, dir, { recursive: true });
     const journalPath = join(dir, "meta", "_journal.json");
@@ -242,9 +246,9 @@ export async function truncateTables(client: Queryable): Promise<void> {
   const tables = result.rows.map((row) => `public.${row.name}`).join(", ");
   await client.query(`TRUNCATE TABLE ${tables} RESTART IDENTITY CASCADE`);
   const seed = await client.query<{ present: boolean }>(
-    "SELECT to_regprocedure('public.fbo_seed_starter_rows()') IS NOT NULL AS present",
+    "SELECT to_regprocedure('public.kasa_nostra_seed_starter_rows()') IS NOT NULL AS present",
   );
   if (seed.rows[0]?.present === true) {
-    await client.query("SELECT public.fbo_seed_starter_rows()");
+    await client.query("SELECT public.kasa_nostra_seed_starter_rows()");
   }
 }

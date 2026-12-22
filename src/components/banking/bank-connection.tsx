@@ -33,7 +33,7 @@ export function ConnectionSummary({
     <Card>
       <CardHeader className="flex flex-row flex-wrap items-center gap-3">
         <Landmark aria-hidden="true" className="size-5 shrink-0 text-muted-foreground" />
-        <CardTitle className="fbo-label font-heading text-lg">
+        <CardTitle className="kn-label font-heading text-lg">
           <h2
             id={headingId}
             tabIndex={headingId === undefined ? undefined : -1}

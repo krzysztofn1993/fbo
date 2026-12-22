@@ -64,7 +64,7 @@ function SampleTable({ items }: { items: readonly PreviewSampleItem[] }) {
             <TableCell className="text-right">
               <DateText value={item.bookingDate} />
             </TableCell>
-            <TableCell className="fbo-label min-w-48">
+            <TableCell className="kn-label min-w-48">
               {item.description ?? rulePreviewTexts.noDescription}
             </TableCell>
             <TableCell className="text-right">
@@ -73,7 +73,7 @@ function SampleTable({ items }: { items: readonly PreviewSampleItem[] }) {
             <TableCell>
               <StateBadge state={item.state} />
             </TableCell>
-            <TableCell className="fbo-label">{currentCategory(item)}</TableCell>
+            <TableCell className="kn-label">{currentCategory(item)}</TableCell>
           </TableRow>
         ))}
       </TableBody>
@@ -90,12 +90,12 @@ function SampleCards({ items }: { items: readonly PreviewSampleItem[] }) {
             <DateText value={item.bookingDate} className="text-sm text-muted-foreground" />
             <Amount amountMinor={BigInt(item.amountMinor)} currency={item.currency} />
           </div>
-          <span className="fbo-label">
+          <span className="kn-label">
             {item.description ?? rulePreviewTexts.noDescription}
           </span>
           <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-sm">
             <dt className="text-muted-foreground">{rulePreviewTexts.columns.category}</dt>
-            <dd className="fbo-label">{currentCategory(item)}</dd>
+            <dd className="kn-label">{currentCategory(item)}</dd>
             <dt className="text-muted-foreground">{rulePreviewTexts.columns.state}</dt>
             <dd>
               <StateBadge state={item.state} />

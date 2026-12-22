@@ -2,10 +2,11 @@ import type { Metadata } from "next";
 
 import { Brand } from "@/components/app-shell/brand";
 import { Card, CardContent, CardDescription, CardHeader } from "@/components/ui/card";
+import { appName } from "@/i18n/pl";
 
 import { LoginForm } from "./login-form";
 
-export const metadata: Metadata = { title: "Logowanie — FBO" };
+export const metadata: Metadata = { title: `Logowanie — ${appName}` };
 
 // Reads nothing from the request, so the whole page is part of the static
 // shell; Proxy sends a signed-in visitor on to the start page. Outside the app

@@ -41,6 +41,8 @@ const gateOptions = { key: KEY, pollMs: 20 };
 
 describe("createGpuGate", () => {
   it("uses its own fixed key", () => {
+    // Processes of two versions running at once must take the same lock, so the value never changes.
+    expect(GPU_LOCK_KEY).toBe(0x46424f475055n);
     expect(KEY).not.toBe(GPU_LOCK_KEY);
   });
 

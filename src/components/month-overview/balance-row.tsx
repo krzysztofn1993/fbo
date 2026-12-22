@@ -102,7 +102,7 @@ export function BalanceRowSummary({
           <span
             id={balanceRowNameId(month, row.accountId)}
             tabIndex={-1}
-            className="fbo-label font-medium outline-none"
+            className="kn-label font-medium outline-none"
           >
             {row.accountName}
           </span>

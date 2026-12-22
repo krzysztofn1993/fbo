@@ -106,7 +106,7 @@ function SearchList({
                   value={option.value}
                   data-checked={option.value === (value ?? EMPTY)}
                   onSelect={onSelect}
-                  className="fbo-label"
+                  className="kn-label"
                 >
                   {option.label}
                 </CommandItem>
@@ -119,7 +119,7 @@ function SearchList({
                   value={option.value}
                   disabled
                   aria-label={`${option.label}: ${option.unavailable}`}
-                  className="fbo-label"
+                  className="kn-label"
                 >
                   <span className="flex min-w-0 flex-col">
                     <span>{option.label}</span>

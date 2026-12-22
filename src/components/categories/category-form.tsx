@@ -337,7 +337,7 @@ function FormCard({
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="fbo-label font-heading text-base">{title}</CardTitle>
+        <CardTitle className="kn-label font-heading text-base">{title}</CardTitle>
         {description !== undefined && <CardDescription>{description}</CardDescription>}
       </CardHeader>
       <CardContent>{children}</CardContent>
@@ -597,7 +597,7 @@ function DeleteCategoryCard({
             onKeyDown={onKeyDown}
             className="flex flex-col gap-3"
           >
-            <p id={questionId} className="fbo-label text-sm font-medium">
+            <p id={questionId} className="kn-label text-sm font-medium">
               Usunąć kategorię „{category.name}”? Tego nie można cofnąć.
             </p>
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center">

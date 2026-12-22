@@ -240,8 +240,8 @@ function CompletenessCell({ completeness }: { completeness: AnnualCompleteness |
         <span className="text-muted-foreground">{NO_VALUE}</span>
       ) : (
         <span className="flex flex-col items-end">
-          <span className="fbo-number">{formatBps(completeness.approvedBps)}</span>
-          <span className="fbo-number text-xs text-muted-foreground">
+          <span className="kn-number">{formatBps(completeness.approvedBps)}</span>
+          <span className="kn-number text-xs text-muted-foreground">
             {completeness.approvedCount} z {completeness.transactionCount}
           </span>
         </span>

@@ -38,7 +38,7 @@ function Entry({ term, children }: { term: string; children: ReactNode }) {
   return (
     <>
       <dt className="text-muted-foreground">{term}</dt>
-      <dd className="fbo-label min-w-0">{children}</dd>
+      <dd className="kn-label min-w-0">{children}</dd>
     </>
   );
 }
@@ -50,7 +50,7 @@ export function FixedItemSummaryCard({ item }: { item: FixedItemSummary }) {
     <Card>
       <CardHeader>
         <CardTitle>
-          <h2 className="fbo-label font-heading text-lg">{item.name}</h2>
+          <h2 className="kn-label font-heading text-lg">{item.name}</h2>
         </CardTitle>
         <CardDescription>
           {fixedPlanDirectionNames[item.direction]},{" "}
@@ -157,11 +157,11 @@ export function FixedItemTermsHistory({
               <TableCell className="text-right">
                 <Amount amountMinor={term.amountMinor} currency={currency} className="text-foreground" />
               </TableCell>
-              <TableCell className="fbo-label whitespace-normal">
+              <TableCell className="kn-label whitespace-normal">
                 {term.category.path}
                 {term.label !== null && ` · ${term.label}`}
               </TableCell>
-              <TableCell className="fbo-label whitespace-normal">
+              <TableCell className="kn-label whitespace-normal">
                 {term.accountName ?? fixedItemTexts.noAccount}
               </TableCell>
               <TableCell>{reportingClassNames[term.reportingClass]}</TableCell>
@@ -178,7 +178,7 @@ export function FixedItemTermsHistory({
               </span>
               <Amount amountMinor={term.amountMinor} currency={currency} className="text-foreground" />
             </span>
-            <span className="fbo-label text-muted-foreground">
+            <span className="kn-label text-muted-foreground">
               {term.category.path}
               {term.label !== null && ` · ${term.label}`}
               {` · ${term.accountName ?? fixedItemTexts.noAccount}`}

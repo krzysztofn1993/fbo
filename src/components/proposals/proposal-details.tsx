@@ -59,7 +59,7 @@ function SummaryField({ name, children }: { name: string; children: ReactNode })
   return (
     <div className="flex min-w-0 flex-col gap-1">
       <dt className="text-sm text-muted-foreground">{name}</dt>
-      <dd className="fbo-label">{children}</dd>
+      <dd className="kn-label">{children}</dd>
     </div>
   );
 }
@@ -118,7 +118,7 @@ function Summary({ proposal }: { proposal: ProposalDetails }) {
     <Card role="region" aria-label={proposalTexts.summaryName}>
       <CardContent className="flex flex-col gap-5">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-          <p className="fbo-label font-heading text-lg font-medium break-words">
+          <p className="kn-label font-heading text-lg font-medium break-words">
             <ProposalTarget proposal={proposal} />
           </p>
           <ProposalStatusBadge state={proposalShownState(proposal)} />
@@ -203,8 +203,8 @@ function DescriptionLink({ item, stretched = false }: { item: ProposalItem; stre
       href={`/transactions/${item.transactionId}`}
       className={
         stretched
-          ? "fbo-label font-medium text-foreground underline-offset-4 after:absolute after:inset-0 hover:text-primary hover:underline"
-          : "fbo-label font-medium text-foreground underline-offset-4 hover:text-primary hover:underline"
+          ? "kn-label font-medium text-foreground underline-offset-4 after:absolute after:inset-0 hover:text-primary hover:underline"
+          : "kn-label font-medium text-foreground underline-offset-4 hover:text-primary hover:underline"
       }
     >
       {item.description ?? proposalTexts.noDescription}
@@ -289,13 +289,13 @@ function ItemCards({ items, proposed }: { items: readonly ProposalItem[]; propos
           {item.changed && <ChangedBadge />}
           <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-sm">
             <dt className="text-muted-foreground">{columns.account}</dt>
-            <dd className="fbo-label">{item.accountName}</dd>
+            <dd className="kn-label">{item.accountName}</dd>
             <dt className="text-muted-foreground">{columns.state}</dt>
             <dd>
               <StateBadge state={item.state} />
             </dd>
             <dt className="text-muted-foreground">{columns.category}</dt>
-            <dd className="fbo-label">
+            <dd className="kn-label">
               <Change from={currentCategoryText(item.current)} to={proposed.target} />
             </dd>
             <dt className="text-muted-foreground">{columns.reportingClass}</dt>

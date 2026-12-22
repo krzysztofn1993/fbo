@@ -70,7 +70,7 @@ function RootRow({ root, currency }: { root: PlanOverviewRoot; currency: string 
   return (
     <li className="flex flex-col gap-1.5 py-3 first:pt-0 last:pb-0">
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-        <span className="fbo-label font-medium">{root.name}</span>
+        <span className="kn-label font-medium">{root.name}</span>
         <span className="text-sm text-muted-foreground">
           <PlainAmount amountMinor={root.executed} currency={currency} />
           {!unplanned && (
@@ -95,7 +95,7 @@ function RootRow({ root, currency }: { root: PlanOverviewRoot; currency: string 
             className="h-2 bg-secondary"
             indicatorClassName={root.kind === "income" ? "bg-income" : EXPENSE_BAND_FILL[band]}
           />
-          <span className="fbo-number w-20 shrink-0 text-right text-sm">
+          <span className="kn-number w-20 shrink-0 text-right text-sm">
             {formatBps(ratioBps)}
           </span>
         </div>

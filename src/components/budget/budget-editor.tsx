@@ -513,7 +513,7 @@ function RowEditor({
         {problem !== null && (
           <div className="flex flex-col gap-1">
             {problem.reason === "category-not-plannable" && (
-              <p className="fbo-label text-sm text-muted-foreground">
+              <p className="kn-label text-sm text-muted-foreground">
                 {budgetTexts.category}: {problem.categoryPath ?? budgetTexts.unknownCategory}
               </p>
             )}

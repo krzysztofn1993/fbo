@@ -9,7 +9,7 @@ import { expectToast, toast } from "./toast";
 // Never add a third wrong attempt in a row: the throttle starts after three.
 test.describe.configure({ mode: "serial" });
 
-const SESSION_COOKIE = "__Host-fbo_session";
+const SESSION_COOKIE = "__Host-kn_session";
 const INVALID_CREDENTIALS = "Nieprawidłowa nazwa użytkownika lub hasło.";
 
 async function submitLogin(page: Page, user: string, secret: string): Promise<void> {
@@ -60,6 +60,38 @@ test("visiting any path without a session ends on /login", async ({ page }) => {
 
   await page.goto("/nieistniejaca-sciezka");
   await expect(page).toHaveURL("/login");
+});
+
+test("the icons of the app load without a session, and no path like theirs does", async ({
+  request,
+  baseURL,
+}) => {
+  const login = await request.get("/login", { maxRedirects: 0 });
+  expect(login.status()).toBe(200);
+  const html = await login.text();
+  const links = html.match(/<link\b[^>]*\brel="(?:icon|apple-touch-icon)"[^>]*>/g) ?? [];
+  const icons = links.map((link) => {
+    const href = /\bhref="([^"]+)"/.exec(link)?.[1] ?? "";
+    return href.replaceAll("&amp;", "&");
+  });
+  expect(icons.map((icon) => new URL(icon, baseURL).pathname).sort()).toEqual([
+    "/apple-icon.png",
+    "/favicon.ico",
+    "/icon.svg",
+  ]);
+
+  for (const icon of icons) {
+    const response = await request.get(icon, { maxRedirects: 0 });
+    expect(response.status(), icon).toBe(200);
+    expect(response.headers()["content-type"], icon).toMatch(/^image\//);
+    expect(response.headers()["set-cookie"], icon).toBeUndefined();
+  }
+
+  for (const path of ["/icon.svgx", "/icon.svg/x", "/favicon.icox", "/apple-icon.pngx"]) {
+    const response = await request.get(path, { maxRedirects: 0 });
+    expect(response.status(), path).toBe(307);
+    expect(new URL(response.headers()["location"] ?? "", baseURL).pathname, path).toBe("/login");
+  }
 });
 
 /** Expects the refusal of a sign-in as a toast, with neither field marked invalid. */

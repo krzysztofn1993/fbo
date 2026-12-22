@@ -586,7 +586,7 @@ export function SplitEditor({
           {remaining.remainingMinor > 0n ? (
             <span>
               <Term term="splitRemaining">{splitRemainingName}</Term>:{" "}
-              <span className="fbo-number font-medium text-foreground">
+              <span className="kn-number font-medium text-foreground">
                 {formatAmount(remaining.remainingMinor, currency)}
               </span>
             </span>
@@ -597,7 +597,7 @@ export function SplitEditor({
               <TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
               <span>
                 Suma części przekracza kwotę o{" "}
-                <span className="fbo-number font-medium">
+                <span className="kn-number font-medium">
                   {formatAmount(-remaining.remainingMinor, currency)}
                 </span>
                 .

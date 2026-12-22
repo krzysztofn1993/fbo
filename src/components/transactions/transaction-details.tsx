@@ -129,7 +129,7 @@ function Field({
   return (
     <div className={cn("flex min-w-0 flex-col gap-1", className)}>
       <dt className="text-sm text-muted-foreground">{name}</dt>
-      <dd className="fbo-label">{children}</dd>
+      <dd className="kn-label">{children}</dd>
     </div>
   );
 }
@@ -422,12 +422,12 @@ function PartRows({ parts, currency }: { parts: readonly TransactionPartDetails[
       {parts.map((part) => (
         <li key={part.id} className="flex flex-col gap-3 px-5 py-4">
           <div className="flex items-baseline justify-between gap-4">
-            <span className="fbo-label font-medium">{categoryPath(part)}</span>
+            <span className="kn-label font-medium">{categoryPath(part)}</span>
             <Amount amountMinor={part.amountMinor} currency={currency} />
           </div>
           <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-sm">
             <dt className="text-muted-foreground">Etykieta</dt>
-            <dd className="fbo-label">{part.label ?? "—"}</dd>
+            <dd className="kn-label">{part.label ?? "—"}</dd>
             <dt className="text-muted-foreground">Klasa</dt>
             <dd>{reportingClassNames[part.reportingClass]}</dd>
             <dt className="text-muted-foreground">Zatwierdzona</dt>
@@ -556,7 +556,7 @@ function Duplicate({
         {/* Stretched over the row, so the whole row is one target. */}
         <Link
           href={transactionDetailsHref(other.id, returnFilters)}
-          className="fbo-label w-fit font-medium text-foreground underline-offset-4 after:absolute after:inset-0 hover:text-primary hover:underline"
+          className="kn-label w-fit font-medium text-foreground underline-offset-4 after:absolute after:inset-0 hover:text-primary hover:underline"
         >
           {other.description ?? "Bez opisu"}
         </Link>

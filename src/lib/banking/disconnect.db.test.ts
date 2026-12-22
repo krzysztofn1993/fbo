@@ -47,7 +47,7 @@ afterAll(async () => {
 const NOW = new Date("2026-05-04T10:00:00Z");
 const LATER = new Date("2026-05-05T10:00:00Z");
 const BANK_1 = { name: "bank 1", country: "PL" };
-const REDIRECT_URL = "https://fbo.example.test/bank-connections/callback";
+const REDIRECT_URL = "https://kasa-nostra.example.test/bank-connections/callback";
 
 const SHOP = fakeTransaction({
   entryReference: "entry-1",

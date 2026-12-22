@@ -73,7 +73,8 @@ import {
 import { fixtureRules } from "./fixtures/rules.ts";
 import { fixtureDuplicatePairs, fixtureTransactions } from "./fixtures/transactions.ts";
 
-export const DEFAULT_E2E_DATABASE_URL = "postgres://fbo:fbo@127.0.0.1:5433/fbo_e2e";
+export const DEFAULT_E2E_DATABASE_URL =
+  "postgres://kasa_nostra:kasa_nostra@127.0.0.1:5433/kasa_nostra_e2e";
 
 /** Database of the browser tests: `E2E_DATABASE_URL` or the local default. */
 export function e2eDatabaseUrl(env: Env = process.env): string {

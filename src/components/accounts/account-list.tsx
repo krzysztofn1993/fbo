@@ -43,7 +43,7 @@ function AccountName({ name }: { name: string }) {
   return (
     <span className="flex items-center gap-2.5">
       <WalletCards aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
-      <span className="fbo-label font-medium text-foreground">{name}</span>
+      <span className="kn-label font-medium text-foreground">{name}</span>
     </span>
   );
 }
@@ -115,7 +115,7 @@ function AccountCards({ accounts }: { accounts: readonly AccountListItem[] }) {
           <AccountName name={account.name} />
           <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-sm">
             <dt className="text-muted-foreground">Osoba</dt>
-            <dd className="fbo-label">{account.personName}</dd>
+            <dd className="kn-label">{account.personName}</dd>
             <dt className="text-muted-foreground">Typ</dt>
             <dd>{accountTypeNames[account.type]}</dd>
             <dt className="text-muted-foreground">Waluta</dt>

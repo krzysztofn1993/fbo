@@ -16,7 +16,7 @@ export type ChatPoolResult = { ok: true; pool: pg.Pool } | { ok: false };
 
 // Kept on globalThis so that every copy of this module shares one pool, as the
 // pool of `src/lib/db/client.ts` is.
-const GLOBAL_KEY = "__fboChatPool";
+const GLOBAL_KEY = "__knChatPool";
 
 type PoolHolder = { [GLOBAL_KEY]?: pg.Pool };
 

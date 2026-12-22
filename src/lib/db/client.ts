@@ -20,7 +20,7 @@ export type DbResult = { ok: true; db: AppDb } | { ok: false };
 
 // Kept on globalThis so that every copy of this module shares one pool: the
 // bundler may load the same module more than once in one server process.
-const GLOBAL_KEY = "__fboDb";
+const GLOBAL_KEY = "__knDb";
 
 type DbHolder = { [GLOBAL_KEY]?: AppDb };
 

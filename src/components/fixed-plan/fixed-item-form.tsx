@@ -840,7 +840,7 @@ function DeleteFixedItemCardView({
             onKeyDown={onKeyDown}
             className="flex flex-col gap-3"
           >
-            <p id={questionId} className="fbo-label text-sm font-medium">
+            <p id={questionId} className="kn-label text-sm font-medium">
               {deleteFixedItemQuestion(name)}
             </p>
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center">

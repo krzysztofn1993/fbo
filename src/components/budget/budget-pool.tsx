@@ -76,7 +76,7 @@ function BalancesWarning({ text, note }: { text: string; note: string }) {
     <div className="flex flex-col gap-2">
       <p className="flex items-start gap-2 text-sm text-warning-foreground">
         <TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-        <span className="fbo-label">{text}</span>
+        <span className="kn-label">{text}</span>
       </p>
       <p className="text-sm text-muted-foreground">{note}</p>
     </div>

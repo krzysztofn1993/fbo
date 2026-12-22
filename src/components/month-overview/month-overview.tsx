@@ -129,7 +129,7 @@ function MetricCard({
       size={lead ? "default" : "sm"}
       className={cn(lead ? "justify-start px-5" : "justify-between px-3")}
     >
-      <dt className="fbo-label font-medium text-muted-foreground">
+      <dt className="kn-label font-medium text-muted-foreground">
         <Term term={`metric.${metric}`}>{monthMetricNames[metric]}</Term>
       </dt>
       <dd>
@@ -180,7 +180,7 @@ function Completeness({ totals }: { totals: MonthTotals }) {
             : <span className="tabular-nums">{totals.approvedCount}</span> z{" "}
             <span className="tabular-nums">{totals.transactionCount}</span>
           </p>
-          <p className="fbo-number text-amount-lead font-semibold">
+          <p className="kn-number text-amount-lead font-semibold">
             {percent}
           </p>
         </div>
@@ -428,7 +428,7 @@ function Attention(data: MonthOverviewData) {
                 {plan.topOverruns.map((overrun, index) => (
                   <Fragment key={overrun.rootCategoryId}>
                     {index > 0 && ", "}
-                    <span className="fbo-label">{overrun.name}</span>{" "}
+                    <span className="kn-label">{overrun.name}</span>{" "}
                     {monthPlanTexts.overrunBy}{" "}
                     <Amount
                       amountMinor={overrun.overBy}
@@ -470,7 +470,7 @@ function Attention(data: MonthOverviewData) {
                   href={budgetPoolHref(month, currency)}
                   linkName={balanceAttentionTexts.decideInBudget(row.accountName)}
                 >
-                  <span className="fbo-label">{row.accountName}</span>:{" "}
+                  <span className="kn-label">{row.accountName}</span>:{" "}
                   {balanceAttentionTexts.stored}{" "}
                   <Amount amountMinor={row.amountMinor} currency={currency} />,{" "}
                   {balanceAttentionTexts.computed}{" "}

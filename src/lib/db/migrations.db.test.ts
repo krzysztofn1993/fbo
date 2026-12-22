@@ -24,7 +24,7 @@ const BEFORE_PERSONS = "0011_history_entry_subjects_append_only";
 
 function migrationsDatabaseUrl(): string {
   const url = new URL(testDatabaseUrl());
-  url.pathname = "/fbo_migrations_test";
+  url.pathname = "/kasa_nostra_migrations_test";
   return url.toString();
 }
 
@@ -94,11 +94,11 @@ describe("the migration of the people", () => {
     await prepareTestDatabase(url);
     const db = connect();
 
-    await db.query("SELECT fbo_seed_starter_rows()");
+    await db.query("SELECT kasa_nostra_seed_starter_rows()");
     expect(await persons()).toHaveLength(1);
 
     await db.query("UPDATE persons SET name = 'osoba A'");
-    await db.query("SELECT fbo_seed_starter_rows()");
+    await db.query("SELECT kasa_nostra_seed_starter_rows()");
     expect((await persons()).map((person) => person.name)).toEqual(["osoba A"]);
 
     await truncateTables(db);
@@ -312,7 +312,7 @@ describe("the migration of the category kinds and the built-in refunds", () => {
     // The function adds none while a category has the role, whatever its name.
     const db = connect();
     await db.query("UPDATE categories SET name = 'Kategoria A'");
-    await db.query("SELECT fbo_seed_starter_rows()");
+    await db.query("SELECT kasa_nostra_seed_starter_rows()");
     expect((await rootCategories()).map((row) => row.name)).toEqual(["Kategoria A"]);
 
     await expect(
@@ -1149,6 +1149,65 @@ describe("the migration of the reporting scope without excluded", () => {
     ]);
     expect(await read("SELECT name, reporting_scope FROM chat.accounts")).toEqual([
       { name: "bank 1", reporting_scope: "excluded" },
+    ]);
+  });
+});
+
+/** The last migration before the function of the starter rows took the new name of the app. */
+const BEFORE_STARTER_ROWS_RENAME = "0052_chat_views_recreate_without_excluded";
+
+describe("the migration of the name of the function of the starter rows", () => {
+  /** Which of the two names of the function the database has. */
+  async function starterRowsFunctions(): Promise<{ old: boolean; renamed: boolean }> {
+    const result = await connect().query<{ old: boolean; renamed: boolean }>(
+      "SELECT to_regprocedure('public.fbo_seed_starter_rows()') IS NOT NULL AS old," +
+        " to_regprocedure('public.kasa_nostra_seed_starter_rows()') IS NOT NULL AS renamed",
+    );
+    return result.rows[0];
+  }
+
+  it("renames the function and leaves the starter rows the user renamed as they were", async () => {
+    await prepareTestDatabase(url, { untilMigration: BEFORE_STARTER_ROWS_RENAME });
+    await connect().query("UPDATE persons SET name = 'osoba A'");
+    await connect().query("UPDATE categories SET name = 'Kategoria A' WHERE builtin_role = 'refunds'");
+    await connect().query(
+      "INSERT INTO accounts (name, type, currency, reporting_scope, person_id)" +
+        " SELECT 'bank 1', 'bank', 'PLN', 'personal', id FROM persons",
+    );
+    const snapshot = async () => ({
+      persons: (await connect().query("SELECT to_jsonb(p) AS row FROM persons p ORDER BY id")).rows,
+      categories: (await connect().query("SELECT to_jsonb(c) AS row FROM categories c ORDER BY id"))
+        .rows,
+      accounts: (await connect().query("SELECT to_jsonb(a) AS row FROM accounts a ORDER BY id"))
+        .rows,
+    });
+    const before = await snapshot();
+    expect(before).toEqual({
+      persons: [{ row: expect.objectContaining({ name: "osoba A" }) }],
+      categories: [
+        { row: expect.objectContaining({ name: "Kategoria A", builtin_role: "refunds" }) },
+      ],
+      accounts: [{ row: expect.objectContaining({ name: "bank 1" }) }],
+    });
+    expect(await starterRowsFunctions()).toEqual({ old: true, renamed: false });
+    await pool?.end();
+    pool = undefined;
+
+    await applyMigrations(url);
+
+    expect(await starterRowsFunctions()).toEqual({ old: false, renamed: true });
+    expect(await snapshot()).toEqual(before);
+
+    // Both starter rows are there under other names, so the function adds none.
+    const db = connect();
+    await db.query("SELECT kasa_nostra_seed_starter_rows()");
+    expect(await snapshot()).toEqual(before);
+
+    // The helper finds the function by its new name; without it, it would only empty the tables.
+    await truncateTables(db);
+    expect((await persons()).map((person) => person.name)).toEqual(["Wspólne"]);
+    expect(await rootCategories()).toEqual([
+      { name: "Zwroty", kind: "income", type: "labeled", position: 0, builtin_role: "refunds" },
     ]);
   });
 });

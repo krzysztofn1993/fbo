@@ -264,7 +264,7 @@ describe("the fake HTTP intermediary of the browser tests", () => {
 
   beforeAll(async () => {
     server = await startFakeBankServer({ port: 0 });
-    dir = mkdtempSync(join(tmpdir(), "fbo-fake-bank-"));
+    dir = mkdtempSync(join(tmpdir(), "kasa-nostra-fake-bank-"));
     const keyFile = join(dir, "app.pem");
     const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
     writeFileSync(keyFile, privateKey.export({ type: "pkcs8", format: "pem" }));

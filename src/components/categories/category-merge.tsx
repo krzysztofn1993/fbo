@@ -95,7 +95,7 @@ function TargetForm({
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="fbo-label font-heading text-base">
+        <CardTitle className="kn-label font-heading text-base">
           Scal kategorię „{source.path}”
         </CardTitle>
         <CardDescription>
@@ -203,7 +203,7 @@ function LabelsText({ preview }: { preview: Extract<CategoryMergePreview, { ok: 
       <p className="text-sm font-medium">Etykiety części:</p>
       <ul className="flex flex-col gap-1">
         {preview.labels.map((relabel) => (
-          <li key={relabel.from ?? ""} className="fbo-label text-sm">
+          <li key={relabel.from ?? ""} className="kn-label text-sm">
             {relabelText(relabel)}
           </li>
         ))}
@@ -226,7 +226,7 @@ function PreviewCard({
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="fbo-label font-heading text-base">
+        <CardTitle className="kn-label font-heading text-base">
           Skutki scalenia z kategorią „{target.path}”
         </CardTitle>
         <CardDescription>Sprawdź, co się zmieni, i potwierdź scalenie.</CardDescription>
@@ -273,7 +273,7 @@ function PreviewCard({
           <Alert>
             <TriangleAlert aria-hidden="true" />
             <AlertTitle>Scalenia nie da się cofnąć</AlertTitle>
-            <AlertDescription className="fbo-label">
+            <AlertDescription className="kn-label">
               Kategoria „{source.path}” zniknie, a jej części zostaną w kategorii „{target.path}”.
               Historia zmian pokaże odtąd „{target.path}” także we wpisach o kategorii „
               {source.path}”.

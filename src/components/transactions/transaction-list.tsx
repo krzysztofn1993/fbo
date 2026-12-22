@@ -148,11 +148,11 @@ function DescriptionLink({
     <Link
       href={transactionDetailsHref(item.id, position.filters, position.page)}
       className={cn(
-        "fbo-label font-medium text-foreground underline-offset-4 hover:text-primary hover:underline",
+        "kn-label font-medium text-foreground underline-offset-4 hover:text-primary hover:underline",
         // In the table the link takes the press where the press area of the
         // comment mark or of a badge next to it reaches over it; on a card it
         // covers the card and the terms sit above it.
-        stretched ? "after:absolute after:inset-0" : "fbo-term-neighbour",
+        stretched ? "after:absolute after:inset-0" : "kn-term-neighbour",
       )}
     >
       {item.description ?? quickApprovalTexts.noDescription}
@@ -332,9 +332,9 @@ function TransactionCards({
           </span>
           <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-sm">
             <dt className="text-muted-foreground">Konto</dt>
-            <dd className="fbo-label">{item.accountName}</dd>
+            <dd className="kn-label">{item.accountName}</dd>
             <dt className="text-muted-foreground">Kategoria</dt>
-            <dd className="fbo-label">{categoryLabel(item.parts)}</dd>
+            <dd className="kn-label">{categoryLabel(item.parts)}</dd>
             <dt className="text-muted-foreground">
               <Term term="classificationStateColumn">{classificationStateColumnName}</Term>
             </dt>

@@ -71,6 +71,12 @@ import type { AttentionFilter, Direction, SuggestionFilter } from "@/lib/transac
 import type { ManualDirection } from "@/lib/transactions/manual-fields";
 import type { SourceTrace } from "@/lib/transactions/queries";
 
+/** The name of the app, in the brand and in the titles of the browser tab. */
+export const appName = "Kasa Nostra";
+
+/** What the app is for, under its name in the brand. */
+export const appCaption = "Finanse domowe";
+
 type EnumValue<E extends { enumValues: readonly string[] }> = E["enumValues"][number];
 
 /**

@@ -153,7 +153,7 @@ export function LabelInput({
               // The option of the arrow keys as in the lists of `SearchCombobox`,
               // apart from the one under the pointer.
               className={cn(
-                "fbo-label flex min-h-11 cursor-pointer items-center rounded-md px-3 text-sm md:min-h-10",
+                "kn-label flex min-h-11 cursor-pointer items-center rounded-md px-3 text-sm md:min-h-10",
                 index === active ? "bg-accent text-accent-foreground" : "hover:bg-muted",
               )}
               // Keeps the focus in the field, so it does not close the list

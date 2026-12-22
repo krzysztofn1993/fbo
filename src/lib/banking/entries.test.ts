@@ -203,6 +203,19 @@ describe("versionHash", () => {
   });
 });
 
+describe("unreadableVersionHash", () => {
+  it("is the SHA-256 of its own prefix, the booking date, the amount as sent and the description, separated by zero bytes", () => {
+    // sha256("fbo-bank-unreadable-v1\0" + "2025-03-04\0-10.505\0zakupy 2 · sklep 2"), computed outside the app.
+    expect(
+      unreadableVersionHash({
+        bookingDate: "2025-03-04",
+        amountText: "-10.505",
+        description: "zakupy 2 · sklep 2",
+      }),
+    ).toBe("1927e0fc323ba6d457c95c7b2f7a4c976407fb4c1e916eae54545840464b4d92");
+  });
+});
+
 describe("classifyEntry", () => {
   const account = { currency: "PLN", fetchFrom: null };
 

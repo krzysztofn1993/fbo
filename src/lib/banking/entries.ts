@@ -231,6 +231,10 @@ export function maskAccountNumber(accountNumber: string | null | undefined): str
  * `fbo-bank-version-v1`, the booking date, the amount in the smallest unit and
  * the description, separated by zero bytes; no description counts as an
  * empty one. A decision about a held transaction is kept for this version.
+ *
+ * The prefix keeps the former name of the app on purpose: the hashes of held
+ * transactions are stored in the database, and with another prefix those
+ * already decided on would wait for a decision again.
  */
 export function versionHash(data: {
   bookingDate: string;
@@ -318,7 +322,9 @@ export function classifyEntry(tx: BankTransaction, account: EntryAccount): Class
 /**
  * The version of an unreadable transaction: as `versionHash`, with the amount
  * as the bank sent it and its own prefix (`fbo-bank-unreadable-v1`), so it
- * never equals the version of a readable one.
+ * never equals the version of a readable one. The prefix keeps the former name
+ * of the app on purpose, as in `versionHash`: another one would no longer match
+ * the stored versions.
  */
 export function unreadableVersionHash(data: {
   bookingDate: string;

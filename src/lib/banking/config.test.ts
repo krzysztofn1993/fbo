@@ -6,7 +6,7 @@ import { DEFAULT_ENABLE_BANKING_BASE_URL, readBankProviderConfig } from "@/lib/b
 const VALID = {
   ENABLE_BANKING_APP_ID: "0190a0b0-0000-7000-8000-000000000001",
   ENABLE_BANKING_KEY_FILE: "keys/app-1.pem",
-  ENABLE_BANKING_REDIRECT_URL: "https://fbo.example.test/bank-connections/callback",
+  ENABLE_BANKING_REDIRECT_URL: "https://kasa-nostra.example.test/bank-connections/callback",
 };
 
 describe("readBankProviderConfig", () => {
@@ -54,7 +54,7 @@ describe("readBankProviderConfig", () => {
     const result = readBankProviderConfig({
       ENABLE_BANKING_APP_ID: "not-a-uuid",
       ENABLE_BANKING_KEY_FILE: VALID.ENABLE_BANKING_KEY_FILE,
-      ENABLE_BANKING_REDIRECT_URL: "https://fbo.example.test/other-path",
+      ENABLE_BANKING_REDIRECT_URL: "https://kasa-nostra.example.test/other-path",
       ENABLE_BANKING_BASE_URL: secretLooking,
     });
 
@@ -71,14 +71,14 @@ describe("readBankProviderConfig", () => {
 
   it("refuses a return address that is not HTTPS, outside localhost, or elsewhere than the callback", () => {
     for (const value of [
-      "http://fbo.example.test/bank-connections/callback",
+      "http://kasa-nostra.example.test/bank-connections/callback",
       "http://127.0.0.1:3137/bank-connections/callback",
-      "https://fbo.example.test/bank-connections/callback?x=1",
-      "https://fbo.example.test/bank-connections/callback#x",
-      "https://user-1:pass-1@fbo.example.test/bank-connections/callback",
-      "https://fbo.example.test/bank-connections/callback/",
-      "ftp://fbo.example.test/bank-connections/callback",
-      "fbo.example.test/bank-connections/callback",
+      "https://kasa-nostra.example.test/bank-connections/callback?x=1",
+      "https://kasa-nostra.example.test/bank-connections/callback#x",
+      "https://user-1:pass-1@kasa-nostra.example.test/bank-connections/callback",
+      "https://kasa-nostra.example.test/bank-connections/callback/",
+      "ftp://kasa-nostra.example.test/bank-connections/callback",
+      "kasa-nostra.example.test/bank-connections/callback",
     ]) {
       expect(
         readBankProviderConfig({ ...VALID, ENABLE_BANKING_REDIRECT_URL: value }),

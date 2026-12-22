@@ -113,7 +113,7 @@ function CategoryLabelsView({
     <div className="flex flex-col gap-6">
       <Card>
         <CardHeader>
-          <CardTitle className="fbo-label font-heading text-base">
+          <CardTitle className="kn-label font-heading text-base">
             Etykiety kategorii „{category.name}”
           </CardTitle>
           <CardDescription>
@@ -138,7 +138,7 @@ function CategoryLabelsView({
                   )}
                 >
                   <div className="flex min-w-0 flex-1 flex-col gap-0.5 px-2">
-                    <span className="fbo-label text-sm font-medium">{group.label}</span>
+                    <span className="kn-label text-sm font-medium">{group.label}</span>
                     <span className="text-xs text-muted-foreground tabular-nums">
                       {labelUsageText(group)}
                     </span>
@@ -206,7 +206,7 @@ function RenameCard({
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="fbo-label font-heading text-base">
+        <CardTitle className="kn-label font-heading text-base">
           Zmień nazwę etykiety „{group.label}”
         </CardTitle>
         <CardDescription>
@@ -272,11 +272,11 @@ function RenameCard({
               value={preview.joined?.planRows ?? 0}
             />
             <div className="flex flex-col gap-1 rounded-lg bg-muted px-4 py-3 text-sm">
-              <p className="fbo-label font-medium">
+              <p className="kn-label font-medium">
                 „{preview.from.label}” → „{preview.to}”: {labelUsageText(preview.from)}
               </p>
               {preview.joined !== null && (
-                <p className="fbo-label">{labelJoinText(preview.joined, preview.from.parts)}</p>
+                <p className="kn-label">{labelJoinText(preview.joined, preview.from.parts)}</p>
               )}
               {referenceRows(preview) > 0 && (
                 <p>Zmienią się też inne zapisy z tą etykietą: {referenceRows(preview)}.</p>
@@ -314,7 +314,7 @@ export function CategoryWithoutLabels({ category }: { category: { id: CategoryId
         <EmptyMedia variant="icon">
           <Tags aria-hidden="true" />
         </EmptyMedia>
-        <EmptyTitle className="fbo-label">Kategoria „{category.name}” nie ma etykiet</EmptyTitle>
+        <EmptyTitle className="kn-label">Kategoria „{category.name}” nie ma etykiet</EmptyTitle>
         <EmptyDescription>Etykiety włączysz na stronie edycji kategorii głównej.</EmptyDescription>
       </EmptyHeader>
       <EmptyContent>

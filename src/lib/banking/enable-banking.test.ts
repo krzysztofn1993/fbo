@@ -23,13 +23,13 @@ let publicKey: KeyObject;
 beforeAll(() => {
   const pair = generateKeyPairSync("rsa", { modulusLength: 2048 });
   publicKey = pair.publicKey;
-  dir = mkdtempSync(join(tmpdir(), "fbo-enable-banking-"));
+  dir = mkdtempSync(join(tmpdir(), "kasa-nostra-enable-banking-"));
   const keyFile = join(dir, "app.pem");
   writeFileSync(keyFile, pair.privateKey.export({ type: "pkcs8", format: "pem" }));
   config = {
     appId: APP_ID,
     keyFile,
-    redirectUrl: "https://fbo.example.test/bank-connections/callback",
+    redirectUrl: "https://kasa-nostra.example.test/bank-connections/callback",
     baseUrl: "https://api.example.test/v1/",
   };
 });

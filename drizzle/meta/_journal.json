@@ -372,6 +372,13 @@
       "when": 1797450209976,
       "tag": "0052_chat_views_recreate_without_excluded",
       "breakpoints": true
+    },
+    {
+      "idx": 53,
+      "version": "7",
+      "when": 1797950218939,
+      "tag": "0053_rename_starter_rows_function",
+      "breakpoints": true
     }
   ]
 }

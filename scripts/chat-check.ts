@@ -9,11 +9,11 @@
 //   `MODEL_API_KEY`, `MODEL_TIMEOUT_MS` and `MODEL_TEMPERATURE`) and checks
 //   that the model runs in the home network, before it touches any database.
 //   It asks at the temperature of the setting and prints it.
-// - Recreates its own database, `fbo_chat_check_e2e` on the local PostgreSQL
-//   of `compose.yaml` (or `CHAT_CHECK_DATABASE_URL`, whose name must end in
-//   `_test`, `_test_legacy` or `_e2e`), with the made-up data of the browser
-//   tests and the transactions of the proposal question, and lets the made-up
-//   chat role read its views. It never reads `DATABASE_URL`.
+// - Recreates its own database, `kasa_nostra_chat_check_e2e` on the local
+//   PostgreSQL of `compose.yaml` (or `CHAT_CHECK_DATABASE_URL`, whose name must
+//   end in `_test`, `_test_legacy` or `_e2e`), with the made-up data of the
+//   browser tests and the transactions of the proposal question, and lets the
+//   made-up chat role read its views. It never reads `DATABASE_URL`.
 // - Asks every question in a conversation of its own through the answer loop
 //   of the app (`answerQuestion`), one at a time.
 // - An answer passes when every expected amount appears in it, in the digits
@@ -64,7 +64,8 @@ import {
   type Expectation,
 } from "./chat-check-questions.ts";
 
-const DEFAULT_CHECK_DATABASE_URL = "postgres://fbo:fbo@127.0.0.1:5433/fbo_chat_check_e2e";
+const DEFAULT_CHECK_DATABASE_URL =
+  "postgres://kasa_nostra:kasa_nostra@127.0.0.1:5433/kasa_nostra_chat_check_e2e";
 
 function fail(message: string): never {
   process.stderr.write(`${message}\n`);

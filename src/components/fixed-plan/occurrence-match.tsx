@@ -117,11 +117,11 @@ function CandidateSummary({ candidate, currency }: { candidate: MatchCandidate; 
 function CandidateFacts({ candidate }: { candidate: MatchCandidate }) {
   return (
     <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
-      <span className="fbo-label text-foreground">
+      <span className="kn-label text-foreground">
         {candidate.description ?? fixedMatchTexts.noDescription}
       </span>
-      <span className="fbo-label">{candidate.accountName}</span>
-      <span className="fbo-label">
+      <span className="kn-label">{candidate.accountName}</span>
+      <span className="kn-label">
         {candidate.parts.length === 0
           ? fixedMatchTexts.noCategory
           : candidate.parts
@@ -293,7 +293,7 @@ export function MatchSuggestion({
               <SheetHeader className="pr-12">
                 <SheetTitle>{fixedMatchTexts.candidatesTitle}</SheetTitle>
                 <SheetDescription>
-                  <span className="fbo-label">{occurrence.name}</span>,{" "}
+                  <span className="kn-label">{occurrence.name}</span>,{" "}
                   <DateText value={occurrence.dueDate} />,{" "}
                   <Amount
                     amountMinor={occurrence.amountMinor}
@@ -373,11 +373,11 @@ export function MatchedPayment({
       <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
         <Link
           href={`/transactions/${match.transactionId}`}
-          className="fbo-label text-foreground underline underline-offset-4"
+          className="kn-label text-foreground underline underline-offset-4"
         >
           {match.description ?? fixedMatchTexts.noDescription}
         </Link>
-        <span className="fbo-label">{match.accountName}</span>
+        <span className="kn-label">{match.accountName}</span>
       </span>
       <p className="text-sm text-muted-foreground">{fixedMatchTexts.paidNote}</p>
       <span className="flex flex-col sm:flex-row">

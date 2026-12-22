@@ -125,7 +125,7 @@ describe("readAuthConfig", () => {
 describe("sessionCookieOptions", () => {
   it("uses the __Host- name with Secure by default", () => {
     expect(sessionCookieOptions({ cookieSecure: true })).toEqual({
-      name: "__Host-fbo_session",
+      name: "__Host-kn_session",
       httpOnly: true,
       secure: true,
       sameSite: "strict",
@@ -136,7 +136,7 @@ describe("sessionCookieOptions", () => {
 
   it("drops the prefix together with Secure", () => {
     expect(sessionCookieOptions({ cookieSecure: false })).toEqual({
-      name: "fbo_session",
+      name: "kn_session",
       httpOnly: true,
       secure: false,
       sameSite: "strict",

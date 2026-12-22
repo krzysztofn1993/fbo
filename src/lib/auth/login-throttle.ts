@@ -71,7 +71,7 @@ export function createLoginThrottle(): LoginThrottle {
 
 // Kept on globalThis so that every copy of this module shares one counter: the
 // bundler may load the same module more than once in one server process.
-const GLOBAL_KEY = "__fboLoginThrottle";
+const GLOBAL_KEY = "__knLoginThrottle";
 
 type ThrottleHolder = { [GLOBAL_KEY]?: LoginThrottle };
 

@@ -348,7 +348,7 @@ function LabelFilter({ filters }: { filters: TransactionFilters }) {
   return (
     <Card className="px-4 py-4">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <p className="fbo-label">
+        <p className="kn-label">
           <span className="text-muted-foreground">{labelFilterName}: </span>
           <span className="font-medium">{filters.label}</span>
         </p>

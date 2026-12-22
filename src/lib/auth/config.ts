@@ -32,7 +32,7 @@ export type AuthConfigResult =
   | { ok: false; problems: string[] };
 
 export type SessionCookieOptions = {
-  name: "__Host-fbo_session" | "fbo_session";
+  name: "__Host-kn_session" | "kn_session";
   httpOnly: true;
   secure: boolean;
   sameSite: "strict";
@@ -82,7 +82,7 @@ export function readAuthConfig(env: Env = process.env): AuthConfigResult {
  */
 export function sessionCookieOptions(config: Pick<AuthConfig, "cookieSecure">): SessionCookieOptions {
   return {
-    name: config.cookieSecure ? "__Host-fbo_session" : "fbo_session",
+    name: config.cookieSecure ? "__Host-kn_session" : "kn_session",
     httpOnly: true,
     secure: config.cookieSecure,
     sameSite: "strict",

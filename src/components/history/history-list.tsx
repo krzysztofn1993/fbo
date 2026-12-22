@@ -74,7 +74,7 @@ function BatchLink({ item, belowTerm }: { item: HistoryListItem; belowTerm: bool
     // the link takes the press.
     <Link
       href={historyHref({ batchId: item.batch.id })}
-      className={cn(TOUCH_LINK, "fbo-term-neighbour text-sm", belowTerm && "mt-2.5")}
+      className={cn(TOUCH_LINK, "kn-term-neighbour text-sm", belowTerm && "mt-2.5")}
     >
       {historyBatchLinkName} ({item.batch.size})
     </Link>
@@ -156,7 +156,7 @@ function SubjectList({
       {subjects.map((subject) => {
         const name = subjectItemName(subject, categoryPaths);
         return (
-          <li key={`${subject.kind}:${subject.id}`} className="fbo-label">
+          <li key={`${subject.kind}:${subject.id}`} className="kn-label">
             {name === null ? (
               <span className="text-muted-foreground">{missingSubjectItemName(subject)}</span>
             ) : (
@@ -200,7 +200,7 @@ function TransactionSummary({
       <Link href={transactionDetailsHref(transaction.id, {})} className={TOUCH_LINK}>
         <DateText value={transaction.bookingDate} />
       </Link>
-      <span className="fbo-label text-sm text-muted-foreground">{transaction.accountName}</span>
+      <span className="kn-label text-sm text-muted-foreground">{transaction.accountName}</span>
       <Amount amountMinor={transaction.amountMinor} currency={transaction.currency} />
     </div>
   );

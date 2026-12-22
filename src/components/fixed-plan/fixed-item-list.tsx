@@ -44,7 +44,7 @@ function FixedItemRow({ item }: { item: FixedItemSummary }) {
         <div className="flex min-w-0 flex-col gap-1">
           <Link
             href={`/fixed-items/${item.id}`}
-            className="fbo-label font-medium underline-offset-4 hover:underline"
+            className="kn-label font-medium underline-offset-4 hover:underline"
           >
             {item.name}
           </Link>
@@ -52,7 +52,7 @@ function FixedItemRow({ item }: { item: FixedItemSummary }) {
             {fixedPlanDirectionNames[item.direction]},{" "}
             {fixedPlanFrequencyText(schedule.frequency, schedule.interval)}
           </span>
-          <span className="fbo-label text-sm text-muted-foreground">
+          <span className="kn-label text-sm text-muted-foreground">
             {terms.category.path}
             {terms.label !== null && ` · ${terms.label}`}
             {terms.accountName !== null && ` · ${terms.accountName}`}

@@ -224,7 +224,7 @@ function AccountRow({
     <Card>
       <CardHeader>
         <CardTitle className="flex flex-wrap items-center gap-2 font-heading text-base">
-          <span className="fbo-label">{title}</span>
+          <span className="kn-label">{title}</span>
           {business && (
             <TermBadge term="bankAccountUsage.business" variant="info">
               <BriefcaseBusiness aria-hidden="true" />

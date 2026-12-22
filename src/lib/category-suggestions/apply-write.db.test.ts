@@ -188,14 +188,14 @@ describe("applyCategorySuggestions", () => {
         bookingDate: "2026-03-10",
         amountMinor: -1250n,
         description: "Sklep 1 zakupy",
-        counterpartyName: " sklep  żabka 1",
+        counterpartyName: " sklep  żuraw 1",
         origin: "bank",
       })
       .returning({ id: transactions.id });
     await addRule("sklep 1", categoryA, { priority: 0 });
     const result = await createRule(db, {
       kind: "counterparty_exact",
-      counterpartyName: "Sklep Żabka 1",
+      counterpartyName: "Sklep Żuraw 1",
       categoryId: categoryB,
       label: null,
       reportingClass: "standard",

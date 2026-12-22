@@ -45,7 +45,7 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 - `npm run auth:hash-password` reads a password (twice on a terminal, one line from a pipe) and prints the `ADMIN_PASSWORD_HASH=` line.
 - `npm run verify` runs lint, then build, then unit and database tests, then E2E tests, and stops at the first failure.
 
-Run `npm run verify` before every commit; it must exit 0. GitHub Actions runs the same command on every push and pull request.
+Run `npm run verify` before every commit; it must exit 0. GitHub Actions runs the same command on every pull request and on every push to `master`.
 
 ## Coding Style
 

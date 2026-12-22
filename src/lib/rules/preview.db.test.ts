@@ -222,13 +222,13 @@ describe("ruleFromTransaction", () => {
 
 describe("previewRule of a rule on the other party", () => {
   it("matches the normalised name of the other party, and refuses a blank one", async () => {
-    const named = await insertTransaction("opis 1", [], { counterpartyName: "Sklep Żabka 1" });
-    await insertTransaction("Sklep Żabka 1");
-    await insertTransaction("opis 2", [], { counterpartyName: "Sklep Żabka 12" });
+    const named = await insertTransaction("opis 1", [], { counterpartyName: "Sklep Żuraw 1" });
+    await insertTransaction("Sklep Żuraw 1");
+    await insertTransaction("opis 2", [], { counterpartyName: "Sklep Żuraw 12" });
 
     const preview = await previewRule(db, {
       kind: "counterparty_exact",
-      counterpartyName: "sklep  żabka 1",
+      counterpartyName: "sklep  żuraw 1",
       target: null,
       direction: null,
       accountId: null,

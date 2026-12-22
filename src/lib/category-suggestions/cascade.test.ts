@@ -154,8 +154,8 @@ describe("evaluateRules", () => {
   });
 
   it("matches a rule on the other party by the normalised name of the other party", () => {
-    const named = { ...TRANSACTION, counterpartyName: "  sklep   żabka 1 " };
-    expect(evaluateRules(named, [counterpartyRule(1, "SKLEP ŻABKA 1")], [])).toEqual({
+    const named = { ...TRANSACTION, counterpartyName: "  sklep   żuraw 1 " };
+    expect(evaluateRules(named, [counterpartyRule(1, "SKLEP ŻURAW 1")], [])).toEqual({
       kind: "target",
       source: "counterparty_rule",
       ruleIds: [ruleId(1)],
@@ -164,12 +164,12 @@ describe("evaluateRules", () => {
       reason: null,
     });
     // The name of the rule is kept as written; the case does not matter.
-    expect(evaluateRules(named, [counterpartyRule(1, "Sklep Żabka 1")], [])).toMatchObject({
+    expect(evaluateRules(named, [counterpartyRule(1, "Sklep Żuraw 1")], [])).toMatchObject({
       kind: "target",
       ruleIds: [ruleId(1)],
     });
     // Another name, a part of it, or no name at all does not match.
-    expect(evaluateRules(named, [counterpartyRule(1, "SKLEP ŻABKA")], [])).toEqual({
+    expect(evaluateRules(named, [counterpartyRule(1, "SKLEP ŻURAW")], [])).toEqual({
       kind: "none",
     });
     expect(evaluateRules(TRANSACTION, [counterpartyRule(1, "SKLEP 1")], [])).toEqual({

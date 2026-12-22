@@ -39,6 +39,7 @@ import {
 import { NoPeople, PeopleList, PeopleListSkeleton } from "@/components/people/people-list";
 import { AddPersonFormPreview, EditPersonFormsPreview } from "@/components/people/person-forms";
 import { TagChip } from "@/components/tags/tag-chip";
+import { RowTagsPanel } from "@/components/tags/row-tags";
 import { TagInputPreview } from "@/components/tags/tag-input";
 import {
   TransactionTagEditorPreview,
@@ -371,6 +372,7 @@ import {
   samplePaletteTags,
   sampleRefusedTags,
   sampleRefusedTagState,
+  sampleTaggedItems,
   sampleTransactionTags,
 } from "./tag-samples";
 import {
@@ -484,6 +486,7 @@ const sampleItems: TransactionListItem[] = [
     categorySuggestion: null,
     reportingScopeOverride: null,
     hasComment: true,
+    tags: [],
   },
   {
     id: id(2),
@@ -503,6 +506,7 @@ const sampleItems: TransactionListItem[] = [
     categorySuggestion: null,
     reportingScopeOverride: "business",
     hasComment: false,
+    tags: [],
   },
   {
     id: id(3),
@@ -519,6 +523,7 @@ const sampleItems: TransactionListItem[] = [
     categorySuggestion: null,
     reportingScopeOverride: null,
     hasComment: false,
+    tags: [],
   },
   {
     id: id(4),
@@ -535,6 +540,7 @@ const sampleItems: TransactionListItem[] = [
     categorySuggestion: null,
     reportingScopeOverride: null,
     hasComment: false,
+    tags: [],
   },
 ];
 
@@ -1550,6 +1556,7 @@ export default function KitchenSinkPage() {
             filters={{}}
             approvalOptions={sampleApprovalOptions}
             taxLabels={sampleTaxLabels}
+            allTags={sampleAllTags}
           />
         </FilteredList>
       </Section>
@@ -1558,6 +1565,7 @@ export default function KitchenSinkPage() {
         <TransactionList
           approvalOptions={sampleApprovalOptions}
           taxLabels={sampleTaxLabels}
+          allTags={sampleAllTags}
           items={sampleItems}
           total={54}
           page={1}
@@ -1572,6 +1580,7 @@ export default function KitchenSinkPage() {
           <TransactionList
             approvalOptions={sampleApprovalOptions}
             taxLabels={sampleTaxLabels}
+            allTags={sampleAllTags}
             items={sampleItems.slice(0, 2)}
             total={54}
             page={1}
@@ -1586,6 +1595,7 @@ export default function KitchenSinkPage() {
         <TransactionList
           approvalOptions={sampleApprovalOptions}
           taxLabels={sampleTaxLabels}
+          allTags={sampleAllTags}
           items={sampleQuickApprovalItems}
           total={sampleQuickApprovalItems.length}
           page={1}
@@ -1598,6 +1608,7 @@ export default function KitchenSinkPage() {
         <TransactionList
           approvalOptions={sampleApprovalOptions}
           taxLabels={sampleTaxLabels}
+          allTags={sampleAllTags}
           items={sampleQuickApprovalItems.slice(0, 1)}
           total={1}
           page={1}
@@ -1677,6 +1688,7 @@ export default function KitchenSinkPage() {
           <TransactionList
             approvalOptions={sampleApprovalOptions}
             taxLabels={sampleTaxLabels}
+            allTags={sampleAllTags}
             items={sampleItems.slice(1, 2)}
             total={1}
             page={1}
@@ -1691,6 +1703,7 @@ export default function KitchenSinkPage() {
           <TransactionList
             approvalOptions={sampleApprovalOptions}
             taxLabels={sampleTaxLabels}
+            allTags={sampleAllTags}
             items={sampleItems.slice(0, 1)}
             total={1}
             page={1}
@@ -1705,6 +1718,7 @@ export default function KitchenSinkPage() {
           <TransactionList
             approvalOptions={sampleApprovalOptions}
             taxLabels={sampleTaxLabels}
+            allTags={sampleAllTags}
             items={sampleItems.slice(0, 1)}
             total={51}
             page={2}
@@ -4208,6 +4222,7 @@ export default function KitchenSinkPage() {
             <TransactionList
               approvalOptions={sampleApprovalOptions}
               taxLabels={sampleTaxLabels}
+              allTags={sampleAllTags}
               items={sampleSuggestionItems}
               total={sampleSuggestionItems.length}
               page={1}
@@ -4221,6 +4236,7 @@ export default function KitchenSinkPage() {
             <TransactionList
               approvalOptions={sampleApprovalOptions}
               taxLabels={sampleTaxLabels}
+              allTags={sampleAllTags}
               items={sampleSuggestionItems}
               total={16}
               page={1}
@@ -4235,6 +4251,7 @@ export default function KitchenSinkPage() {
             <TransactionList
               approvalOptions={sampleApprovalOptions}
               taxLabels={sampleTaxLabels}
+              allTags={sampleAllTags}
               items={sampleSuggestionItems.slice(0, 1)}
               total={1}
               page={1}
@@ -4341,6 +4358,28 @@ export default function KitchenSinkPage() {
               state={sampleRefusedTagState}
             />
           </TransactionTagsCard>
+        </State>
+        <State title="Lista — wiersze bez tagów, z jednym i z wieloma">
+          <TransactionList
+            approvalOptions={sampleApprovalOptions}
+            taxLabels={sampleTaxLabels}
+            allTags={sampleAllTags}
+            items={sampleTaggedItems}
+            total={sampleTaggedItems.length}
+            page={1}
+            pageCount={1}
+            filters={{}}
+          />
+        </State>
+        <State title="Panel tagów wiersza">
+          <div className="max-w-md rounded-lg border bg-popover p-4 text-popover-foreground">
+            <RowTagsPanel transaction={sampleTaggedItems[2]}>
+              <TransactionTagEditorPreview
+                tags={sampleTaggedItems[2].tags}
+                allTags={sampleAllTags}
+              />
+            </RowTagsPanel>
+          </div>
         </State>
       </Section>
 

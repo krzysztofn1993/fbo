@@ -102,7 +102,8 @@ test("the first page lists 50 transactions, newest first, with Polish states and
   await expect(rowOf(page, "Wypłata z etykietą").getByRole("cell")).toHaveText([
     "",
     "10.03.2026",
-    "Wypłata z etykietą",
+    // Every row has the button of its tags under the description.
+    "Wypłata z etykietąTagi",
     "bank 1",
     "Kategoria A",
     `-1${NBSP}234,56${NBSP}zł`,
@@ -116,7 +117,7 @@ test("the first page lists 50 transactions, newest first, with Polish states and
   await expect(rowOf(page, "Do sprawdzenia").getByRole("cell")).toHaveText([
     "",
     "06.03.2026",
-    "Do sprawdzenia",
+    "Do sprawdzeniaTagi",
     "Dom",
     // A review row with one part offers its quick approval under the category.
     "Kategoria C / Podkategoria 3Zatwierdź",
@@ -132,8 +133,8 @@ test("the first page lists 50 transactions, newest first, with Polish states and
   await expect(rowOf(page, "Wydatek w euro").getByRole("cell")).toHaveText([
     "",
     "05.03.2026",
-    // Its scope is set on the transaction, in place of its account's.
-    /^Wydatek w euro\s*Zakres zmieniony$/,
+    // Its tag, then its scope, set on the transaction in place of its account's.
+    "Wydatek w euroTagiwyjazd AZakres zmieniony",
     "Ćwiczebne konto",
     "Kategoria B / Podkategoria 2",
     `-42,00${NBSP}€`,

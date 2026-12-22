@@ -74,6 +74,7 @@ function TagEditorView({
   state,
   pending,
   onChange,
+  onOpenChange,
   rootRef,
   fieldRef,
 }: {
@@ -82,6 +83,7 @@ function TagEditorView({
   state: TransactionTagsActionState;
   pending: boolean;
   onChange: (change: TagChange) => void;
+  onOpenChange?: (open: boolean) => void;
   rootRef?: RefObject<HTMLDivElement | null>;
   fieldRef?: RefObject<HTMLInputElement | null>;
 }) {
@@ -120,6 +122,7 @@ function TagEditorView({
           allowCreate
           onPick={(tag) => onChange({ change: "add", field: "tagId", value: tag.id })}
           onCreate={(name) => onChange({ change: "add", field: "name", value: name })}
+          onOpenChange={onOpenChange}
         />
         {error !== null && <FieldError id={errorId}>{error}</FieldError>}
       </div>
@@ -160,19 +163,26 @@ function useFocusAfterWrite(
 
 /**
  * The editor of the tags of a transaction. `tags` are its tags as the page
- * read them, and `allTags` every tag there is.
+ * read them, and `allTags` every tag there is. A panel around it gives
+ * `fieldRef`, to put the focus in the field, and `onOpenChange`, called when
+ * the suggestions of the field open or close; it must stay the same function.
  */
 export function TransactionTagEditor({
   transactionId,
   tags,
   allTags,
+  fieldRef: givenFieldRef,
+  onOpenChange,
 }: {
   transactionId: TransactionId;
   tags: readonly TagSummary[];
   allTags: readonly TagSummary[];
+  fieldRef?: RefObject<HTMLInputElement | null>;
+  onOpenChange?: (open: boolean) => void;
 }) {
   const rootRef = useRef<HTMLDivElement>(null);
-  const fieldRef = useRef<HTMLInputElement>(null);
+  const ownFieldRef = useRef<HTMLInputElement>(null);
+  const fieldRef = givenFieldRef ?? ownFieldRef;
   const [state, dispatch, pending] = useActionState(
     async (previous: TransactionTagsActionState, { change, field, value }: TagChange) => {
       const formData = new FormData();
@@ -209,6 +219,7 @@ export function TransactionTagEditor({
       state={state}
       pending={pending}
       onChange={(change) => startTransition(() => dispatch(change))}
+      onOpenChange={onOpenChange}
       rootRef={rootRef}
       fieldRef={fieldRef}
     />

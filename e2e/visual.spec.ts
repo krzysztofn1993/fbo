@@ -26,7 +26,7 @@ import { closeToasts } from "./toast";
 // the proposals, of the rules, of the suggestions and of the tags also on their own), the chat with an empty conversation, the
 // proposals with none open (no spec leaves one open, so no count is in the
 // menu of any capture), the transaction list (also
-// filtered, and the rows with a pending suggestion and the confirmation of an
+// filtered, with tags and the open panel of the tags of a row, and the rows with a pending suggestion and the confirmation of an
 // approval of suggestions on two transactions and a rule the test writes in a
 // month no other spec opens and deletes after), the history (also of one transaction and of one batch), the month overview (with the plan of its month), the
 // budget of a month (also with the editor of its plan open, and with the pool, a root category group and the fixed lists folded), the fixed items (their list with the occurrences of a month, the page of one, and the details of a transaction that paid one), the annual report (with its category matrices unfolded), the accounts (also the forms of a new and of an edited account, and the preview of a merge), the 404 of a transaction, an account, a category, a person and a fixed item, the people and the category tree (also the forms of a new and of an edited category, the labels of one with the preview of a rename, and the previews of a move and of a merge of a category) with the E2E data, on a desktop and on a phone, plus hover and keyboard focus (on the
@@ -365,8 +365,8 @@ for (const [name, viewport] of [
       });
     });
 
-    // The chips of the tags, their field and the card of a transaction on
-    // made-up tags, apart from the slices of the whole page like the rules.
+    // The chips of the tags, their field, the card of a transaction, and the
+    // rows and the panel of the list on made-up tags, apart from the slices of the whole page like the rules.
     test("the states of the tags in the kitchen sink", async ({ page }) => {
       await signIn(page);
       await page.goto("/kitchen-sink");
@@ -376,7 +376,7 @@ for (const [name, viewport] of [
       await expect(
         tags.getByRole("heading", {
           level: 3,
-          name: "Karta transakcji z odrzuconą nazwą nowego tagu",
+          name: "Panel tagów wiersza",
         }),
       ).toBeVisible();
       await expect(tags).toHaveScreenshot(`kitchen-sink-tags-${name}.png`, { timeout: 20_000 });
@@ -555,6 +555,36 @@ for (const [name, viewport] of [
         "Kategoria C / Podkategoria 3",
       );
       await expect(page).toHaveScreenshot(`transactions-quick-approval-sheet-${name}.png`);
+    });
+
+    // "Zakupy 4" with two tags, first on a desktop among rows without any.
+    test("the transaction list with tags", async ({ page }) => {
+      await signIn(page);
+      await page.goto("/transactions?q=Zakupy+4");
+      await settled(page, "Transakcje", "Transakcje");
+      await expect(
+        page
+          .getByRole("list", { name: "Tagi transakcji" })
+          .filter({ visible: true })
+          .getByRole("listitem"),
+      ).toHaveText(["wyjazd A", "wyjazd B 2026"]);
+      await expect(page).toHaveScreenshot(`transactions-tags-${name}.png`, { fullPage: true });
+    });
+
+    // The panel of the tags open on "Zakupy 4", its field with the focus and
+    // no suggestions. The view only: no tag changes.
+    test("the panel of the tags of a row", async ({ page }) => {
+      await signIn(page);
+      await page.goto("/transactions?q=Zakupy+4");
+      await settled(page, "Transakcje", "Transakcje");
+      await page
+        .getByRole("button", { name: /^Tagi: Zakupy 4 \(/ })
+        .filter({ visible: true })
+        .click();
+      const sheet = page.getByRole("dialog", { name: "Tagi transakcji" });
+      await expect(sheet).toBeVisible();
+      await expect(sheet.getByRole("combobox", { name: "Dodaj tag" })).toBeFocused();
+      await expect(page).toHaveScreenshot(`transactions-tags-sheet-${name}.png`);
     });
 
     test("the sign-in page", async ({ page }) => {

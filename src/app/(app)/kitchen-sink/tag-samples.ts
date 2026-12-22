@@ -1,15 +1,17 @@
 // Made-up tags for the kitchen sink: one of each colour of the palette, named
-// as its colour; a name of the longest length; and the tags of the field and
-// of the card "Tagi" of a transaction, with a refused name.
+// as its colour; a name of the longest length; the tags of the field and of the
+// card "Tagi" of a transaction, with a refused name; and rows of the list with
+// none, one and many tags.
 
 import { tagColorNames } from "@/i18n/pl";
-import { TagIdSchema } from "@/lib/ids";
+import { TagIdSchema, TransactionIdSchema } from "@/lib/ids";
 import { TAG_COLORS, type TagColor } from "@/lib/tags/colors";
 import type { TagSummary } from "@/lib/tags/queries";
 import {
   type TransactionTagsActionState,
   transactionTagsErrorState,
 } from "@/lib/tags/tag-action-state";
+import type { TransactionListItem } from "@/lib/transactions/queries";
 
 const tag = (n: number, name: string, color: TagColor): TagSummary => ({
   id: TagIdSchema.parse(`01900000-0000-7000-8000-0000000f10${String(n).padStart(2, "0")}`),
@@ -49,3 +51,40 @@ export const sampleTransactionTags: TagSummary[] = [repair, tripA, tripB, sample
 export const sampleRefusedTags: TagSummary[] = [tripA];
 export const sampleRefusedTagState: TransactionTagsActionState =
   transactionTagsErrorState("name-too-long");
+
+const row = (
+  n: number,
+  description: string,
+  tags: TagSummary[],
+  fields: Partial<TransactionListItem> = {},
+): TransactionListItem => ({
+  id: TransactionIdSchema.parse(
+    `01900000-0000-7000-8000-0000000f11${String(n).padStart(2, "0")}`,
+  ),
+  bookingDate: `2026-03-${String(20 - n).padStart(2, "0")}`,
+  description,
+  amountMinor: -10n * BigInt(n) - 1000n,
+  accountName: "bank 1",
+  currency: "PLN",
+  state: "approved",
+  version: `17735000000001${String(n).padStart(2, "0")}`,
+  quickApproval: null,
+  parts: [{ categoryName: "Podkategoria 1", parentCategoryName: "Kategoria B" }],
+  hasPossibleDuplicate: false,
+  categorySuggestion: null,
+  reportingScopeOverride: null,
+  hasComment: false,
+  tags,
+  ...fields,
+});
+
+/** Rows of the list without tags, with one, and with many next to the marks of a row. */
+export const sampleTaggedItems: TransactionListItem[] = [
+  row(1, "Zakupy bez tagów", []),
+  row(2, "Bilety na pociąg", [tripA]),
+  row(3, "Nocleg", sampleTransactionTags, {
+    hasComment: true,
+    hasPossibleDuplicate: true,
+    reportingScopeOverride: "business",
+  }),
+];

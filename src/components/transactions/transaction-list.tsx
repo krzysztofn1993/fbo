@@ -8,7 +8,9 @@
 // "Zatwierdź podpowiedź" under its category, and every row that can be
 // approved from the list "Zatwierdź", which opens the sheet of the manual
 // approval (`quick-approval.tsx`, which also moves the focus after an
-// approval). Takes the data as props and reads nothing, so the
+// approval). Under the description of every row stand "Tagi", which opens the
+// panel of its tags, and its tags as chips (`src/components/tags/row-tags.tsx`,
+// which also moves the focus after the panel). Takes the data as props and reads nothing, so the
 // kitchen sink can show it with made-up rows.
 
 import { ChevronLeft, ChevronRight, Inbox, SearchX } from "lucide-react";
@@ -18,10 +20,12 @@ import { cn } from "@/lib/utils";
 
 import { Amount } from "@/components/amount";
 import { DateText } from "@/components/date-text";
+import { RowTagsButton, RowTagsProvider } from "@/components/tags/row-tags";
+import { TagChip } from "@/components/tags/tag-chip";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Term } from "@/components/ui/term";
-import { classificationStateColumnName, quickApprovalTexts } from "@/i18n/pl";
+import { classificationStateColumnName, quickApprovalTexts, tagTexts } from "@/i18n/pl";
 import { formatDate } from "@/lib/dates/format";
 import {
   Empty,
@@ -49,6 +53,7 @@ import type { CategoryApprovalOption } from "@/lib/catalog/category-options";
 import type { CategorySuggestionMark } from "@/lib/category-suggestions/queries";
 import type { SuggestionActionState } from "@/lib/category-suggestions/suggestion-action-state";
 import type { TransactionId } from "@/lib/ids";
+import type { TagSummary } from "@/lib/tags/queries";
 import type {
   PartCategory,
   TransactionList as TransactionPage,
@@ -157,6 +162,54 @@ function DescriptionLink({
     >
       {item.description ?? quickApprovalTexts.noDescription}
     </Link>
+  );
+}
+
+/**
+ * "Tagi" of a row and its tags, all of them, wrapped next to the button. The
+ * margins let the button keep its touch height in a line hardly higher than
+ * the chips. The chips are no links and the line lies under the link that
+ * covers a card, so there a press on them opens the transaction; only the
+ * button is raised above that link, or above the press areas of the terms in
+ * a table (`buttonClassName`).
+ */
+function RowTags({
+  item,
+  index,
+  buttonClassName,
+}: {
+  item: TransactionListItem;
+  index: number;
+  buttonClassName: string;
+}) {
+  return (
+    <div className="flex items-start gap-1">
+      <RowTagsButton
+        transaction={{
+          id: item.id,
+          description: item.description,
+          bookingDate: item.bookingDate,
+          accountName: item.accountName,
+          amountMinor: item.amountMinor,
+          currency: item.currency,
+          tags: item.tags,
+        }}
+        index={index}
+        className={cn("-my-1.5 -ml-3 text-muted-foreground", buttonClassName)}
+      />
+      {item.tags.length > 0 && (
+        <ul
+          aria-label={tagTexts.listName}
+          className="flex min-w-0 flex-wrap gap-1.5 py-1 md:py-0.5"
+        >
+          {item.tags.map((tag) => (
+            <li key={tag.id} className="flex max-w-full min-w-0">
+              <TagChip tag={tag} />
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   );
 }
 
@@ -278,6 +331,7 @@ function TransactionTable({
                   <DescriptionLink item={item} position={position} />
                   {item.hasComment && <CommentMark />}
                 </span>
+                <RowTags item={item} index={index} buttonClassName="kn-term-neighbour" />
                 <Marks item={item} />
               </div>
             </TableCell>
@@ -330,6 +384,7 @@ function TransactionCards({
             <DescriptionLink item={item} position={position} stretched />
             {item.hasComment && <CommentMark />}
           </span>
+          <RowTags item={item} index={index} buttonClassName="relative z-10" />
           <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-sm">
             <dt className="text-muted-foreground">Konto</dt>
             <dd className="kn-label">{item.accountName}</dd>
@@ -396,7 +451,8 @@ function PageLink({
  * approval), it shows `NoMatchingTransactions`, whose wrapper takes the focus.
  * For the kitchen sink, `selection` chooses rows from the start and
  * `quickApprovalErrors` shows the refusal next to the control of a row.
- * `approvalOptions` and `taxLabels` serve the manual approval of a row.
+ * `approvalOptions` and `taxLabels` serve the manual approval of a row, and
+ * `allTags` the panel of its tags.
  */
 export function TransactionList({
   items,
@@ -408,6 +464,7 @@ export function TransactionList({
   selection,
   approvalOptions,
   taxLabels,
+  allTags,
   quickApprovalErrors,
 }: TransactionPage & {
   filters: TransactionFilters;
@@ -416,6 +473,8 @@ export function TransactionList({
   approvalOptions: readonly CategoryApprovalOption[];
   /** The labels with the business tax class in their category (`listTaxLabels`). */
   taxLabels: readonly string[];
+  /** Every tag there is (`listTags`). */
+  allTags: readonly TagSummary[];
   selection?: TransactionSelectionState;
   quickApprovalErrors?: QuickApprovalErrors;
 }) {
@@ -429,7 +488,7 @@ export function TransactionList({
   // A new page or new filters start with nothing chosen; a refresh of the
   // same list (after an approval from a row) keeps the choice and the focus,
   // also when the approval emptied the last page, so the page shown moved
-  // back, or emptied the list. The provider stays at the root of both returns.
+  // back, or emptied the list. The providers stay at the root of both returns.
   const listKey = transactionsHref(filters, requestedPage);
   if (items.length === 0) {
     return (
@@ -439,7 +498,9 @@ export function TransactionList({
         options={approvalOptions}
         taxLabels={taxLabels}
       >
-        <NoMatchingTransactions />
+        <RowTagsProvider rows={pageIds} allTags={allTags}>
+          <NoMatchingTransactions />
+        </RowTagsProvider>
       </QuickApprovalProvider>
     );
   }
@@ -450,38 +511,40 @@ export function TransactionList({
       options={approvalOptions}
       taxLabels={taxLabels}
     >
-      <Card className="gap-0 py-0">
-        <TransactionSelection
-          key={listKey}
-          pageIds={pageIds}
-          filters={filters}
-          total={total}
-          initial={selection}
-        >
-          <BulkMoveBar />
-          <TransactionTable items={items} position={position} errors={quickApprovalErrors} />
-          <TransactionCards items={items} position={position} errors={quickApprovalErrors} />
-        </TransactionSelection>
-        <div className="flex flex-col gap-3 border-t px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
-          <p className="text-sm text-muted-foreground">Liczba transakcji: {total}</p>
-          {/* On a phone the counter takes its own row and the buttons half of the next each. */}
-          <nav aria-label="Strony" className="grid grid-cols-2 items-center gap-3 sm:flex">
-            <p className="col-span-2 text-center text-sm tabular-nums sm:order-2">
-              Strona {page} z {pageCount}
-            </p>
-            <div className="grid sm:order-1">
-              <PageLink filters={filters} direction="previous" page={page > 1 ? page - 1 : null} />
-            </div>
-            <div className="grid sm:order-3">
-              <PageLink
-                filters={filters}
-                direction="next"
-                page={page < pageCount ? page + 1 : null}
-              />
-            </div>
-          </nav>
-        </div>
-      </Card>
+      <RowTagsProvider rows={pageIds} allTags={allTags}>
+        <Card className="gap-0 py-0">
+          <TransactionSelection
+            key={listKey}
+            pageIds={pageIds}
+            filters={filters}
+            total={total}
+            initial={selection}
+          >
+            <BulkMoveBar />
+            <TransactionTable items={items} position={position} errors={quickApprovalErrors} />
+            <TransactionCards items={items} position={position} errors={quickApprovalErrors} />
+          </TransactionSelection>
+          <div className="flex flex-col gap-3 border-t px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+            <p className="text-sm text-muted-foreground">Liczba transakcji: {total}</p>
+            {/* On a phone the counter takes its own row and the buttons half of the next each. */}
+            <nav aria-label="Strony" className="grid grid-cols-2 items-center gap-3 sm:flex">
+              <p className="col-span-2 text-center text-sm tabular-nums sm:order-2">
+                Strona {page} z {pageCount}
+              </p>
+              <div className="grid sm:order-1">
+                <PageLink filters={filters} direction="previous" page={page > 1 ? page - 1 : null} />
+              </div>
+              <div className="grid sm:order-3">
+                <PageLink
+                  filters={filters}
+                  direction="next"
+                  page={page < pageCount ? page + 1 : null}
+                />
+              </div>
+            </nav>
+          </div>
+        </Card>
+      </RowTagsProvider>
     </QuickApprovalProvider>
   );
 }
@@ -495,6 +558,7 @@ function TransactionCardSkeleton() {
         <Skeleton className="h-5 w-24" />
       </div>
       <Skeleton className="h-5 w-3/4" />
+      <Skeleton className="h-8 w-20" />
       <div className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5">
         <Skeleton className="h-5 w-16" />
         <Skeleton className="h-5 w-28" />
@@ -532,9 +596,12 @@ export function TransactionListSkeleton() {
         </div>
         <div className="hidden flex-col divide-y md:flex">
           {Array.from({ length: 8 }, (_, index) => (
-            <div key={index} className="flex items-center gap-4 px-4 py-3">
+            <div key={index} className="flex items-center gap-4 px-4 py-2.5">
               <Skeleton className="h-5 w-24" />
-              <Skeleton className="h-5 flex-1" />
+              <div className="flex flex-1 flex-col gap-1.5">
+                <Skeleton className="h-5" />
+                <Skeleton className="h-7 w-20" />
+              </div>
               <Skeleton className="h-5 w-32" />
               <Skeleton className="h-5 w-24" />
             </div>

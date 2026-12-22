@@ -21,6 +21,7 @@ import {
 } from "@/lib/catalog/queries";
 import { getDb } from "@/lib/db/client";
 import { listReportingCurrencies } from "@/lib/reporting/month-totals";
+import { listTags } from "@/lib/tags/queries";
 import {
   hasFilters,
   parseTransactionFilters,
@@ -69,14 +70,16 @@ async function Transactions({ searchParams }: { searchParams: SearchParams }) {
   const requested = parseTransactionsPage(params);
   const parsed = parseTransactionFilters(params);
 
-  // The labels and the tax labels serve the manual approval of a row.
-  const [accounts, people, categories, currencies, labels, taxLabels] = await Promise.all([
+  // The labels and the tax labels serve the manual approval of a row, the tags
+  // the panel "Tagi" of one.
+  const [accounts, people, categories, currencies, labels, taxLabels, allTags] = await Promise.all([
     listAccounts(db),
     listPeople(db),
     listCategoryTree(db),
     listReportingCurrencies(db),
     listLabeledCategoryLabels(db),
     listTaxLabels(db),
+    listTags(db),
   ]);
 
   // An account, person, category or currency the form does not offer is no filter, so
@@ -120,6 +123,7 @@ async function Transactions({ searchParams }: { searchParams: SearchParams }) {
         requestedPage={requested}
         approvalOptions={categoryApprovalOptions(categories, labels)}
         taxLabels={taxLabels}
+        allTags={allTags}
       />
     </div>
   );

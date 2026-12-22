@@ -1,18 +1,20 @@
 import { expect, test } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
-import { eq, notInArray } from "drizzle-orm";
+import { eq, like, notInArray } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import pg from "pg";
 
-import { tags, transactions, transactionTags } from "../src/lib/db/schema.ts";
+import { accounts, tags, transactions, transactionTags } from "../src/lib/db/schema.ts";
 import { fixtureTags } from "./fixtures/tags";
 import { password, username } from "./fixtures/test-account";
 import { e2eDatabaseUrl } from "./global-setup";
 import { expectToast } from "./toast";
 
 // The tags of a transaction: the card "Tagi" of its details, on the fixture
-// "Zakupy 7", which has none, with the tags of e2e/fixtures/tags.ts. Each test
-// takes away the tags it puts on or makes, in a `finally` and straight in the
+// "Zakupy 7", which has none, with the tags of e2e/fixtures/tags.ts, and the
+// panel "Tagi" of its row on the list. What the panel and the focus do when
+// the row leaves the list is tested on transactions the test writes in a month
+// no other file opens and deletes after. Each test takes away the tags it puts on or makes, in a `finally` and straight in the
 // database, so the other files and the screenshots see the fixtures only; the
 // history entries stay, recorded today, outside the months the other files
 // open. Only correct sign-ins here: the sign-in throttle is shared by the
@@ -20,6 +22,10 @@ import { expectToast } from "./toast";
 // take the visible one.
 
 const DESCRIPTION = "Zakupy 7";
+
+/** The transactions a test writes itself, all in September 2023. */
+const OWN = "Tagi z wiersza e2e";
+const OWN_LIST = `/transactions?q=${encodeURIComponent(OWN)}`;
 
 async function signIn(page: Page): Promise<void> {
   await page.goto("/login");
@@ -48,14 +54,14 @@ function chips(page: Page): Locator {
 }
 
 /**
- * Waits until React has hydrated the field: a press or a text before that
+ * Waits until React has hydrated the field, or another control: a press or a text before that
  * would not open its list. It reads the private field React puts on each
  * element it has hydrated, as `e2e/term.spec.ts` does.
  */
-async function hydrated(page: Page): Promise<void> {
+async function hydrated(page: Page, control: Locator = field(page)): Promise<void> {
   await expect
     .poll(() =>
-      field(page).evaluate((element) =>
+      control.evaluate((element) =>
         Object.keys(element).some((key) => key.startsWith("__reactProps")),
       ),
     )
@@ -72,7 +78,7 @@ async function openDetails(page: Page): Promise<void> {
   await hydrated(page);
 }
 
-/** Takes every tag off "Zakupy 7" and deletes the tags that are not of the fixtures. */
+/** Takes every tag off "Zakupy 7", and deletes the test's own transactions and the tags that are not of the fixtures. */
 async function restoreTags(): Promise<void> {
   const pool = new pg.Pool({ connectionString: e2eDatabaseUrl(), max: 1 });
   const db = drizzle({ client: pool });
@@ -82,6 +88,7 @@ async function restoreTags(): Promise<void> {
       .from(transactions)
       .where(eq(transactions.description, DESCRIPTION));
     await db.delete(transactionTags).where(eq(transactionTags.transactionId, transaction.id));
+    await db.delete(transactions).where(like(transactions.description, `${OWN}%`));
     await db.delete(tags).where(
       notInArray(
         tags.name,
@@ -91,6 +98,117 @@ async function restoreTags(): Promise<void> {
   } finally {
     await pool.end();
   }
+}
+
+/** The button "Tagi" of the row or the card of `description`, whichever is shown. */
+function rowButton(page: Page, description: string): Locator {
+  return page
+    .getByRole("button", { name: `Tagi: ${description} (`, exact: false })
+    .filter({ visible: true });
+}
+
+/** The tags the row of `description` shows: the row of the table, or the card of a phone. */
+function rowChips(page: Page, description: string): Locator {
+  return page
+    .locator("tbody tr, ul[aria-label=Transakcje] > li")
+    .filter({ visible: true, has: page.getByRole("link", { name: description, exact: true }) })
+    .getByRole("list", { name: "Tagi transakcji" })
+    .getByRole("listitem");
+}
+
+function panel(page: Page): Locator {
+  return page.getByRole("dialog", { name: "Tagi transakcji", exact: true });
+}
+
+function panelField(page: Page): Locator {
+  return panel(page).getByRole("combobox", { name: "Dodaj tag" });
+}
+
+function panelChips(page: Page): Locator {
+  return panel(page).getByRole("list", { name: "Tagi transakcji" }).getByRole("listitem");
+}
+
+function panelSuggestions(page: Page): Locator {
+  return panel(page).getByRole("listbox", { name: "Podpowiedzi tagów" });
+}
+
+/** The box around the list, which takes the focus when no row is left. */
+function listBox(page: Page): Locator {
+  return page.getByRole("group", { name: "Transakcje", exact: true });
+}
+
+/** Opens the panel of the row of `description`, its field with the focus and no list open. */
+async function openPanel(page: Page, description: string): Promise<void> {
+  await hydrated(page, rowButton(page, description));
+  await rowButton(page, description).click();
+  await expect(panel(page)).toBeVisible();
+  await expect(panelField(page)).toBeFocused();
+  await expect(panelField(page)).toHaveAttribute("aria-expanded", "false");
+}
+
+/** Runs `write` on the database of the browser tests. */
+async function onDatabase(write: (db: ReturnType<typeof drizzle>) => Promise<unknown>) {
+  const pool = new pg.Pool({ connectionString: e2eDatabaseUrl(), max: 1 });
+  try {
+    await write(drizzle({ client: pool }));
+  } finally {
+    await pool.end();
+  }
+}
+
+/** Writes `count` transactions "<OWN> 1", "<OWN> 2"…, which the list shows in this order. */
+async function insertOwn(count: number): Promise<void> {
+  await onDatabase(async (db) => {
+    const [account] = await db
+      .select({ id: accounts.id })
+      .from(accounts)
+      .where(eq(accounts.name, "bank 1"));
+    for (let n = 1; n <= count; n += 1) {
+      await db.insert(transactions).values({
+        accountId: account.id,
+        bookingDate: `2023-09-${20 - n}`,
+        amountMinor: -1000n,
+        description: `${OWN} ${n}`,
+        origin: "manual",
+      });
+    }
+  });
+}
+
+/**
+ * Renames the transaction "<OWN> n", so it leaves the search of the list with
+ * the next answer that refreshes the page, as a row leaves a filter.
+ */
+async function takeOutOfList(n: number): Promise<void> {
+  await onDatabase((db) =>
+    db
+      .update(transactions)
+      .set({ description: `Poza listą: tagi ${n}` })
+      .where(eq(transactions.description, `${OWN} ${n}`)),
+  );
+}
+
+/** Deletes the transactions `takeOutOfList` renamed, and restores the rest. */
+async function restoreOwn(): Promise<void> {
+  await onDatabase((db) =>
+    db.delete(transactions).where(like(transactions.description, "Poza listą: tagi %")),
+  );
+  await restoreTags();
+}
+
+/** Holds the answers of the server to writes until the returned function is called. */
+async function holdAnswers(page: Page): Promise<() => void> {
+  let release: () => void = () => undefined;
+  const released = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route("**/transactions?*", async (route) => {
+    if (route.request().method() === "POST") {
+      await released;
+    }
+    await route.continue();
+  });
+  return release;
 }
 
 for (const [name, viewport] of [
@@ -161,6 +279,117 @@ for (const [name, viewport] of [
         await restoreTags();
       }
     });
+
+    test("a tag is put on and taken off in the panel of a row", async ({ page }) => {
+      try {
+        await signIn(page);
+        await page.goto("/transactions?q=Zakupy+7");
+        await expect(rowChips(page, DESCRIPTION)).toHaveCount(0);
+        await openPanel(page, DESCRIPTION);
+        await expect(page).toHaveURL("/transactions?q=Zakupy+7");
+        await expect(panel(page).getByRole("region", { name: "Transakcja" })).toContainText(
+          DESCRIPTION,
+        );
+
+        await panelField(page).pressSequentially("mont");
+        await page.keyboard.press("Enter");
+        await expectToast(page, "Dodano tag „remont”.", { type: "success" });
+        await expect(panelChips(page)).toHaveText(["remont"]);
+        await expect(panelField(page)).toBeFocused();
+
+        // The first Escape closes the suggestions, the second the panel.
+        await panelField(page).pressSequentially("wyj");
+        await expect(panelSuggestions(page)).toBeVisible();
+        await page.keyboard.press("Escape");
+        await expect(panelSuggestions(page)).toHaveCount(0);
+        await expect(panel(page)).toBeVisible();
+        await expect(panelField(page)).toHaveValue("wyj");
+        await page.keyboard.press("Escape");
+        await expect(panel(page)).toHaveCount(0);
+        await expect(rowButton(page, DESCRIPTION)).toBeFocused();
+        await expect(rowChips(page, DESCRIPTION)).toHaveText(["remont"]);
+
+        // The panel opens again with the tag of the row, and takes it off.
+        await openPanel(page, DESCRIPTION);
+        await panel(page).getByRole("button", { name: "Zdejmij tag „remont”" }).click();
+        await expectToast(page, "Zdjęto tag „remont”.", { type: "success" });
+        await expect(panel(page).getByText("Transakcja nie ma tagów.")).toBeVisible();
+        await panel(page).getByRole("button", { name: "Zamknij" }).click();
+        await expect(panel(page)).toHaveCount(0);
+        await expect(rowButton(page, DESCRIPTION)).toBeFocused();
+        await expect(rowChips(page, DESCRIPTION)).toHaveCount(0);
+      } finally {
+        await restoreTags();
+      }
+    });
+
+    test("the panel outlives its row, and the focus goes to the nearest row, then to the list", async ({
+      page,
+    }) => {
+      try {
+        await insertOwn(2);
+        await signIn(page);
+        await page.goto(OWN_LIST);
+        await openPanel(page, `${OWN} 2`);
+        await takeOutOfList(2);
+        await panelField(page).pressSequentially("mont");
+        await page.keyboard.press("Enter");
+        await expectToast(page, "Dodano tag „remont”.", { type: "success" });
+        await expect(page.getByText("Liczba transakcji: 1")).toBeAttached();
+
+        // Still about its transaction, and it still saves.
+        await expect(panel(page).getByText(`${OWN} 2`, { exact: true })).toBeVisible();
+        await expect(panelChips(page)).toHaveText(["remont"]);
+        await expect(panelField(page)).toBeFocused();
+        await panelField(page).pressSequentially("jazd a");
+        await page.keyboard.press("Enter");
+        await expect(panelChips(page)).toHaveText(["remont", "wyjazd A"]);
+        await page.keyboard.press("Escape");
+        await expect(panel(page)).toHaveCount(0);
+        await expect(rowButton(page, `${OWN} 1`)).toBeFocused();
+
+        // The last row leaves: the empty state, with the panel still over it.
+        await openPanel(page, `${OWN} 1`);
+        await takeOutOfList(1);
+        await panelField(page).pressSequentially("mont");
+        await page.keyboard.press("Enter");
+        await expect(page.getByText("Brak transakcji dla tych filtrów")).toBeAttached();
+        await expect(panelChips(page)).toHaveText(["remont"]);
+        await page.keyboard.press("Escape");
+        await expect(panel(page)).toHaveCount(0);
+        await expect(listBox(page)).toBeFocused();
+      } finally {
+        await restoreOwn();
+      }
+    });
+
+    test("a panel closed before its answer gives the focus on when the row then leaves", async ({
+      page,
+    }) => {
+      try {
+        await insertOwn(3);
+        await signIn(page);
+        await page.goto(OWN_LIST);
+        await openPanel(page, `${OWN} 3`);
+        await takeOutOfList(3);
+        const release = await holdAnswers(page);
+        await panelField(page).pressSequentially("mont");
+        await page.keyboard.press("Enter");
+        await expect(panelField(page)).toBeDisabled();
+        await page.keyboard.press("Escape");
+        await expect(panel(page)).toHaveCount(0);
+        // The row is still there, so its button has the focus until it goes.
+        await expect(rowButton(page, `${OWN} 3`)).toBeFocused();
+
+        release();
+        await expectToast(page, "Dodano tag „remont”.", { type: "success" });
+        await expect(rowButton(page, `${OWN} 3`)).toHaveCount(0);
+        await expect(rowButton(page, `${OWN} 2`)).toBeFocused();
+      } finally {
+        await page.unrouteAll({ behavior: "ignoreErrors" });
+        await restoreOwn();
+      }
+    });
   });
 }
 
@@ -228,6 +457,48 @@ test("the list opens on typing, a click or the down arrow, and Escape closes it"
 
 test.describe("on a phone", () => {
   test.use({ viewport: { width: 390, height: 844 } });
+
+  test("a press on a chip of a card or beside it opens the transaction, one on its button the panel", async ({
+    page,
+  }) => {
+    await signIn(page);
+    await page.goto("/transactions?q=Zakupy+4");
+    await expect(rowChips(page, "Zakupy 4")).toHaveText(["wyjazd A", "wyjazd B 2026"]);
+    await hydrated(page, rowButton(page, "Zakupy 4"));
+
+    // The button takes the presses of a 44 px box, the link of the card those
+    // on a chip and at the end of the line.
+    const presses = await rowChips(page, "Zakupy 4")
+      .first()
+      .evaluate((chip) => {
+        const card = chip.closest("li:has(a)") as HTMLElement;
+        const link = card.querySelector("a");
+        const tags = card.querySelector("[data-row-tags-index]") as HTMLElement;
+        tags.scrollIntoView({ block: "center", behavior: "instant" });
+        const at = (x: number, y: number) => document.elementFromPoint(x, y);
+        const box = tags.getBoundingClientRect();
+        const chipBox = chip.getBoundingClientRect();
+        const middle = box.top + box.height / 2;
+        return {
+          height: box.height,
+          width: box.width,
+          button: [box.top + 1, middle, box.bottom - 1].map((y) =>
+            tags.contains(at(box.left + box.width / 2, y)),
+          ),
+          chip: at(chipBox.left + chipBox.width / 2, chipBox.top + chipBox.height / 2) === link,
+          beside: at(card.getBoundingClientRect().right - 8, middle) === link,
+        };
+      });
+    expect(presses.height).toBeGreaterThanOrEqual(44);
+    expect(presses.width).toBeGreaterThanOrEqual(44);
+    expect(presses.button).toEqual([true, true, true]);
+    expect(presses.chip).toBe(true);
+    expect(presses.beside).toBe(true);
+
+    await rowChips(page, "Zakupy 4").first().click({ force: true });
+    await expect(page).toHaveURL(/\/transactions\/[0-9a-f-]{36}/);
+    await expect(chips(page)).toHaveText(["wyjazd A", "wyjazd B 2026"]);
+  });
 
   test("the button that takes a tag off is 44 px in both directions, apart from the next one", async ({
     page,

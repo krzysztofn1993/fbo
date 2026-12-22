@@ -116,6 +116,8 @@ export type TransactionListItem = Pick<
    * exactly one part: only then is a quick approval offered on its row.
    */
   quickApproval: QuickApprovalRow | null;
+  /** In Polish order of the names. */
+  tags: TagSummary[];
 };
 
 export type TransactionList = {
@@ -220,8 +222,6 @@ export type TransactionDetails = Omit<
     version: string;
     /** The current suggestion of a category with where it comes from, or null without one. */
     categorySuggestion: CategorySuggestionDetails | null;
-    /** In Polish order of the names. */
-    tags: TagSummary[];
   };
 
 const parentCategories = alias(categories, "parent_categories");
@@ -512,11 +512,12 @@ export async function listTransactions(
     .offset((shown - 1) * TRANSACTIONS_PAGE_SIZE);
 
   const ids = rows.map((row) => row.id);
-  const [parts, pairs, suggestions, fixedPlanHints] = await Promise.all([
+  const [parts, pairs, suggestions, fixedPlanHints, tags] = await Promise.all([
     readParts(db, ids),
     readPairs(db, ids),
     readSuggestionMarks(db, ids),
     readFixedPlanHints(db, ids),
+    readTransactionTags(db, ids),
   ]);
 
   const partsByTransaction = new Map<TransactionId, typeof parts>();
@@ -542,6 +543,7 @@ export async function listTransactions(
       hasPossibleDuplicate: paired.has(row.id),
       categorySuggestion: suggestions.get(row.id) ?? null,
       quickApproval: quickApprovalRow(row.state, own, fixedPlanHints.get(row.id) ?? null),
+      tags: tags.get(row.id) ?? [],
     };
   });
 

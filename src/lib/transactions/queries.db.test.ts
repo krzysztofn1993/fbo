@@ -184,7 +184,46 @@ describe("listTransactions", () => {
         categorySuggestion: null,
         version,
         quickApproval: null,
+        tags: [],
       },
+    ]);
+  });
+
+  it("gives each row its own tags, in Polish order of the names", async () => {
+    const account = await insertAccount(db);
+    const category = await insertCategory({ name: "Kategoria A", kind: "expense" });
+    const both = await insertTransaction(account, category, {
+      bookingDate: "2026-04-03",
+      amountMinor: -100n,
+    });
+    const none = await insertTransaction(account, category, {
+      bookingDate: "2026-04-02",
+      amountMinor: -100n,
+    });
+    const one = await insertTransaction(account, category, {
+      bookingDate: "2026-04-01",
+      amountMinor: -100n,
+    });
+    const trip = await insertTag(db, "zlot", "tag_2");
+    const lodz = await insertTag(db, "łódź", "tag_5");
+    await insertTag(db, "na żadnej transakcji");
+    await db.insert(transactionTags).values([
+      { transactionId: both, tagId: trip },
+      { transactionId: both, tagId: lodz },
+      { transactionId: one, tagId: trip },
+    ]);
+
+    const { items } = await listTransactions(db, {}, 1);
+    expect(items.map((item) => [item.id, item.tags])).toEqual([
+      [
+        both,
+        [
+          { id: lodz, name: "łódź", color: "tag_5" },
+          { id: trip, name: "zlot", color: "tag_2" },
+        ],
+      ],
+      [none, []],
+      [one, [{ id: trip, name: "zlot", color: "tag_2" }]],
     ]);
   });
 

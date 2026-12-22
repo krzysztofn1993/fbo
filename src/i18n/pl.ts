@@ -1148,6 +1148,10 @@ export const tagColorNames: Record<TagColor, string> = {
 export const tagTexts = {
   cardTitle: "Tagi",
   cardDescription: "Każda zmiana tagów zapisuje się od razu.",
+  /** The side panel of a row of the list. */
+  panelTitle: "Tagi transakcji",
+  /** The button of a row that opens it, named by the description and the date. */
+  rowButtonName: (rowName: string) => `Tagi: ${rowName}`,
   /** The name of the list of the tags a transaction has. */
   listName: "Tagi transakcji",
   empty: "Transakcja nie ma tagów.",

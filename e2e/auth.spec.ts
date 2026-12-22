@@ -87,7 +87,7 @@ test("the icons of the app load without a session, and no path like theirs does"
     expect(response.headers()["set-cookie"], icon).toBeUndefined();
   }
 
-  for (const path of ["/icon.svgx", "/icon.svg/x"]) {
+  for (const path of ["/icon.svgx", "/icon.svg/x", "/favicon.icox", "/apple-icon.pngx"]) {
     const response = await request.get(path, { maxRedirects: 0 });
     expect(response.status(), path).toBe(307);
     expect(new URL(response.headers()["location"] ?? "", baseURL).pathname, path).toBe("/login");

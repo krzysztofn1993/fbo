@@ -5,7 +5,9 @@
 // with the difference and whether it is kept, and the transactions with a
 // possible duplicate in the period of the computed balance, with a link to
 // them. Takes the data as props and reads nothing; renders on the server and
-// in a client component alike.
+// in a client component alike. The name of the account can take the focus,
+// which a decision about a difference in the card "Pula" gives it once its
+// buttons are gone.
 
 import { TriangleAlert } from "lucide-react";
 import Link from "next/link";
@@ -19,6 +21,11 @@ import { addMonths, type Month, monthLastDay } from "@/lib/reporting/month";
 import { transactionsHref } from "@/lib/transactions/filters";
 
 import { BalanceStatusBadge } from "./balance-status";
+
+/** The ID of the name of an account in its row of `month`, which takes the focus after a decision. */
+export function balanceRowNameId(month: Month, accountId: string): string {
+  return `opening-balance-${month}-${accountId}`;
+}
 
 /** The stored balance next to the computed one, and whether the difference is decided. */
 function DifferenceLine({ row, currency }: { row: OpeningBalanceRow; currency: string }) {
@@ -92,7 +99,13 @@ export function BalanceRowSummary({
     <>
       <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
         <div className="flex min-w-0 flex-col items-start gap-1.5">
-          <span className="fbo-label font-medium">{row.accountName}</span>
+          <span
+            id={balanceRowNameId(month, row.accountId)}
+            tabIndex={-1}
+            className="fbo-label font-medium outline-none"
+          >
+            {row.accountName}
+          </span>
           <BalanceStatusBadge status={row.status} computedFrom={row.computed?.fromMonth ?? null} />
         </div>
         {row.amountMinor === null ? (

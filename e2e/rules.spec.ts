@@ -16,6 +16,7 @@ import type { TransactionId } from "../src/lib/ids.ts";
 import { expectEscapeTakesBack } from "./delete-question";
 import { password, username } from "./fixtures/test-account";
 import { e2eDatabaseUrl } from "./global-setup";
+import { closeToasts, expectRedirectToast, expectToast, toast } from "./toast";
 
 // The rules page: a rule "opis zawiera" added after a preview of what it
 // matches, a save refused by the keyboard with the focus on the refused
@@ -178,17 +179,23 @@ test("a rule is added after its preview, refused when unsafe, and deleted", asyn
     // from the server, and the focus goes to "Tekst", not to the page.
     await form(page).getByRole("button", { name: "Zapisz regułę" }).focus();
     await page.keyboard.press("Enter");
-    await expect(form(page).getByRole("status")).toContainText("Popraw zaznaczone pola.");
+    await expectToast(page, "Popraw zaznaczone pola.", { type: "error" });
     const text = form(page).getByLabel("Tekst", { exact: true });
     await expect(text).toHaveAttribute("aria-invalid", "true");
     await expect(text).toBeFocused();
   });
 
   await test.step("an unsafe expression is refused at its field", async () => {
+    // The refusal of the save is still open; the next answer of the form takes its place.
+    await toast(page, "Popraw zaznaczone pola.").evaluate((element) => {
+      element.setAttribute("data-test-first", "");
+    });
     await form(page).getByLabel("Sposób").selectOption("regex");
     await form(page).getByLabel("Tekst", { exact: true }).fill("(a+)+b");
     await form(page).getByRole("button", { name: "Sprawdź dopasowania" }).click();
-    await expect(form(page).getByRole("status")).toContainText("Popraw zaznaczone pola.");
+    await expect(page.locator("[data-test-first]")).toHaveCount(0);
+    await expect(toast(page, "Popraw zaznaczone pola.")).toHaveCount(1);
+    await expectToast(page, "Popraw zaznaczone pola.", { type: "error" });
     const text = form(page).getByLabel("Tekst", { exact: true });
     await expect(text).toHaveAttribute("aria-invalid", "true");
     await expect(text).toHaveAccessibleDescription(/Wyrażenie mogłoby działać bardzo długo/);
@@ -198,6 +205,8 @@ test("a rule is added after its preview, refused when unsafe, and deleted", asyn
       .from(classificationRules)
       .where(eq(classificationRules.pattern, "(a+)+b"));
     expect(written).toEqual([]);
+    // A refusal stays until it is closed, and would cover the buttons of the list later.
+    await closeToasts(page);
   });
 
   await test.step("the preview counts the transactions of the test", async () => {
@@ -220,6 +229,7 @@ test("a rule is added after its preview, refused when unsafe, and deleted", asyn
   await test.step("the rule is saved and listed in words", async () => {
     await form(page).getByRole("button", { name: "Zapisz regułę" }).click();
     await expect(page).toHaveURL("/rules");
+    await expectRedirectToast(page, "Dodano regułę.", { type: "success" });
     const row = ruleRows(page).filter({ hasText: `opis zawiera „${TEXT}”` });
     await expect(row).toHaveCount(1);
     await expect(row).toContainText("Kategoria B / Podkategoria 1");
@@ -465,10 +475,10 @@ test("a proposal out of the history becomes a rule, and another one is dismissed
       .getByRole("button", { name: `Utwórz regułę: opis jest równy „${PROPOSAL_TEXT}”` })
       .filter({ visible: true })
       .click();
-    await expect(page).toHaveURL("/rules/proposals?accepted=1&conflicts=0");
-    await expect(page.getByRole("status").filter({ hasText: "Utworzono regułę" })).toContainText(
-      "Utworzono regułę, nowe podpowiedzi: 1.",
-    );
+    // The same address again, with a toast of what the rule gave, once: a
+    // reload shows it no more.
+    await expect(page).toHaveURL("/rules/proposals");
+    await expectRedirectToast(page, "Utworzono regułę, nowe podpowiedzi: 1.", { type: "success" });
     await expect(proposalRow(page, PROPOSAL_TEXT)).toHaveCount(0);
     const [rule] = await database()
       .select({ origin: classificationRules.origin, direction: classificationRules.direction })

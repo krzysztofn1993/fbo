@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
 
 import { password, username } from "./fixtures/test-account";
+import { expectRedirectToast, expectToast } from "./toast";
 
 // The move of transactions to another account of the same currency: many from
 // the list (chosen on its page, or every one of its filter) after the
@@ -59,7 +60,7 @@ function confirmation(page: Page): Locator {
 
 /**
  * Moves every transaction of the list at `listUrl` to `target` (an option of
- * the confirmation) and waits for the list with its notice.
+ * the confirmation) and waits for the list with its toast.
  */
 async function moveAllOfFilter(page: Page, listUrl: string, target: string): Promise<void> {
   await page.goto(listUrl);
@@ -68,7 +69,7 @@ async function moveAllOfFilter(page: Page, listUrl: string, target: string): Pro
   await expect(page).toHaveURL(/\/transactions\/move\?.*all=1$/);
   await confirmation(page).getByLabel("Konto docelowe").selectOption({ label: target });
   await confirmation(page).getByRole("button", { name: "Przenieś", exact: true }).click();
-  await expect(page.getByRole("status").filter({ hasText: /^Przeniesiono/ })).toBeVisible();
+  await expectToast(page, /^Przeniesiono/, { type: "success" });
 }
 
 test("transactions chosen on the list, then every one of the filter, move to another account", async ({
@@ -115,12 +116,12 @@ test("transactions chosen on the list, then every one of the filter, move to ano
     ).toBeVisible();
     await confirmation(page).getByRole("button", { name: "Przenieś", exact: true }).click();
 
-    // Back on the list with its filter, saying what was moved.
-    await expect(page).toHaveURL(/\/transactions\?q=.*&moved=2&skipped=0&movedTo=[0-9a-f-]{36}$/);
-    // The move notice; the notice box of a quick approval above the rows is empty.
-    await expect(page.getByRole("status").filter({ hasText: "Przeniesiono" })).toHaveText(
-      "Przeniesiono 2 transakcje na konto „bank 1”.",
-    );
+    // Back on the list with its filter only, and a toast says what was moved,
+    // once: a reload shows it no more.
+    await expect(page).toHaveURL(/\/transactions\?q=[^&]*$/);
+    await expectRedirectToast(page, "Przeniesiono 2 transakcje na konto „bank 1”.", {
+      type: "success",
+    });
     await expect(rowAccount(page, EARLIER)).toHaveText("bank 1");
     await expect(rowAccount(page, LATER)).toHaveText("bank 1");
 
@@ -135,10 +136,7 @@ test("transactions chosen on the list, then every one of the filter, move to ano
 
     // Every transaction of the filter goes back.
     await moveAllOfFilter(page, SAME_DAY_LIST, BACK_HOME);
-    // The move notice; the notice box of a quick approval above the rows is empty.
-    await expect(page.getByRole("status").filter({ hasText: "Przeniesiono" })).toHaveText(
-      "Przeniesiono 2 transakcje na konto „Dom”.",
-    );
+    await expectToast(page, "Przeniesiono 2 transakcje na konto „Dom”.", { type: "success" });
     await expect(rowAccount(page, EARLIER)).toHaveText("Dom");
     await expect(rowAccount(page, LATER)).toHaveText("Dom");
   } finally {
@@ -205,7 +203,7 @@ test("one transaction moves to another account in its settings", async ({ page }
       settings(page).getByLabel("Osoba", { exact: true }).locator("option").first(),
     ).toHaveText("Jak konto (osoba A)");
     await settings(page).getByRole("button", { name: "Zapisz ustawienia" }).click();
-    await expect(settings(page).getByRole("status")).toHaveText("Zapisano ustawienia transakcji.");
+    await expectToast(page, "Zapisano ustawienia transakcji.", { type: "success" });
     await expect(detailsField(page, "Konto")).toHaveText("bank 1 (Prywatne)");
     await expect(detailsField(page, "Osoba")).toHaveText("osoba A (jak konto)");
 
@@ -218,9 +216,7 @@ test("one transaction moves to another account in its settings", async ({ page }
     await openRefund(page);
     await settings(page).getByLabel("Konto", { exact: true }).selectOption({ label: "Dom" });
     await settings(page).getByRole("button", { name: "Zapisz ustawienia" }).click();
-    await expect(settings(page).getByRole("status")).toHaveText(
-      /^(Zapisano ustawienia transakcji\.|Bez zmian)/,
-    );
+    await expectToast(page, /^(Zapisano ustawienia transakcji\.|Bez zmian)/, { type: "success" });
   }
   await expect(detailsField(page, "Konto")).toHaveText("Dom (Prywatne)");
 });

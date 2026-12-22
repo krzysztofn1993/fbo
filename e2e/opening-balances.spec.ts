@@ -8,6 +8,7 @@ import { openingBalances } from "../src/lib/db/schema.ts";
 import { expectEscapeTakesBack } from "./delete-question";
 import { password, username } from "./fixtures/test-account";
 import { e2eDatabaseUrl } from "./global-setup";
+import { expectToast, toast } from "./toast";
 
 // The opening balances edited in the "Pula" card of the budget page, reached
 // from the items of "Wymaga uwagi" of the month overview where they lead
@@ -119,6 +120,16 @@ async function addItem(page: Page, name: "Wpływy" | "Wydatki"): Promise<void> {
     .click();
 }
 
+/**
+ * Expects a success toast with `text`, which may also be the toast of another
+ * account's form still open from a moment ago: each form has its own toast.
+ */
+async function expectSuccessToast(page: Page, text: string): Promise<void> {
+  const found = toast(page, text).first();
+  await expect(found).toBeVisible();
+  await expect(found).toHaveAttribute("data-type", "success");
+}
+
 /** Deletes the balance of an account entered by hand, after its question. */
 async function deleteBalance(page: Page, account: string, question: string): Promise<void> {
   const row = poolAccount(page, account);
@@ -128,7 +139,7 @@ async function deleteBalance(page: Page, account: string, question: string): Pro
     .getByRole("group", { name: question })
     .getByRole("button", { name: "Usuń", exact: true })
     .click();
-  await expect(row.getByRole("status")).toHaveText("Usunięto wpisane saldo otwarcia.");
+  await expectSuccessToast(page, "Usunięto wpisane saldo otwarcia.");
 }
 
 /** The links of the month overview that lead to the "Pula" card of the budget. */
@@ -195,9 +206,13 @@ test("balances entered in the pool of a month without any are counted in what is
   await test.step("an amount that cannot be read is refused on its field", async () => {
     await balanceField(page, "bank 1").fill("12,34,56");
     await bank.getByRole("button", { name: "Zapisz", exact: true }).click();
-    await expect(bank.getByRole("alert")).toHaveText(
-      "Wpisz kwotę salda, np. 1 234,56 albo -250,00.",
+    await expect(
+      bank.getByText("Wpisz kwotę salda, np. 1 234,56 albo -250,00.", { exact: true }),
+    ).toBeVisible();
+    await expect(balanceField(page, "bank 1")).toHaveAccessibleDescription(
+      /^Wpisz kwotę salda, np\. 1 234,56 albo -250,00\./,
     );
+    await expectToast(page, "Wpisz kwotę salda, np. 1 234,56 albo -250,00.", { type: "error" });
     await expect(balanceField(page, "bank 1")).toHaveAttribute("aria-invalid", "true");
     await expect(balanceField(page, "bank 1")).toHaveValue("12,34,56");
     await expect(bank.getByText("brak salda", { exact: true })).toBeVisible();
@@ -206,7 +221,7 @@ test("balances entered in the pool of a month without any are counted in what is
   await test.step("with one balance, what is left stays unknown and names the other account", async () => {
     await balanceField(page, "bank 1").fill("1 234,56");
     await bank.getByRole("button", { name: "Zapisz", exact: true }).click();
-    await expect(bank.getByRole("status")).toHaveText("Zapisano saldo otwarcia.");
+    await expectToast(page, "Zapisano saldo otwarcia.", { type: "success" });
     // The field went away with the first balance: the focus goes to the button that opens it.
     await expect(bank.getByRole("button", { name: "Popraw: bank 1" })).toBeFocused();
     await expect(bank.getByText("wpisane", { exact: true })).toBeVisible();
@@ -228,7 +243,7 @@ test("balances entered in the pool of a month without any are counted in what is
   await test.step("with both, what is left is their sum, as the month has no plan", async () => {
     await balanceField(page, "Dom").fill("100,00");
     await home.getByRole("button", { name: "Zapisz", exact: true }).click();
-    await expect(home.getByRole("status")).toHaveText("Zapisano saldo otwarcia.");
+    await expectToast(page, "Zapisano saldo otwarcia.", { type: "success" });
     await expect(poolValue(page, "Saldo na 1. dzień")).toHaveText(zl("1 334,56"));
     await expect(poolValue(page, "Do rozdzielenia")).toHaveText(zl("1 334,56"));
     await expect(pool(page).getByText(/^Brak salda/)).toHaveCount(0);
@@ -269,10 +284,10 @@ test("\"Zostaw wpisane\" in the pool keeps the stored balance and its difference
   ).toBeVisible();
 
   await bank.getByRole("button", { name: "Zostaw wpisane: bank 1" }).click();
-  // The buttons went away: the row says what was decided and takes the focus.
-  const status = bank.getByRole("status");
-  await expect(status).toHaveText("Zostawiono wpisane saldo.");
-  await expect(status).toBeFocused();
+  // The buttons went away: a toast says what was decided and the name of the
+  // account takes the focus.
+  await expectToast(page, "Zostawiono wpisane saldo.", { type: "success" });
+  await expect(bank.getByText("bank 1", { exact: true })).toBeFocused();
   await expect(bank.getByRole("button", { name: /^Przyjmij wyliczone/ })).toHaveCount(0);
   await expect(bank).toContainText("Różnica zostawiona.");
   await expect(bank.getByText(zl("16 000,00"), { exact: true })).toBeVisible();
@@ -312,9 +327,8 @@ test("\"Przyjmij wyliczone\" in the pool takes the computed balance as the store
   await expect(bank).toContainText(`Wyliczone: ${zl("16 000,00")}`);
 
   await bank.getByRole("button", { name: "Przyjmij wyliczone: bank 1" }).click();
-  const status = bank.getByRole("status");
-  await expect(status).toHaveText("Przyjęto wyliczone saldo.");
-  await expect(status).toBeFocused();
+  await expectToast(page, "Przyjęto wyliczone saldo.", { type: "success" });
+  await expect(bank.getByText("bank 1", { exact: true })).toBeFocused();
   await expect(bank.getByText("wpisane", { exact: true })).toBeVisible();
   await expect(bank.getByText(zl("16 000,00"), { exact: true })).toBeVisible();
   await expect(bank).not.toContainText("Wyliczone:");
@@ -353,7 +367,7 @@ test("a balance entered by hand is deleted in the pool after its question and co
   await bank.getByRole("button", { name: "Usuń saldo" }).click();
   await question.getByRole("button", { name: "Usuń", exact: true }).click();
 
-  await expect(bank.getByRole("status")).toHaveText("Usunięto wpisane saldo otwarcia.");
+  await expectToast(page, "Usunięto wpisane saldo otwarcia.", { type: "success" });
   await expect(bank.getByText("wyliczone z sierpnia 2026", { exact: true })).toBeVisible();
   await expect(bank.getByRole("button", { name: "Wpisz saldo: bank 1" })).toBeFocused();
   await expect(poolValue(page, "Do rozdzielenia")).not.toHaveText(before ?? "");
@@ -387,14 +401,10 @@ test("balances saved in the pool of the open plan editor keep the draft and coun
   await test.step("both balances saved in the pool of the draft", async () => {
     await balanceField(page, "bank 1").fill("1 000,00");
     await poolAccount(page, "bank 1").getByRole("button", { name: "Zapisz", exact: true }).click();
-    await expect(poolAccount(page, "bank 1").getByRole("status")).toHaveText(
-      "Zapisano saldo otwarcia.",
-    );
+    await expectToast(page, "Zapisano saldo otwarcia.", { type: "success" });
     await balanceField(page, "Dom").fill("200,00");
     await poolAccount(page, "Dom").getByRole("button", { name: "Zapisz", exact: true }).click();
-    await expect(poolAccount(page, "Dom").getByRole("status")).toHaveText(
-      "Zapisano saldo otwarcia.",
-    );
+    await expectSuccessToast(page, "Zapisano saldo otwarcia.");
   });
 
   await test.step("the pool counts the new balances with the draft, which is kept", async () => {

@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
 
 import { password, username } from "./fixtures/test-account";
+import { expectToast } from "./toast";
 
 // The merge of one account into another of the same currency. The test adds
 // two accounts of its own, moves one fixture of "Dom" to the first, merges it
@@ -77,7 +78,7 @@ async function moveFixture(page: Page, target: string): Promise<void> {
   const form = page.getByRole("form", { name: "Przeniesienie na inne konto" });
   await form.getByLabel("Konto docelowe").selectOption({ label: target });
   await form.getByRole("button", { name: "Przenieś", exact: true }).click();
-  await expect(page.getByRole("status").filter({ hasText: /^Przeniesiono/ })).toBeVisible();
+  await expectToast(page, /^Przeniesiono/, { type: "success" });
 }
 
 /** Deletes the account `name` when it is there; it must have no transactions. */
@@ -140,6 +141,7 @@ test("an account merged into another leaves its transactions and its history to 
 
     // The source is gone from the accounts, and its transaction is on the target.
     await expect(page).toHaveURL("/accounts");
+    await expectToast(page, `Połączono konto „${SOURCE}” z „${TARGET}”.`, { type: "success" });
     await expect(accountRows(page).filter({ hasText: TARGET })).toHaveCount(1);
     await expect(accountRows(page).filter({ hasText: SOURCE })).toHaveCount(0);
     await page.goto(MOVED_LIST);

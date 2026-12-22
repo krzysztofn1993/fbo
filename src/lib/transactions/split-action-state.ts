@@ -5,8 +5,12 @@
 // without a request.
 //
 // Loaded by the unit tests and by the browser, so it imports only relative
-// `.ts` paths, and from the write module only a type.
+// `.ts` paths and the Polish texts of `src/i18n/pl.ts`, and from the write
+// module only a type.
 
+import { splitEditorTexts } from "@/i18n/pl";
+
+import type { Answer } from "../answer-toast.ts";
 import { currencyFractionDigits } from "../money/format.ts";
 import {
   CATEGORY_FROM_LIST_MESSAGE,
@@ -38,6 +42,22 @@ export type SplitActionState =
     };
 
 export const initialSplitActionState: SplitActionState = { status: "idle" };
+
+/**
+ * The toast of an answer to the save of a split: its message when saved, the
+ * refusal of the whole split when there is one, else a word that the fields
+ * of the parts say what to correct; nothing before the first answer.
+ */
+export function splitAnswer(state: SplitActionState): Answer | null {
+  switch (state.status) {
+    case "idle":
+      return null;
+    case "saved":
+      return { tone: "success", message: state.message };
+    case "error":
+      return { tone: "error", message: state.message ?? splitEditorTexts.partsRefused };
+  }
+}
 
 /** The outcomes of a save that went through, `unchanged` among them. */
 export type SplitSaveOutcome = Extract<SplitResult, { ok: true }>["outcome"];

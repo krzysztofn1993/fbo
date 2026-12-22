@@ -18,7 +18,6 @@ import {
 } from "@/components/banking/account-mapping-form";
 import { BankConnectionSkeleton, ConnectionSummary } from "@/components/banking/bank-connection";
 import {
-  AuthorizationErrorAlert,
   BankConnectionList,
   BankConnectionsSkeleton,
   BankListError,
@@ -40,6 +39,7 @@ import {
 import { NoPeople, PeopleList, PeopleListSkeleton } from "@/components/people/people-list";
 import { AddPersonFormPreview, EditPersonFormsPreview } from "@/components/people/person-forms";
 import { Amount } from "@/components/amount";
+import { AnswerToastDemo } from "@/components/answer-toast-demo";
 import { NavLinks } from "@/components/app-shell/nav-links";
 import { OpenProposalsBadge } from "@/components/app-shell/open-proposals-count";
 import { PageHeader } from "@/components/app-shell/page-header";
@@ -145,10 +145,8 @@ import {
   NothingToDecide,
   SuggestionConfirmationSkeleton,
   SuggestionDecisionFormPreview,
-  SuggestionsDecidedNotice,
 } from "@/components/transactions/suggestion-confirm";
 import {
-  MovedNotice,
   NoMatchingTransactions,
   NoTransactions,
   TransactionList,
@@ -166,10 +164,6 @@ import {
   type TermKey,
 } from "@/i18n/pl";
 import { CHAT_ERROR_CODES } from "@/lib/chat/events";
-import {
-  APPLY_PROPOSAL_PROBLEMS,
-  proposalErrorState,
-} from "@/lib/chat/proposal-action-state";
 import type {
   OpeningBalanceStatus,
   OpeningBalancesSummary,
@@ -177,12 +171,8 @@ import type {
 import {
   type BankBalanceWarningItem,
   type BankSyncResultCounts,
-  disconnectErrorState,
-  connectErrorState,
-  heldDecidedState,
   heldDecisionErrorState,
   mappingErrorState,
-  mappingSavedState,
   syncErrorState,
 } from "@/lib/banking/action-state";
 import type { BankAttention } from "@/lib/banking/attention";
@@ -196,20 +186,11 @@ import type {
 } from "@/lib/banking/queries";
 import { accountErrorState } from "@/lib/catalog/account-action-state";
 import {
-  CATEGORY_NOT_FOUND_MESSAGE,
   CATEGORY_PARENT_HAS_PARTS_MESSAGE,
   categoryErrorState,
-  categoryMergeErrorState,
-  categoryMoveErrorState,
-  renameLabelErrorState,
 } from "@/lib/catalog/category-action-state";
-import { mergeErrorState } from "@/lib/catalog/merge-action-state";
 import type { AccountMergePreview, CategoryMergePreview } from "@/lib/catalog/merge-queries";
-import {
-  initialPersonActionState,
-  personCreatedState,
-  personErrorState,
-} from "@/lib/catalog/person-action-state";
+import { initialPersonActionState, personErrorState } from "@/lib/catalog/person-action-state";
 import type {
   AccountEditImpact,
   AccountListItem,
@@ -234,22 +215,15 @@ import {
 import { buildAnnualReport } from "@/lib/reporting/annual";
 import type { Month } from "@/lib/reporting/month";
 import { emptyMonthTotals, type MonthTotals } from "@/lib/reporting/month-totals";
-import {
-  approvalErrorState,
-  approvalSavedState,
-  withdrawalSavedState,
-} from "@/lib/transactions/approval-action-state";
+import { approvalErrorState } from "@/lib/transactions/approval-action-state";
 import { formatDate } from "@/lib/dates/format";
 import type { TransactionFilters } from "@/lib/transactions/filters";
-import {
-  deleteTransactionErrorState,
-  newTransactionErrorState,
-} from "@/lib/transactions/manual-action-state";
+import { newTransactionErrorState } from "@/lib/transactions/manual-action-state";
 import { moveErrorState } from "@/lib/transactions/move-action-state";
 import type { MoveGroup } from "@/lib/transactions/move-impact";
 import type { TransactionListItem } from "@/lib/transactions/queries";
-import { settingsErrorState, settingsSavedState } from "@/lib/transactions/settings-action-state";
-import { splitProblemsState, splitSavedState } from "@/lib/transactions/split-action-state";
+import { settingsErrorState } from "@/lib/transactions/settings-action-state";
+import { splitProblemsState } from "@/lib/transactions/split-action-state";
 import { rootFoldKey } from "@/lib/budget/folds";
 import { plannableCategoryOptions } from "@/lib/budget/plan-rules";
 
@@ -326,18 +300,12 @@ import {
   sampleRuleUnsafeError,
 } from "./rule-samples";
 import {
-  sampleApplyRulesFailed,
-  sampleApplyRulesNothing,
-  sampleApplyRulesSummary,
-  sampleBulkCategoryChangedState,
-  sampleBulkCountChangedState,
   sampleConflictSuggestion,
   sampleDeletedRuleSuggestion,
   sampleExactHistorySuggestion,
   sampleModelSuggestion,
   sampleRuleSuggestion,
   sampleSimilarHistorySuggestion,
-  sampleStaleSuggestionState,
   sampleSuggestedTransactionDetails,
   sampleSuggestionGroups,
   sampleSuggestionItems,
@@ -371,15 +339,12 @@ import {
   samplePoolUnresolvedBalances,
   sampleRefusedDraft,
   sampleRefusedDraftState,
-  sampleStaleState,
 } from "./budget-samples";
 import {
   SAMPLE_FIXED_TODAY,
   sampleFixedItem,
   sampleFixedItemLists,
   sampleFixedItemRefused,
-  sampleFixedItemSaved,
-  sampleFixedItemStale,
   sampleFixedItemToFix,
   sampleItemOccurrences,
   sampleMatchRefused,
@@ -404,7 +369,6 @@ import {
   sampleManualTransactionDetails,
   sampleMatchedTransactionDetails,
   sampleMatchedTransactionSuggestion,
-  sampleMergedClassification,
   sampleNeedsReviewClassification,
   sampleSplitClassification,
   sampleSplitInflowClassification,
@@ -1585,9 +1549,8 @@ export default function KitchenSinkPage() {
         />
       </Section>
 
-      <Section title="Lista transakcji — wszystkie z filtra, po przeniesieniu">
+      <Section title="Lista transakcji — wszystkie z filtra">
         <div className="flex flex-col gap-4">
-          <MovedNotice moved={12} alreadyThere={2} accountName="bank 1" />
           <TransactionList
             approvalOptions={sampleApprovalOptions}
             taxLabels={sampleTaxLabels}
@@ -1613,22 +1576,6 @@ export default function KitchenSinkPage() {
         />
       </Section>
 
-      <Section title="Lista transakcji — po zatwierdzeniu podpowiedzi z wiersza">
-        <TransactionList
-          approvalOptions={sampleApprovalOptions}
-          taxLabels={sampleTaxLabels}
-          items={sampleQuickApprovalItems.slice(1)}
-          total={2}
-          page={1}
-          pageCount={1}
-          filters={{}}
-          quickApprovalNotice={{
-            kind: "approved",
-            rowName: quickApprovalTexts.rowName("Sklep 1 zakupy", "12.03.2026"),
-          }}
-        />
-      </Section>
-
       <Section title="Lista transakcji — podpowiedź zmieniła się, wiersz został">
         <TransactionList
           approvalOptions={sampleApprovalOptions}
@@ -1644,19 +1591,6 @@ export default function KitchenSinkPage() {
               message: categorySuggestionErrors.targetChanged,
             },
           }}
-        />
-      </Section>
-
-      <Section title="Lista transakcji — odmowa, wiersza już nie ma na liście">
-        <TransactionList
-          approvalOptions={sampleApprovalOptions}
-          taxLabels={sampleTaxLabels}
-          items={sampleQuickApprovalItems.slice(1, 2)}
-          total={1}
-          page={1}
-          pageCount={1}
-          filters={{}}
-          quickApprovalNotice={{ kind: "refused", message: categorySuggestionErrors.notPending }}
         />
       </Section>
 
@@ -1688,12 +1622,8 @@ export default function KitchenSinkPage() {
         />
       </Section>
 
-      <Section title="Przeniesienie na inne konto — liczba się zmieniła, konto nie wybrane">
-        <MoveTransactionsFormPreview
-          groups={sampleMoveGroups}
-          targets={sampleMoveTargets}
-          state={moveErrorState("count-changed")}
-        />
+      <Section title="Przeniesienie na inne konto — konto nie wybrane">
+        <MoveTransactionsFormPreview groups={sampleMoveGroups} targets={sampleMoveTargets} />
       </Section>
 
       <Section title="Przeniesienie na inne konto — wszystkie już na koncie">
@@ -1804,14 +1734,6 @@ export default function KitchenSinkPage() {
           </Card>
           <Card>
             <CardContent>
-              <LoginFormPreview
-                state={{ error: "Nieprawidłowa nazwa użytkownika lub hasło.", username: "osoba-a" }}
-                pending={false}
-              />
-            </CardContent>
-          </Card>
-          <Card>
-            <CardContent>
               <LoginFormPreview state={{ username: "osoba-a" }} pending />
             </CardContent>
           </Card>
@@ -1858,15 +1780,6 @@ export default function KitchenSinkPage() {
         />
       </Section>
 
-      <Section title="Ustawienia transakcji — zapisane">
-        <TransactionSettingsFormPreview
-          transaction={sampleApprovedTransactionDetails}
-          accounts={sampleAccounts}
-          people={samplePeople}
-          state={settingsSavedState(false)}
-        />
-      </Section>
-
       <Section title="Ustawienia transakcji — komentarz za długi">
         <TransactionSettingsFormPreview
           transaction={sampleApprovedTransactionDetails}
@@ -1885,15 +1798,6 @@ export default function KitchenSinkPage() {
           accounts={sampleAccounts}
           people={samplePeople}
           state={settingsErrorState("currency-mismatch", "")}
-        />
-      </Section>
-
-      <Section title="Ustawienia transakcji — transakcja zmieniła się w międzyczasie">
-        <TransactionSettingsFormPreview
-          transaction={sampleTransactionDetails}
-          accounts={sampleAccounts}
-          people={samplePeople}
-          state={settingsErrorState("stale", sampleTransactionDetails.comment ?? "")}
         />
       </Section>
 
@@ -2022,12 +1926,8 @@ export default function KitchenSinkPage() {
         />
       </Section>
 
-      <Section title="Usuwanie transakcji — pytanie i błąd">
-        <DeleteTransactionCardPreview
-          transaction={sampleAddedByHandTransactionDetails}
-          confirming
-          state={deleteTransactionErrorState("stale")}
-        />
+      <Section title="Usuwanie transakcji — pytanie">
+        <DeleteTransactionCardPreview transaction={sampleAddedByHandTransactionDetails} confirming />
       </Section>
 
       <Section title="Szczegóły transakcji — bez części">
@@ -2065,24 +1965,6 @@ export default function KitchenSinkPage() {
         />
       </Section>
 
-      <Section title="Zatwierdzanie — transakcja zmieniła się w międzyczasie">
-        <ClassificationSample
-          transaction={sampleNeedsReviewClassification}
-          options={sampleApprovalOptions}
-          kind="approve-parts"
-          state={approvalErrorState("approve-parts", "stale")}
-        />
-      </Section>
-
-      <Section title="Zatwierdzanie — zapisano">
-        <ClassificationSample
-          transaction={sampleApprovedTransactionDetails}
-          options={sampleApprovalOptions}
-          kind="approve-parts"
-          state={approvalSavedState()}
-        />
-      </Section>
-
       <Section title="Zatwierdzanie — wysyłanie">
         <ClassificationSample
           transaction={sampleNeedsReviewClassification}
@@ -2110,24 +1992,6 @@ export default function KitchenSinkPage() {
         <ClassificationSample
           transaction={sampleUnwithdrawableClassification}
           options={sampleApprovalOptions}
-        />
-      </Section>
-
-      <Section title="Cofanie zatwierdzenia — transakcja zmieniła się w międzyczasie">
-        <ClassificationSample
-          transaction={sampleApprovedTransactionDetails}
-          options={sampleApprovalOptions}
-          kind="withdraw-approval"
-          state={approvalErrorState("withdraw-approval", "stale")}
-        />
-      </Section>
-
-      <Section title="Cofanie zatwierdzenia — cofnięto">
-        <ClassificationSample
-          transaction={sampleNeedsReviewClassification}
-          options={sampleApprovalOptions}
-          kind="withdraw-approval"
-          state={withdrawalSavedState()}
         />
       </Section>
 
@@ -2187,15 +2051,6 @@ export default function KitchenSinkPage() {
         />
       </Section>
 
-      <Section title="Podział — przychód z wydatkiem albo transfer">
-        <SplitEditorSample
-          transaction={sampleSplitClassification}
-          options={sampleApprovalOptions}
-          rows={sampleSplitRows.kindsMixed}
-          state={splitProblemsState([{ reason: "kinds-mixed" }], "PLN")}
-        />
-      </Section>
-
       <Section title="Podział — wpływ w kategorii wydatku">
         <SplitEditorSample
           transaction={sampleSplitInflowClassification}
@@ -2218,24 +2073,6 @@ export default function KitchenSinkPage() {
           options={sampleApprovalOptions}
           rows={sampleSplitRows.complete}
           pending
-        />
-      </Section>
-
-      <Section title="Podział — bez zmian">
-        <ClassificationSample
-          transaction={sampleApprovedSplitClassification}
-          options={sampleApprovalOptions}
-          kind="save-split"
-          state={splitSavedState("unchanged")}
-        />
-      </Section>
-
-      <Section title="Podział — połączono części">
-        <ClassificationSample
-          transaction={sampleMergedClassification}
-          options={sampleApprovalOptions}
-          kind="save-split"
-          state={splitSavedState("parts-merged")}
         />
       </Section>
 
@@ -2620,11 +2457,8 @@ export default function KitchenSinkPage() {
         </div>
       </Section>
 
-      <Section title="Dodawanie osoby — zapisano i błąd nazwy">
-        <div className="flex flex-col gap-6">
-          <AddPersonFormPreview state={personCreatedState("osoba D")} />
-          <AddPersonFormPreview state={personErrorState("name-taken", "OSOBA A")} />
-        </div>
+      <Section title="Dodawanie osoby — błąd nazwy">
+        <AddPersonFormPreview state={personErrorState("name-taken", "OSOBA A")} />
       </Section>
 
       <Section title="Brak osób">
@@ -2639,11 +2473,10 @@ export default function KitchenSinkPage() {
         <EditPersonFormsPreview person={samplePeople[0]} />
       </Section>
 
-      <Section title="Edycja osoby bez kont — błąd nazwy i odmowa usunięcia">
+      <Section title="Edycja osoby bez kont — błąd nazwy">
         <EditPersonFormsPreview
           person={samplePeople[2]}
           renameState={personErrorState("name-required", "")}
-          deleteState={personErrorState("in-use")}
         />
       </Section>
 
@@ -2684,15 +2517,6 @@ export default function KitchenSinkPage() {
         />
       </Section>
 
-      <Section title="Edycja konta — odmowa usunięcia">
-        <EditAccountFormsPreview
-          account={sampleAccounts[2]}
-          impact={sampleEmptyAccountImpact}
-          people={samplePeople}
-          deleteState={accountErrorState("in-use")}
-        />
-      </Section>
-
       <Section title="Ładowanie konta">
         <AccountFormSkeleton withDelete />
       </Section>
@@ -2715,13 +2539,12 @@ export default function KitchenSinkPage() {
         />
       </Section>
 
-      <Section title="Scalanie kont — salda otwarcia, liczby zmieniły się od podglądu">
+      <Section title="Scalanie kont — salda otwarcia">
         <AccountMergeFormPreview
           source={sampleMergeSource}
           targets={sampleMergeTargets}
           chosenId={sampleAccounts[0].id}
           preview={sampleMergeIntoSameScope}
-          state={mergeErrorState("count-changed")}
         />
       </Section>
 
@@ -2791,7 +2614,7 @@ export default function KitchenSinkPage() {
         <CategoryTreeSkeleton />
       </Section>
 
-      <Section title="Kolejność kategorii — jedyna w grupie, błąd">
+      <Section title="Kolejność kategorii — jedyna w grupie i pierwsza w grupie">
         <div className="flex flex-wrap items-start gap-6">
           <CategoryOrderButtonsPreview id={categoryId(2)} name="Podkategoria 1" first last />
           <CategoryOrderButtonsPreview
@@ -2799,7 +2622,6 @@ export default function KitchenSinkPage() {
             name="Podkategoria 2"
             first
             last={false}
-            state={{ status: "error", message: CATEGORY_NOT_FOUND_MESSAGE }}
           />
         </div>
       </Section>
@@ -2834,11 +2656,10 @@ export default function KitchenSinkPage() {
         <EditCategoryFormsPreview category={sampleRootCategory} impact={sampleCategoryImpact} />
       </Section>
 
-      <Section title="Edycja kategorii z etykietami — wyłączenie zablokowane, odmowa usunięcia">
+      <Section title="Edycja kategorii z etykietami — wyłączenie zablokowane">
         <EditCategoryFormsPreview
           category={{ ...sampleRootCategory, type: "labeled" }}
           impact={{ ...sampleCategoryImpact, unlabeledParts: 0, otherLabelParts: 2 }}
-          deleteState={categoryErrorState("in-use")}
         />
       </Section>
 
@@ -2941,7 +2762,7 @@ export default function KitchenSinkPage() {
         />
       </Section>
 
-      <Section title="Etykiety — połączenie z inną etykietą, lista się zmieniła">
+      <Section title="Etykiety — połączenie z inną etykietą">
         <CategoryLabelsPreview
           category={sampleLabelCategory}
           labels={sampleLabelGroups}
@@ -2954,7 +2775,6 @@ export default function KitchenSinkPage() {
             joined: sampleLabelGroups[1],
             references: [],
           }}
-          state={renameLabelErrorState("stale")}
         />
       </Section>
 
@@ -2999,7 +2819,7 @@ export default function KitchenSinkPage() {
         />
       </Section>
 
-      <Section title="Przenoszenie kategorii — podgląd pod kategorię, nazwa zajęta">
+      <Section title="Przenoszenie kategorii — podgląd pod kategorię">
         <CategoryMoveFormPreview
           source={sampleMoveCategory}
           parents={sampleMoveParents}
@@ -3010,7 +2830,6 @@ export default function KitchenSinkPage() {
             from: { id: categoryId(1), name: "Kategoria A" },
             to: { id: categoryId(5), name: "Kategoria C" },
           }}
-          state={categoryMoveErrorState("name-taken")}
         />
       </Section>
 
@@ -3068,13 +2887,12 @@ export default function KitchenSinkPage() {
         />
       </Section>
 
-      <Section title="Scalanie kategorii — zmiana rodzaju, liczby zmieniły się od podglądu">
+      <Section title="Scalanie kategorii — zmiana rodzaju">
         <CategoryMergeFormPreview
           source={sampleCategoryMergeSource}
           targets={sampleCategoryMergeTargets}
           chosenId={categoryId(6)}
           preview={sampleCategoryMergeKindChange}
-          state={categoryMergeErrorState("count-changed")}
         />
       </Section>
 
@@ -3134,16 +2952,6 @@ export default function KitchenSinkPage() {
         </div>
       </Section>
 
-      <Section title="Banki — bank nie potwierdził połączenia, bank już połączony">
-        <div className="flex flex-col gap-6">
-          <AuthorizationErrorAlert error="bank-denied" />
-          <ConnectBankFormPreview
-            banks={SAMPLE_BANKS.slice(2)}
-            state={connectErrorState("bank-already-connected")}
-          />
-        </div>
-      </Section>
-
       <Section title="Banki — łączenie w toku">
         <ConnectBankFormPreview banks={SAMPLE_BANKS} pending />
       </Section>
@@ -3169,20 +2977,8 @@ export default function KitchenSinkPage() {
         />
       </Section>
 
-      <Section title="Połączenie z bankiem — zapisano przypisanie, błąd zapisu, bank bez kont">
-        <div className="flex flex-col gap-6">
-          <AccountMappingFormPreview
-            accounts={sampleBankAccounts.slice(0, 1)}
-            targets={sampleMappingTargets}
-            state={mappingSavedState(true)}
-          />
-          <AccountMappingFormPreview
-            accounts={sampleBankAccounts.slice(0, 1)}
-            targets={sampleMappingTargets}
-            state={mappingErrorState("write-failed")}
-          />
-          <AccountMappingFormPreview accounts={[]} targets={sampleMappingTargets} />
-        </div>
+      <Section title="Połączenie z bankiem — bank bez kont">
+        <AccountMappingFormPreview accounts={[]} targets={sampleMappingTargets} />
       </Section>
 
       <Section title="Połączenie z bankiem — ładowanie">
@@ -3326,21 +3122,10 @@ export default function KitchenSinkPage() {
         </div>
       </Section>
 
-      <Section title="Połączenie z bankiem — po decyzji i odmowy">
+      <Section title="Połączenie z bankiem — odmowy decyzji">
         <div className="flex flex-col gap-6">
           <HeldRecordsPreview
-            records={[]}
-            message={heldDecidedState("apply", { backToReview: true }).message}
-          />
-          <HeldRecordsPreview
-            records={[]}
-            message={
-              heldDecidedState("apply", { monthChange: { from: "2026-02", to: "2026-03" } }).message
-            }
-          />
-          <HeldRecordsPreview
             records={sampleHeldRecords.slice(1, 3)}
-            message={heldDecidedState("replace", {}).message}
             states={{
               [sampleHeldRecords[2].id]: heldDecisionErrorState("stale"),
             }}
@@ -3388,11 +3173,6 @@ export default function KitchenSinkPage() {
         <div className="flex flex-col gap-6">
           <DisconnectCardPreview bankName="bank 1" status="active" />
           <DisconnectCardPreview bankName="bank 1" status="active" confirming />
-          <DisconnectCardPreview
-            bankName="bank 1"
-            status="active"
-            state={disconnectErrorState("running")}
-          />
         </div>
       </Section>
 
@@ -3400,11 +3180,6 @@ export default function KitchenSinkPage() {
         <div className="flex flex-col gap-6">
           <ConnectionSummary connection={sampleRevocationFailedConnection} now={SAMPLE_NOW} />
           <DisconnectCardPreview bankName="bank 1" status="revocation_failed" />
-          <DisconnectCardPreview
-            bankName="bank 1"
-            status="revocation_failed"
-            state={disconnectErrorState("revocation-failed-again")}
-          />
           <DisconnectCardPreview bankName="bank 1" status="revocation_failed" pending />
         </div>
       </Section>
@@ -3465,16 +3240,6 @@ export default function KitchenSinkPage() {
             now={SAMPLE_NOW}
             syncForm={(connection) => <SyncNowFormPreview bankName={connection.aspspName} />}
             reconnectForm={reconnectPreview}
-          />
-          <BankConnectionList
-            connections={sampleConsentConnections.slice(1)}
-            now={SAMPLE_NOW}
-            reconnectForm={(connection) => (
-              <ReconnectFormPreview
-                bankName={connection.aspspName}
-                state={connectErrorState("connection-not-renewable")}
-              />
-            )}
           />
           <BankConnectionList
             connections={sampleConsentConnections.slice(1)}
@@ -3573,7 +3338,7 @@ export default function KitchenSinkPage() {
         />
       </Section>
 
-      <Section title="Budżet — salda kont w puli: bez salda, odmowa kwoty, zapisane, duplikaty, pytanie przed usunięciem i różnica do decyzji">
+      <Section title="Budżet — salda kont w puli: bez salda, odmowa kwoty, duplikaty, pytanie przed usunięciem i różnica do decyzji">
         <BudgetView
           month="2026-03"
           currency="PLN"
@@ -3697,25 +3462,6 @@ export default function KitchenSinkPage() {
             previous: null,
             history: sampleBudgetHistory,
             preview: { editing: true, seeds: sampleRefusedDraft, state: sampleRefusedDraftState },
-          }}
-        />
-      </Section>
-
-      <Section title="Budżet — plan zmieniony w międzyczasie w innej karcie">
-        <BudgetView
-          month="2026-03"
-          currency="PLN"
-          currencies={sampleCurrencies}
-          budget={sampleBudget}
-          tree={sampleTree}
-          pending={sampleBudgetNothingPending}
-          balances={samplePoolBalances}
-          balancePreviews={{}}
-          editor={{
-            options: sampleBudgetOptions,
-            previous: null,
-            history: sampleBudgetHistory,
-            preview: { editing: true, seeds: sampleRefusedDraft.slice(0, 1), state: sampleStaleState },
           }}
         />
       </Section>
@@ -3862,14 +3608,14 @@ export default function KitchenSinkPage() {
         <FixedItemsSkeleton />
       </Section>
 
-      <Section title="Stała pozycja — historia warunków, zmiana zapisana, bez usuwania">
+      <Section title="Stała pozycja — historia warunków, bez usuwania">
         <FixedItemView
           item={sampleFixedItem}
           occurrences={sampleItemOccurrences}
           today={SAMPLE_FIXED_TODAY}
           options={sampleBudgetOptions}
           accounts={sampleFixedAccounts}
-          preview={{ change: sampleFixedItemSaved }}
+          preview={{}}
         />
       </Section>
 
@@ -3884,14 +3630,14 @@ export default function KitchenSinkPage() {
         />
       </Section>
 
-      <Section title="Stała pozycja — do poprawy, zmiana w międzyczasie w innej karcie">
+      <Section title="Stała pozycja — do poprawy">
         <FixedItemView
           item={sampleFixedItemToFix}
           occurrences={[]}
           today={SAMPLE_FIXED_TODAY}
           options={sampleBudgetOptions}
           accounts={sampleFixedAccounts}
-          preview={{ change: sampleFixedItemStale }}
+          preview={{}}
         />
       </Section>
 
@@ -4118,20 +3864,6 @@ export default function KitchenSinkPage() {
         <State title="Propozycja — ładowanie">
           <ProposalDetailsSkeleton />
         </State>
-        <State title="Każda odmowa zatwierdzenia">
-          <div className="flex flex-col gap-4">
-            {APPLY_PROPOSAL_PROBLEMS.map((problem) => (
-              <ProposalDecisionPreview
-                key={problem}
-                mode="current"
-                approvedCount={0}
-                itemCount={3}
-                refused="apply"
-                state={proposalErrorState("apply", problem)}
-              />
-            ))}
-          </div>
-        </State>
         <State title="Karta propozycji w czacie">
           <ChatViewPreview turns={sampleChatProposalTurn} />
         </State>
@@ -4188,14 +3920,8 @@ export default function KitchenSinkPage() {
         <State title="Propozycje z historii — z etykietą i klasą, wpływ, długi opis">
           <RuleProposalList proposals={sampleRuleProposals} />
         </State>
-        <State title="Propozycje z historii — po przyjęciu propozycji, pusta lista">
-          <RuleProposalList
-            proposals={[]}
-            notice={{ status: "accepted", created: 1, conflicts: 0 }}
-          />
-        </State>
-        <State title="Propozycje z historii — podpowiedzi nie policzono">
-          <RuleProposalList proposals={sampleRuleProposals.slice(1, 2)} notice={{ status: "suggestions-failed" }} />
+        <State title="Propozycje z historii — pusta lista">
+          <RuleProposalList proposals={[]} />
         </State>
         <State title="Propozycje z historii — ładowanie">
           <RuleProposalsSkeleton />
@@ -4420,13 +4146,6 @@ export default function KitchenSinkPage() {
             version={sampleSuggestedTransactionDetails.version}
           />
         </State>
-        <State title="Karta — odmowa, transakcja zmieniła się w międzyczasie">
-          <CategorySuggestionCardPreview
-            suggestion={sampleRuleSuggestion}
-            version={sampleSuggestedTransactionDetails.version}
-            state={sampleStaleSuggestionState}
-          />
-        </State>
         <State title="Karta — zatwierdzanie">
           <CategorySuggestionCardPreview
             suggestion={sampleRuleSuggestion}
@@ -4447,9 +4166,8 @@ export default function KitchenSinkPage() {
             />
           </FilteredList>
         </State>
-        <State title="Lista — pasek z akcjami podpowiedzi, wszystkie z filtra, po zatwierdzeniu">
+        <State title="Lista — pasek z akcjami podpowiedzi, wszystkie z filtra">
           <div className="flex flex-col gap-4">
-            <SuggestionsDecidedNotice decision="approve" count={12} />
             <TransactionList
               approvalOptions={sampleApprovalOptions}
               taxLabels={sampleTaxLabels}
@@ -4462,9 +4180,8 @@ export default function KitchenSinkPage() {
             />
           </div>
         </State>
-        <State title="Lista — pasek z akcjami podpowiedzi, nic nie zaznaczone, po odrzuceniu">
+        <State title="Lista — pasek z akcjami podpowiedzi, nic nie zaznaczone">
           <div className="flex flex-col gap-4">
-            <SuggestionsDecidedNotice decision="reject" count={1} />
             <TransactionList
               approvalOptions={sampleApprovalOptions}
               taxLabels={sampleTaxLabels}
@@ -4483,20 +4200,6 @@ export default function KitchenSinkPage() {
           <SuggestionDecisionFormPreview
             decision="reject"
             groups={sampleSuggestionGroups.slice(1, 2)}
-          />
-        </State>
-        <State title="Potwierdzenie — liczba się zmieniła">
-          <SuggestionDecisionFormPreview
-            decision="approve"
-            groups={sampleSuggestionGroups.slice(0, 1)}
-            state={sampleBulkCountChangedState}
-          />
-        </State>
-        <State title="Potwierdzenie — kategoria nie przyjmuje już celu">
-          <SuggestionDecisionFormPreview
-            decision="approve"
-            groups={sampleSuggestionGroups.slice(1)}
-            state={sampleBulkCategoryChangedState}
           />
         </State>
         <State title="Potwierdzenie — brak podpowiedzi do decyzji">
@@ -4524,20 +4227,8 @@ export default function KitchenSinkPage() {
         <State title="Zastosuj reguły — przed uruchomieniem">
           <ApplyRulesFormPreview />
         </State>
-        <State title="Zastosuj reguły — podsumowanie">
-          <ApplyRulesFormPreview state={sampleApplyRulesSummary} />
-        </State>
-        <State title="Zastosuj reguły — nic nie pasuje">
-          <ApplyRulesFormPreview state={sampleApplyRulesNothing} />
-        </State>
-        <State title="Zastosuj reguły — błąd i trwające uruchomienie">
-          <div className="flex flex-col gap-4">
-            <ApplyRulesFormPreview state={sampleApplyRulesFailed} />
-            <ApplyRulesFormPreview pending />
-          </div>
-        </State>
-        <State title="Zastosuj reguły — reguła zapisana, podpowiedzi nie policzone">
-          <ApplyRulesFormPreview failedAfterRule />
+        <State title="Zastosuj reguły — trwające uruchomienie">
+          <ApplyRulesFormPreview pending />
         </State>
         <State title="Historia zmian — zatwierdzenie z podpowiedzi">
           <HistoryList
@@ -4583,6 +4274,12 @@ export default function KitchenSinkPage() {
             <TermSentence parts={bankSyncResultParts(sampleTermSyncCounts)} />
           </p>
         </State>
+      </Section>
+
+      {/* Live toasts at the bottom right of the page, the last section so the
+          slices above it stay as they were. */}
+      <Section title="Powiadomienia">
+        <AnswerToastDemo />
       </Section>
     </>
   );

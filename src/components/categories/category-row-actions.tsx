@@ -9,8 +9,8 @@
 // The order buttons are one form with two submit buttons, so they work before
 // the page's script has loaded too; the tree is shown again in the new order,
 // and the button that moved the category takes the focus back (the other one
-// when it now stands at the edge). The kitchen sink shows them with a form
-// that never submits.
+// when it now stands at the edge); a refusal is said in a toast. The kitchen
+// sink shows them with a form that never submits.
 
 import {
   ArrowDown,
@@ -25,8 +25,10 @@ import {
 import Link from "next/link";
 import { type FormEvent, useActionState, useEffect, useRef } from "react";
 
+import { useAnswerToast } from "@/components/answer-toast";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import type { Answer } from "@/lib/answer-toast";
 import {
   initialMoveCategoryActionState,
   type MoveCategoryActionState,
@@ -55,23 +57,27 @@ const preventSubmit = (event: FormEvent<HTMLFormElement>) => {
   event.preventDefault();
 };
 
+/** The toast of a move: only a refusal; the new order of the tree says the rest. */
+function orderAnswer(state: MoveCategoryActionState): Answer | null {
+  return state.status === "error" ? { tone: "error", message: state.message } : null;
+}
+
 /** "W górę" and "W dół" of a category. */
 export function CategoryOrderButtons(props: OrderButtonsProps) {
   const [state, action, pending] = useActionState(
     moveCategoryAction.bind(null, props.id),
     initialMoveCategoryActionState,
   );
+  useAnswerToast(orderAnswer(state), state);
   return <OrderButtonsView {...props} state={state} pending={pending} action={action} />;
 }
 
-/** The order buttons with a made-up state; they never submit. */
-export function CategoryOrderButtonsPreview(
-  props: OrderButtonsProps & { state?: MoveCategoryActionState },
-) {
+/** The order buttons with made-up data; they never submit. */
+export function CategoryOrderButtonsPreview(props: OrderButtonsProps) {
   return (
     <OrderButtonsView
       {...props}
-      state={props.state ?? initialMoveCategoryActionState}
+      state={initialMoveCategoryActionState}
       pending={false}
       onSubmit={preventSubmit}
     />
@@ -144,11 +150,6 @@ function OrderButtonsView({
       >
         <ArrowDown aria-hidden="true" />
       </Button>
-      {state.status === "error" && (
-        <p role="alert" className="basis-full text-right text-sm text-warning-foreground">
-          {state.message}
-        </p>
-      )}
     </form>
   );
 }

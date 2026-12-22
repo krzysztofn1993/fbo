@@ -9,10 +9,10 @@
 // the parts and rows of the plan of the label, and, when the new name is the
 // name of another label of the category, those of the label it joins.
 // "Zapisz" sends the numbers shown, and the action refuses when they changed
-// in between.
+// in between; a refusal is said in a toast.
 //
 // `CategoryLabels` holds the action state, `CategoryLabelsPreview` shows
-// made-up states in the kitchen sink and never submits, and both render the
+// made-up previews in the kitchen sink and never submits, and both render the
 // same view. The rest takes its data as props and reads nothing.
 
 import { CircleAlert, Eye, Loader2, Pencil, Save, Tags } from "lucide-react";
@@ -20,6 +20,7 @@ import Form from "next/form";
 import Link from "next/link";
 import { type FormEvent, useActionState, useId } from "react";
 
+import { useAnswerToast } from "@/components/answer-toast";
 import { FieldError } from "@/components/transactions/split-editor";
 import { Alert, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -36,12 +37,12 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { labelJoinText, labelUsageText } from "@/i18n/pl";
+import { messageAnswer } from "@/lib/answer-toast";
 import {
   initialRenameLabelActionState,
   LABEL_NOT_FOUND_MESSAGE,
   LABEL_REQUIRED_MESSAGE,
   LABEL_UNCHANGED_MESSAGE,
-  type RenameLabelActionState,
 } from "@/lib/catalog/category-action-state";
 import { renameLabelAction } from "@/lib/catalog/category-actions";
 import type { CategoryLabelGroup, LabelRenamePreview } from "@/lib/catalog/queries";
@@ -89,15 +90,13 @@ export function CategoryLabels(props: LabelsViewProps) {
     renameLabelAction.bind(null, props.category.id, props.selectedKey ?? ""),
     initialRenameLabelActionState,
   );
-  return <CategoryLabelsView {...props} state={state} pending={pending} submit={{ action }} />;
+  useAnswerToast(messageAnswer(state), state);
+  return <CategoryLabelsView {...props} pending={pending} submit={{ action }} />;
 }
 
-/** The labels page with a made-up state; it never submits. */
-export function CategoryLabelsPreview({
-  state = initialRenameLabelActionState,
-  ...props
-}: LabelsViewProps & { state?: RenameLabelActionState }) {
-  return <CategoryLabelsView {...props} state={state} pending={false} submit={preventSubmit} />;
+/** The labels page with made-up data; it never submits. */
+export function CategoryLabelsPreview(props: LabelsViewProps) {
+  return <CategoryLabelsView {...props} pending={false} submit={preventSubmit} />;
 }
 
 function CategoryLabelsView({
@@ -106,10 +105,9 @@ function CategoryLabelsView({
   selectedKey,
   to,
   preview,
-  state,
   pending,
   submit,
-}: LabelsViewProps & { state: RenameLabelActionState; pending: boolean; submit: Submit }) {
+}: LabelsViewProps & { pending: boolean; submit: Submit }) {
   const selected = labels.find((group) => group.key === selectedKey) ?? null;
   return (
     <div className="flex flex-col gap-6">
@@ -172,7 +170,6 @@ function CategoryLabelsView({
           group={selected}
           to={to}
           preview={preview}
-          state={state}
           pending={pending}
           submit={submit}
         />
@@ -192,7 +189,6 @@ function RenameCard({
   group,
   to,
   preview,
-  state,
   pending,
   submit,
 }: {
@@ -200,7 +196,6 @@ function RenameCard({
   group: CategoryLabelGroup;
   to: string | null;
   preview: LabelRenamePreview | null;
-  state: RenameLabelActionState;
   pending: boolean;
   submit: Submit;
 }) {
@@ -208,8 +203,6 @@ function RenameCard({
   const noteId = `${id}-note`;
   const errorId = `${id}-error`;
   const problem = preview !== null && !preview.ok ? previewProblems[preview.reason] : null;
-  // A message from before a new submit would be stale while it runs.
-  const shown = pending ? initialRenameLabelActionState : state;
   return (
     <Card>
       <CardHeader>
@@ -245,7 +238,12 @@ function RenameCard({
                 .filter((part) => part !== null)
                 .join(" ")}
             />
-            {problem !== null && <FieldError id={errorId}>{problem}</FieldError>}
+            {/* Read by the page from the address, not answered by a save: announced. */}
+            {problem !== null && (
+              <FieldError id={errorId} announce>
+                {problem}
+              </FieldError>
+            )}
             <p id={noteId} className="text-sm text-muted-foreground">
               Wielką pierwszą literę etykieta dostanie sama. Wpisz tę samą nazwę inaczej, żeby
               zmienić tylko wielkość liter.
@@ -284,12 +282,6 @@ function RenameCard({
                 <p>Zmienią się też inne zapisy z tą etykietą: {referenceRows(preview)}.</p>
               )}
             </div>
-            {shown.status === "error" && (
-              <Alert variant="destructive">
-                <CircleAlert aria-hidden="true" />
-                <AlertTitle>{shown.message}</AlertTitle>
-              </Alert>
-            )}
             <div className="flex flex-col gap-3 sm:flex-row">
               <Button type="submit" disabled={pending} className="w-full sm:w-auto">
                 {pending ? (

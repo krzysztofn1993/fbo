@@ -17,6 +17,7 @@ import type { TransactionId } from "../src/lib/ids.ts";
 import { FAKE_ANSWERS } from "./fake-model-server";
 import { password, username } from "./fixtures/test-account";
 import { e2eDatabaseUrl } from "./global-setup";
+import { expectRedirectToast, expectToast } from "./toast";
 
 // The proposals of the chat, from the question to the decision, against the
 // fake model of `e2e/fake-model-server.ts`: asked to "zaproponuj" a category
@@ -241,6 +242,8 @@ test("an approved proposal classifies every transaction with its class, as the o
   await test.step("Zatwierdź writes both transactions", async () => {
     await decision(page).getByRole("button", { name: "Zatwierdź", exact: true }).click();
     await expect(summary(page)).toContainText("Zatwierdzona");
+    // The card left with the answer, which its toast still says.
+    await expectToast(page, "Propozycja została zatwierdzona.", { type: "success" });
     await expect(decision(page)).toHaveCount(0);
     await expect(proposalsMenuLink(page)).toHaveAccessibleName("Propozycje");
     await expectOverviewExpenses(page, zloty("30,00"));
@@ -277,6 +280,7 @@ test("a rejected proposal leaves its transactions as they were", async ({ page }
   const proposalUrl = page.url();
   await decision(page).getByRole("button", { name: "Odrzuć", exact: true }).click();
   await expect(summary(page)).toContainText("Odrzucona");
+  await expectToast(page, "Propozycja została odrzucona.", { type: "success" });
   await expect(decision(page)).toHaveCount(0);
 
   await page.goto(`/transactions/${id}`);
@@ -316,7 +320,7 @@ test("a transaction approved by hand makes the proposal stale, and Odśwież mak
       .getByRole("option", { name: `Kategoria B / ${OTHER_CATEGORY}`, exact: true })
       .click();
     await partsCard(page).getByRole("button", { name: "Zatwierdź kategorię", exact: true }).click();
-    await expect(partsCard(page).getByText("Klasyfikacja została zatwierdzona.")).toBeVisible();
+    await expectToast(page, "Klasyfikacja została zatwierdzona.", { type: "success" });
   });
 
   await page.goto(staleUrl);
@@ -330,6 +334,8 @@ test("a transaction approved by hand makes the proposal stale, and Odśwież mak
   await decision(page).getByRole("button", { name: "Odśwież", exact: true }).click();
   await expect(page).not.toHaveURL(staleUrl);
   await expect(page).toHaveURL(/\/proposals\/[0-9a-f-]{36}$/);
+  // The new proposal says it was refreshed, once: a reload shows it no more.
+  await expectRedirectToast(page, "Odświeżono propozycję.", { type: "success" });
   await expect(summary(page)).toContainText("Czeka");
   await expect(itemRows(page)).toHaveCount(2);
   await expect(itemRows(page).filter({ hasText: "zmieniona" })).toHaveCount(0);
@@ -410,6 +416,7 @@ test.describe("on a phone", () => {
 
     await decision(page).getByRole("button", { name: "Zatwierdź", exact: true }).click();
     await expect(summary(page)).toContainText("Zatwierdzona");
+    await expectToast(page, "Propozycja została zatwierdzona.", { type: "success" });
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
     ).toBe(true);

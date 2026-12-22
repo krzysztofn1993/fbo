@@ -6,14 +6,12 @@
 // (with another amount, skipped, paid by a matched transaction, overdue with
 // the transactions that may have paid it), the overdue ones of every month,
 // an item with the history of its terms and its latest occurrences, the
-// occurrence a transaction paid as its page shows it, and the answers of the
-// forms.
+// occurrence a transaction paid as its page shows it, and the refusals of
+// the forms.
 
 import type { FixedItemActionState } from "@/lib/fixed-plan/fixed-item-action-state";
 import {
-  fixedItemErrorState,
   fixedItemInvalidState,
-  fixedItemSavedState,
   occurrenceErrorState,
 } from "@/lib/fixed-plan/fixed-item-action-state";
 import {
@@ -36,7 +34,6 @@ import {
 } from "@/lib/fixed-plan/queries";
 import type { FixedPlanSchedule } from "@/lib/fixed-plan/recurrence";
 import type { FixedPlanDirection } from "@/lib/fixed-plan/rules";
-import { fixedItemMessages } from "@/i18n/pl";
 import { labelKey } from "@/lib/catalog/labels";
 import {
   type AccountId,
@@ -443,14 +440,6 @@ export const sampleFixedItemRefused: FixedItemActionState = fixedItemInvalidStat
   ],
   "PLN",
 );
-
-/** A change saved. */
-export const sampleFixedItemSaved: FixedItemActionState = fixedItemSavedState(
-  fixedItemMessages.changed,
-);
-
-/** A change refused: the item changed meanwhile in another tab. */
-export const sampleFixedItemStale: FixedItemActionState = fixedItemErrorState("stale");
 
 /** A decision about an occurrence refused: the amount could not be read. */
 export const sampleOccurrenceRefused = occurrenceErrorState("amount-invalid", "PLN");

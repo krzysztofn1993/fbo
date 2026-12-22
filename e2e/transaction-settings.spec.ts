@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
 
 import { password, username } from "./fixtures/test-account";
+import { expectToast, toast } from "./toast";
 
 // The settings card of a transaction: its person, its reporting scope and its
 // comment, on the fixture "Lokata" (the only saving of March 2026, on the
@@ -59,7 +60,7 @@ async function save(
     await form.getByLabel("Komentarz", { exact: true }).fill(values.comment);
   }
   await form.getByRole("button", { name: "Zapisz ustawienia" }).click();
-  await expect(form.getByRole("status")).toHaveText(message);
+  await expectToast(page, message, { type: "success" });
 }
 
 /** Puts every setting of "Lokata" back to the account's, without a comment. */
@@ -70,7 +71,7 @@ async function restore(page: Page): Promise<void> {
   await form.getByLabel("Zakres", { exact: true }).selectOption({ label: "Jak konto (Prywatne)" });
   await form.getByLabel("Komentarz", { exact: true }).fill("");
   await form.getByRole("button", { name: "Zapisz ustawienia" }).click();
-  await expect(form.getByRole("status")).toHaveText(/^(Zapisano ustawienia transakcji\.|Bez zmian)/);
+  await expectToast(page, /^(Zapisano ustawienia transakcji\.|Bez zmian)/, { type: "success" });
 }
 
 // Polish amounts group digits and separate the currency with a no-break space.
@@ -168,7 +169,7 @@ test("a comment is found by the search, and the history records only that it was
     await comment.fill(tooLong);
     await settings(page).getByRole("button", { name: "Zapisz ustawienia" }).click();
     await expect(comment).toHaveAttribute("aria-invalid", "true");
-    await expect(settings(page).getByRole("status")).toHaveCount(0);
+    await expect(toast(page, "Zapisano ustawienia transakcji.")).toHaveCount(0);
     await expect(comment).toHaveAccessibleDescription(
       /^Komentarz może mieć najwyżej 1000 znaków\./,
     );

@@ -7,6 +7,7 @@ import pg from "pg";
 import { budgets } from "../src/lib/db/schema.ts";
 import { password, username } from "./fixtures/test-account";
 import { e2eDatabaseUrl } from "./global-setup";
+import { expectToast } from "./toast";
 
 // The budget page on the made-up data of e2e/fixtures/: the budgets of PLN in
 // March and February 2026 (e2e/fixtures/budget.ts) and the transactions of
@@ -631,8 +632,11 @@ test("a plan is entered, saved, changed and recorded in the history", async ({ p
   ).toContainText(zl("420,00"));
   await editor(page).getByRole("button", { name: "Zapisz plan" }).click();
 
-  await expect(budget(page).getByRole("status").filter({ hasText: "Plan zapisany." })).toBeVisible();
+  await expectToast(page, "Plan zapisany.", { type: "success" });
   await expect(editor(page)).toHaveCount(0);
+  // The first plan of the month saved, the focus goes to the button that
+  // opens the editor again, now "Edytuj plan".
+  await expect(budget(page).getByRole("button", { name: "Edytuj plan" })).toBeFocused();
   await page.reload();
   const expense = section(page, "Wydatki");
   await expectAmounts(row(expense, "Etykieta 3"), [zl("120,00"), zl("0,00"), zl("120,00")]);
@@ -645,7 +649,8 @@ test("a plan is entered, saved, changed and recorded in the history", async ({ p
   await item(page, 2).getByRole("button", { name: "Usuń pozycję: Pozycja 2" }).click();
   await expect(item(page, 2)).toHaveCount(0);
   await editor(page).getByRole("button", { name: "Zapisz plan" }).click();
-  await expect(budget(page).getByRole("status").filter({ hasText: "Plan zapisany." })).toBeVisible();
+  await expectToast(page, "Plan zapisany.", { type: "success" });
+  await expect(budget(page).getByRole("button", { name: "Edytuj plan" })).toBeFocused();
 
   await page.reload();
   await expect(section(page, "Wydatki").getByRole("rowheader")).toHaveText([
@@ -687,7 +692,8 @@ test("the plan of the month before is copied into the draft and saved", async ({
   await expect(item(page, 2).getByLabel("Notatka")).toHaveValue("Notatka 2");
   await expect(item(page, 2)).toContainText("średnia z 6 mies.");
   await editor(page).getByRole("button", { name: "Zapisz plan" }).click();
-  await expect(budget(page).getByRole("status").filter({ hasText: "Plan zapisany." })).toBeVisible();
+  await expectToast(page, "Plan zapisany.", { type: "success" });
+  await expect(budget(page).getByRole("button", { name: "Edytuj plan" })).toBeFocused();
 
   await page.reload();
   await expectAmounts(row(section(page, "Wpływy"), "Podkategoria 3"), [
@@ -718,12 +724,12 @@ test("a save from a plan changed in another tab is refused and overwrites nothin
   await chooseCategory(item(other, 1), "podkategoria 2", "Kategoria B / Podkategoria 2");
   await item(other, 1).getByLabel("Kwota planu").fill("40,00");
   await editor(other).getByRole("button", { name: "Zapisz plan" }).click();
-  await expect(budget(other).getByRole("status").filter({ hasText: "Plan zapisany." })).toBeVisible();
+  await expectToast(other, "Plan zapisany.", { type: "success" });
 
   await chooseCategory(item(page, 1), "podkategoria 1", "Kategoria B / Podkategoria 1");
   await item(page, 1).getByLabel("Kwota planu").fill("50,00");
   await editor(page).getByRole("button", { name: "Zapisz plan" }).click();
-  await expect(budget(page).getByText(STALE)).toBeVisible();
+  await expectToast(page, STALE, { type: "error" });
   // The draft stays as typed.
   await expect(item(page, 1).getByLabel("Kwota planu")).toHaveValue("50,00");
 
@@ -734,10 +740,10 @@ test("a save from a plan changed in another tab is refused and overwrites nothin
   await budget(page).getByRole("button", { name: "Edytuj plan" }).click();
   await item(other, 1).getByLabel("Kwota planu").fill("45,00");
   await editor(other).getByRole("button", { name: "Zapisz plan" }).click();
-  await expect(budget(other).getByRole("status").filter({ hasText: "Plan zapisany." })).toBeVisible();
+  await expectToast(other, "Plan zapisany.", { type: "success" });
   await item(page, 1).getByLabel("Kwota planu").fill("60,00");
   await editor(page).getByRole("button", { name: "Zapisz plan" }).click();
-  await expect(budget(page).getByText(STALE)).toBeVisible();
+  await expectToast(page, STALE, { type: "error" });
 
   await page.reload();
   await expect(section(page, "Wydatki").getByRole("rowheader")).toHaveText([
@@ -873,7 +879,7 @@ test("a suggestion applied is saved with its method and months", async ({ page }
   );
   await item(page, 1).getByRole("button", { name: "Zastosuj podpowiedź: Pozycja 1" }).click();
   await editor(page).getByRole("button", { name: "Zapisz plan" }).click();
-  await expect(budget(page).getByRole("status").filter({ hasText: "Plan zapisany." })).toBeVisible();
+  await expectToast(page, "Plan zapisany.", { type: "success" });
 
   await page.reload();
   const saved = row(section(page, "Wydatki"), "Podkategoria 1");

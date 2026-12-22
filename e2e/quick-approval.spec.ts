@@ -23,6 +23,7 @@ import { insertRootCategory } from "../src/lib/db/test-rows.ts";
 import type { CategoryId, TransactionId } from "../src/lib/ids.ts";
 import { password, username } from "./fixtures/test-account";
 import { e2eDatabaseUrl } from "./global-setup";
+import { expectToast, toast } from "./toast";
 
 // The approval of a suggestion straight from a row of the transaction list:
 // one click approves the target the row shows, the row leaves the filter of
@@ -243,9 +244,7 @@ test("a suggestion approved from its row leaves the list and counts in the month
     await expect(page.getByText("Zaznaczone: 1")).toBeVisible();
 
     await approveButton(page, firstName).click();
-    await expect(
-      page.getByRole("status").filter({ hasText: `Zatwierdzono: ${firstName}` }),
-    ).toBeVisible();
+    await expectToast(page, `Zatwierdzono: ${firstName}`, { type: "success" });
     await expect(listRows(page)).toHaveCount(1);
     await expect(listRows(page).nth(0)).toContainText(second);
     await expect(approveButton(page, secondName)).toBeFocused();
@@ -309,7 +308,9 @@ test("a suggestion changed by a merge since the list was read is refused", async
   expect(merged.ok).toBe(true);
 
   await approveButton(page, rowName).click();
-  await expect(page.getByRole("alert").filter({ hasText: TARGET_CHANGED })).toBeVisible();
+  await expectToast(page, TARGET_CHANGED, { type: "error" });
+  await expect(listRows(page).getByText(TARGET_CHANGED, { exact: true })).toBeVisible();
+  await expect(approveButton(page, rowName)).toHaveAccessibleDescription(TARGET_CHANGED);
   // The list refreshed: the row is still there with the new target.
   await expect(listRows(page)).toHaveCount(1);
   await expect(
@@ -376,9 +377,7 @@ test("a row approved by hand in the sheet leaves the list and counts in the mont
     await sheet(page).getByRole("button", { name: "Zatwierdź kategorię", exact: true }).click();
 
     await expect(sheet(page)).toBeHidden();
-    await expect(
-      page.getByRole("status").filter({ hasText: `Zatwierdzono: ${firstName}` }),
-    ).toBeVisible();
+    await expectToast(page, `Zatwierdzono: ${firstName}`, { type: "success" });
     await expect(listRows(page)).toHaveCount(1);
     await expect(listRows(page).nth(0)).toContainText(second);
     await expect(sheetButton(page, secondName)).toBeFocused();
@@ -423,10 +422,13 @@ test("an empty label in a labeled category is refused in the sheet", async ({ pa
   await chooseCategory(page, category);
   await sheet(page).getByRole("button", { name: "Zatwierdź kategorię", exact: true }).click();
 
-  await expect(sheet(page).getByRole("alert").filter({ hasText: "Podaj etykietę." })).toBeVisible();
+  await expect(sheet(page).getByText("Podaj etykietę.", { exact: true })).toBeVisible();
   await expect(sheet(page).getByLabel("Etykieta", { exact: true })).toHaveAttribute(
     "aria-invalid",
     "true",
+  );
+  await expect(sheet(page).getByLabel("Etykieta", { exact: true })).toHaveAccessibleDescription(
+    /^Podaj etykietę\./,
   );
   const parts = await database()
     .select({ id: transactionParts.id })
@@ -531,7 +533,7 @@ test("an approved row and a split show no quick approval", async ({ page }) => {
   await expect(listRows(page).nth(0).getByRole("link", { name: `${PREFIX} zatwierdzona` })).toBeVisible();
 });
 
-test("the notice and the focus stay when the approval empties the list", async ({ page }) => {
+test("the answer and the focus stay when the approval empties the list", async ({ page }) => {
   const category = `${PREFIX} kategoria`;
   const categoryId = await insertCategory(category);
   const description = `${PREFIX} ostatnia`;
@@ -543,14 +545,13 @@ test("the notice and the focus stay when the approval empties the list", async (
   await expect(listRows(page)).toHaveCount(1);
   await approveButton(page, rowName).click();
 
-  // The list gives way to its empty state, under the notice, which takes the focus.
+  // The list gives way to its empty state, and its wrapper takes the focus.
   await expect(page.getByText("Brak transakcji dla tych filtrów")).toBeVisible();
-  const notice = page.getByRole("status").getByText(`Zatwierdzono: ${rowName}`, { exact: true });
-  await expect(notice).toBeVisible();
-  await expect(notice).toBeFocused();
+  await expectToast(page, `Zatwierdzono: ${rowName}`, { type: "success" });
+  await expect(page.getByRole("group", { name: "Transakcje", exact: true })).toBeFocused();
 });
 
-test("a refusal of the suggestion in the sheet stays in the sheet once the suggestion is gone", async ({
+test("a refusal of the suggestion in the sheet is a toast closed over the open sheet", async ({
   page,
 }) => {
   const category = `${PREFIX} kategoria`;
@@ -570,11 +571,19 @@ test("a refusal of the suggestion in the sheet stays in the sheet once the sugge
   await database().delete(categorySuggestions).where(eq(categorySuggestions.transactionId, id));
   await sheet(page).getByRole("button", { name: /^Zatwierdź podpowiedź: / }).click();
 
-  // The row stays unclassified, so the sheet stays open without the suggestion, with the refusal.
-  await expect(
-    sheet(page).getByRole("alert").filter({ hasText: "Tej podpowiedzi już nie ma." }),
-  ).toBeVisible();
+  // The row stays unclassified, so the sheet stays open without the suggestion,
+  // and the refusal comes as a toast.
+  await expectToast(page, "Tej podpowiedzi już nie ma.", { type: "error" });
+  await expect(sheet(page)).toBeVisible();
   await expect(sheet(page).getByRole("button", { name: /^Zatwierdź podpowiedź/ })).toHaveCount(0);
+
+  // The refusal stays until closed, and a tap on its close button closes it
+  // without closing the sheet the user still works in.
+  await toast(page, "Tej podpowiedzi już nie ma.")
+    .getByRole("button", { name: "Zamknij powiadomienie" })
+    .click();
+  await expect(toast(page, "Tej podpowiedzi już nie ma.")).toHaveCount(0);
+  await expect(sheet(page)).toBeVisible();
   const parts = await database()
     .select({ id: transactionParts.id })
     .from(transactionParts)

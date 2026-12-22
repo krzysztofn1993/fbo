@@ -8,6 +8,7 @@ import { accounts, categories, classificationRules, transactions } from "../src/
 import type { TransactionId } from "../src/lib/ids.ts";
 import { password, username } from "./fixtures/test-account";
 import { e2eDatabaseUrl } from "./global-setup";
+import { expectRedirectToast, expectToast } from "./toast";
 
 // The suggestions of categories from the rules: a rule added on the rules page
 // gives its transactions a suggestion, which the filter "Podpowiedź" of the
@@ -133,7 +134,7 @@ function suggestionCard(page: Page): Locator {
 async function applyRules(page: Page): Promise<void> {
   await page.goto("/rules");
   await page.getByRole("button", { name: "Zastosuj reguły" }).click();
-  await expect(page.getByRole("status").filter({ hasText: "Reguły zastosowane." })).toBeVisible();
+  await expectToast(page, "Reguły zastosowane.", { type: "success" });
 }
 
 function listRows(page: Page): Locator {
@@ -173,9 +174,9 @@ test("a rule suggests a category, which is found, rejected for good or approved"
 
   await test.step("a rejected suggestion goes and does not come back", async () => {
     await suggestionCard(page).getByRole("button", { name: "Odrzuć" }).click();
-    await expect(partsCard(page).getByRole("status").first()).toHaveText(
-      "Podpowiedź odrzucona. Ta sama podpowiedź już nie wróci.",
-    );
+    await expectToast(page, "Podpowiedź odrzucona. Ta sama podpowiedź już nie wróci.", {
+      type: "success",
+    });
     await expect(suggestionCard(page)).toHaveCount(0);
 
     await applyRules(page);
@@ -190,9 +191,7 @@ test("a rule suggests a category, which is found, rejected for good or approved"
   await test.step("an approved suggestion counts in the month overview", async () => {
     await page.goto(`/transactions/${second}`);
     await suggestionCard(page).getByRole("button", { name: "Zatwierdź podpowiedź" }).click();
-    await expect(partsCard(page).getByRole("status").first()).toHaveText(
-      "Zatwierdzono podpowiedź.",
-    );
+    await expectToast(page, "Zatwierdzono podpowiedź.", { type: "success" });
     await expect(suggestionCard(page)).toHaveCount(0);
     await expect(partsCard(page).getByText("Transakcja nie ma części.")).toHaveCount(0);
 
@@ -325,15 +324,17 @@ test("suggestions chosen on the list are approved together after a confirmation"
     const other = await context.newPage();
     await other.goto(`/transactions/${third}`);
     await suggestionCard(other).getByRole("button", { name: "Odrzuć" }).click();
-    await expect(partsCard(other).getByRole("status").first()).toHaveText(
-      "Podpowiedź odrzucona. Ta sama podpowiedź już nie wróci.",
-    );
+    await expectToast(other, "Podpowiedź odrzucona. Ta sama podpowiedź już nie wróci.", {
+      type: "success",
+    });
     await other.close();
 
     const form = page.getByRole("form", { name: "Zatwierdzenie podpowiedzi" });
     await form.getByRole("button", { name: "Zatwierdź 3 podpowiedzi" }).click();
-    await expect(form.getByRole("alert")).toHaveText(
+    await expectToast(
+      page,
       "Liczba transakcji z podpowiedzią zmieniła się od otwarcia tej strony. Sprawdź nową liczbę i potwierdź jeszcze raz.",
+      { type: "error" },
     );
     await expect(page.getByText("Wybrano 2 transakcje z podpowiedzią")).toBeVisible();
   });
@@ -343,8 +344,8 @@ test("suggestions chosen on the list are approved together after a confirmation"
       .getByRole("form", { name: "Zatwierdzenie podpowiedzi" })
       .getByRole("button", { name: "Zatwierdź 2 podpowiedzi" })
       .click();
-    await expect(page).toHaveURL(`${BULK_LIST_URL}&suggestionsApproved=2`);
-    await expect(page.getByRole("status").filter({ hasText: "Zatwierdzono 2 podpowiedzi." })).toBeVisible();
+    await expect(page).toHaveURL(BULK_LIST_URL);
+    await expectRedirectToast(page, "Zatwierdzono 2 podpowiedzi.", { type: "success" });
     await expect(listRows(page)).toHaveCount(0);
 
     await page.goto(BULK_OVERVIEW_URL);
@@ -394,10 +395,10 @@ test("every suggestion of the filter is rejected after a confirmation", async ({
     .getByRole("form", { name: "Odrzucenie podpowiedzi" })
     .getByRole("button", { name: "Odrzuć 2 podpowiedzi" })
     .click();
-  await expect(page).toHaveURL(`${BULK_LIST_URL}&suggestionsRejected=2`);
-  await expect(
-    page.getByRole("status").filter({ hasText: "Odrzucono 2 podpowiedzi. Te same podpowiedzi nie wrócą." }),
-  ).toBeVisible();
+  await expect(page).toHaveURL(BULK_LIST_URL);
+  await expectToast(page, "Odrzucono 2 podpowiedzi. Te same podpowiedzi nie wrócą.", {
+    type: "success",
+  });
   await expect(page.getByText("Brak transakcji dla tych filtrów")).toBeVisible();
 
   // Nothing approved, and a new run does not bring them back.

@@ -3,6 +3,7 @@ import type { Locator, Page } from "@playwright/test";
 
 import { expectEscapeTakesBack } from "./delete-question";
 import { password, username } from "./fixtures/test-account";
+import { expectRedirectToast, expectToast } from "./toast";
 
 // The data comes from e2e/fixtures/catalog.ts, written by the global setup.
 // Only correct sign-ins here: the sign-in throttle is shared by the server.
@@ -208,6 +209,8 @@ test("an account is added from the list, shown with its fields and deleted when 
   await page.getByRole("button", { name: "Dodaj konto" }).click();
 
   await expect(page).toHaveURL("/accounts");
+  // The redirect says what was done once: a reload shows no toast again.
+  await expectRedirectToast(page, "Dodano konto „Portfel”.", { type: "success" });
   await expect(accountRows(page).filter({ hasText: "Portfel" }).getByRole("cell")).toHaveText([
     "Portfel",
     "osoba C",
@@ -236,6 +239,7 @@ test("an account is added from the list, shown with its fields and deleted when 
   await page.getByRole("button", { name: "Tak, usuń konto" }).click();
 
   await expect(page).toHaveURL("/accounts");
+  await expectToast(page, "Usunięto konto „Portfel”.", { type: "success" });
   await expect(accountRows(page)).toHaveCount(3);
   await expect(accountRows(page).filter({ hasText: "Portfel" })).toHaveCount(0);
 });
@@ -256,6 +260,9 @@ test("a new account with a wrong currency keeps what was typed and says why", as
   await expect(field(page, "Waluta")).toHaveAccessibleDescription(
     /^Podaj kod waluty z trzech liter, np\. PLN albo EUR\./,
   );
+  await expectToast(page, /Podaj kod waluty z trzech liter, np\. PLN albo EUR\./, {
+    type: "error",
+  });
   await expect(page).toHaveURL("/accounts/new");
   await expect(field(page, "Nazwa")).toHaveValue("Portfel");
   await expect(field(page, "Waluta")).toHaveValue("Z1");

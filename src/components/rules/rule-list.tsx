@@ -11,10 +11,11 @@
 // rules at all and for a filter that leaves none. Takes the rules as props and
 // reads nothing, so the kitchen sink can show it with made-up data.
 
-import { CircleAlert, ListFilter, Plus, Trash2, TriangleAlert, X } from "lucide-react";
+import { ListFilter, Plus, Trash2, TriangleAlert, X } from "lucide-react";
 import Link from "next/link";
 import { Fragment, type Ref, useActionState } from "react";
 
+import { useAnswerToast } from "@/components/answer-toast";
 import { DateText } from "@/components/date-text";
 import {
   type DeleteQuestion,
@@ -22,7 +23,6 @@ import {
   useDeleteQuestionKeyboard,
 } from "@/components/delete-question";
 import { Spinner } from "@/components/form-field";
-import { Alert, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -53,6 +53,7 @@ import {
   ruleProposalTexts,
   rulesPageTexts,
 } from "@/i18n/pl";
+import { messageAnswer } from "@/lib/answer-toast";
 import { deleteRuleAction } from "@/lib/rules/actions";
 import type { RuleListItem } from "@/lib/rules/queries";
 import { initialDeleteRuleActionState } from "@/lib/rules/rule-action-state";
@@ -162,6 +163,7 @@ function DeleteConfirmation({ rule, question }: { rule: RuleRow; question: Delet
     deleteRuleAction.bind(null, rule.id),
     initialDeleteRuleActionState,
   );
+  useAnswerToast(messageAnswer(state), state);
   const { onKeyDown } = useDeleteQuestionKeyboard(question, { busy: pending, deleting: pending });
   const { takeBack, takeBackRef } = question;
   return (
@@ -173,14 +175,6 @@ function DeleteConfirmation({ rule, question }: { rule: RuleRow; question: Delet
       className="flex flex-col gap-3 rounded-lg bg-muted px-4 py-3"
     >
       <p className="text-sm">{rulesPageTexts.deleteConfirm}</p>
-      <div role="status" className="empty:hidden">
-        {state.status === "error" && (
-          <Alert variant="destructive">
-            <CircleAlert aria-hidden="true" />
-            <AlertTitle>{state.message}</AlertTitle>
-          </Alert>
-        )}
-      </div>
       <div className="flex flex-col gap-3 sm:flex-row">
         <Button type="submit" variant="destructive" disabled={pending} className="w-full sm:w-auto">
           {pending ? <Spinner /> : <Trash2 aria-hidden="true" data-icon="inline-start" />}

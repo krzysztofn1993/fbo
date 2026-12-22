@@ -3,9 +3,9 @@
 // session is checked first (without one the browser goes to `/login`); then
 // the code the bank returned is exchanged for a session of the intermediary
 // and the connection is saved (`completeAuthorization`). The browser goes to
-// the page of the new connection, or to the page of banks with the reason in
-// `?error=`. The code and the state are never logged; a failure only by its
-// reason.
+// the page of the new connection, or to the page of banks, with a toast that
+// says it was connected or why not (a notice cookie, `redirectNoticeHeader`).
+// The code and the state are never logged; a failure only by its reason.
 
 import { type NextRequest } from "next/server";
 
@@ -14,22 +14,29 @@ import type { AuthorizationError } from "@/lib/banking/action-state";
 import { completeAuthorization } from "@/lib/banking/authorization";
 import { readBankReturn } from "@/lib/banking/bank-return";
 import { configuredBankProvider } from "@/lib/banking/configured-provider";
+import { connectionBank } from "@/lib/banking/queries";
 import { getDb } from "@/lib/db/client";
+import type { RedirectNotice } from "@/lib/redirect-notice";
+import { redirectNoticeHeader } from "@/lib/redirect-notice-server";
 
-/** A redirect on this site that is never cached and sends no referrer. */
-function goTo(path: string): Response {
-  return new Response(null, {
-    status: 303,
-    headers: {
-      Location: path,
-      "Cache-Control": "no-store",
-      "Referrer-Policy": "no-referrer",
-    },
+/**
+ * A redirect on this site that is never cached and sends no referrer, with
+ * the toast of `notice` for the page it goes to.
+ */
+function goTo(path: string, notice: RedirectNotice | null): Response {
+  const headers = new Headers({
+    Location: path,
+    "Cache-Control": "no-store",
+    "Referrer-Policy": "no-referrer",
   });
+  if (notice !== null) {
+    headers.append("Set-Cookie", redirectNoticeHeader(notice));
+  }
+  return new Response(null, { status: 303, headers });
 }
 
 function failed(reason: AuthorizationError): Response {
-  return goTo(`/bank-connections?error=${reason}`);
+  return goTo("/bank-connections", { kind: "bank-authorization-failed", reason });
 }
 
 export async function GET(request: NextRequest): Promise<Response> {
@@ -75,5 +82,10 @@ export async function GET(request: NextRequest): Promise<Response> {
     console.warn("A return from a bank was refused:", result.reason);
     return failed(result.reason);
   }
-  return goTo(`/bank-connections/${result.connectionId}`);
+  // The name of the bank for the toast; without it (a read that failed) no toast.
+  const bank = await connectionBank(db.db, result.connectionId).catch(() => null);
+  return goTo(
+    `/bank-connections/${result.connectionId}`,
+    bank === null ? null : { kind: "bank-connected", bank: bank.name },
+  );
 }

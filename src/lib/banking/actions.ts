@@ -5,7 +5,8 @@
 // the bank, a new sign-in for a connection whose consent ends soon or ended
 // ("Połącz ponownie"), which does the same for that connection, the save of what was chosen for the accounts of the bank of a
 // connection, a download started with "Pobierz teraz", a decision about a
-// transaction of a bank that waits for one, and the removal of a connection. Each takes the session first, then
+// transaction of a bank that waits for one, and the removal of a connection,
+// which goes to the page of banks with a toast (`setRedirectNotice`). Each takes the session first, then
 // the database, the form parsed with Zod, the function of `authorization.ts`,
 // the write of `account-mapping-write.ts` or `held-record-write.ts`, the
 // download of `sync.ts` or the removal of a connection of `disconnect.ts`, and
@@ -75,6 +76,7 @@ import {
 } from "@/lib/banking/queries";
 import { nextSyncSlot } from "@/lib/banking/schedule";
 import { syncConnection } from "@/lib/banking/sync";
+import { setRedirectNotice } from "@/lib/redirect-notice-server";
 
 /** The name of a bank as the list of the intermediary gives it. */
 const BankNameSchema = z.string().trim().min(1).max(200);
@@ -461,6 +463,18 @@ export async function disconnectBankConnection(
   if (!configured.ok) {
     return disconnectErrorState("provider-not-configured");
   }
+  // The name of its bank for the toast, read before it is deleted.
+  const found = await tryWrite(
+    async () => ({ bank: await connectionBank(db.db, connection.data) }),
+    "Removing a connection to a bank failed:",
+  );
+  if (found === null) {
+    return disconnectErrorState("write-failed");
+  }
+  if (found.bank === null) {
+    return disconnectErrorState("not-found");
+  }
+  const bankName = found.bank.name;
   const result = await tryWrite(
     () => disconnectBank(db.db, configured.provider, connection.data, new Date()),
     "Removing a connection to a bank failed:",
@@ -479,5 +493,6 @@ export async function disconnectBankConnection(
       : disconnectErrorState("revocation-failed-again");
   }
   // Outside any try: the redirect is thrown.
+  await setRedirectNotice({ kind: "bank-disconnected", bank: bankName });
   redirect("/bank-connections");
 }

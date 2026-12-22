@@ -6,11 +6,12 @@
 // class), the fields such a transaction keeps open in its settings card (date,
 // direction, amount, description) and the card that deletes it. With a
 // category the transaction is approved at once; without one it waits for its
-// classification. Each form has a view that takes its state as props, so the
-// kitchen sink shows the states with made-up data and a form that never
-// submits.
+// classification. A refusal is said in a toast, and one tied to a field also
+// stays under it. Each form has a view that takes its state as props, so the
+// kitchen sink shows the refusals of fields with made-up data and a form that
+// never submits.
 
-import { CircleAlert, Plus, Trash2 } from "lucide-react";
+import { Plus, Trash2 } from "lucide-react";
 import Link from "next/link";
 import {
   type ChangeEvent,
@@ -20,9 +21,9 @@ import {
   useState,
 } from "react";
 
+import { useAnswerToast } from "@/components/answer-toast";
 import { useDeleteQuestion, useDeleteQuestionKeyboard } from "@/components/delete-question";
 import { Field, keepChoice, Spinner } from "@/components/form-field";
-import { Alert, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -32,6 +33,7 @@ import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { manualDirectionNames } from "@/i18n/pl";
+import { messageAnswer } from "@/lib/answer-toast";
 import type { CategoryApprovalOption } from "@/lib/catalog/category-options";
 import type { AccountListItem } from "@/lib/catalog/queries";
 import type { CategoryId } from "@/lib/ids";
@@ -48,7 +50,6 @@ import {
 } from "@/lib/transactions/classification-approval";
 import { COMMENT_MAX_LENGTH } from "@/lib/transactions/comment";
 import {
-  type DeleteTransactionActionState,
   initialDeleteTransactionActionState,
   initialNewTransactionActionState,
   type NewTransactionActionState,
@@ -95,19 +96,6 @@ function keepRadioChoice(event: ChangeEvent<HTMLInputElement>): void {
       }
     }
   }
-}
-
-/** A refusal that names no field, above the form. */
-function GeneralError({ message }: { message: string | null }) {
-  if (message === null) {
-    return null;
-  }
-  return (
-    <Alert variant="destructive">
-      <CircleAlert aria-hidden="true" />
-      <AlertTitle>{message}</AlertTitle>
-    </Alert>
-  );
 }
 
 /**
@@ -423,7 +411,6 @@ function NewTransactionFormView({
   );
   const [direction, setDirection] = useState<ManualDirection | null>(defaults.direction);
   const currency = accounts.find((account) => account.id === accountId)?.currency ?? null;
-  const general = shown.status === "error" && shown.field === undefined ? shown.message : null;
   return (
     <Card>
       <CardHeader>
@@ -440,7 +427,6 @@ function NewTransactionFormView({
           aria-label="Nowa transakcja"
           className="flex flex-col gap-6"
         >
-          <GeneralError message={general} />
           <div className="grid gap-5 md:grid-cols-2">
             <Field
               label="Konto"
@@ -543,6 +529,7 @@ export function NewTransactionForm(props: NewTransactionFormProps) {
     createManualTransactionAction,
     initialNewTransactionActionState,
   );
+  useAnswerToast(messageAnswer(state), state);
   return <NewTransactionFormView {...props} state={state} pending={pending} submit={{ action }} />;
 }
 
@@ -595,13 +582,11 @@ type DeletedTransaction = { id: string; version: string; description: string | n
 
 function DeleteTransactionCardView({
   transaction,
-  state,
   pending,
   submit,
   initiallyConfirming,
 }: {
   transaction: DeletedTransaction;
-  state: DeleteTransactionActionState;
   pending: boolean;
   submit: Submit;
   initiallyConfirming: boolean;
@@ -610,7 +595,6 @@ function DeleteTransactionCardView({
   const { onKeyDown } = useDeleteQuestionKeyboard(question, { busy: pending, deleting: pending });
   const { open, ask, takeBack, askRef, takeBackRef } = question;
   const questionId = useId();
-  const shown = pending ? initialDeleteTransactionActionState : state;
   return (
     <Card>
       <CardHeader>
@@ -628,7 +612,6 @@ function DeleteTransactionCardView({
           className="flex flex-col gap-4"
         >
           <input type="hidden" name="version" value={transaction.version} />
-          <GeneralError message={shown.status === "error" ? shown.message : null} />
           {open ? (
             <div
               role="group"
@@ -686,10 +669,10 @@ export function DeleteTransactionCard({ transaction }: { transaction: DeletedTra
     deleteManualTransactionAction.bind(null, transaction.id),
     initialDeleteTransactionActionState,
   );
+  useAnswerToast(messageAnswer(state), state);
   return (
     <DeleteTransactionCardView
       transaction={transaction}
-      state={state}
       pending={pending}
       submit={{ action }}
       initiallyConfirming={false}
@@ -697,20 +680,17 @@ export function DeleteTransactionCard({ transaction }: { transaction: DeletedTra
   );
 }
 
-/** The deletion card with a made-up state; it never submits. */
+/** The deletion card, its question open with `confirming`; it never submits. */
 export function DeleteTransactionCardPreview({
   transaction,
-  state = initialDeleteTransactionActionState,
   confirming = false,
 }: {
   transaction: DeletedTransaction;
-  state?: DeleteTransactionActionState;
   confirming?: boolean;
 }) {
   return (
     <DeleteTransactionCardView
       transaction={transaction}
-      state={state}
       pending={false}
       submit={preventSubmit}
       initiallyConfirming={confirming}

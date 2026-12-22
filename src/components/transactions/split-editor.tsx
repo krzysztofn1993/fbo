@@ -20,7 +20,6 @@ import { CircleAlert, Loader2, Plus, Trash2, TriangleAlert } from "lucide-react"
 import { type FormEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
-import { Alert, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { LabelInput } from "@/components/transactions/label-input";
@@ -115,11 +114,32 @@ export function ReportingClassSelect({
   );
 }
 
-/** Why a field was refused, below it; the field points here with `aria-describedby`. */
-export function FieldError({ id, children }: { id: string; children: ReactNode }) {
-  return (
-    <p id={id} role="alert" className="flex items-start gap-2 text-sm text-warning-foreground">
-      <CircleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+/**
+ * Why a field was refused, below it; the field points here with
+ * `aria-describedby`. A refusal of a save is announced by the toast of the
+ * form, so it has no live role. Only a check made in the browser, which no
+ * action answered (an amount checked when its field is left, a problem the
+ * page reads from its address), passes `announce`, which keeps the alert role.
+ */
+export function FieldError({
+  id,
+  children,
+  announce = false,
+}: {
+  id: string;
+  children: ReactNode;
+  announce?: boolean;
+}) {
+  const className = "flex items-start gap-2 text-sm text-warning-foreground";
+  const icon = <CircleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />;
+  return announce ? (
+    <p id={id} role="alert" className={className}>
+      {icon}
+      {children}
+    </p>
+  ) : (
+    <p id={id} className={className}>
+      {icon}
       {children}
     </p>
   );
@@ -273,7 +293,11 @@ type SplitEditorProps = {
   initialRows?: readonly SplitRowDraft[];
   action?: (formData: FormData) => void;
   onSubmit: (event: FormEvent<HTMLFormElement>) => void;
-  /** The refusal of the last save, if this editor sent it. */
+  /**
+   * The refusal of the last save, if this editor sent it: its problems of
+   * parts stay at their fields, and the whole of it is said in a toast by
+   * the form that holds the action.
+   */
   error: Extract<SplitActionState, { status: "error" }> | null;
   /** The save is running. */
   pending: boolean;
@@ -399,12 +423,6 @@ export function SplitEditor({
       <h3 id={headingId} className="font-heading text-base font-medium">
         Podział na części
       </h3>
-      {error?.message !== undefined && (
-        <Alert variant="destructive">
-          <CircleAlert aria-hidden="true" />
-          <AlertTitle>{error.message}</AlertTitle>
-        </Alert>
-      )}
       <input type="hidden" name="version" value={transaction.version} />
       <ol className="flex flex-col gap-4">
         {rows.map((row, index) => {
@@ -503,7 +521,10 @@ export function SplitEditor({
                       aria-describedby={amountError !== null ? fieldId("amount-error") : undefined}
                     />
                     {amountError !== null && (
-                      <FieldError id={fieldId("amount-error")}>{amountError}</FieldError>
+                      // The check of a left field is announced: no action answered it.
+                      <FieldError id={fieldId("amount-error")} announce={typedProblem !== null}>
+                        {amountError}
+                      </FieldError>
                     )}
                   </div>
                   {option?.type === "labeled" && (

@@ -6,18 +6,21 @@
 // `ClassificationFormPreview` shows made-up states in the kitchen sink, and
 // both render the same view.
 //
-// Every action state and the message live in `ClassificationForm`, which the
-// details keep mounted in one place of the parts card: an approval, its
-// withdrawal or a saved split changes the state of the transaction and with it
-// the forms below the message, and the message must outlast them. The split
-// editor opens in place of the forms and closes once a split is saved.
+// Every action state lives in `ClassificationForm`, which the details keep
+// mounted in one place of the parts card: an approval, its withdrawal or a
+// saved split changes the state of the transaction and with it the forms,
+// and each answer is said in a toast that outlasts them (one base ID for the
+// four actions, so a new answer closes the toast of the last one). A refusal
+// tied to a field or a part also stays at it. The split editor opens in
+// place of the forms and closes once a split is saved.
 
-import { ChevronDown, ChevronUp, CircleAlert, CircleCheck, Split } from "lucide-react";
-import { type FormEvent, type ReactNode, useActionState, useState } from "react";
+import { ChevronDown, ChevronUp, Split } from "lucide-react";
+import { type FormEvent, type ReactNode, useActionState, useId, useState } from "react";
 
-import { Alert, AlertTitle } from "@/components/ui/alert";
+import { useAnswerToast } from "@/components/answer-toast";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
+import { messageAnswer } from "@/lib/answer-toast";
 import type { CategoryApprovalOption } from "@/lib/catalog/category-options";
 import type { CategoryId } from "@/lib/ids";
 import {
@@ -42,6 +45,7 @@ import type { ReportingClass } from "@/lib/transactions/filters";
 import type { TransactionDetails, TransactionPartDetails } from "@/lib/transactions/queries";
 import {
   initialSplitActionState,
+  splitAnswer,
   type SplitActionState,
 } from "@/lib/transactions/split-action-state";
 
@@ -116,14 +120,19 @@ export function ClassificationForm({
     saveSplitAction.bind(null, transaction.id),
     initialSplitActionState,
   );
-  // The action sent last, whose outcome the message shows.
+  const toastId = useId();
+  useAnswerToast(messageAnswer(categoryState), categoryState, toastId);
+  useAnswerToast(messageAnswer(partsState), partsState, toastId);
+  useAnswerToast(messageAnswer(withdrawState), withdrawState, toastId);
+  useAnswerToast(splitAnswer(splitState), splitState, toastId);
+  // The action sent last, whose refusals the fields and parts show.
   const [last, setLast] = useState<FormKind | null>(null);
   const [editing, setEditing] = useState(false);
   // The answer to the last save of a split seen so far: a new answer that
-  // saved closes the editor, which leaves the message to the card.
-  const [splitAnswer, setSplitAnswer] = useState(splitState);
-  if (splitState !== splitAnswer) {
-    setSplitAnswer(splitState);
+  // saved closes the editor.
+  const [seenSplitState, setSeenSplitState] = useState(splitState);
+  if (splitState !== seenSplitState) {
+    setSeenSplitState(splitState);
     if (splitState.status === "saved") {
       setEditing(false);
     }
@@ -202,9 +211,10 @@ function previewOutcome(preview: PreviewOutcome): { kind: FormKind; outcome: Out
 
 /**
  * The form with a made-up outcome for the kitchen sink: `state` as the answer
- * to the action `kind`, or that action still running with `pending`. It never
- * submits: the fields keep what is chosen, and the buttons do nothing but open
- * and close the split editor.
+ * to the action `kind`, or that action still running with `pending`; it shows
+ * only the refusals of fields and parts, and fires no toast. It never submits:
+ * the fields keep what is chosen, and the buttons do nothing but open and
+ * close the split editor.
  */
 export function ClassificationFormPreview({
   transaction,
@@ -297,20 +307,12 @@ function ClassificationFormView({
   const asIsProblem = approveAsIsProblem(transaction.amountMinor, parts);
   const labelProblem =
     asIsProblem === "label-required" || asIsProblem === "label-too-long" ? asIsProblem : null;
-  // A message from before a new submit would be stale while it runs.
+  // A refusal from before a new submit would be stale while it runs.
   const shown = pending === null ? outcome : null;
   const categoryOutcome =
     shown?.kind === "approve-category" && shown.state.status === "error" ? shown.state : null;
   const splitOutcome =
     shown?.kind === "save-split" && shown.state.status === "error" ? shown.state : null;
-  // The editor shows the general refusal of a split itself, above its parts.
-  const generalError =
-    shown !== null &&
-    shown.kind !== "save-split" &&
-    shown.state.status === "error" &&
-    shown.state.field === undefined
-      ? shown.state.message
-      : null;
 
   const approveForm = (
     <ApproveForm
@@ -458,26 +460,7 @@ function ClassificationFormView({
     body = categoryForm(true, splitButton);
   }
 
-  return (
-    <div className="flex flex-col gap-5">
-      {/* Always there, so a screen reader announces the message when it appears. */}
-      <div role="status" className="empty:hidden">
-        {shown?.state.status === "saved" && (
-          <p className="flex items-start gap-2 rounded-lg bg-success px-4 py-3 text-sm font-medium text-success-foreground">
-            <CircleCheck aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-            {shown.state.message}
-          </p>
-        )}
-      </div>
-      {generalError !== null && (
-        <Alert variant="destructive">
-          <CircleAlert aria-hidden="true" />
-          <AlertTitle>{generalError}</AlertTitle>
-        </Alert>
-      )}
-      {body}
-    </div>
-  );
+  return <div className="flex flex-col gap-5">{body}</div>;
 }
 
 function categoryPath({

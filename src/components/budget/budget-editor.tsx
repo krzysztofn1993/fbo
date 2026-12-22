@@ -21,10 +21,13 @@
 // balance saved there refreshes the page, which keeps the draft, and the pool
 // follows the new balances.
 //
-// A refused save keeps the draft and marks the refused fields; a save from a
-// version of the plan another tab has changed since is refused with a message
-// (`stale`) and overwrites nothing. A draft with changes asks before the page
-// is left (a reload, a closed tab, a link of the app).
+// Every answer of a save is said in a toast. A refused save keeps the draft
+// and marks the refused fields; a save from a version of the plan another tab
+// has changed since is refused (`stale`) and overwrites nothing. A save that
+// went through closes the editor and gives the focus to the first button of
+// the opening row, the same element whether it reads "Zaplanuj" or "Edytuj
+// plan", so the first plan of a month keeps it. A draft with changes asks
+// before the page is left (a reload, a closed tab, a link of the app).
 //
 // The item of a section takes a category of its kind; one to fix takes any
 // category that can be planned, or is removed. An amount worked out from
@@ -54,7 +57,7 @@
 // `BudgetPlanAreaPreview` shows made-up states in the kitchen sink and never
 // submits.
 
-import { CircleAlert, CircleCheck, Copy, Lightbulb, Pencil, Plus, Trash2 } from "lucide-react";
+import { Copy, Lightbulb, Pencil, Plus, Trash2 } from "lucide-react";
 import {
   type FormEvent,
   type ReactNode,
@@ -68,6 +71,7 @@ import {
 import { flushSync } from "react-dom";
 
 import { Amount } from "@/components/amount";
+import { useAnswerToast } from "@/components/answer-toast";
 import { FoldRegion, FoldToggle } from "@/components/budget/budget-folds";
 import { BudgetPool } from "@/components/budget/budget-pool";
 import type { OpeningBalancePreviews } from "@/components/budget/opening-balance-form";
@@ -79,7 +83,6 @@ import {
   FieldWarning,
   ReportingClassSelect,
 } from "@/components/transactions/split-editor";
-import { Alert, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -101,6 +104,7 @@ import {
   suggestionMethodNames,
   suggestionPeriodText,
 } from "@/i18n/pl";
+import { messageAnswer } from "@/lib/answer-toast";
 import { saveBudgetPlanAction } from "@/lib/budget/actions";
 import {
   type AppliedSuggestion,
@@ -343,12 +347,15 @@ function useLeaveWarning(dirty: boolean): void {
 function RowField({
   label,
   error,
+  announce = false,
   note,
   className,
   children,
 }: {
   label: string;
   error: string | null;
+  /** The refusal is a check made in the browser, which no action answered: announced. */
+  announce?: boolean;
   note?: ReactNode;
   className?: string;
   children: (control: { id: string; describedBy: string | undefined; invalid: boolean }) => ReactNode;
@@ -360,7 +367,11 @@ function RowField({
         {label}
       </Label>
       {children({ id, describedBy, invalid: error !== null })}
-      {error !== null && <FieldError id={errorId}>{error}</FieldError>}
+      {error !== null && (
+        <FieldError id={errorId} announce={announce}>
+          {error}
+        </FieldError>
+      )}
       {note !== undefined && (
         <p id={noteId} className="text-sm text-muted-foreground">
           {note}
@@ -463,10 +474,10 @@ function RowEditor({
   const error = (field: PlanItemField) => errors.get(`${row.key}:${field}`) ?? null;
   const categoryError = error("categoryId");
   const typedProblem = row.amountLeft ? parseAmountInput(row.amount, currency) : null;
-  const amountError =
-    typedProblem !== null && !typedProblem.ok
-      ? budgetPlanFieldMessage(typedProblem.reason, currency)
-      : error("amount");
+  const amountChecked = typedProblem !== null && !typedProblem.ok;
+  const amountError = amountChecked
+    ? budgetPlanFieldMessage(typedProblem.reason, currency)
+    : error("amount");
   const method = rowMethod(row);
   const methodText = budgetPlanningMethodText(method.planningMethod, method.lookbackMonths);
   const fromHistory = budgetPlanningMethodText(row.planningMethod, row.lookbackMonths);
@@ -548,6 +559,7 @@ function RowEditor({
           <RowField
             label={budgetEditorTexts.amount}
             error={amountError}
+            announce={amountChecked}
             className="lg:col-start-3"
           >
             {({ id: fieldId, describedBy, invalid }) => (
@@ -986,7 +998,7 @@ function BudgetEditor({
   const headingId = `${id}-heading`;
 
   return (
-    // The heading, the alert and the pool sit before the form of the editor:
+    // The heading and the pool sit before the form of the editor:
     // the balance forms of the pool cannot sit inside another form.
     <div className="flex flex-col gap-6">
       <div className="flex flex-col gap-1">
@@ -1000,12 +1012,6 @@ function BudgetEditor({
         </h2>
         <p className="text-sm text-muted-foreground">{budgetEditorTexts.editorNote}</p>
       </div>
-      {state.status === "error" && (
-        <Alert variant="destructive">
-          <CircleAlert aria-hidden="true" />
-          <AlertTitle>{state.message}</AlertTitle>
-        </Alert>
-      )}
       <BudgetPool
         pool={draftPool}
         rows={data.balances.accounts}
@@ -1177,26 +1183,6 @@ function BudgetEditor({
   );
 }
 
-/** The message of a save; its region is always there, so a screen reader announces it. */
-function SavedMessage({
-  state,
-  ref,
-}: {
-  state: BudgetPlanActionState;
-  ref?: Ref<HTMLDivElement>;
-}) {
-  return (
-    <div ref={ref} tabIndex={-1} role="status" className="outline-none empty:hidden">
-      {state.status === "saved" && (
-        <p className="flex items-start gap-2 rounded-lg bg-success px-4 py-3 text-sm font-medium text-success-foreground">
-          <CircleCheck aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-          {state.message}
-        </p>
-      )}
-    </div>
-  );
-}
-
 type PlanAreaViewProps = {
   data: BudgetEditorData;
   /** Whether the month has an item, which "Edytuj plan" edits. */
@@ -1218,7 +1204,11 @@ type PlanAreaViewProps = {
    * no button opened it.
    */
   session: number;
-  savedRef?: Ref<HTMLDivElement>;
+  /**
+   * The first button of the opening row ("Zaplanuj" or "Edytuj plan"), which
+   * takes the focus after a save; one element whatever it reads.
+   */
+  openRef?: Ref<HTMLButtonElement>;
   warnOnLeave: boolean;
   initialSuggestion: SuggestionChoice;
   initialReport?: ApplyAllReport;
@@ -1239,7 +1229,7 @@ function PlanAreaView({
   action,
   onSubmit,
   session,
-  savedRef,
+  openRef,
   warnOnLeave,
   initialSuggestion,
   initialReport,
@@ -1269,32 +1259,34 @@ function PlanAreaView({
     <>
       {pool}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-        {hasPlan ? (
-          <Button size="lg" className="w-full sm:w-auto" onClick={() => onOpen(data.seeds)}>
+        {/* One element in both cases, so the first plan of a month keeps its focus. */}
+        <Button
+          key="open"
+          ref={openRef}
+          size="lg"
+          className="w-full sm:w-auto"
+          onClick={() => onOpen(data.seeds)}
+        >
+          {hasPlan ? (
             <Pencil aria-hidden="true" data-icon="inline-start" />
-            {budgetEditorTexts.edit}
+          ) : (
+            <Plus aria-hidden="true" data-icon="inline-start" />
+          )}
+          {hasPlan ? budgetEditorTexts.edit : budgetEditorTexts.start}
+        </Button>
+        {!hasPlan && copy !== null && copy.seeds.length > 0 && (
+          <Button
+            key="copy"
+            variant="outline"
+            size="lg"
+            className="w-full sm:w-auto"
+            onClick={() => onOpen(copy.seeds)}
+          >
+            <Copy aria-hidden="true" data-icon="inline-start" />
+            {copyPlanFromText(copy.month)}
           </Button>
-        ) : (
-          <>
-            <Button size="lg" className="w-full sm:w-auto" onClick={() => onOpen(data.seeds)}>
-              <Plus aria-hidden="true" data-icon="inline-start" />
-              {budgetEditorTexts.start}
-            </Button>
-            {copy !== null && copy.seeds.length > 0 && (
-              <Button
-                variant="outline"
-                size="lg"
-                className="w-full sm:w-auto"
-                onClick={() => onOpen(copy.seeds)}
-              >
-                <Copy aria-hidden="true" data-icon="inline-start" />
-                {copyPlanFromText(copy.month)}
-              </Button>
-            )}
-          </>
         )}
       </div>
-      <SavedMessage state={state} ref={savedRef} />
       {children}
     </>
   );
@@ -1302,8 +1294,8 @@ function PlanAreaView({
 
 /**
  * The plan of the month with its editor: the plan read only (`children`) and
- * the buttons that open the editor; a save that went through closes it and
- * says so.
+ * the buttons that open the editor; every answer of a save is a toast, and a
+ * save that went through closes the editor.
  */
 export function BudgetPlanArea({
   data,
@@ -1319,21 +1311,22 @@ export function BudgetPlanArea({
   const [editing, setEditing] = useState(false);
   const [start, setStart] = useState<readonly PlanSeed[]>(data.seeds);
   const [session, setSession] = useState(0);
-  // The opening of the editor the last save was sent from: its answer is shown
-  // there and after it, never in a later opening.
+  // The opening of the editor the last save was sent from: its refused fields
+  // are shown there, never in a later opening.
   const [sentSession, setSentSession] = useState<number | null>(null);
-  const saved = useRef<HTMLDivElement>(null);
+  const openButton = useRef<HTMLButtonElement>(null);
   const [state, action, pending] = useActionState(
     async (previous: BudgetPlanActionState, formData: FormData) => {
       const next = await saveBudgetPlanAction(previous, formData);
       if (next.status === "saved") {
         flushSync(() => setEditing(false));
-        saved.current?.focus();
+        openButton.current?.focus();
       }
       return next;
     },
     initialBudgetPlanActionState,
   );
+  useAnswerToast(messageAnswer(state), state);
   return (
     <PlanAreaView
       data={data}
@@ -1352,7 +1345,7 @@ export function BudgetPlanArea({
       pending={pending}
       action={action}
       onSubmit={() => setSentSession(session)}
-      savedRef={saved}
+      openRef={openButton}
       warnOnLeave
       initialSuggestion={DEFAULT_SUGGESTION}
     >

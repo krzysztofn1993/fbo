@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 
 import { password, username } from "./fixtures/test-account";
+import { expectRedirectToast, expectToast, toast } from "./toast";
 
 // The people come from e2e/fixtures/catalog.ts, written by the global setup,
 // beside the starter person of the database. The test that adds a person
@@ -64,9 +65,7 @@ test("a person is added, refused under a taken name, renamed and deleted", async
 
   await name.fill("  osoba D ");
   await page.getByRole("button", { name: "Dodaj" }).click();
-  await expect(page.getByRole("status").filter({ visible: true })).toHaveText(
-    "Dodano osobę „osoba D”.",
-  );
+  await expectToast(page, "Dodano osobę „osoba D”.", { type: "success" });
   await expect(name).toHaveValue("");
   await expect(personRows(page).filter({ hasText: "osoba D" })).toHaveText(/osoba D\s*Bez kont/);
 
@@ -74,20 +73,25 @@ test("a person is added, refused under a taken name, renamed and deleted", async
   await name.fill("OSOBA d");
   await page.getByRole("button", { name: "Dodaj" }).click();
   await expect(name).toHaveAccessibleDescription("Jest już osoba o tej nazwie.");
+  await expectToast(page, "Jest już osoba o tej nazwie.", { type: "error" });
   await expect(name).toHaveValue("OSOBA d");
   await expect(name).toHaveAttribute("aria-invalid", "true");
 
   await page.getByRole("link", { name: "Edytuj: osoba D" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Osoba" })).toBeVisible();
+  // The refusal belonged to the list's form: it closes on the next page.
+  await expect(toast(page, "Jest już osoba o tej nazwie.")).toHaveCount(0);
   await nameField(page).fill("osoba E");
   await page.getByRole("button", { name: "Zapisz" }).click();
   await expect(page).toHaveURL("/people");
+  await expectRedirectToast(page, "Zapisano osobę „osoba E”.", { type: "success" });
   await expect(personRows(page).filter({ hasText: "osoba E" })).toHaveCount(1);
   await expect(personRows(page).filter({ hasText: "osoba D" })).toHaveCount(0);
 
   await page.getByRole("link", { name: "Edytuj: osoba E" }).click();
   await page.getByRole("button", { name: "Usuń" }).filter({ visible: true }).click();
   await expect(page).toHaveURL("/people");
+  await expectToast(page, "Usunięto osobę „osoba E”.", { type: "success" });
   await expect(personRows(page)).toHaveCount(4);
   await expect(personRows(page).filter({ hasText: "osoba E" })).toHaveCount(0);
 });

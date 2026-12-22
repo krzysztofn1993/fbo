@@ -134,7 +134,7 @@ function BalanceRowForms({
       <>
         <OpeningBalanceEditorPreview {...editor} preview={previews.editors?.[row.accountId]} />
         {decision !== null && (
-          <BalanceDecisionPreview {...decision} state={previews.decisions?.[row.accountId]} />
+          <BalanceDecisionPreview {...decision} />
         )}
       </>
     );

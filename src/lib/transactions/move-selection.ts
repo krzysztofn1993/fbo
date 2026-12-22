@@ -5,17 +5,17 @@
 // the confirmation page with the selection in its address
 // (`transactionMoveHref`, `transactionSuggestionsHref`), the confirmation form
 // sends the same query back to the action, and both read it here, so the page
-// and the write see the same selection. After the decision the list shows how
-// many were moved (`transactionsMovedHref`, read by `parseMoveNotice`) or
-// whose suggestions were decided (`transactionsSuggestionsDecidedHref`, read
-// by `parseSuggestionsNotice`).
+// and the write see the same selection. After the decision the action goes
+// back to the list with its filters (`transactionsMovedHref`,
+// `transactionsSuggestionsDecidedHref`), where a toast says how many were
+// moved or decided.
 //
 // Loaded by the database tests and the browser, so it imports only packages
 // and relative `.ts` paths.
 
 import { z } from "zod";
 
-import { AccountIdSchema, type AccountId, type TransactionId, TransactionIdSchema } from "../ids.ts";
+import { type TransactionId, TransactionIdSchema } from "../ids.ts";
 import {
   parseTransactionFilters,
   type SearchParamValues,
@@ -166,77 +166,20 @@ export function searchParamValues(query: URLSearchParams): SearchParamValues {
   return result;
 }
 
-/** How many transactions a move moved, which the list says after it. */
-export type MoveNotice = {
-  moved: number;
-  /** Those already on the account, which the move left as they were. */
-  alreadyThere: number;
-  accountId: AccountId;
-};
-
-const CountSchema = z.string().regex(/^\d{1,9}$/).transform(Number);
-
-const NoticeSchema = z.object({
-  moved: CountSchema,
-  skipped: CountSchema,
-  movedTo: AccountIdSchema,
-});
+/**
+ * The list with the filters it was left with, on its first page, after a
+ * move to another account; how many were moved is said by a toast
+ * (`transactions-moved` of `src/lib/redirect-notice.ts`), not by the address.
+ */
+export function transactionsMovedHref(filters: TransactionFilters): string {
+  return transactionsHref(filters);
+}
 
 /**
- * The list with the filters it was left with, on its first page, and the
- * notice of the move after its filters.
+ * The list with the filters it was left with, on its first page, after a
+ * decision about many suggestions; how many were decided is said by a toast
+ * (`suggestions-decided` of `src/lib/redirect-notice.ts`), not by the address.
  */
-export function transactionsMovedHref(filters: TransactionFilters, notice: MoveNotice): string {
-  const params = new URLSearchParams(transactionsQuery(filters));
-  params.append("moved", String(notice.moved));
-  params.append("skipped", String(notice.alreadyThere));
-  // Not `to`, which is the last day of the date filter.
-  params.append("movedTo", notice.accountId);
-  return `${transactionsHref({})}?${params.toString()}`;
-}
-
-/** The notice of a move in the query string of the list, or null for none or a malformed one. */
-export function parseMoveNotice(params: SearchParamValues): MoveNotice | null {
-  const parsed = NoticeSchema.safeParse({
-    moved: params.moved,
-    skipped: params.skipped,
-    movedTo: params.movedTo,
-  });
-  if (!parsed.success) {
-    return null;
-  }
-  return { moved: parsed.data.moved, alreadyThere: parsed.data.skipped, accountId: parsed.data.movedTo };
-}
-
-/** How many suggestions of categories a decision about many approved or rejected. */
-export type SuggestionsNotice = { decision: SuggestionDecision; count: number };
-
-/** The query string parameter of the notice of each decision. */
-const SUGGESTIONS_NOTICE_PARAMS = {
-  approve: "suggestionsApproved",
-  reject: "suggestionsRejected",
-} as const satisfies Record<SuggestionDecision, string>;
-
-/**
- * The list with the filters it was left with, on its first page, and the
- * notice of the decision about the suggestions after its filters.
- */
-export function transactionsSuggestionsDecidedHref(
-  filters: TransactionFilters,
-  notice: SuggestionsNotice,
-): string {
-  const params = new URLSearchParams(transactionsQuery(filters));
-  params.append(SUGGESTIONS_NOTICE_PARAMS[notice.decision], String(notice.count));
-  return `${transactionsHref({})}?${params.toString()}`;
-}
-
-/** The notice of a decision about suggestions in the query string, or null for none or a malformed one. */
-export function parseSuggestionsNotice(params: SearchParamValues): SuggestionsNotice | null {
-  for (const decision of SUGGESTION_DECISIONS) {
-    const parsed = CountSchema.safeParse(params[SUGGESTIONS_NOTICE_PARAMS[decision]]);
-    if (parsed.success) {
-      return { decision, count: parsed.data };
-    }
-  }
-  return null;
+export function transactionsSuggestionsDecidedHref(filters: TransactionFilters): string {
+  return transactionsHref(filters);
 }

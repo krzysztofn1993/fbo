@@ -7,7 +7,8 @@
 // `account-write.ts` and a Polish message. A write that changed something
 // refreshes every page, since an account shows on the month overview, the
 // transactions and the history; every outcome but a refusal goes back to the
-// list of accounts. A merge moves the versions of the transactions of the
+// list of accounts, with a toast that says what was done
+// (`setRedirectNotice`). A merge moves the versions of the transactions of the
 // merged account, so it runs the suggestions of categories after its write
 // (`suggestForTransactions`), which never changes its outcome.
 //
@@ -43,9 +44,11 @@ import {
   type MergeActionState,
   mergeErrorState,
 } from "@/lib/catalog/merge-action-state";
-import { getDb } from "@/lib/db/client";
+import { getAccount } from "@/lib/catalog/queries";
+import { type AppDb, getDb } from "@/lib/db/client";
 import { accountType, reportingScope } from "@/lib/db/schema";
-import { AccountIdSchema, PersonIdSchema } from "@/lib/ids";
+import { type AccountId, AccountIdSchema, PersonIdSchema } from "@/lib/ids";
+import { setRedirectNotice } from "@/lib/redirect-notice-server";
 import { tryWrite } from "@/lib/write-attempt";
 
 // A missing field or a file in place of the text is an empty one, which the
@@ -106,6 +109,18 @@ function readForm(formData: FormData): ParsedForm {
 
 const ACCOUNT_WRITE_FAILED = "Writing an account failed:";
 
+/**
+ * The name of the account `id` for the toast, read before a write that ends
+ * it: null when there is none, "failed" when the read failed.
+ */
+async function nameForNotice(db: AppDb, id: AccountId): Promise<string | null | "failed"> {
+  const found = await tryWrite(
+    async () => ({ account: await getAccount(db, id) }),
+    ACCOUNT_WRITE_FAILED,
+  );
+  return found === null ? "failed" : (found.account?.name ?? null);
+}
+
 /** An account shows on several pages, so all of them are refreshed. */
 function refreshPages(): void {
   revalidatePath("/", "layout");
@@ -137,6 +152,7 @@ export async function createAccountAction(
     return accountErrorState(result.reason, form.typed);
   }
   refreshPages();
+  await setRedirectNotice({ kind: "account-created", name: form.input.name.trim() });
   redirect("/accounts");
 }
 
@@ -177,6 +193,11 @@ export async function updateAccountAction(
   if (result.changed) {
     refreshPages();
   }
+  await setRedirectNotice(
+    result.changed
+      ? { kind: "account-saved", name: form.input.name.trim() }
+      : { kind: "unchanged" },
+  );
   redirect("/accounts");
 }
 
@@ -196,6 +217,13 @@ export async function deleteAccountAction(accountId: string): Promise<AccountAct
   if (!db.ok) {
     return accountErrorState("database-not-configured");
   }
+  const name = await nameForNotice(db.db, id.data);
+  if (name === "failed") {
+    return accountErrorState("write-failed");
+  }
+  if (name === null) {
+    return accountErrorState("not-found");
+  }
   const result = await tryWrite(() => deleteAccount(db.db, { id: id.data }), ACCOUNT_WRITE_FAILED);
   if (result === null) {
     return accountErrorState("write-failed");
@@ -204,6 +232,7 @@ export async function deleteAccountAction(accountId: string): Promise<AccountAct
     return accountErrorState(result.reason);
   }
   refreshPages();
+  await setRedirectNotice({ kind: "account-deleted", name });
   redirect("/accounts");
 }
 
@@ -292,6 +321,16 @@ export async function mergeAccountsAction(
   if (!db.ok) {
     return mergeErrorState("database-not-configured");
   }
+  const [sourceName, targetName] = await Promise.all([
+    nameForNotice(db.db, sourceId.data),
+    nameForNotice(db.db, targetId),
+  ]);
+  if (sourceName === "failed" || targetName === "failed") {
+    return mergeErrorState("write-failed");
+  }
+  if (sourceName === null || targetName === null) {
+    return mergeErrorState("not-found");
+  }
   const expected = {
     transactions,
     approved,
@@ -321,5 +360,6 @@ export async function mergeAccountsAction(
     await suggestForTransactions(db.db, "all", "account_merge");
   }
   refreshPages();
+  await setRedirectNotice({ kind: "accounts-merged", source: sourceName, target: targetName });
   redirect("/accounts");
 }

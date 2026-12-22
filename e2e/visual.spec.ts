@@ -19,6 +19,7 @@ import {
 import type { TransactionId } from "../src/lib/ids.ts";
 import { password, username } from "./fixtures/test-account";
 import { e2eDatabaseUrl } from "./global-setup";
+import { closeToasts } from "./toast";
 
 // The visual gate of the UI contract: the kitchen sink (every component and
 // state of the views on the theme, made-up data; the states of the chat and of
@@ -34,7 +35,8 @@ import { e2eDatabaseUrl } from "./global-setup";
 // the form of a new transaction and the details of one added by hand, which
 // the test writes in a month no other spec opens and deletes after. The
 // full-page captures longer than the screen (desktop and tablet) also show the
-// sidebar background down to the bottom of the page.
+// sidebar background down to the bottom of the page. The live toasts of the
+// kitchen sink are shot in the window, on a desktop and on a phone.
 // Update a baseline (`npx playwright test e2e/visual.spec.ts
 // --update-snapshots`) only for an intended visual change, and say in the
 // commit what changed.
@@ -361,6 +363,46 @@ for (const [name, viewport] of [
       await expect(suggestions).toHaveScreenshot(`kitchen-sink-suggestions-${name}.png`, {
         timeout: 20_000,
       });
+    });
+
+    // The live toasts of the kitchen sink, in the window: at the bottom right
+    // on a desktop and on the bottom edge, full width, on a phone. First one
+    // refusal long enough to wrap to two lines, then a success, a warning and
+    // a refusal stacked, the newest in front. Each capture shows the toasts
+    // on the theme's roles, none of sonner's own colours.
+    test("the toasts", async ({ page }) => {
+      await signIn(page);
+      await page.goto("/kitchen-sink");
+      await settled(page, "Stany komponentów");
+      const demo = page.getByRole("region", { name: "Powiadomienia", exact: true });
+      const showError = demo.getByRole("button", { name: "Pokaż błąd", exact: true });
+      // The long page shows its server HTML well before React hydrates it,
+      // and a press before that fires nothing.
+      await expect
+        .poll(() =>
+          showError.evaluate((element) =>
+            Object.keys(element).some((key) => key.startsWith("__reactProps")),
+          ),
+        )
+        .toBe(true);
+      const mounted = page.locator('[data-sonner-toast][data-mounted="true"]');
+
+      await showError.click();
+      await expect(mounted).toHaveCount(1);
+      // Away from the pressed button (no hover) and from the toaster, which a
+      // pointer over it would spread out.
+      await page.mouse.move(0, 0);
+      await expect(page).toHaveScreenshot(`toast-error-${name}.png`, { animations: "disabled" });
+
+      await closeToasts(page);
+      await expect(page.locator("[data-sonner-toast]")).toHaveCount(0);
+
+      // The success closes itself after 5 s, well after the capture.
+      await demo.getByRole("button", { name: "Pokaż trzy", exact: true }).click();
+      await expect(mounted).toHaveCount(3);
+      await page.mouse.move(0, 0);
+      await expect(page).toHaveScreenshot(`toast-stack-${name}.png`, { animations: "disabled" });
+      await closeToasts(page);
     });
 
     // Every spec finishes the proposals it makes, so none is open here.

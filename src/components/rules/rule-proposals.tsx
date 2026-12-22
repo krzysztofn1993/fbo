@@ -4,17 +4,17 @@
 // would add ("opis jest równy" a description, with its direction), its target
 // (category, label, a class that is not the standard one), how many times the
 // history approved it and how many transactions without a category it would
-// cover, with "Utwórz regułę" and "Odrzuć". A table on wide screens, cards on
-// a phone. Above them the result of a proposal just accepted, and a real empty
-// state for none. Takes the proposals as props and reads nothing, so the
+// cover, with "Utwórz regułę" and "Odrzuć", whose refusals are said in
+// toasts. A table on wide screens, cards on
+// a phone, and a real empty state for none. Takes the proposals as props and reads nothing, so the
 // kitchen sink can show it with made-up data.
 
-import { CircleAlert, CircleCheck, History, Plus, TriangleAlert, X } from "lucide-react";
+import { History, Plus, X } from "lucide-react";
 import Link from "next/link";
-import { Fragment, useActionState } from "react";
+import { useActionState, useId } from "react";
 
+import { useAnswerToast } from "@/components/answer-toast";
 import { Spinner } from "@/components/form-field";
-import { Alert, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import {
@@ -41,20 +41,13 @@ import {
   ruleProposalTexts,
   rulesPageTexts,
 } from "@/i18n/pl";
+import { messageAnswer } from "@/lib/answer-toast";
 import { acceptRuleProposalAction, dismissRuleProposalAction } from "@/lib/rules/actions";
 import type { RuleProposal } from "@/lib/rules/proposals";
-import {
-  initialRuleProposalActionState,
-  type RuleProposalActionState,
-} from "@/lib/rules/rule-action-state";
+import { initialRuleProposalActionState } from "@/lib/rules/rule-action-state";
 
 /** A proposal as the list shows it: its target with the path of its category. */
 export type RuleProposalRow = RuleProposal;
-
-/** The result of a proposal just accepted, from the address. */
-export type RuleProposalNotice =
-  | { status: "accepted"; created: number; conflicts: number }
-  | { status: "suggestions-failed" };
 
 /** The rule of a proposal in words: "opis jest równy „…”". */
 function matchText(proposal: RuleProposalRow): string {
@@ -91,21 +84,7 @@ function HistoryText({ proposal }: { proposal: RuleProposalRow }) {
   );
 }
 
-/** The message of a decision that did not write, announced when it appears. */
-function ProposalError({ state }: { state: RuleProposalActionState }) {
-  return (
-    <div role="status" className="empty:hidden">
-      {state.status === "error" && (
-        <Alert variant="destructive">
-          <CircleAlert aria-hidden="true" />
-          <AlertTitle>{state.message}</AlertTitle>
-        </Alert>
-      )}
-    </div>
-  );
-}
-
-/** The two decisions about one proposal, each its own form, with the message of a refusal. */
+/** The two decisions about one proposal, each its own form, with the toast of a refusal. */
 function useProposalActions(proposal: RuleProposalRow) {
   const { normalizedDescription, direction } = proposal.key;
   const [acceptState, accept, accepting] = useActionState(
@@ -116,8 +95,11 @@ function useProposalActions(proposal: RuleProposalRow) {
     dismissRuleProposalAction.bind(null, normalizedDescription, direction),
     initialRuleProposalActionState,
   );
+  // The two decisions answer in one toast, apart from those of other proposals.
+  const toastId = useId();
+  useAnswerToast(messageAnswer(acceptState), acceptState, toastId);
+  useAnswerToast(messageAnswer(dismissState), dismissState, toastId);
   const pending = accepting || dismissing;
-  const state = acceptState.status === "error" ? acceptState : dismissState;
   const buttons = (
     <div className="flex flex-col gap-3 sm:flex-row md:justify-end">
       <form action={accept} aria-busy={accepting}>
@@ -145,31 +127,22 @@ function useProposalActions(proposal: RuleProposalRow) {
       </form>
     </div>
   );
-  return { buttons, state };
+  return buttons;
 }
 
 function ProposalTableRow({ proposal }: { proposal: RuleProposalRow }) {
-  const { buttons, state } = useProposalActions(proposal);
+  const buttons = useProposalActions(proposal);
   return (
-    <Fragment>
-      <TableRow>
-        <TableCell className="min-w-48 align-top">
-          <MatchText proposal={proposal} />
-        </TableCell>
-        <TableCell className="fbo-label min-w-40 align-top">{targetText(proposal)}</TableCell>
-        <TableCell className="align-top">
-          <HistoryText proposal={proposal} />
-        </TableCell>
-        <TableCell className="py-1 text-right align-top">{buttons}</TableCell>
-      </TableRow>
-      {state.status === "error" && (
-        <TableRow className="hover:bg-transparent">
-          <TableCell colSpan={4}>
-            <ProposalError state={state} />
-          </TableCell>
-        </TableRow>
-      )}
-    </Fragment>
+    <TableRow>
+      <TableCell className="min-w-48 align-top">
+        <MatchText proposal={proposal} />
+      </TableCell>
+      <TableCell className="fbo-label min-w-40 align-top">{targetText(proposal)}</TableCell>
+      <TableCell className="align-top">
+        <HistoryText proposal={proposal} />
+      </TableCell>
+      <TableCell className="py-1 text-right align-top">{buttons}</TableCell>
+    </TableRow>
   );
 }
 
@@ -197,7 +170,7 @@ function ProposalTable({ proposals }: { proposals: readonly RuleProposalRow[] })
 }
 
 function ProposalCard({ proposal }: { proposal: RuleProposalRow }) {
-  const { buttons, state } = useProposalActions(proposal);
+  const buttons = useProposalActions(proposal);
   const { columns } = ruleProposalTexts;
   return (
     <li className="flex flex-col gap-3 px-4 py-4">
@@ -210,7 +183,6 @@ function ProposalCard({ proposal }: { proposal: RuleProposalRow }) {
           <HistoryText proposal={proposal} />
         </dd>
       </dl>
-      <ProposalError state={state} />
       {buttons}
     </li>
   );
@@ -218,35 +190,6 @@ function ProposalCard({ proposal }: { proposal: RuleProposalRow }) {
 
 function proposalKey(proposal: RuleProposalRow): string {
   return `${proposal.key.direction}:${proposal.key.normalizedDescription}`;
-}
-
-/** The result of a proposal just accepted, with the way to the rules. */
-function Notice({ notice }: { notice: RuleProposalNotice }) {
-  const failed = notice.status === "suggestions-failed";
-  return (
-    <div
-      role="status"
-      className={
-        failed
-          ? "flex flex-col gap-3 rounded-lg bg-warning px-4 py-3 text-sm font-medium text-warning-foreground sm:flex-row sm:items-center sm:justify-between"
-          : "flex flex-col gap-3 rounded-lg bg-success px-4 py-3 text-sm font-medium text-success-foreground sm:flex-row sm:items-center sm:justify-between"
-      }
-    >
-      <p className="flex items-start gap-2">
-        {failed ? (
-          <TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-        ) : (
-          <CircleCheck aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-        )}
-        {failed
-          ? ruleProposalTexts.acceptedFailed
-          : ruleProposalTexts.accepted(notice.created, notice.conflicts)}
-      </p>
-      <Button variant="outline" asChild className="sm:shrink-0">
-        <Link href="/rules">{ruleProposalTexts.rules}</Link>
-      </Button>
-    </div>
-  );
 }
 
 function NoProposals() {
@@ -268,17 +211,10 @@ function NoProposals() {
   );
 }
 
-/** The proposals of the page, with the result of the one just accepted. */
-export function RuleProposalList({
-  proposals,
-  notice = null,
-}: {
-  proposals: readonly RuleProposalRow[];
-  notice?: RuleProposalNotice | null;
-}) {
+/** The proposals of the page. */
+export function RuleProposalList({ proposals }: { proposals: readonly RuleProposalRow[] }) {
   return (
     <div className="flex flex-col gap-4">
-      {notice !== null && <Notice notice={notice} />}
       {proposals.length === 0 ? (
         <NoProposals />
       ) : (

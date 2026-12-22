@@ -5,18 +5,19 @@
 // it when nothing points at it. The edit form
 // says how many transactions a change of the scope or the person reaches, and
 // locks the currency of an account with transactions or stored opening
-// balances. Each form has a view
-// that takes its state as props, so the kitchen sink shows the states with
-// made-up data and a form that never submits.
+// balances. Each answer is said in a toast, and a refusal tied to a field
+// also stays under it. Each form has a view that takes its state as props, so
+// the kitchen sink shows the refusals of fields with made-up data and a form
+// that never submits.
 
-import { CircleAlert, Merge, Plus, Save, Trash2 } from "lucide-react";
+import { Merge, Plus, Save, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { type FormEvent, type ReactNode, useActionState, useId } from "react";
 
 import { accountMergeHref } from "@/components/accounts/account-merge";
+import { useAnswerToast } from "@/components/answer-toast";
 import { useDeleteQuestion, useDeleteQuestionKeyboard } from "@/components/delete-question";
 import { Field, keepChoice, Spinner } from "@/components/form-field";
-import { Alert, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -29,6 +30,7 @@ import {
   accountTypeNames,
   reportingScopeNames,
 } from "@/i18n/pl";
+import { messageAnswer } from "@/lib/answer-toast";
 import {
   type AccountActionState,
   type AccountFormField,
@@ -88,19 +90,6 @@ function fieldError(state: AccountActionState, field: AccountFormField): string 
   return state.status === "error" && state.field === field ? state.message : null;
 }
 
-/** A refusal that names no field, above the form. */
-function GeneralError({ state }: { state: AccountActionState }) {
-  if (state.status !== "error" || state.field !== undefined) {
-    return null;
-  }
-  return (
-    <Alert variant="destructive">
-      <CircleAlert aria-hidden="true" />
-      <AlertTitle>{state.message}</AlertTitle>
-    </Alert>
-  );
-}
-
 /** What the edit form knows about the account beside its fields. */
 type EditContext = { impact: AccountEditImpact };
 
@@ -139,7 +128,6 @@ function AccountFieldsForm({
       aria-busy={pending}
       className="flex flex-col gap-5"
     >
-      <GeneralError state={shown} />
       <div className="grid gap-5 md:grid-cols-2">
         <Field label="Nazwa" error={fieldError(shown, "name")}>
           {({ id, describedBy, invalid }) => (
@@ -337,6 +325,7 @@ function FormCard({
 /** The form of the page "Nowe konto". */
 export function NewAccountForm({ people }: { people: readonly PersonOption[] }) {
   const [state, action, pending] = useActionState(createAccountAction, initialAccountActionState);
+  useAnswerToast(messageAnswer(state), state);
   return <NewAccountFormView people={people} state={state} pending={pending} submit={{ action }} />;
 }
 
@@ -396,13 +385,17 @@ export function EditAccountForms({
     deleteAccountAction.bind(null, account.id),
     initialAccountActionState,
   );
+  // The two forms of the page answer in one toast.
+  const toastId = useId();
+  useAnswerToast(messageAnswer(editState), editState, toastId);
+  useAnswerToast(messageAnswer(deleteState), deleteState, toastId);
   return (
     <EditAccountFormsView
       account={account}
       impact={impact}
       people={people}
       edit={{ state: editState, pending: saving, submit: { action: editAction } }}
-      remove={{ state: deleteState, pending: deleting, submit: { action: deleteAction } }}
+      remove={{ pending: deleting, submit: { action: deleteAction } }}
     />
   );
 }
@@ -413,14 +406,12 @@ export function EditAccountFormsPreview({
   impact,
   people,
   editState = initialAccountActionState,
-  deleteState = initialAccountActionState,
   confirmingDelete = false,
 }: {
   account: AccountListItem;
   impact: AccountEditImpact;
   people: readonly PersonOption[];
   editState?: AccountActionState;
-  deleteState?: AccountActionState;
   /** Shows the question that confirms the deletion. */
   confirmingDelete?: boolean;
 }) {
@@ -430,7 +421,7 @@ export function EditAccountFormsPreview({
       impact={impact}
       people={people}
       edit={{ state: editState, pending: false, submit: preventSubmit }}
-      remove={{ state: deleteState, pending: false, submit: preventSubmit }}
+      remove={{ pending: false, submit: preventSubmit }}
       confirmingDelete={confirmingDelete}
     />
   );
@@ -441,6 +432,9 @@ type FormBinding = {
   pending: boolean;
   submit: Submit;
 };
+
+/** The deletion draws no answer of its own: its toast says it. */
+type DeleteBinding = Omit<FormBinding, "state">;
 
 function EditAccountFormsView({
   account,
@@ -454,7 +448,7 @@ function EditAccountFormsView({
   impact: AccountEditImpact;
   people: readonly PersonOption[];
   edit: FormBinding;
-  remove: FormBinding;
+  remove: DeleteBinding;
   confirmingDelete?: boolean;
 }) {
   const busy = edit.pending || remove.pending;
@@ -512,7 +506,7 @@ function DeleteAccountCard({
 }: {
   account: AccountListItem;
   impact: AccountEditImpact;
-  binding: FormBinding;
+  binding: DeleteBinding;
   busy: boolean;
   initiallyConfirming: boolean;
 }) {
@@ -522,7 +516,6 @@ function DeleteAccountCard({
   const inUseId = useId();
   const questionId = useId();
   const inUse = impact.references > 0;
-  const shown = busy ? initialAccountActionState : binding.state;
   return (
     <FormCard
       title="Usuń konto"
@@ -534,7 +527,6 @@ function DeleteAccountCard({
         aria-busy={binding.pending}
         className="flex flex-col gap-4"
       >
-        <GeneralError state={shown} />
         {inUse ? (
           <>
             <p id={inUseId} className="text-sm text-muted-foreground">

@@ -1,26 +1,34 @@
 "use client";
 
-import { CircleAlert, Loader2 } from "lucide-react";
+import { Loader2 } from "lucide-react";
 import { type FormEvent, useActionState, useId } from "react";
 
-import { Alert, AlertTitle } from "@/components/ui/alert";
+import { useAnswerToast } from "@/components/answer-toast";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import type { Answer } from "@/lib/answer-toast";
 import { login } from "@/lib/auth/actions";
 import type { LoginState } from "@/lib/auth/actions";
 
 const initialState: LoginState = {};
 
+/** The toast of a sign-in that failed; one that went through leaves the page. */
+function loginAnswer(state: LoginState): Answer | null {
+  return state.error === undefined ? null : { tone: "error", message: state.error };
+}
+
 export function LoginForm() {
   const [state, formAction, pending] = useActionState(login, initialState);
+  useAnswerToast(loginAnswer(state), state);
 
   return <LoginFormView state={state} pending={pending} action={formAction} />;
 }
 
 /**
- * The sign-in form with made-up states for the kitchen sink. It never
- * submits: the fields keep what is typed, and the button does nothing.
+ * The sign-in form with made-up states for the kitchen sink (a refusal shows
+ * only as the name typed, since it is said in a toast). It never submits: the
+ * fields keep what is typed, and the button does nothing.
  */
 export function LoginFormPreview({ state, pending }: { state: LoginState; pending: boolean }) {
   return (
@@ -41,8 +49,9 @@ type LoginFormViewProps = {
   onSubmit?: (event: FormEvent<HTMLFormElement>) => void;
 };
 
-// The error names neither field: the server sends one message for a wrong
-// username and a wrong password, so neither field is marked invalid either.
+// The error, said in a toast, names neither field: the server sends one
+// message for a wrong username and a wrong password, so neither field is
+// marked invalid either.
 function LoginFormView({ state, pending, action, onSubmit }: LoginFormViewProps) {
   // Several forms can share a page (the kitchen sink), so the IDs are unique.
   const id = useId();
@@ -75,12 +84,6 @@ function LoginFormView({ state, pending, action, onSubmit }: LoginFormViewProps)
           maxLength={256}
         />
       </div>
-      {state.error !== undefined && (
-        <Alert variant="destructive">
-          <CircleAlert aria-hidden="true" />
-          <AlertTitle>{state.error}</AlertTitle>
-        </Alert>
-      )}
       <Button type="submit" size="lg" disabled={pending} className="mt-3 w-full">
         {pending && (
           <Loader2

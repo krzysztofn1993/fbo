@@ -5,12 +5,14 @@ import { MobileMenu } from "@/components/app-shell/mobile-menu";
 import { CurrentNavLinks, type NavBadges, NavLinks } from "@/components/app-shell/nav-links";
 import { OpenProposalsCount } from "@/components/app-shell/open-proposals-count";
 import { SessionUser, SessionUserSkeleton } from "@/components/app-shell/session-user";
+import { RedirectNoticeToast } from "@/components/redirect-notice-toast";
 import { Separator } from "@/components/ui/separator";
 
 // The shell of every page after sign-in: the sections in a sidebar on wide
 // screens and behind a menu button on a phone. The shell itself is static;
-// the user (session), the number of open proposals (session and database)
-// and the marking of the current section (URL) stream in inside their own
+// the user (session), the number of open proposals (session and database),
+// the marking of the current section (URL) and the toast of a save that
+// ended in a redirect (its one-shot cookie) stream in inside their own
 // <Suspense> boundaries.
 
 function User() {
@@ -57,9 +59,15 @@ export default function AppLayout({ children }: LayoutProps<"/">) {
           <Brand />
           <MobileMenu user={<User />} badges={NAV_BADGES} />
         </header>
-        <main className="flex-1 px-4 py-6 md:px-8 md:py-8">
+        {/* On a phone the bottom padding leaves the room of a toast (sonner
+            lays it over the bottom edge), so the last control of a page can
+            scroll out from under one that stays until it is closed. */}
+        <main className="flex-1 px-4 pt-6 pb-toast-clearance md:px-8 md:pt-8 md:pb-8">
           <div className="mx-auto flex w-full max-w-6xl flex-col gap-6">{children}</div>
         </main>
+        <Suspense fallback={null}>
+          <RedirectNoticeToast />
+        </Suspense>
       </div>
     </div>
   );

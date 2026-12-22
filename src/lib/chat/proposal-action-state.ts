@@ -1,14 +1,17 @@
 // The state the actions of a proposal of the chat (`proposal-actions.ts`) give
 // the decision on the page of a proposal, and the Polish message for each
-// refusal of an apply, a reject, a refresh and a delete. An action that went
-// through refreshes the page, which then shows the proposal decided, or leads
-// to the new proposal (a refresh) or the list (a delete), so there is no saved
-// state. Apart from the actions because a "use server" file may export async
-// functions only, while the form needs the initial state too; and so the
-// messages can be tested without a request.
+// refusal of an apply, a reject, a refresh and a delete. An apply or a reject
+// that went through refreshes the page, which then shows the proposal
+// decided, and says so in its saved state; a refresh leads to the new
+// proposal and a delete to the list. Apart from the actions because a "use
+// server" file may export async functions only, while the form needs the
+// initial state too; and so the messages can be tested without a request.
 //
 // Loaded by the unit tests and by the browser, so it imports only relative
-// `.ts` paths, and from the write module only types.
+// `.ts` paths and the Polish texts of `src/i18n/pl.ts`, and from the write
+// module only types.
+
+import { proposalTexts } from "@/i18n/pl";
 
 import {
   DATABASE_NOT_CONFIGURED_MESSAGE,
@@ -20,12 +23,23 @@ import type {
   RefreshProposalResult,
 } from "./proposal-write.ts";
 
-export type ProposalActionState = { status: "idle" } | { status: "error"; message: string };
+export type ProposalActionState =
+  | { status: "idle" }
+  | { status: "saved"; message: string }
+  | { status: "error"; message: string };
 
 export const initialProposalActionState: ProposalActionState = { status: "idle" };
 
 /** The decision an action makes about a proposal. */
 export type ProposalAction = "apply" | "reject" | "refresh" | "delete";
+
+/** The saved state of an apply or a reject that went through. */
+export function proposalSavedState(action: "apply" | "reject"): ProposalActionState {
+  return {
+    status: "saved",
+    message: action === "apply" ? proposalTexts.appliedAnswer : proposalTexts.rejectedAnswer,
+  };
+}
 
 /**
  * Why an action changed nothing: a refusal of its write, no database

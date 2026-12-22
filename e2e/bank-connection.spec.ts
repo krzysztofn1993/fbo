@@ -14,12 +14,14 @@ import {
   transactionBankSources,
   transactions,
 } from "../src/lib/db/schema.ts";
+import { SUCCESS_TOAST_DURATION_MS } from "../src/lib/answer-toast.ts";
 import { fakeTransaction } from "../src/lib/banking/fake-provider.ts";
 import type { BankTransaction } from "../src/lib/banking/provider.ts";
 import { expectEscapeTakesBack } from "./delete-question";
 import { e2ePort, fakeBankPort } from "./e2e-env";
 import { password, username } from "./fixtures/test-account";
 import { e2eDatabaseUrl } from "./global-setup";
+import { expectRedirectToast, expectToast, toast } from "./toast";
 
 // The connection to a bank, with the fake intermediary of
 // `e2e/fake-bank-provider.ts` on 127.0.0.1: another site than the app on
@@ -187,19 +189,20 @@ test("connects a bank through the bank's site and saves its accounts", async ({ 
   // The connection of the fixtures.
   await expect(page.getByRole("link", { name: "Konta banku: bank 1" })).toBeVisible();
 
-  // A refusal at the bank comes back as a message.
+  // A refusal at the bank comes back as an error toast, with no box on the
+  // page and nothing in the address, and a reload shows it no more.
   await page.route("http://127.0.0.1:*/fake-bank/authorize/*", (route) =>
     route.continue({ url: `${route.request().url()}?deny=1` }),
   );
   await connect(page, "2", BANK);
-  await expect(page).toHaveURL("/bank-connections?error=bank-denied");
-  await expect(
-    page.getByRole("alert").filter({ hasText: "Bank nie potwierdził połączenia." }),
-  ).toBeVisible();
+  await expect(page).toHaveURL("/bank-connections");
+  await expect(page.getByRole("main").getByText("Bank nie potwierdził połączenia.")).toHaveCount(0);
+  await expectRedirectToast(page, "Bank nie potwierdził połączenia.", { type: "error" });
   await page.unroute("http://127.0.0.1:*/fake-bank/authorize/*");
 
   await connect(page, "2", BANK);
   await expect(page).toHaveURL(/\/bank-connections\/[0-9a-f-]{36}$/);
+  await expectToast(page, `Połączono z bankiem „${BANK}”.`, { type: "success" });
   await expect(page.getByRole("heading", { level: 2, name: BANK })).toBeVisible();
   const pln = page.getByRole("listitem").filter({ hasText: "konto 2" });
   const eur = page.getByRole("listitem").filter({ hasText: "konto 3" });
@@ -217,7 +220,7 @@ test("connects a bank through the bank's site and saves its accounts", async ({ 
   await from.fill("2025-03-01");
   await eur.getByLabel("Pobieraj na konto").selectOption({ label: "Nie pobieraj" });
   await page.getByRole("button", { name: "Zapisz przypisanie" }).click();
-  await expect(page.getByRole("status")).toHaveText("Zapisano przypisanie kont.");
+  await expectToast(page, "Zapisano przypisanie kont.", { type: "success" });
 
   await page.reload();
   await expect(pln.getByLabel("Pobieraj na konto")).toHaveValue(/^[0-9a-f-]{36}$/);
@@ -249,11 +252,13 @@ test("downloads the operations of a connected bank now and shows where they came
   await pln.getByLabel("Pobieraj od").fill("2025-03-01");
   await eur.getByLabel("Pobieraj na konto").selectOption({ label: "Nie pobieraj" });
   await page.getByRole("button", { name: "Zapisz przypisanie" }).click();
-  await expect(page.getByRole("status")).toHaveText("Zapisano przypisanie kont.");
+  await expectToast(page, "Zapisano przypisanie kont.", { type: "success" });
 
   const downloads = page.getByRole("list", { name: "Ostatnie pobrania" });
   await expect(page.getByText("Nie było jeszcze pobrań z tego połączenia.")).toBeVisible();
   await page.getByRole("button", { name: `Pobierz teraz: ${BANK}` }).click();
+  // The result in one line in a toast, and in numbers under the button.
+  await expectToast(page, "Pobrano 1 operację.", { type: "success" });
   await expect(page.getByTestId("sync-result")).toHaveText(
     "Pobrano: 1 nowa, 0 już było, 0 do decyzji, 0 pominiętych",
   );
@@ -269,6 +274,7 @@ test("downloads the operations of a connected bank now and shows where they came
   // A second download asks only from two weeks before the first one ended,
   // long after the operation, so it adds nothing.
   await page.getByRole("button", { name: `Pobierz teraz: ${BANK}` }).click();
+  await expectToast(page, "Pobrano 0 operacji.", { type: "success" });
   await expect(page.getByTestId("sync-result")).toHaveText(
     "Pobrano: 0 nowych, 0 już było, 0 do decyzji, 0 pominiętych",
   );
@@ -319,7 +325,7 @@ async function connectBank2(page: Page): Promise<string> {
   await pln.getByLabel("Pobieraj od").fill("2025-03-01");
   await eur.getByLabel("Pobieraj na konto").selectOption({ label: "Nie pobieraj" });
   await page.getByRole("button", { name: "Zapisz przypisanie" }).click();
-  await expect(page.getByRole("status")).toHaveText("Zapisano przypisanie kont.");
+  await expectToast(page, "Zapisano przypisanie kont.", { type: "success" });
   return page.url();
 }
 
@@ -327,9 +333,7 @@ test.describe("on a phone", () => {
   // Short enough that the top of the form is above the screen when its button is on it.
   test.use({ viewport: { width: 390, height: 500 }, hasTouch: true, isMobile: true });
 
-  test("each answer of the save of the assignment takes the focus and comes into view", async ({
-    page,
-  }) => {
+  test("each answer of the save of the assignment is a toast in view", async ({ page }) => {
     await signIn(page);
     await page.goto("/bank-connections");
     await connect(page, "2", BANK);
@@ -342,28 +346,31 @@ test.describe("on a phone", () => {
 
     const save = page.getByRole("button", { name: "Zapisz przypisanie" });
     const form = page.locator("form").filter({ has: save });
-    /** Scrolls to the button, checks that the top of the form is out of view, and taps. */
+    /**
+     * Brings the button to the middle of the screen, above where a toast
+     * shows on a phone, checks that the top of the form is out of view, and
+     * taps.
+     */
     async function tapSave(): Promise<void> {
-      await save.scrollIntoViewIfNeeded();
+      await save.evaluate((button) => {
+        button.scrollIntoView({ block: "center" });
+      });
       const box = await form.boundingBox();
       expect(box).not.toBeNull();
       expect(box?.y ?? 0).toBeLessThan(0);
       await save.tap();
     }
-    const status = page.getByRole("status");
 
     await tapSave();
-    await expect(status).toHaveText("Zapisano przypisanie kont.");
-    await expect(status).toBeFocused();
-    await expect(status).toBeInViewport();
+    await expectToast(page, "Zapisano przypisanie kont.", { type: "success" });
+    await expect(save).toBeFocused();
 
-    // Nothing changed: the other answer, in the same place.
+    // Nothing changed: the other answer.
     await tapSave();
-    await expect(status).toHaveText("Nic się nie zmieniło.");
-    await expect(status).toBeFocused();
-    await expect(status).toBeInViewport();
+    await expectToast(page, "Nic się nie zmieniło.", { type: "success" });
+    await expect(save).toBeFocused();
 
-    // An account of the bank that is no ID: a refusal of the whole form, at its top.
+    // An account of the bank that is no ID: a refusal of the whole form.
     await page
       .locator('input[type="hidden"][name="connectionAccountId"]')
       .first()
@@ -371,17 +378,55 @@ test.describe("on a phone", () => {
         input.value = "not-an-id";
       });
     await tapSave();
-    const refusal = page
-      .getByRole("alert")
-      .filter({ hasText: "Nie ma już tego konta. Odśwież stronę i wybierz jeszcze raz." });
-    await expect(refusal).toBeVisible();
-    await expect(refusal).toBeFocused();
-    await expect(refusal).toBeInViewport();
+    await expectToast(page, "Nie ma już tego konta. Odśwież stronę i wybierz jeszcze raz.", {
+      type: "error",
+    });
+    await expect(save).toBeFocused();
+
+    // An account of the app in another currency for "konto 2": a refusal
+    // tied to its card, said under its field too. The chosen option of "Dom"
+    // is given the ID of the EUR account offered to "konto 3".
+    const currency = "Wybierz konto w walucie tego konta banku.";
+    const eurId = await eur.getByRole("option", { name: "Ćwiczebne konto" }).getAttribute("value");
+    expect(eurId).toMatch(/^[0-9a-f-]{36}$/);
+    const choice = pln.getByLabel("Pobieraj na konto");
+    async function chooseOtherCurrency(): Promise<void> {
+      await choice.evaluate((select: HTMLSelectElement, id: string) => {
+        const chosen = select.selectedOptions[0];
+        if (chosen !== undefined) {
+          chosen.value = id;
+        }
+      }, eurId ?? "");
+    }
+    await chooseOtherCurrency();
+    await tapSave();
+    await expectToast(page, currency, { type: "error" });
+    await expect(save).toBeFocused();
+    await expect(pln.getByText(currency)).toBeVisible();
+    await expect(choice).toHaveAccessibleDescription(currency);
+    // A refusal stays after the time a success would have closed.
+    await page.waitForTimeout(SUCCESS_TOAST_DURATION_MS + 1000);
+    await expectToast(page, currency, { type: "error" });
+
+    // The same refusal again: a new toast in place of the first, so it is
+    // seen and announced again.
+    await toast(page, currency).evaluate((element) => {
+      element.setAttribute("data-test-first", "");
+    });
+    await chooseOtherCurrency();
+    await tapSave();
+    await expect(page.locator("[data-test-first]")).toHaveCount(0);
+    await expect(toast(page, currency)).toHaveCount(1);
+    await expectToast(page, currency, { type: "error" });
+    await expect(save).toBeFocused();
+    await expect(pln.getByText(currency)).toBeVisible();
   });
 });
 
-async function syncNow(page: Page, result: string): Promise<void> {
+/** "Pobierz teraz", with its one-line toast `summary` and its numbers `result` under the button. */
+async function syncNow(page: Page, summary: string, result: string): Promise<void> {
   await page.getByRole("button", { name: `Pobierz teraz: ${BANK}` }).click();
+  await expectToast(page, summary, { type: "success" });
   await expect(page.getByTestId("sync-result")).toHaveText(result);
 }
 
@@ -411,7 +456,11 @@ test("a new operation of the bank gets the suggestion of a rule with the downloa
     }),
   ]);
   await connectBank2(page);
-  await syncNow(page, "Pobrano: 1 nowa, 0 już było, 0 do decyzji, 0 pominiętych");
+  await syncNow(
+    page,
+    "Pobrano 1 operację.",
+    "Pobrano: 1 nowa, 0 już było, 0 do decyzji, 0 pominiętych",
+  );
   // At least the one of the rule; the history may suggest for others too.
   await expect(page.getByTestId("sync-suggestions")).toHaveText(/^Nowe podpowiedzi: [1-9]\d*$/);
 
@@ -449,42 +498,86 @@ test("an operation the bank changed waits for a decision until the saved one is 
   page,
 }) => {
   await signIn(page);
-  const connectionPage = await connectBank2(page);
-  await syncNow(page, "Pobrano: 1 nowa, 0 już było, 0 do decyzji, 0 pominiętych");
-
-  // The bank now gives the same operation with another amount.
+  // Two operations, so a decision leaves one on the list.
+  const first = { entryReference: "fake-bank-2-entry-1", bookingDate: "2025-03-10" };
+  const second = { entryReference: "fake-bank-2-entry-4", bookingDate: "2025-03-11" };
   await bankGives([
     fakeTransaction({
-      entryReference: "fake-bank-2-entry-1",
-      amount: { currency: "PLN", amount: "21.99" },
-      bookingDate: "2025-03-10",
+      ...first,
+      amount: { currency: "PLN", amount: "19.99" },
       remittanceInformation: ["zakupy 2"],
       creditorName: "sklep 2",
     }),
+    fakeTransaction({
+      ...second,
+      amount: { currency: "PLN", amount: "12.50" },
+      remittanceInformation: ["zakupy 4"],
+      creditorName: "sklep 4",
+    }),
   ]);
-  await syncNow(page, "Pobrano: 0 nowych, 0 już było, 1 do decyzji, 0 pominiętych");
+  const connectionPage = await connectBank2(page);
+  await syncNow(
+    page,
+    "Pobrano 2 operacje.",
+    "Pobrano: 2 nowe, 0 już było, 0 do decyzji, 0 pominiętych",
+  );
+
+  // The bank now gives the same operations with other amounts.
+  await bankGives([
+    fakeTransaction({
+      ...first,
+      amount: { currency: "PLN", amount: "21.99" },
+      remittanceInformation: ["zakupy 2"],
+      creditorName: "sklep 2",
+    }),
+    fakeTransaction({
+      ...second,
+      amount: { currency: "PLN", amount: "13.50" },
+      remittanceInformation: ["zakupy 4"],
+      creditorName: "sklep 4",
+    }),
+  ]);
+  await syncNow(
+    page,
+    "Pobrano 0 operacji.",
+    "Pobrano: 0 nowych, 0 już było, 2 do decyzji, 0 pominiętych",
+  );
   const held = page.getByTestId("held-record");
-  await expect(held).toHaveCount(1);
-  await expect(held).toContainText("Zmieniona przez bank");
-  await expect(held.getByTestId("held-bank")).toContainText("21,99");
-  await expect(held.getByTestId("held-saved")).toContainText("19,99");
-  await expect(held.getByRole("link", { name: "Szczegóły transakcji" })).toHaveAttribute(
+  await expect(held).toHaveCount(2);
+  const changed = held.filter({ hasText: "zakupy 2" });
+  await expect(changed).toContainText("Zmieniona przez bank");
+  await expect(changed.getByTestId("held-bank")).toContainText("21,99");
+  await expect(changed.getByTestId("held-saved")).toContainText("19,99");
+  await expect(changed.getByRole("link", { name: "Szczegóły transakcji" })).toHaveAttribute(
     "href",
     /^\/transactions\/[0-9a-f-]{36}$/,
   );
 
-  await expectHeldOnOverview(page, 1);
+  await expectHeldOnOverview(page, 2);
 
   await page.goto(connectionPage);
-  await held.getByRole("button", { name: /^Zostaw zapisaną:/ }).click();
-  await expect(page.getByTestId("held-status")).toHaveText("Zostawiono zapisaną transakcję.");
+  await changed.getByRole("button", { name: /^Zostaw zapisaną:/ }).click();
+  await expectToast(page, "Zostawiono zapisaną transakcję.", { type: "success" });
+  await expect(held).toHaveCount(1);
+  // The pressed button is gone with its operation: the heading of the card takes the focus.
+  await expect(page.getByRole("heading", { level: 2, name: /^Do decyzji: 1/ })).toBeFocused();
+
+  // The last one: the card goes, and the heading of the connection takes the focus.
+  await held.getByRole("button", { name: /^Przyjmij zmianę banku:/ }).click();
+  await expectToast(page, "Przyjęto zmianę banku.", { type: "success" });
   await expect(held).toHaveCount(0);
+  await expect(page.getByRole("heading", { level: 2, name: BANK })).toBeFocused();
   await expectHeldOnOverview(page, 0);
 
-  // The saved transaction kept its amount.
+  // The kept transaction kept its amount, and the other one took the new amount of the bank.
   await page.goto("/transactions?from=2025-03-01&to=2025-03-31");
   const row = page.getByRole("row").filter({ hasText: "zakupy 2 · sklep 2" }).filter({ visible: true });
   await expect(row).toContainText("19,99");
+  const applied = page
+    .getByRole("row")
+    .filter({ hasText: "zakupy 4 · sklep 4" })
+    .filter({ visible: true });
+  await expect(applied).toContainText("13,50");
 });
 
 test("an operation like one added by hand replaces it and takes its category", async ({ page }) => {
@@ -518,7 +611,11 @@ test("an operation like one added by hand replaces it and takes its category", a
     }),
   ]);
   const connectionPage = await connectBank2(page);
-  await syncNow(page, "Pobrano: 0 nowych, 0 już było, 1 do decyzji, 0 pominiętych");
+  await syncNow(
+    page,
+    "Pobrano 0 operacji.",
+    "Pobrano: 0 nowych, 0 już było, 1 do decyzji, 0 pominiętych",
+  );
   const held = page.getByTestId("held-record");
   await expect(held).toHaveCount(1);
   await expect(held).toContainText("Podobna do ręcznej");
@@ -527,10 +624,12 @@ test("an operation like one added by hand replaces it and takes its category", a
 
   await page.goto(connectionPage);
   await held.getByRole("button", { name: /^Zastąp ręczną:/ }).click();
-  await expect(page.getByTestId("held-status")).toHaveText(
-    "Ręczna transakcja została zastąpiona operacją z banku.",
-  );
+  await expectToast(page, "Ręczna transakcja została zastąpiona operacją z banku.", {
+    type: "success",
+  });
   await expect(held).toHaveCount(0);
+  // The pressed button is gone with the card: the heading of the connection takes the focus.
+  await expect(page.getByRole("heading", { level: 2, name: BANK })).toBeFocused();
   await expectHeldOnOverview(page, 0);
 
   // One transaction is left: the one of the bank, with the category of the one added by hand.
@@ -586,7 +685,11 @@ test("removes a connection after a question in its card, and the trace keeps the
 }) => {
   await signIn(page);
   const connectionPage = await connectBank2(page);
-  await syncNow(page, "Pobrano: 1 nowa, 0 już było, 0 do decyzji, 0 pominiętych");
+  await syncNow(
+    page,
+    "Pobrano 1 operację.",
+    "Pobrano: 1 nowa, 0 już było, 0 do decyzji, 0 pominiętych",
+  );
 
   // The first button only asks, in the same card; the question can be taken back.
   const card = page.getByTestId("disconnect-card");
@@ -606,6 +709,7 @@ test("removes a connection after a question in its card, and the trace keeps the
 
   await ask.click();
   await confirm.click();
+  await expectToast(page, `Usunięto połączenie z bankiem „${BANK}”.`, { type: "success" });
   await expectDeleted(page, BANK);
   // The bank can be connected again.
   await page.getByRole("combobox", { name: /^Bank/ }).click();
@@ -660,6 +764,7 @@ test("a removal the intermediary did not confirm waits for a retry", async ({ pa
   await expect(page.getByRole("button", { name: `Pobierz teraz: ${BANK}` })).toHaveCount(0);
 
   await card.getByRole("button", { name: `Spróbuj ponownie: ${BANK}` }).click();
+  await expectToast(page, `Usunięto połączenie z bankiem „${BANK}”.`, { type: "success" });
   await expectDeleted(page, BANK);
 
   // Two entries: the try the intermediary did not confirm, then the removal.
@@ -699,7 +804,11 @@ test("a consent close to its end warns, and a new sign-in renews the same connec
   const DAY = 86_400_000;
   await signIn(page);
   const connectionPage = await connectBank2(page);
-  await syncNow(page, "Pobrano: 1 nowa, 0 już było, 0 do decyzji, 0 pominiętych");
+  await syncNow(
+    page,
+    "Pobrano 1 operację.",
+    "Pobrano: 1 nowa, 0 już było, 0 do decyzji, 0 pominiętych",
+  );
   const card = page
     .getByRole("listitem")
     .filter({ has: page.getByRole("link", { name: `Konta banku: ${BANK}` }) });
@@ -755,7 +864,11 @@ test("a consent close to its end warns, and a new sign-in renews the same connec
       creditorName: "sklep 2",
     }),
   ]);
-  await syncNow(page, "Pobrano: 0 nowych, 1 już była, 0 do decyzji, 0 pominiętych");
+  await syncNow(
+    page,
+    "Pobrano 0 operacji.",
+    "Pobrano: 0 nowych, 1 już była, 0 do decyzji, 0 pominiętych",
+  );
 
   // Nothing needs attention any more.
   await page.goto("/bank-connections");

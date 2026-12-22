@@ -10,33 +10,35 @@
 //
 // The answer of the action and the refreshed rows come back in one response,
 // and the approved row usually leaves the list (the filter of the pending
-// suggestions, of the state). So what outlives the row lives here, above the
-// rows, never in a row: the notice "Zatwierdzono: …" (`role="status"`), which
-// stays until the next approval, also over the empty state of a list the
-// approval emptied, and the focus. Once the rows no longer hold
-// the row as it was approved (its key, from `transaction-list.tsx`, holds the
-// version and the suggestion), focus moves to the approval control of the row
-// now at the same position (`data-quick-approval-index`) or the nearest
-// earlier one, or to the notice when there is none; never to a kept element
-// of the old row. A refusal that refreshed the page stays next to the row's
-// control while the row still has one, which takes the focus back if it lost
-// it; when the row is gone, the notice shows the message as a warning and
-// takes the focus.
+// suggestions, of the state). So the answer is said in a toast fired when it
+// comes, never from the row: "Zatwierdzono: …" for an approval, the refusal
+// for one that was refused (which also stays next to the row's control while
+// the row still has one). The toasts of a row share a base ID, so a refusal of
+// one row never closes another's. What outlives the row lives here, around the
+// rows, also over the empty state of a list the approval emptied: the focus.
+// Once the rows no longer hold the row as it was approved (its key, from
+// `transaction-list.tsx`, holds the version and the suggestion), focus moves
+// to the approval control of the row now at the same position
+// (`data-quick-approval-index`) or the nearest earlier one, or to the wrapper
+// of the list when there is none; never to a kept element of the old row. A
+// refusal that refreshed the page leaves the focus with the row's control
+// while the row still has one, which takes it back if it lost it; when the
+// row is gone, the wrapper of the list takes it.
 //
 // Every row that can be approved from the list also has "Zatwierdź", which
 // opens a sheet (`QuickApprovalSheet`) with a summary of the transaction, the
 // suggestion again when it has one, and the manual choice of a category, label
 // and class (`CategoryApprovalForm`, the form of the details), starting at the
 // only part, else at what an occurrence of a fixed item it paid plans. A
-// refusal stays in the sheet next to its field; an approval closes the sheet
-// and goes to the provider like one from the row, and the sheet then gives the
-// focus back to no trigger, since the provider moves it.
+// refusal is a toast, which shows above the sheet, and one tied to a field
+// also stays next to it; an approval closes the sheet and goes to the provider
+// like one from the row, and the sheet then gives the focus back to no
+// trigger, since the provider moves it.
 
-import { Check, CircleAlert, CircleCheck, ListChecks } from "lucide-react";
+import { Check, ListChecks } from "lucide-react";
 import {
   createContext,
   type ReactNode,
-  type RefObject,
   useActionState,
   useCallback,
   useContext,
@@ -48,6 +50,7 @@ import {
 } from "react";
 
 import { Amount } from "@/components/amount";
+import { showAnswerToast } from "@/components/answer-toast";
 import { DateText } from "@/components/date-text";
 import { Spinner } from "@/components/form-field";
 import {
@@ -55,7 +58,6 @@ import {
   type CategoryApprovalPreset,
 } from "@/components/transactions/category-approval-form";
 import { FieldError } from "@/components/transactions/split-editor";
-import { Alert, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
   Sheet,
@@ -66,6 +68,7 @@ import {
   SheetTrigger,
 } from "@/components/ui/sheet";
 import { categorySuggestionSourceNames, quickApprovalTexts, reportingClassNames } from "@/i18n/pl";
+import { messageAnswer } from "@/lib/answer-toast";
 import type { CategoryApprovalOption } from "@/lib/catalog/category-options";
 import { approveCategorySuggestionAction } from "@/lib/category-suggestions/actions";
 import type { CategorySuggestionMark } from "@/lib/category-suggestions/queries";
@@ -81,14 +84,6 @@ import {
 } from "@/lib/transactions/approval-action-state";
 import type { QuickApprovalRow, TransactionListItem } from "@/lib/transactions/queries";
 import { cn } from "@/lib/utils";
-
-/** What the notice above the rows says: the last approval, or a refusal whose row is gone. */
-export type QuickApprovalNotice =
-  | { kind: "approved"; rowName: string }
-  | { kind: "refused"; message: string };
-
-/** The notice with what tells two of its renders apart, so a repeat is read again. */
-type ShownNotice = QuickApprovalNotice & { sequence: number };
 
 /** A row of the list as the provider follows it. */
 export type QuickApprovalRowState = {
@@ -106,18 +101,14 @@ type Decision = {
   index: number;
   rowKey: string;
   transactionId: TransactionId;
-  message: string;
   /** Tells two decisions about one row apart. */
   sequence: number;
 };
 
 type QuickApprovalContext = {
-  /** The notice above the rows, or null; `QuickApprovalNoticeArea` shows it. */
-  notice: ShownNotice | null;
-  /** The notice's message, which takes the focus when no control is left. */
-  noticeElement: RefObject<HTMLParagraphElement | null>;
   approved: (row: RowRef, rowName: string) => void;
-  refused: (row: RowRef, message: string) => void;
+  /** A refusal that refreshed the page, which may take the row away. */
+  refused: (row: RowRef) => void;
   /** The categories of the manual approval, once for the page (`categoryApprovalOptions`). */
   options: readonly CategoryApprovalOption[];
   /** The labels with the business tax class in their category (`listTaxLabels`). */
@@ -160,6 +151,11 @@ function nearestControl(container: HTMLElement, index: number): HTMLElement | nu
   return null;
 }
 
+/** The base ID of the toasts of a row, the same for its control in the table, its card and its sheet. */
+function rowToastId(transactionId: TransactionId): string {
+  return `quick-approval-${transactionId}`;
+}
+
 /** Whether the page has lost the focus, as a disabled button drops it while its action runs. */
 function focusLost(): boolean {
   return document.activeElement === null || document.activeElement === document.body;
@@ -167,47 +163,31 @@ function focusLost(): boolean {
 
 /**
  * Wraps the bar and the rows of one page of the list, or the empty state the
- * list shows once its last row left the filters, so the notice and the focus
- * outlive the rows (`QuickApprovalNoticeArea` shows the notice where the list
- * puts it). `rows` are the rows shown, in order; `options` and `taxLabels`
- * serve the manual approval of every row. `initialNotice` shows a notice from
- * the start, for the kitchen sink. Its box lays nothing out of its own.
+ * list shows once its last row left the filters, so the focus outlives the
+ * rows. `rows` are the rows shown, in order; `options` and `taxLabels` serve
+ * the manual approval of every row. Its box, named as the list, takes the
+ * focus when no row is left to move it to.
  */
 export function QuickApprovalProvider({
   rows,
   options,
   taxLabels,
-  initialNotice = null,
   children,
 }: {
   rows: readonly QuickApprovalRowState[];
   options: readonly CategoryApprovalOption[];
   taxLabels: readonly string[];
-  initialNotice?: QuickApprovalNotice | null;
   children: ReactNode;
 }) {
-  const [approvedNotice, setApprovedNotice] = useState<ShownNotice | null>(
-    initialNotice === null ? null : { ...initialNotice, sequence: 0 },
-  );
   const [decision, setDecision] = useState<Decision | null>(null);
   const sequence = useRef(0);
   const focusedSequence = useRef(-1);
   const container = useRef<HTMLDivElement>(null);
-  const noticeElement = useRef<HTMLParagraphElement>(null);
 
   // The rows hold the row as it was sent until the answer is rendered.
   const settled = decision !== null && !rows.some((row) => row.key === decision.rowKey);
   const rowGone =
     settled && !rows.some((row) => row.id === decision.transactionId && row.hasControl);
-  const refusedMessage = decision?.kind === "refused" && rowGone ? decision.message : null;
-  const refusedSequence = decision?.sequence ?? 0;
-  const notice = useMemo<ShownNotice | null>(
-    () =>
-      refusedMessage !== null
-        ? { kind: "refused", message: refusedMessage, sequence: refusedSequence }
-        : approvedNotice,
-    [refusedMessage, refusedSequence, approvedNotice],
-  );
 
   useEffect(() => {
     if (decision === null || !settled || focusedSequence.current === decision.sequence) {
@@ -215,7 +195,7 @@ export function QuickApprovalProvider({
     }
     focusedSequence.current = decision.sequence;
     if (decision.kind === "refused" && !rowGone) {
-      // The row's control shows the message itself; it takes the focus back
+      // The row's control shows the refusal itself; it takes the focus back
       // when it dropped it while disabled, wherever the row now is.
       const index = rows.findIndex((row) => row.id === decision.transactionId);
       const control =
@@ -229,67 +209,38 @@ export function QuickApprovalProvider({
       decision.kind === "approved" && container.current !== null
         ? nearestControl(container.current, decision.index)
         : null;
-    (control ?? noticeElement.current)?.focus();
+    (control ?? container.current)?.focus();
   }, [decision, settled, rowGone, rows]);
 
   const approved = useCallback((row: RowRef, rowName: string) => {
     sequence.current += 1;
-    setApprovedNotice({ kind: "approved", rowName, sequence: sequence.current });
-    setDecision({ kind: "approved", ...row, message: "", sequence: sequence.current });
+    showAnswerToast(
+      { tone: "success", message: quickApprovalTexts.approved(rowName) },
+      rowToastId(row.transactionId),
+    );
+    setDecision({ kind: "approved", ...row, sequence: sequence.current });
   }, []);
-  const refused = useCallback((row: RowRef, message: string) => {
+  const refused = useCallback((row: RowRef) => {
     sequence.current += 1;
-    setDecision({ kind: "refused", ...row, message, sequence: sequence.current });
+    setDecision({ kind: "refused", ...row, sequence: sequence.current });
   }, []);
   const context = useMemo(
-    () => ({ notice, noticeElement, approved, refused, options, taxLabels }),
-    [notice, approved, refused, options, taxLabels],
+    () => ({ approved, refused, options, taxLabels }),
+    [approved, refused, options, taxLabels],
   );
 
   return (
     <Context.Provider value={context}>
-      <div ref={container} className="contents">
+      <div
+        ref={container}
+        role="group"
+        aria-label={quickApprovalTexts.listName}
+        tabIndex={-1}
+        className="outline-none"
+      >
         {children}
       </div>
     </Context.Provider>
-  );
-}
-
-/**
- * The notice of the provider above it. The `role="status"` box is always laid
- * out (empty, it takes no room), never hidden, so a screen reader announces
- * the notice when it appears; each notice is a new element, so the same text
- * twice (two rows of one name) is announced twice. `className` frames the
- * notice where the list puts it.
- */
-export function QuickApprovalNoticeArea({ className }: { className?: string }) {
-  const { notice, noticeElement } = useQuickApproval();
-  return (
-    <div role="status">
-      {notice !== null && (
-        <div key={notice.sequence} className={className}>
-          {notice.kind === "approved" ? (
-            <p
-              ref={noticeElement}
-              tabIndex={-1}
-              className="fbo-label flex items-start gap-2 rounded-lg bg-success px-4 py-3 text-sm font-medium text-success-foreground"
-            >
-              <CircleCheck aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-              {quickApprovalTexts.approved(notice.rowName)}
-            </p>
-          ) : (
-            <p
-              ref={noticeElement}
-              tabIndex={-1}
-              className="flex items-start gap-2 rounded-lg bg-warning px-4 py-3 text-sm font-medium text-warning-foreground"
-            >
-              <CircleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-              {notice.message}
-            </p>
-          )}
-        </div>
-      )}
-    </div>
   );
 }
 
@@ -301,8 +252,9 @@ type PendingSuggestion = Extract<CategorySuggestionMark, { status: "pending" }>;
  * which approves it. `index` is the position of the row on the page, `rowKey`
  * its key in the provider, `rowName` how it is named (its description and
  * date). `onSuccess` runs before the provider hears of an approval, as the
- * sheet closes itself. `initialState` shows a refusal from the start, for the
- * kitchen sink.
+ * sheet closes itself. Each answer is a toast, and a refusal also stays next
+ * to the control. `initialState` shows a refusal from the start, for the
+ * kitchen sink, without a toast.
  */
 export function QuickSuggestionApproval({
   transactionId,
@@ -313,7 +265,6 @@ export function QuickSuggestionApproval({
   suggestion,
   className,
   onSuccess,
-  onRefused,
   initialState = initialSuggestionActionState,
 }: {
   transactionId: TransactionId;
@@ -324,8 +275,6 @@ export function QuickSuggestionApproval({
   suggestion: PendingSuggestion;
   className?: string;
   onSuccess?: () => void;
-  /** Hears a refusal that refreshed the page, which may take this block away. */
-  onRefused?: (message: string) => void;
   initialState?: SuggestionActionState;
 }) {
   const quick = useQuickApproval();
@@ -337,9 +286,14 @@ export function QuickSuggestionApproval({
       if (result.status === "saved") {
         onSuccess?.();
         quick.approved(row, rowName);
-      } else if (result.status === "error" && result.refreshed === true) {
-        onRefused?.(result.message);
-        quick.refused(row, result.message);
+      } else if (result.status === "error") {
+        const answer = messageAnswer(result);
+        if (answer !== null) {
+          showAnswerToast(answer, rowToastId(transactionId));
+        }
+        if (result.refreshed === true) {
+          quick.refused(row);
+        }
       }
       return result;
     },
@@ -413,8 +367,8 @@ function manualPreset(approval: QuickApprovalRow): {
  * suggestion with "Zatwierdź podpowiedź", and the manual approval bound to
  * `approveCategoryAction` with its own state. `onApproved` runs before the
  * provider hears of an approval by either form, as the sheet closes itself.
- * `initialState` shows a refusal from the start, for the kitchen sink, which
- * renders the panel inline in place of the sheet.
+ * `initialState` shows a refusal of a field from the start, without a toast,
+ * for the kitchen sink, which renders the panel inline in place of the sheet.
  */
 export function QuickApprovalPanel({
   transaction,
@@ -433,16 +387,17 @@ export function QuickApprovalPanel({
 }) {
   const quick = useQuickApproval();
   const row: RowRef = { transactionId: transaction.id, index, rowKey };
-  // A refusal of the suggestion that refreshed the page and took the
-  // suggestion away: shown here, as the sheet covers the notice of the list.
-  const [suggestionRefusal, setSuggestionRefusal] = useState<string | null>(null);
   const [state, action, pending] = useActionState(
     async (previous: ApprovalActionState, formData: FormData) => {
-      setSuggestionRefusal(null);
       const result = await approveCategoryAction(transaction.id, previous, formData);
       if (result.status === "saved") {
         onApproved?.();
         quick.approved(row, rowName);
+      } else {
+        const answer = messageAnswer(result);
+        if (answer !== null) {
+          showAnswerToast(answer, rowToastId(transaction.id));
+        }
       }
       return result;
     },
@@ -450,7 +405,6 @@ export function QuickApprovalPanel({
   );
   // A refusal from before a new submit would be stale while it runs.
   const error = !pending && state.status === "error" ? state : null;
-  const generalError = error !== null && error.field === undefined ? error.message : null;
   const { preset, hinted } = manualPreset(transaction.approval);
 
   return (
@@ -486,24 +440,11 @@ export function QuickApprovalPanel({
             version={transaction.version}
             suggestion={transaction.suggestion}
             onSuccess={onApproved}
-            onRefused={setSuggestionRefusal}
           />
         </section>
       )}
       <section className="flex flex-col gap-4 border-t pt-5">
         <h3 className="font-heading text-base font-medium">{quickApprovalTexts.manualHeading}</h3>
-        {transaction.suggestion === null && suggestionRefusal !== null && (
-          <Alert variant="destructive">
-            <CircleAlert aria-hidden="true" />
-            <AlertTitle>{suggestionRefusal}</AlertTitle>
-          </Alert>
-        )}
-        {generalError !== null && (
-          <Alert variant="destructive">
-            <CircleAlert aria-hidden="true" />
-            <AlertTitle>{generalError}</AlertTitle>
-          </Alert>
-        )}
         <CategoryApprovalForm
           // Starts again when the row changes, so a choice never outlives it.
           key={rowKey}

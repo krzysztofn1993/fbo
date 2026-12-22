@@ -6,10 +6,11 @@
 // behind "Popraw" or "Wpisz saldo", with the deletion of one entered by hand
 // asked first in the same place; and the decision about a difference between
 // a stored and a computed balance ("Przyjmij wyliczone" / "Zostaw wpisane").
-// Each has a view that takes its state as props, so the kitchen sink shows
-// the states with made-up data and a form that never submits. Every form
-// carries `data-keeps-draft`: a save stays on the page and keeps an open
-// draft of the plan.
+// Every answer is said in a toast, and a refused amount also stays under its
+// field. Each has a view that takes its state as props, so the kitchen sink
+// shows the refusals of fields with made-up data and a form that never
+// submits. Every form carries `data-keeps-draft`: a save stays on the page
+// and keeps an open draft of the plan.
 //
 // Amounts come from the server as text: the field's starting value and the
 // computed balance the decision was shown with, which the action compares
@@ -22,15 +23,14 @@
 // open again, the question before a deletion takes it to its "Anuluj" and
 // gives it back to "Usuń saldo" when "Anuluj" or Escape takes it back
 // (`useDeleteQuestion` in `src/components/delete-question.ts`), and a
-// decision that takes its buttons away gives it to the message of the row
-// saying what was decided (`BalanceRowStatus`).
+// decision that takes its buttons away gives it to the name of the account of
+// its row (`BalanceRowStatus`, `balanceRowNameId`).
 
-import { CircleAlert, CircleCheck, Pencil, Plus, Save, Trash2 } from "lucide-react";
+import { Pencil, Plus, Save, Trash2 } from "lucide-react";
 import {
   createContext,
   type FormEvent,
   type ReactNode,
-  type Ref,
   use,
   useActionState,
   useCallback,
@@ -42,12 +42,14 @@ import {
 } from "react";
 import { flushSync } from "react-dom";
 
+import { showAnswerToast, useAnswerToast } from "@/components/answer-toast";
 import { useDeleteQuestion, useDeleteQuestionKeyboard } from "@/components/delete-question";
 import { Field, Spinner } from "@/components/form-field";
-import { Alert, AlertTitle } from "@/components/ui/alert";
+import { balanceRowNameId } from "@/components/month-overview/balance-row";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { openingBalanceFormTexts as texts } from "@/i18n/pl";
+import { messageAnswer } from "@/lib/answer-toast";
 import {
   acceptComputedOpeningBalance,
   deleteOpeningBalanceAction,
@@ -86,8 +88,6 @@ type FormBinding = {
  */
 export type OpeningBalancePreviews = {
   editors?: Partial<Record<AccountId, OpeningBalanceEditorPreviewState>>;
-  /** The state of "Przyjmij wyliczone" in the decision about a difference. */
-  decisions?: Partial<Record<AccountId, BalanceActionState>>;
 };
 
 /** The account and the month a form writes, sent in hidden fields. */
@@ -97,45 +97,6 @@ function HiddenTarget({ accountId, month }: { accountId: AccountId; month: Month
       <input type="hidden" name="accountId" value={accountId} />
       <input type="hidden" name="month" value={month} />
     </>
-  );
-}
-
-/** A refusal that names no field, above the form. */
-function GeneralError({ state }: { state: BalanceActionState }) {
-  if (state.status !== "error" || state.field !== undefined) {
-    return null;
-  }
-  return (
-    <Alert variant="destructive">
-      <CircleAlert aria-hidden="true" />
-      <AlertTitle>{state.message}</AlertTitle>
-    </Alert>
-  );
-}
-
-/**
- * The message of a saved form; its region is always there, so a screen reader
- * announces the message put into it. `ref` and `tabIndex` let the region take
- * the focus.
- */
-function SavedMessage({
-  state,
-  ref,
-  tabIndex,
-}: {
-  state: BalanceActionState;
-  ref?: Ref<HTMLDivElement>;
-  tabIndex?: number;
-}) {
-  return (
-    <div ref={ref} tabIndex={tabIndex} role="status" className="empty:hidden">
-      {state.status === "saved" && (
-        <p className="flex items-start gap-2 rounded-lg bg-success px-4 py-3 text-sm font-medium text-success-foreground">
-          <CircleCheck aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-          {state.message}
-        </p>
-      )}
-    </div>
   );
 }
 
@@ -164,18 +125,18 @@ export type OpeningBalanceEditorProps = {
   alwaysOpen: boolean;
 };
 
-/** The made-up state of an editor in the kitchen sink. */
+/** The made-up state of an editor in the kitchen sink: open, asking before a deletion, or with a refused amount. */
 export type OpeningBalanceEditorPreviewState = {
   open?: boolean;
   confirmingDelete?: boolean;
   saveState?: BalanceActionState;
-  deleteState?: BalanceActionState;
 };
 
 /**
  * The balance of one account: "Wpisz saldo" or "Popraw" opens the form in
  * place, or the field is always open while the account has none; a save or a
- * deletion that changed something closes it and says so.
+ * deletion that changed something closes it. Each answer is a toast, one base
+ * ID for both forms.
  */
 export function OpeningBalanceEditor(props: OpeningBalanceEditorProps) {
   const [open, setOpen] = useState(false);
@@ -199,6 +160,9 @@ export function OpeningBalanceEditor(props: OpeningBalanceEditorProps) {
     },
     initialBalanceActionState,
   );
+  const toastId = useId();
+  useAnswerToast(messageAnswer(saveState), saveState, toastId);
+  useAnswerToast(messageAnswer(deleteState), deleteState, toastId);
   return (
     <OpeningBalanceEditorView
       {...props}
@@ -228,11 +192,7 @@ export function OpeningBalanceEditorPreview({
         pending: false,
         submit: preventSubmit,
       }}
-      remove={{
-        state: preview.deleteState ?? initialBalanceActionState,
-        pending: false,
-        submit: preventSubmit,
-      }}
+      remove={{ state: initialBalanceActionState, pending: false, submit: preventSubmit }}
     />
   );
 }
@@ -260,23 +220,19 @@ function OpeningBalanceEditorView({
 }) {
   const toggleRef = useRef<HTMLButtonElement>(null);
   const amountRef = useRef<HTMLInputElement>(null);
-  // The state a closing or an opening of the form left behind: a message from
+  // The state a closing or an opening of the form left behind: a refusal from
   // before is not shown in a form opened again.
   const [dismissed, setDismissed] = useState<readonly BalanceActionState[]>([]);
   const busy = save.pending || remove.pending;
   const current = (binding: FormBinding) =>
     busy || dismissed.includes(binding.state) ? initialBalanceActionState : binding.state;
   const saveShown = current(save);
-  const removeShown = current(remove);
   const amountError =
     saveShown.status === "error" && saveShown.field === "amount" ? saveShown.message : null;
   const typedAmount = saveShown.status === "error" ? saveShown.amount : undefined;
 
-  const decisionStatus = use(DecisionReport);
-
   function openForm() {
     flushSync(() => {
-      decisionStatus?.clear();
       setDismissed([save.state, remove.state]);
       onOpenChange(true);
     });
@@ -316,16 +272,8 @@ function OpeningBalanceEditorView({
     wasAlwaysOpen.current = alwaysOpen;
   }, [alwaysOpen]);
 
-  // A save or a deletion closed the form; its message stays until it opens
-  // again (a field always open shows it above). The region of the message is
-  // there open or closed, so a screen reader announces the message put into
-  // it.
-  const saved = open
-    ? undefined
-    : [saveShown, removeShown].find((state) => state.status === "saved");
   return (
     <div className="flex flex-col gap-3">
-      <SavedMessage state={saved ?? initialBalanceActionState} />
       {shownOpen ? (
         <div
           // A field always open is a new one, empty, once a deletion leaves
@@ -342,7 +290,6 @@ function OpeningBalanceEditorView({
             className="flex flex-col gap-4"
           >
             <HiddenTarget accountId={accountId} month={month} />
-            <GeneralError state={saveShown} />
             <Field label={texts.amountLabel(currency)} error={amountError} note={texts.amountNote}>
               {({ id, describedBy, invalid }) => (
                 <Input
@@ -386,7 +333,6 @@ function OpeningBalanceEditorView({
               month={month}
               computedFrom={computedFrom}
               binding={remove}
-              shown={removeShown}
               busy={busy}
               initiallyConfirming={initiallyConfirming}
             />
@@ -422,7 +368,6 @@ function DeleteBalanceForm({
   month,
   computedFrom,
   binding,
-  shown,
   busy,
   initiallyConfirming,
 }: {
@@ -430,7 +375,6 @@ function DeleteBalanceForm({
   month: Month;
   computedFrom: string | null;
   binding: FormBinding;
-  shown: BalanceActionState;
   busy: boolean;
   initiallyConfirming: boolean;
 }) {
@@ -447,7 +391,6 @@ function DeleteBalanceForm({
       className="flex flex-col gap-3 border-t pt-4"
     >
       <HiddenTarget accountId={accountId} month={month} />
-      <GeneralError state={shown} />
       {open ? (
         <div
           role="group"
@@ -509,73 +452,61 @@ export type BalanceDecisionProps = {
 };
 
 /**
- * The status of the row of a decision: `report` says there what a decision
- * decided, and `clear` takes that message away once the balance form of the
- * same row opens, so a later save never shows next to an old decision.
+ * The status of the row of a decision: `report` names the element of the row
+ * that takes the focus once a decision took its buttons away.
  */
-const DecisionReport = createContext<{
-  report: (message: string) => void;
-  clear: () => void;
-} | null>(null);
+const DecisionReport = createContext<{ report: (focusId: string) => void } | null>(null);
 
 /**
- * A status region that takes the message of a decision about a difference
- * and the focus the vanished button had. Each report counts, so a second
- * decision with the same message still takes the focus.
+ * Moves the focus the vanished button of a decision had to the element with
+ * the reported ID, after the render that took the button away. Each report is
+ * a new object, so a second decision still moves the focus, while the effects
+ * run again for a page kept hidden and shown again move it no second time.
  */
 function useDecisionStatus() {
-  const [report, setReport] = useState<{ message: string; count: number } | null>(null);
-  const statusRef = useRef<HTMLDivElement>(null);
+  const [report, setReport] = useState<{ focusId: string } | null>(null);
+  const focused = useRef(report);
   useEffect(() => {
-    if (report !== null) {
-      statusRef.current?.focus();
+    if (report === null || report === focused.current) {
+      return;
     }
+    focused.current = report;
+    document.getElementById(report.focusId)?.focus();
   }, [report]);
-  return {
-    statusRef,
-    state:
-      report === null
-        ? initialBalanceActionState
-        : ({ status: "saved", message: report.message } as const),
-    setMessage: useCallback(
-      (message: string) => setReport((last) => ({ message, count: (last?.count ?? 0) + 1 })),
-      [],
-    ),
-    clear: useCallback(() => setReport(null), []),
-  };
+  return useCallback((focusId: string) => setReport({ focusId }), []);
 }
 
 /**
- * The status of one row of the pool, after its content. A decision that
- * changed something takes its buttons away, so its message is said here, in
- * a region that stays when the row changes, and takes the focus the vanished
- * button had.
+ * The status of one row of the pool, around its content. A decision that
+ * changed something takes its buttons away, so its focus goes to the name of
+ * the account of the row; its message is a toast.
  */
 export function BalanceRowStatus({ children }: { children: ReactNode }) {
-  const { statusRef, state, setMessage, clear } = useDecisionStatus();
-  const status = useMemo(() => ({ report: setMessage, clear }), [setMessage, clear]);
-  return (
-    <DecisionReport value={status}>
-      {children}
-      <SavedMessage ref={statusRef} tabIndex={-1} state={state} />
-    </DecisionReport>
-  );
+  const report = useDecisionStatus();
+  const status = useMemo(() => ({ report }), [report]);
+  return <DecisionReport value={status}>{children}</DecisionReport>;
 }
 
 /**
  * "Przyjmij wyliczone" and "Zostaw wpisane" for the difference between the
- * stored and the computed balance of an account. A decision that changed
- * something takes the buttons away; its message goes to the status of its
- * row (`BalanceRowStatus`).
+ * stored and the computed balance of an account. Each answer is a toast,
+ * fired when it comes, since a decision that changed something takes the
+ * buttons away in the same render; the focus then goes to the name of the
+ * account of its row (`BalanceRowStatus`).
  */
 export function BalanceDecision(props: BalanceDecisionProps) {
   const status = use(DecisionReport);
+  const toastId = useId();
   const decide =
     (action: typeof acceptComputedOpeningBalance) =>
     async (previous: BalanceActionState, formData: FormData) => {
       const next = await action(previous, formData);
+      const answer = messageAnswer(next);
+      if (answer !== null) {
+        showAnswerToast(answer, toastId);
+      }
       if (next.status === "saved") {
-        status?.report(next.message);
+        status?.report(balanceRowNameId(props.month, props.accountId));
       }
       return next;
     };
@@ -592,24 +523,14 @@ export function BalanceDecision(props: BalanceDecisionProps) {
       {...props}
       accept={{ state: acceptState, pending: accepting, submit: { action: acceptAction } }}
       keep={{ state: keepState, pending: keeping, submit: { action: keepAction } }}
-      savedHere={false}
     />
   );
 }
 
-/** The decision with a made-up state of "Przyjmij wyliczone"; it never submits. */
-export function BalanceDecisionPreview({
-  state = initialBalanceActionState,
-  ...props
-}: BalanceDecisionProps & { state?: BalanceActionState }) {
-  return (
-    <BalanceDecisionView
-      {...props}
-      accept={{ state, pending: false, submit: preventSubmit }}
-      keep={{ state: initialBalanceActionState, pending: false, submit: preventSubmit }}
-      savedHere
-    />
-  );
+/** The decision for the kitchen sink; it never submits. */
+export function BalanceDecisionPreview(props: BalanceDecisionProps) {
+  const idle = { state: initialBalanceActionState, pending: false, submit: preventSubmit };
+  return <BalanceDecisionView {...props} accept={idle} keep={idle} />;
 }
 
 function BalanceDecisionView({
@@ -619,12 +540,9 @@ function BalanceDecisionView({
   expectedComputedMinor,
   accept,
   keep,
-  savedHere,
 }: BalanceDecisionProps & {
   accept: FormBinding;
   keep: FormBinding;
-  /** Whether the message of a decision shows under its buttons, not in the status around them. */
-  savedHere: boolean;
 }) {
   const busy = accept.pending || keep.pending;
   const decisions = [
@@ -632,40 +550,29 @@ function BalanceDecisionView({
     { binding: keep, name: texts.keep },
   ];
   return (
-    <div className="flex flex-col gap-3">
-      <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap">
-        {decisions.map(({ binding, name }) => (
-          <form
-            key={name}
-            action={binding.submit.action}
-            onSubmit={binding.submit.onSubmit}
-            aria-busy={binding.pending}
-            data-keeps-draft=""
+    <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap">
+      {decisions.map(({ binding, name }) => (
+        <form
+          key={name}
+          action={binding.submit.action}
+          onSubmit={binding.submit.onSubmit}
+          aria-busy={binding.pending}
+          data-keeps-draft=""
+        >
+          <HiddenTarget accountId={accountId} month={month} />
+          <input type="hidden" name="expectedComputedMinor" value={expectedComputedMinor} />
+          <Button
+            type="submit"
+            variant="outline"
+            disabled={busy}
+            aria-label={forAccount(name, accountName)}
+            className="w-full sm:w-auto"
           >
-            <HiddenTarget accountId={accountId} month={month} />
-            <input type="hidden" name="expectedComputedMinor" value={expectedComputedMinor} />
-            <Button
-              type="submit"
-              variant="outline"
-              disabled={busy}
-              aria-label={forAccount(name, accountName)}
-              className="w-full sm:w-auto"
-            >
-              {binding.pending && <Spinner />}
-              {name}
-            </Button>
-          </form>
-        ))}
-      </div>
-      {decisions.map(({ binding, name }) => {
-        const shown = busy ? initialBalanceActionState : binding.state;
-        return (
-          <div key={name} className="flex flex-col gap-3 empty:hidden">
-            <GeneralError state={shown} />
-            {savedHere && shown.status === "saved" && <SavedMessage state={shown} />}
-          </div>
-        );
-      })}
+            {binding.pending && <Spinner />}
+            {name}
+          </Button>
+        </form>
+      ))}
     </div>
   );
 }

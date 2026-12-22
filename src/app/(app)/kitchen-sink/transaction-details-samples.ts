@@ -9,9 +9,8 @@
 // approved in, and transactions for the approval form alone: one part waiting
 // for review, one in a labeled category, a split that does not sum to its
 // amount, an approved split, and an approved transaction whose approval cannot
-// be withdrawn. Last, the rows of the split editor in each of its states, a
-// part whose label suggests the business tax class, and an approved part that
-// two equal parts were merged into.
+// be withdrawn. Last, the rows of the split editor in each of its states and
+// a part whose label suggests the business tax class.
 
 import type { ClassificationTransaction } from "@/components/transactions/classification-form";
 import type { SplitRowDraft } from "@/components/transactions/split-editor";
@@ -582,7 +581,7 @@ export const sampleSplitInflowClassification: ClassificationTransaction = {
 /**
  * The rows of the split editor of `sampleSplitClassification` (100,00 zł),
  * in categories that are no `mixed` ones: an expense standard category, an
- * expense subcategory, a labeled expense category and a transfer category.
+ * expense subcategory and a labeled expense category.
  */
 export const sampleSplitRows = {
   /** 25,00 zł left to split. */
@@ -604,11 +603,6 @@ export const sampleSplitRows = {
   missing: [
     { categoryId: null, amount: "60,00" },
     { categoryId: categoryId(6), amount: "40,00" },
-  ],
-  /** An expense with a transfer. */
-  kindsMixed: [
-    { categoryId: categoryId(2), amount: "60,00" },
-    { categoryId: categoryId(7), amount: "40,00" },
   ],
   /** An inflow in an expense category. */
   refund: [{ categoryId: categoryId(2), amount: "100,00" }],
@@ -645,29 +639,6 @@ export const sampleTaxLabelClassification: ClassificationTransaction = {
 
 /** The labels with the business tax class: the one of `sampleTaxLabelClassification`. */
 export const sampleTaxLabels: string[] = [taxLabelKey(categoryId(6), "podatek 1")];
-
-/** One approved part that two equal parts were merged into. */
-export const sampleMergedClassification: ClassificationTransaction = {
-  id: transactionId(16),
-  state: "approved",
-  amountMinor: -10000n,
-  currency: "PLN",
-  version: "1783000000000000",
-  parts: [
-    {
-      categoryId: categoryId(2),
-      categoryType: "standard",
-      categoryKind: "expense",
-      categorySelectable: true,
-      categoryName: "Kategoria A",
-      parentCategoryName: null,
-      label: null,
-      amountMinor: -10000n,
-      reportingClass: "standard",
-      approved: true,
-    },
-  ],
-};
 
 /**
  * A payment added by hand, not classified yet, that paid an occurrence of a

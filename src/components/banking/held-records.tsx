@@ -4,15 +4,16 @@
 // wait for a decision, each with what the bank gives next to the transaction
 // it is compared with (the known one the bank changed, or the one added by
 // hand it looks like; one under the other on a phone), and the buttons its
-// reason allows. A decision takes the transaction off the list, so its message
-// is said in a region above the list that stays when the list changes, and
-// takes the focus the pressed button had; a refusal stays with its
-// transaction. Without transactions waiting, only that region is there, empty
-// and hidden, so the page looks as before and a message of the last decision
-// still has its place. The view takes its states as props, so the kitchen sink
-// shows them with made-up transactions and forms that never submit.
+// reason allows. Each decision is said in a toast, and a refusal also stays
+// with its transaction. A decision takes the transaction off the list, and
+// with it the pressed button, so the focus goes to the heading of the card
+// ("Do decyzji: N"), or to the heading of the connection (`returnFocusTo`)
+// when the last one was decided and the card is gone. Without transactions
+// waiting there is no card. The view takes its states as props, so the
+// kitchen sink shows them with made-up transactions and forms that never
+// submit, and fires no toast.
 
-import { CircleAlert, CircleCheck, Scale, TriangleAlert } from "lucide-react";
+import { CircleAlert, Scale, TriangleAlert } from "lucide-react";
 import Link from "next/link";
 import {
   createContext,
@@ -22,12 +23,14 @@ import {
   use,
   useActionState,
   useEffect,
+  useId,
   useRef,
   useState,
 } from "react";
 import { useFormStatus } from "react-dom";
 
 import { Amount } from "@/components/amount";
+import { showAnswerToast } from "@/components/answer-toast";
 import { DateText } from "@/components/date-text";
 import { Spinner } from "@/components/form-field";
 import { Alert, AlertTitle } from "@/components/ui/alert";
@@ -43,6 +46,7 @@ import { Term, TermBadge } from "@/components/ui/term";
 import { bankHeldDecisionNames, bankHeldReasonNames, bankHeldRecordsTexts } from "@/i18n/pl";
 import {
   type HeldDecisionActionState,
+  heldDecisionAnswer,
   initialHeldDecisionActionState,
 } from "@/lib/banking/action-state";
 import { decideBankHeldRecord } from "@/lib/banking/actions";
@@ -61,8 +65,8 @@ const preventSubmit: Submit = {
   },
 };
 
-/** Says above the list what a decision decided. */
-const DecisionReport = createContext<((message: string) => void) | null>(null);
+/** Tells the list that the transaction with this ID was decided. */
+const DecisionReport = createContext<((recordId: string) => void) | null>(null);
 
 /**
  * The buttons of a transaction, by its reason. A transaction like one added by
@@ -94,66 +98,68 @@ function manualOf(record: HeldRecordItem): HeldRecordItem["existing"] {
     : null;
 }
 
-/** The message of the last decision; its region is always there, so a reader announces it. */
-function DecisionMessage({
-  message,
-  ref,
+/**
+ * "Do decyzji" of a connection, with the actions that decide. `returnFocusTo`
+ * is the ID of the heading of the connection, which takes the focus after
+ * the last decision.
+ */
+export function HeldRecords({
+  records,
+  returnFocusTo,
 }: {
-  message: string | null;
-  ref?: Ref<HTMLDivElement>;
+  records: readonly HeldRecordItem[];
+  returnFocusTo?: string;
 }) {
-  return (
-    <div ref={ref} tabIndex={-1} role="status" className="empty:hidden" data-testid="held-status">
-      {message !== null && (
-        <p className="flex items-start gap-2 rounded-lg bg-success px-4 py-3 text-sm font-medium text-success-foreground">
-          <CircleCheck aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-          {message}
-        </p>
-      )}
-    </div>
-  );
-}
-
-/** "Do decyzji" of a connection, with the actions that decide. */
-export function HeldRecords({ records }: { records: readonly HeldRecordItem[] }) {
-  const [report, setReport] = useState<{ message: string; count: number } | null>(null);
-  const statusRef = useRef<HTMLDivElement>(null);
+  // The last decision, a new object for each one.
+  const [decided, setDecided] = useState<{ recordId: string } | null>(null);
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  // The decision whose focus was moved: the page is kept hidden after a
+  // navigation away and runs its effects again when shown, with the same
+  // decision, which must not take the focus a second time.
+  const focused = useRef(decided);
+  // After the render that takes the decided transaction, and its pressed
+  // button, off the list: the report comes before the refreshed list.
   useEffect(() => {
-    if (report !== null) {
-      statusRef.current?.focus();
+    if (
+      decided === null ||
+      decided === focused.current ||
+      records.some((record) => record.id === decided.recordId)
+    ) {
+      return;
     }
-  }, [report]);
+    focused.current = decided;
+    // Only a focus the page lost: one the user moved meanwhile stays.
+    if (document.activeElement !== null && document.activeElement !== document.body) {
+      return;
+    }
+    if (headingRef.current !== null) {
+      headingRef.current.focus();
+    } else if (returnFocusTo !== undefined) {
+      document.getElementById(returnFocusTo)?.focus();
+    }
+  }, [decided, records, returnFocusTo]);
   return (
-    <DecisionReport
-      value={(message) => setReport((last) => ({ message, count: (last?.count ?? 0) + 1 }))}
-    >
+    <DecisionReport value={(recordId) => setDecided({ recordId })}>
       <HeldRecordsView
         records={records}
-        message={report?.message ?? null}
-        statusRef={statusRef}
+        headingRef={headingRef}
         item={(record) => <HeldRecordForm key={record.id} record={record} />}
       />
     </DecisionReport>
   );
 }
 
-/**
- * "Do decyzji" with a made-up message of a decision and made-up states of the
- * transactions, by ID; it never submits.
- */
+/** "Do decyzji" with made-up states of the transactions, by ID; it never submits. */
 export function HeldRecordsPreview({
   records,
-  message = null,
   states = {},
 }: {
   records: readonly HeldRecordItem[];
-  message?: string | null;
   states?: Partial<Record<string, HeldDecisionActionState>>;
 }) {
   return (
     <HeldRecordsView
       records={records}
-      message={message}
       item={(record) => (
         <HeldRecordView
           key={record.id}
@@ -169,51 +175,57 @@ export function HeldRecordsPreview({
 
 function HeldRecordsView({
   records,
-  message,
-  statusRef,
+  headingRef,
   item,
 }: {
   records: readonly HeldRecordItem[];
-  message: string | null;
-  statusRef?: Ref<HTMLDivElement>;
+  /** The heading of the card, which takes the focus after a decision. */
+  headingRef?: Ref<HTMLHeadingElement>;
   item: (record: HeldRecordItem) => ReactNode;
 }) {
+  if (records.length === 0) {
+    return null;
+  }
   return (
-    // Its children take their place in the page as if they were its own.
-    <div className="contents">
-      <DecisionMessage ref={statusRef} message={message} />
-      {records.length > 0 && (
-        <Card>
-          <CardHeader className="flex flex-row flex-wrap items-center gap-3">
-            <Scale aria-hidden="true" className="size-5 shrink-0 text-muted-foreground" />
-            <CardTitle className="font-heading text-base">
-              <h2>
-                <Term term="heldRecords">
-                  {bankHeldRecordsTexts.title}: {records.length}
-                </Term>
-              </h2>
-            </CardTitle>
-            <CardDescription className="basis-full">{bankHeldRecordsTexts.description}</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <ul className="flex flex-col divide-y divide-border" aria-label={bankHeldRecordsTexts.title}>
-              {records.map(item)}
-            </ul>
-          </CardContent>
-        </Card>
-      )}
-    </div>
+    <Card>
+      <CardHeader className="flex flex-row flex-wrap items-center gap-3">
+        <Scale aria-hidden="true" className="size-5 shrink-0 text-muted-foreground" />
+        <CardTitle className="font-heading text-base">
+          <h2 ref={headingRef} tabIndex={-1} className="outline-none">
+            <Term term="heldRecords">
+              {bankHeldRecordsTexts.title}: {records.length}
+            </Term>
+          </h2>
+        </CardTitle>
+        <CardDescription className="basis-full">{bankHeldRecordsTexts.description}</CardDescription>
+      </CardHeader>
+      <CardContent>
+        <ul className="flex flex-col divide-y divide-border" aria-label={bankHeldRecordsTexts.title}>
+          {records.map(item)}
+        </ul>
+      </CardContent>
+    </Card>
   );
 }
 
-/** One transaction with the action that decides about it. */
+/**
+ * One transaction with the action that decides about it. The toast is fired
+ * when the answer comes, since a decision takes this form off the page in
+ * the same render; its base ID is this form's, so the refusals of two
+ * transactions never close each other.
+ */
 function HeldRecordForm({ record }: { record: HeldRecordItem }) {
   const report = use(DecisionReport);
+  const toastId = useId();
   const [state, action, pending] = useActionState(
     async (previous: HeldDecisionActionState, formData: FormData) => {
       const next = await decideBankHeldRecord(record.id, previous, formData);
+      const answer = heldDecisionAnswer(next);
+      if (answer !== null) {
+        showAnswerToast(answer, toastId);
+      }
       if (next.status === "decided" && report !== null) {
-        report(next.message);
+        report(record.id);
       }
       return next;
     },
@@ -391,7 +403,8 @@ function HeldRecordView({
         ))}
       </form>
       {shown.status === "error" && (
-        <Alert variant="destructive">
+        // The toast announces the refusal; this copy stays without a live role.
+        <Alert role="note" variant="destructive">
           <CircleAlert aria-hidden="true" />
           <AlertTitle>{shown.message}</AlertTitle>
         </Alert>

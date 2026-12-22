@@ -7,8 +7,10 @@
 // shows the transaction suggested as its payment, to confirm, choose another
 // or turn down, and one paid shows its transaction with "Cofnij dopasowanie"
 // (`occurrence-match.tsx`). A decision is sent at once and the page
-// refreshes with it; a refusal is said next to the occurrence. Each row has a
-// view that takes its state as props, so the kitchen sink shows the states
+// refreshes with it; each answer is said in a toast, fired when it comes,
+// since a decision can take its row off the list (an overdue occurrence
+// skipped), and a refusal is also said next to the occurrence. Each row has a
+// view that takes its state as props, so the kitchen sink shows the refusals
 // with made-up data and forms that never submit.
 
 import {
@@ -24,6 +26,7 @@ import Link from "next/link";
 import { type FormEvent, startTransition, useActionState, useId, useState } from "react";
 
 import { Amount } from "@/components/amount";
+import { showAnswerToast } from "@/components/answer-toast";
 import { DateText } from "@/components/date-text";
 import { Spinner } from "@/components/form-field";
 import { FieldError } from "@/components/transactions/split-editor";
@@ -32,6 +35,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { TermBadge } from "@/components/ui/term";
 import { fixedItemTexts, fixedPlanDirectionNames, occurrenceStatusNames } from "@/i18n/pl";
+import { messageAnswer } from "@/lib/answer-toast";
 import { formatDate } from "@/lib/dates/format";
 import { matchOccurrenceAction, setOccurrenceAction } from "@/lib/fixed-plan/actions";
 import {
@@ -86,7 +90,7 @@ export type OccurrenceRowPreview = {
   /** The amount field open, with this text. */
   amount?: string;
   state?: OccurrenceActionState;
-  /** The answer to a match, confirmed, undone or turned down. */
+  /** The refusal of a match, confirmed, undone or turned down. */
   matchState?: OccurrenceActionState;
   /** The sheet of the candidates open. */
   candidatesOpen?: boolean;
@@ -211,11 +215,6 @@ function OccurrenceRowView({
       {shownMatch.status === "error" && (
         <FieldError id={`${id}-match-error`}>{shownMatch.message}</FieldError>
       )}
-      {shownMatch.status === "saved" && (
-        <p role="status" className="text-sm text-muted-foreground">
-          {shownMatch.message}
-        </p>
-      )}
 
       {occurrence.status === "matched" && (
         <MatchedPayment occurrence={occurrence} pending={busy} send={sendMatch} />
@@ -325,9 +324,25 @@ function OccurrenceRow({
   occurrence: DatedOccurrence;
   mode: OccurrenceListMode;
 }) {
-  const [state, send, pending] = useActionState(setOccurrenceAction, initialOccurrenceActionState);
+  // One base ID for the decisions and the matches of the row, never shared
+  // with another row, so a refusal of one row never closes another's.
+  const toastId = useId();
+  const answering =
+    (action: typeof setOccurrenceAction) =>
+    async (previous: OccurrenceActionState, formData: FormData) => {
+      const next = await action(previous, formData);
+      const answer = messageAnswer(next);
+      if (answer !== null) {
+        showAnswerToast(answer, toastId);
+      }
+      return next;
+    };
+  const [state, send, pending] = useActionState(
+    answering(setOccurrenceAction),
+    initialOccurrenceActionState,
+  );
   const [matchState, sendMatch, matchPending] = useActionState(
-    matchOccurrenceAction,
+    answering(matchOccurrenceAction),
     initialOccurrenceActionState,
   );
   return (

@@ -15,8 +15,8 @@
 // confirmation page the bar of the list leads to: the form sends the query
 // string of the page (the filters and the selection) and the count it showed,
 // the write of `bulk-write.ts` refuses a set that changed since, and a
-// decision that went through goes back to the list it came from, saying how
-// many were decided.
+// decision that went through goes back to the list it came from, where a
+// toast says how many were decided (`setRedirectNotice`).
 
 import "server-only";
 
@@ -47,6 +47,7 @@ import {
 import { readExpectedTarget } from "@/lib/category-suggestions/expected-target";
 import { getDb } from "@/lib/db/client";
 import { CategorySuggestionIdSchema } from "@/lib/ids";
+import { setRedirectNotice } from "@/lib/redirect-notice-server";
 import { parseTransactionFilters } from "@/lib/transactions/filters";
 import {
   parseMoveSelection,
@@ -178,8 +179,8 @@ const BulkFormSchema = z.object({
 
 /**
  * Approves or rejects the pending suggestions of the transactions of the
- * confirmation page and goes back to the list, with its filters, saying how
- * many were decided. Fields: `query` (the query string of the page: the
+ * confirmation page and goes back to the list, with its filters, where a
+ * toast says how many were decided. Fields: `query` (the query string of the page: the
  * filters, and `all=1` or the `id` of each chosen transaction) and
  * `expectedCount`. A set that changed since the page was shown is refused,
  * and the page is refreshed to show the new count.
@@ -237,7 +238,8 @@ async function decideSuggestions(
     return bulkSuggestionErrorState(result.problem);
   }
   refreshPages();
-  redirect(transactionsSuggestionsDecidedHref(filters, { decision, count: result.count }));
+  await setRedirectNotice({ kind: "suggestions-decided", decision, count: result.count });
+  redirect(transactionsSuggestionsDecidedHref(filters));
 }
 
 /** Approves the pending suggestions of the confirmation page, all or none. */

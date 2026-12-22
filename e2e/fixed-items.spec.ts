@@ -8,6 +8,7 @@ import { fixedPlanItems, transactions } from "../src/lib/db/schema.ts";
 import { expectEscapeTakesBack } from "./delete-question";
 import { password, username } from "./fixtures/test-account";
 import { e2eDatabaseUrl } from "./global-setup";
+import { expectRedirectToast, expectToast } from "./toast";
 
 // The pages of fixed items on the made-up data of e2e/fixtures/. The server
 // has no test clock, so the test adds its own item from today (in Poland),
@@ -163,6 +164,8 @@ test("a fixed expense from today plans the budget, changes, skips, ends and is d
     await expect(form.getByLabel("Od (pierwszy termin)")).toHaveValue(day);
     await form.getByRole("button", { name: "Dodaj stałą pozycję" }).click();
     await expect(page).toHaveURL(/\/fixed-items\/[0-9a-f-]{36}$/);
+    // Its page says it was added, once: a reload shows it no more.
+    await expectRedirectToast(page, `Dodano stałą pozycję „${NAME}”.`, { type: "success" });
     await expect(page.getByRole("heading", { name: NAME })).toBeVisible();
   });
   const itemUrl = new URL(page.url()).pathname;
@@ -184,7 +187,7 @@ test("a fixed expense from today plans the budget, changes, skips, ends and is d
     await change.getByLabel("Od miesiąca", { exact: true }).fill(next);
     await change.getByLabel("Kwota", { exact: true }).fill("300,00");
     await change.getByRole("button", { name: "Zapisz zmianę" }).click();
-    await expect(change.getByRole("status")).toHaveText("Zmiana zapisana.");
+    await expectToast(page, "Zmiana zapisana.", { type: "success" });
     await expect(
       page.getByRole("region", { name: "Historia warunków" }).getByText(zl("300,00")).first(),
     ).toBeVisible();
@@ -215,7 +218,7 @@ test("a fixed expense from today plans the budget, changes, skips, ends and is d
     const end = page.getByRole("region", { name: "Zakończ", exact: true });
     await end.getByLabel("Data końca").fill(day);
     await end.getByRole("button", { name: "Zakończ pozycję" }).click();
-    await expect(end.getByRole("status")).toHaveText("Data końca zapisana.");
+    await expectToast(page, "Data końca zapisana.", { type: "success" });
     await expect(page.getByRole("definition").filter({ hasText: shown(day) }).first()).toBeVisible();
   });
 
@@ -247,6 +250,7 @@ test("a fixed expense from today plans the budget, changes, skips, ends and is d
     await ask.click();
     await remove.getByRole("button", { name: "Tak, usuń pozycję" }).click();
     await expect(page).toHaveURL("/fixed-items");
+    await expectToast(page, `Usunięto stałą pozycję „${NAME}”.`, { type: "success" });
     await expect(page.getByRole("link", { name: NAME })).toHaveCount(0);
 
     await page.goto(itemUrl);
@@ -323,6 +327,7 @@ test("a payment of today is matched to an occurrence due today, undone, turned d
   await test.step("confirmed, the occurrence is paid and the budget stays the same", async () => {
     const row = await occurrence();
     await row.getByRole("button", { name: `Potwierdź: ${label}` }).click();
+    await expectToast(page, "Dopasowano. Wystąpienie jest zapłacone.", { type: "success" });
     await expect(row.getByText(`zapłacone ${shown(day)}`)).toBeVisible();
     await expect(row).toContainText(`(o ${zl("10,00")} więcej)`);
     await expect(row).toContainText("w terminie");
@@ -345,6 +350,7 @@ test("a payment of today is matched to an occurrence due today, undone, turned d
         .filter({ visible: true }),
     ).toHaveText("Kategoria B / Podkategoria 2");
     await card.getByRole("button", { name: "Cofnij dopasowanie" }).click();
+    await expectToast(page, "Cofnięto dopasowanie.", { type: "success" });
     await expect(page.getByRole("region", { name: "Stała pozycja" })).toHaveCount(0);
     await expect(page.getByText("podpowiedź ze stałej pozycji")).toHaveCount(0);
   });

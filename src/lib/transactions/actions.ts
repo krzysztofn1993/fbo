@@ -14,7 +14,8 @@
 // something every page refreshed. Those of the details never navigate, so the
 // address of the details, with the filters of the list it came from, stays;
 // the move goes back to the list it came from, a transaction added goes to its
-// details and a deleted one to the list.
+// details and a deleted one to the list, each with a toast that says what was
+// done (`setRedirectNotice`).
 //
 // A write that adds a transaction without a category or moves the version of
 // one (its settings, a move to another account) runs the suggestions of
@@ -44,6 +45,7 @@ import {
   suggestForTransactions,
   suggestionsFailed,
 } from "@/lib/category-suggestions/new-transactions";
+import { getAccount } from "@/lib/catalog/queries";
 import { getDb } from "@/lib/db/client";
 import {
   reportingClass as reportingClassEnum,
@@ -100,6 +102,7 @@ import {
 } from "@/lib/transactions/move-selection";
 import { AS_ACCOUNT, updateTransactionSettings } from "@/lib/transactions/settings-write";
 import { readSplitForm } from "@/lib/transactions/split-form";
+import { setRedirectNotice } from "@/lib/redirect-notice-server";
 import { tryWrite } from "@/lib/write-attempt";
 
 // A missing field, a file in place of a text field, or a malformed value is
@@ -461,7 +464,8 @@ const MoveFormSchema = z.object({
 
 /**
  * Moves the transactions of the confirmation page to the chosen account and
- * goes back to the list, with its filters, saying how many were moved. Fields:
+ * goes back to the list, with its filters, where a toast says how many were
+ * moved. Fields:
  * `query` (the query string of the page: the filters, and `all=1` or the `id`
  * of each chosen transaction), `expectedCount` and `targetAccountId`. A set
  * that changed since the page was shown is refused, and the page is refreshed
@@ -515,13 +519,18 @@ export async function moveTransactionsAction(
     await suggestForTransactions(db.db, result.movedIds, "account_move");
     refreshPages();
   }
-  redirect(
-    transactionsMovedHref(filters, {
-      moved: result.moved,
-      alreadyThere: result.alreadyThere,
-      accountId: targetAccountId,
-    }),
+  // The name of the account for the toast; a read that fails only leaves it out.
+  const target = await tryWrite(
+    () => getAccount(db.db, targetAccountId),
+    "Reading the account of a move failed:",
   );
+  await setRedirectNotice({
+    kind: "transactions-moved",
+    moved: result.moved,
+    alreadyThere: result.alreadyThere,
+    accountName: target?.name ?? null,
+  });
+  redirect(transactionsMovedHref(filters));
 }
 
 // A missing field, a file in place of a text field, or a malformed choice is
@@ -615,6 +624,7 @@ export async function createManualTransactionAction(
     }
   }
   refreshPages();
+  await setRedirectNotice({ kind: "transaction-created" });
   redirect(`/transactions/${result.id}`);
 }
 
@@ -653,5 +663,6 @@ export async function deleteManualTransactionAction(
     return deleteTransactionErrorState(result.reason);
   }
   refreshPages();
+  await setRedirectNotice({ kind: "transaction-deleted" });
   redirect("/transactions");
 }

@@ -2,7 +2,6 @@ import { Suspense } from "react";
 
 import { PageHeader } from "@/components/app-shell/page-header";
 import {
-  AuthorizationErrorAlert,
   BankConnectionList,
   BankConnectionsSkeleton,
   BankListError,
@@ -15,7 +14,6 @@ import { ReconnectForm } from "@/components/banking/reconnect-form";
 import { SyncNowForm } from "@/components/banking/sync-now-form";
 import { DatabaseNotConfigured } from "@/components/database-not-configured";
 import { verifySession } from "@/lib/auth/dal";
-import { AuthorizationErrorSchema } from "@/lib/banking/action-state";
 import { BANK_LIST_COUNTRY } from "@/lib/banking/authorization";
 import { configuredBankProvider } from "@/lib/banking/configured-provider";
 import type { BankProvider } from "@/lib/banking/provider";
@@ -23,18 +21,16 @@ import { BankProviderError } from "@/lib/banking/provider-errors";
 import { listBankConnections, listDeletedBankConnections } from "@/lib/banking/queries";
 import { getDb } from "@/lib/db/client";
 
-type SearchParams = PageProps<"/bank-connections">["searchParams"];
-
-export default function BankConnectionsPage({ searchParams }: PageProps<"/bank-connections">) {
+export default function BankConnectionsPage() {
   return (
     <>
       <PageHeader
         title="Banki"
         description="Połączone banki i konta, z których pobieramy operacje."
       />
-      {/* The session, the address and the data are read at request time, inside this boundary. */}
+      {/* The session and the data are read at request time, inside this boundary. */}
       <Suspense fallback={<BankConnectionsSkeleton />}>
-        <BankConnections searchParams={searchParams} />
+        <BankConnections />
       </Suspense>
     </>
   );
@@ -54,14 +50,13 @@ async function bankNames(provider: BankProvider): Promise<string[] | null> {
   }
 }
 
-async function BankConnections({ searchParams }: { searchParams: SearchParams }) {
+async function BankConnections() {
   await verifySession();
 
   const result = getDb();
   if (!result.ok) {
     return <DatabaseNotConfigured />;
   }
-  const error = AuthorizationErrorSchema.parse((await searchParams).error ?? null);
   const now = new Date();
   const configured = configuredBankProvider();
   const [connections, deleted, banks] = await Promise.all([
@@ -74,7 +69,6 @@ async function BankConnections({ searchParams }: { searchParams: SearchParams })
 
   return (
     <div className="flex flex-col gap-6">
-      {error !== null && <AuthorizationErrorAlert error={error} />}
       {!configured.ok ? (
         <ProviderNotConfigured missing={configured.missing} invalid={configured.invalid} />
       ) : banks === null ? (

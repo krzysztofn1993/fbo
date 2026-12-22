@@ -4,10 +4,8 @@ import { Suspense } from "react";
 
 import { PageHeader } from "@/components/app-shell/page-header";
 import { DatabaseNotConfigured } from "@/components/database-not-configured";
-import { SuggestionsDecidedNotice } from "@/components/transactions/suggestion-confirm";
 import { TransactionFiltersView } from "@/components/transactions/transaction-filters";
 import {
-  MovedNotice,
   NoTransactions,
   TransactionList,
   TransactionListSkeleton,
@@ -29,7 +27,6 @@ import {
   parseTransactionsPage,
   type TransactionFilters,
 } from "@/lib/transactions/filters";
-import { parseMoveNotice, parseSuggestionsNotice } from "@/lib/transactions/move-selection";
 import { listTaxLabels, listTransactions } from "@/lib/transactions/queries";
 
 type SearchParams = PageProps<"/transactions">["searchParams"];
@@ -103,29 +100,12 @@ async function Transactions({ searchParams }: { searchParams: SearchParams }) {
         : undefined,
   };
 
-  // What a move to another account did, when the list is where it went back to.
-  const moved = parseMoveNotice(params);
-  const movedTo =
-    moved === null ? undefined : accounts.find((account) => account.id === moved.accountId);
-  // What a decision about many suggestions did, when the list is where it went back to.
-  const decided = parseSuggestionsNotice(params);
-
   const list = await listTransactions(db, filters, requested);
   if (list.total === 0 && !hasFilters(filters)) {
     return <NoTransactions />;
   }
   return (
     <div className="flex flex-col gap-4">
-      {moved !== null && (
-        <MovedNotice
-          moved={moved.moved}
-          alreadyThere={moved.alreadyThere}
-          accountName={movedTo?.name ?? null}
-        />
-      )}
-      {decided !== null && (
-        <SuggestionsDecidedNotice decision={decided.decision} count={decided.count} />
-      )}
       <TransactionFiltersView
         filters={filters}
         accounts={accounts}
@@ -133,7 +113,7 @@ async function Transactions({ searchParams }: { searchParams: SearchParams }) {
         categories={categories}
         currencies={currencies}
       />
-      {/* Shows the empty state itself, so a notice of its last approval stays. */}
+      {/* Shows the empty state itself, so the focus after its last approval stays. */}
       <TransactionList
         {...list}
         filters={filters}

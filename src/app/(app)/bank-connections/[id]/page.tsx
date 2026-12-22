@@ -25,6 +25,9 @@ import { BankConnectionIdSchema } from "@/lib/ids";
 
 type Params = PageProps<"/bank-connections/[id]">["params"];
 
+/** The heading of the connection, which takes the focus after the last decision of "Do decyzji". */
+const CONNECTION_HEADING_ID = "connection-heading";
+
 export default function BankConnectionPage({ params }: PageProps<"/bank-connections/[id]">) {
   return (
     <>
@@ -69,12 +72,12 @@ async function BankConnection({ params }: { params: Params }) {
   const deleted = connection.status === "deleted";
   return (
     <div className="flex flex-col gap-6">
-      <ConnectionSummary connection={connection} now={new Date()}>
+      <ConnectionSummary connection={connection} now={new Date()} headingId={CONNECTION_HEADING_ID}>
         {connection.status === "active" && (
           <SyncNowForm connectionId={connection.id} bankName={connection.aspspName} />
         )}
       </ConnectionSummary>
-      <HeldRecords records={held} />
+      <HeldRecords records={held} returnFocusTo={CONNECTION_HEADING_ID} />
       {!deleted && (
         <AccountMappingForm
           connectionId={connection.id}

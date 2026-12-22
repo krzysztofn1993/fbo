@@ -12,12 +12,14 @@
 // ponownie", which asks the intermediary again without another question, and
 // takes the focus when a removal sent from this card failed and took it from
 // the page; a page that opens in that state leaves the focus, and the scroll,
-// where they are. The view takes its state as props, so the kitchen sink
-// shows each state with a form that never submits.
+// where they are. A removal refused, or whose retry failed again, says why in
+// a toast. The view takes its state as props, so the kitchen sink shows each
+// state with a form that never submits.
 
-import { CircleAlert, RotateCw, Trash2, TriangleAlert } from "lucide-react";
+import { RotateCw, Trash2, TriangleAlert } from "lucide-react";
 import { type FormEvent, useActionState, useEffect, useId, useRef, useState } from "react";
 
+import { useAnswerToast } from "@/components/answer-toast";
 import { useDeleteQuestion, useDeleteQuestionKeyboard } from "@/components/delete-question";
 import { Spinner } from "@/components/form-field";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -30,10 +32,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { bankConnectionStatusNames, bankDisconnectTexts } from "@/i18n/pl";
-import {
-  type DisconnectActionState,
-  initialDisconnectActionState,
-} from "@/lib/banking/action-state";
+import { disconnectAnswer, initialDisconnectActionState } from "@/lib/banking/action-state";
 import { disconnectBankConnection } from "@/lib/banking/actions";
 import type { BankConnectionDetails } from "@/lib/banking/queries";
 import type { BankConnectionId } from "@/lib/ids";
@@ -73,11 +72,11 @@ export function DisconnectCard({
   if (pending && !sent) {
     setSent(true);
   }
+  useAnswerToast(disconnectAnswer(state), state);
   return (
     <DisconnectCardView
       bankName={bankName}
       status={status}
-      state={state}
       pending={pending}
       submit={{ action }}
       initiallyConfirming={false}
@@ -86,17 +85,15 @@ export function DisconnectCard({
   );
 }
 
-/** The card with a made-up state, the question open when `confirming`; it never submits. */
+/** The card in a made-up state, the question open when `confirming`; it never submits. */
 export function DisconnectCardPreview({
   bankName,
   status,
-  state = initialDisconnectActionState,
   pending = false,
   confirming = false,
 }: {
   bankName: string;
   status: RemovableStatus;
-  state?: DisconnectActionState;
   pending?: boolean;
   confirming?: boolean;
 }) {
@@ -104,7 +101,6 @@ export function DisconnectCardPreview({
     <DisconnectCardView
       bankName={bankName}
       status={status}
-      state={state}
       pending={pending}
       submit={preventSubmit}
       initiallyConfirming={confirming}
@@ -116,7 +112,6 @@ export function DisconnectCardPreview({
 function DisconnectCardView({
   bankName,
   status,
-  state,
   pending,
   submit,
   initiallyConfirming,
@@ -124,7 +119,6 @@ function DisconnectCardView({
 }: {
   bankName: string;
   status: RemovableStatus;
-  state: DisconnectActionState;
   pending: boolean;
   submit: Submit;
   initiallyConfirming: boolean;
@@ -132,8 +126,6 @@ function DisconnectCardView({
   focusRetry: boolean;
 }) {
   const texts = bankDisconnectTexts;
-  // A message from before a new try would be stale while it runs.
-  const shown = pending ? initialDisconnectActionState : state;
   return (
     <Card data-testid="disconnect-card">
       <CardHeader>
@@ -149,12 +141,6 @@ function DisconnectCardView({
           aria-busy={pending}
           className="flex flex-col gap-4"
         >
-          {shown.status === "error" && (
-            <Alert variant="destructive">
-              <CircleAlert aria-hidden="true" />
-              <AlertTitle>{shown.message}</AlertTitle>
-            </Alert>
-          )}
           {status === "revocation_failed" ? (
             <RetryRemoval bankName={bankName} pending={pending} takeFocus={focusRetry} />
           ) : (

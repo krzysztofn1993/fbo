@@ -5,8 +5,9 @@
 // session first, then the database, the form parsed, the write of
 // `person-write.ts` and a Polish message. A write that changed something
 // refreshes every page, since the name of a person shows on the accounts and
-// in the history. Renaming and deleting go back to the list of people; adding
-// stays on it with a message and an empty form for the next one.
+// in the history. Renaming and deleting go back to the list of people, with a
+// toast that says what was done (`setRedirectNotice`); adding stays on it with
+// a message and an empty form for the next one.
 //
 // The ID of the person is bound by the form (`action.bind(null, id)`); like
 // every other argument it comes from the browser and is parsed here. Nothing
@@ -29,8 +30,10 @@ import {
   personErrorState,
 } from "@/lib/catalog/person-action-state";
 import { createPerson, deletePerson, renamePerson } from "@/lib/catalog/person-write";
+import { getPerson } from "@/lib/catalog/queries";
 import { getDb } from "@/lib/db/client";
 import { PersonIdSchema } from "@/lib/ids";
+import { setRedirectNotice } from "@/lib/redirect-notice-server";
 import { tryWrite } from "@/lib/write-attempt";
 
 // A missing field or a file in place of the text is an empty name, which the
@@ -104,6 +107,9 @@ export async function renamePersonAction(
   if (result.changed) {
     refreshPages();
   }
+  await setRedirectNotice(
+    result.changed ? { kind: "person-saved", name: name.trim() } : { kind: "unchanged" },
+  );
   redirect("/people");
 }
 
@@ -122,6 +128,18 @@ export async function deletePersonAction(personId: string): Promise<PersonAction
   if (!db.ok) {
     return personErrorState("database-not-configured");
   }
+  // Its name for the toast, read before it is gone.
+  const found = await tryWrite(
+    async () => ({ person: await getPerson(db.db, id.data) }),
+    PERSON_WRITE_FAILED,
+  );
+  if (found === null) {
+    return personErrorState("write-failed");
+  }
+  if (found.person === null) {
+    return personErrorState("not-found");
+  }
+  const { name } = found.person;
   const result = await tryWrite(() => deletePerson(db.db, { id: id.data }), PERSON_WRITE_FAILED);
   if (result === null) {
     return personErrorState("write-failed");
@@ -130,5 +148,6 @@ export async function deletePersonAction(personId: string): Promise<PersonAction
     return personErrorState(result.reason);
   }
   refreshPages();
+  await setRedirectNotice({ kind: "person-deleted", name });
   redirect("/people");
 }

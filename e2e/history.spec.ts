@@ -16,6 +16,7 @@ import { historyEntryValues } from "../src/lib/history/write.ts";
 import type { TransactionId } from "../src/lib/ids.ts";
 import { password, username } from "./fixtures/test-account";
 import { e2eDatabaseUrl } from "./global-setup";
+import { expectToast, toast } from "./toast";
 
 // The history of decisions, from an approval in the details to the history of
 // that transaction and back. The test writes its own made-up transaction into
@@ -189,6 +190,17 @@ async function expectEntry(row: Locator, kind: string, change: string): Promise<
 }
 
 /** Back to the details from the description of the transaction filter. */
+/**
+ * Expects the newest toast (sonner puts it first) to be a success with
+ * `text`. The links between the details and the history keep the page, so
+ * the toast of the save before may still be open with the same text.
+ */
+async function expectNewestSuccess(page: Page, text: string): Promise<void> {
+  const newest = toast(page, text).first();
+  await expect(newest).toBeVisible();
+  await expect(newest).toHaveAttribute("data-type", "success");
+}
+
 async function backToDetails(page: Page): Promise<void> {
   await filteredTransactionLink(page).click();
   await expect(page).toHaveURL(`/transactions/${insertedId()}`);
@@ -203,7 +215,7 @@ test("the decisions about a transaction are recorded in its history", async ({ p
     await expect(field(page, "Stan")).toHaveText("Niesklasyfikowana");
     await chooseCategory(page, "podkategoria 1", FIRST_CATEGORY);
     await approveCategoryButton(page).click();
-    await expect(partsCard(page).getByRole("status")).toHaveText(SAVED_MESSAGE);
+    await expectNewestSuccess(page, SAVED_MESSAGE);
     await expect(field(page, "Stan")).toHaveText("Zatwierdzona");
 
     await openHistoryFromDetails(page);
@@ -217,7 +229,7 @@ test("the decisions about a transaction are recorded in its history", async ({ p
     await openCategoryChange(page);
     await chooseCategory(page, "podkategoria 2", SECOND_CATEGORY);
     await approveCategoryButton(page).click();
-    await expect(partsCard(page).getByRole("status")).toHaveText(SAVED_MESSAGE);
+    await expectNewestSuccess(page, SAVED_MESSAGE);
 
     await openHistoryFromDetails(page);
     await expect(page.getByText("Liczba wpisów: 2", { exact: true })).toBeVisible();
@@ -238,7 +250,7 @@ test("the decisions about a transaction are recorded in its history", async ({ p
       SECOND_CATEGORY,
     );
     await approveCategoryButton(page).click();
-    await expect(partsCard(page).getByRole("status")).toHaveText(UNCHANGED_MESSAGE);
+    await expectNewestSuccess(page, UNCHANGED_MESSAGE);
     await expect(field(page, "Stan")).toHaveText("Zatwierdzona");
 
     await openHistoryFromDetails(page);
@@ -397,7 +409,7 @@ test("an opening balance entered in the budget is an entry with its account", as
       .getByLabel("Saldo na 1. dzień miesiąca (PLN): bank 1", { exact: true })
       .fill("-250,5");
     await row.getByRole("button", { name: "Zapisz", exact: true }).click();
-    await expect(row.getByRole("status")).toHaveText("Zapisano saldo otwarcia.");
+    await expectToast(page, "Zapisano saldo otwarcia.", { type: "success" });
 
     // The newest entry of its kind.
     await page.goto(historyUrl("kind=opening_balance_set"));

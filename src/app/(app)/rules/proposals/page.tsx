@@ -6,7 +6,7 @@ import { ruleProposalTexts } from "@/i18n/pl";
 
 import { Proposals } from "./proposals";
 
-export default function RuleProposalsPage({ searchParams }: PageProps<"/rules/proposals">) {
+export default function RuleProposalsPage() {
   return (
     <>
       <PageHeader
@@ -15,9 +15,9 @@ export default function RuleProposalsPage({ searchParams }: PageProps<"/rules/pr
         description={ruleProposalTexts.description}
         back={{ href: "/rules", label: ruleProposalTexts.back }}
       />
-      {/* The proposals read the session, the query string and the data at request time. */}
+      {/* The proposals read the session and the data at request time. */}
       <Suspense fallback={<RuleProposalsSkeleton />}>
-        <Proposals searchParams={searchParams} />
+        <Proposals />
       </Suspense>
     </>
   );

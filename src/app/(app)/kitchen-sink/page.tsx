@@ -40,7 +40,13 @@ import { NoPeople, PeopleList, PeopleListSkeleton } from "@/components/people/pe
 import { AddPersonFormPreview, EditPersonFormsPreview } from "@/components/people/person-forms";
 import { TagChip } from "@/components/tags/tag-chip";
 import { RowTagsPanel } from "@/components/tags/row-tags";
+import {
+  TagColorCardPreview,
+  TagDeleteCardPreview,
+  TagNameCardPreview,
+} from "@/components/tags/tag-forms";
 import { TagInputPreview } from "@/components/tags/tag-input";
+import { EditTagSkeleton, NoTags, TagList, TagListSkeleton } from "@/components/tags/tag-list";
 import {
   TransactionTagEditorPreview,
   TransactionTagsCard,
@@ -368,12 +374,17 @@ import {
 } from "./fixed-item-samples";
 import {
   sampleAllTags,
+  sampleColorTakenState,
+  sampleEditedTag,
   sampleLongTag,
+  sampleNameTakenState,
+  samplePageTags,
   samplePaletteTags,
   sampleRefusedTags,
   sampleRefusedTagState,
   sampleTaggedItems,
   sampleTagFilters,
+  sampleTagsOfEveryColor,
   sampleTransactionTags,
   sampleTwoCurrencyItems,
 } from "./tag-samples";
@@ -4443,6 +4454,37 @@ export default function KitchenSinkPage() {
               />
             </RowTagsPanel>
           </div>
+        </State>
+        <State title="Strona tagów">
+          <TagList tags={samplePageTags} />
+        </State>
+        <State title="Strona tagów — brak tagów">
+          <NoTags />
+        </State>
+        <State title="Strona tagów — ładowanie">
+          <TagListSkeleton />
+        </State>
+        <State title="Edycja tagu — zajęta nazwa">
+          <TagNameCardPreview name={sampleEditedTag.name} state={sampleNameTakenState} />
+        </State>
+        <State title="Edycja tagu — wolne i zajęte kolory">
+          <TagColorCardPreview tag={sampleEditedTag} tags={sampleAllTags} />
+        </State>
+        <State title="Edycja tagu — żaden kolor nie jest wolny">
+          <TagColorCardPreview tag={samplePaletteTags[0]} tags={sampleTagsOfEveryColor} />
+        </State>
+        <State title="Edycja tagu — odrzucony kolor">
+          <TagColorCardPreview
+            tag={sampleEditedTag}
+            tags={sampleAllTags}
+            state={sampleColorTakenState}
+          />
+        </State>
+        <State title="Edycja tagu — pytanie o usunięcie">
+          <TagDeleteCardPreview transactionCount={30} />
+        </State>
+        <State title="Edycja tagu — ładowanie">
+          <EditTagSkeleton />
         </State>
       </Section>
 

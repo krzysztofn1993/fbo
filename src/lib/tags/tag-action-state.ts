@@ -1,22 +1,24 @@
 // The state the tag actions of `actions.ts` give the editor of the tags of a
-// transaction, and the Polish message of each outcome. Apart from the actions
-// because a "use server" file may export async functions only, while the
-// editor needs the initial state too; and so the messages can be tested
-// without a request.
+// transaction and the forms of the page of a tag, and the Polish message of
+// each outcome. Apart from the actions because a "use server" file may export
+// async functions only, while the editor and the forms need the initial state
+// too; and so the messages can be tested without a request.
 //
 // Loaded by the unit tests and by the browser, so it imports relative `.ts`
-// paths and the Polish texts of `src/i18n/pl.ts`, and from the write module
+// paths and the Polish texts of `src/i18n/pl.ts`, and from the write modules
 // only types.
 
-import { tagTexts } from "@/i18n/pl";
+import { tagPageTexts, tagTexts } from "@/i18n/pl";
 
 import {
   DATABASE_NOT_CONFIGURED_MESSAGE,
   NOT_FOUND_MESSAGE,
   WRITE_FAILED_MESSAGE,
 } from "../transactions/approval-action-state.ts";
+import type { TagColor } from "./colors.ts";
 import type { TagSummary } from "./queries.ts";
 import { TAG_NAME_MAX_LENGTH } from "./tag-name.ts";
+import type { DeleteTagResult, RecolorTagResult, RenameTagResult } from "./tag-write.ts";
 import type { AddTransactionTagResult, RemoveTransactionTagResult } from "./transaction-tag-write.ts";
 
 export type TransactionTagsActionState =
@@ -93,4 +95,87 @@ export function transactionTagsSavedState(
         ? tagTexts.removed(name)
         : tagTexts.removeUnchanged(name);
   return { status: "saved", message, tags };
+}
+
+/**
+ * The state of a form of the page of a tag. There is no saved one: a save goes
+ * back to the list, with a notice.
+ */
+export type TagFormActionState =
+  | { status: "idle" }
+  | {
+      status: "error";
+      message: string;
+      /** Set when the name or the colour was refused, for its field. */
+      field?: "name" | "color";
+      /**
+       * What was typed or chosen: React resets the fields of a form after its
+       * action, so the form shows it again from here.
+       */
+      name?: string;
+      color?: TagColor;
+    };
+
+export const initialTagFormActionState: TagFormActionState = { status: "idle" };
+
+/**
+ * Why an action on a tag did not write: a refusal of its write, no colour in
+ * the form, no database configured, or the write failing.
+ */
+export type TagFormActionProblem =
+  | Extract<RenameTagResult, { ok: false }>["reason"]
+  | Extract<RecolorTagResult, { ok: false }>["reason"]
+  | Extract<DeleteTagResult, { ok: false }>["reason"]
+  | "color-missing"
+  | "database-not-configured"
+  | "write-failed";
+
+/**
+ * The most a typed name takes in the form and on its way back: any allowed
+ * name fits, as a character is at most two units of a string, and one unit
+ * more lets a name that is too long get its message.
+ */
+export const TAG_NAME_INPUT_MAX_LENGTH = 2 * TAG_NAME_MAX_LENGTH + 1;
+
+function describeFormProblem(problem: TagFormActionProblem): {
+  message: string;
+  field?: "name" | "color";
+} {
+  switch (problem) {
+    case "name-required":
+      return { message: tagTexts.nameRequired, field: "name" };
+    case "name-too-long":
+      return { message: tagTexts.nameTooLong(TAG_NAME_MAX_LENGTH), field: "name" };
+    case "name-taken":
+      return { message: tagPageTexts.nameTaken, field: "name" };
+    case "color-missing":
+      return { message: tagPageTexts.colorMissing, field: "color" };
+    case "color-taken":
+      return { message: tagPageTexts.colorRefused, field: "color" };
+    case "count-changed":
+      return { message: tagPageTexts.countChanged };
+    case "not-found":
+      return { message: tagTexts.notFound };
+    case "database-not-configured":
+      return { message: DATABASE_NOT_CONFIGURED_MESSAGE };
+    case "write-failed":
+      return { message: WRITE_FAILED_MESSAGE };
+  }
+}
+
+/**
+ * The error state for this problem, with the name typed or the colour chosen
+ * in the form. A colour another tag has is not kept: it cannot be chosen any
+ * more, so the form goes back to the colour of the tag.
+ */
+export function tagFormErrorState(
+  problem: TagFormActionProblem,
+  given: { name?: string; color?: TagColor } = {},
+): TagFormActionState {
+  return {
+    status: "error",
+    ...describeFormProblem(problem),
+    ...(given.name !== undefined ? { name: given.name.slice(0, TAG_NAME_INPUT_MAX_LENGTH) } : {}),
+    ...(given.color !== undefined && problem !== "color-taken" ? { color: given.color } : {}),
+  };
 }

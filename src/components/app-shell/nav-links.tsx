@@ -11,6 +11,7 @@
 import {
   ArrowLeftRight,
   CalendarRange,
+  Hash,
   History,
   Landmark,
   LayoutGrid,
@@ -46,6 +47,7 @@ type NavItem = {
     | "/bank-connections"
     | "/people"
     | "/categories"
+    | "/tags"
     | "/rules";
   label: string;
   icon: LucideIcon;
@@ -64,6 +66,7 @@ const NAV_ITEMS: readonly NavItem[] = [
   { segment: "bank-connections", href: "/bank-connections", label: "Banki", icon: Landmark },
   { segment: "people", href: "/people", label: "Osoby", icon: Users },
   { segment: "categories", href: "/categories", label: "Kategorie", icon: Tag },
+  { segment: "tags", href: "/tags", label: "Tagi", icon: Hash },
   { segment: "rules", href: "/rules", label: "Reguły", icon: ListFilter },
 ];
 

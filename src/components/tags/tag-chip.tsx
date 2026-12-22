@@ -14,7 +14,7 @@ import type { TagColor } from "@/lib/tags/colors";
 import { cn } from "@/lib/utils";
 
 /** The fill of each colour, whole class names, so Tailwind finds them. */
-const tagColorClasses: Record<TagColor, string> = {
+export const tagColorClasses: Record<TagColor, string> = {
   tag_1: "bg-tag-1",
   tag_2: "bg-tag-2",
   tag_3: "bg-tag-3",

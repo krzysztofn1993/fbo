@@ -1192,6 +1192,66 @@ export const tagTexts = {
   notFound: "Nie ma już tego tagu. Odśwież stronę.",
 } as const;
 
+/** The page "Tagi" and the page of one tag, with its name, its colour and its deletion. */
+export const tagPageTexts = {
+  description: "Tagi, którymi oznaczasz transakcje, i liczba transakcji każdego z nich.",
+  /** The columns of the list. */
+  nameColumn: "Tag",
+  countColumn: "Transakcje",
+  actionsColumn: "Działania",
+  listName: "Tagi",
+  loadingList: "Ładowanie tagów",
+  /** The number of transactions of a tag: "Bez transakcji", "1 transakcja", "2 transakcje". */
+  count: (count: number) =>
+    count === 0 ? "Bez transakcji" : pluralForm(count, "transakcja", "transakcje", "transakcji"),
+  /** The link from that number to the list, for a screen reader. */
+  countLinkName: (count: number, name: string) =>
+    `${pluralForm(count, "transakcja", "transakcje", "transakcji")} z tagiem „${name}”`,
+  edit: "Edytuj",
+  editName: (name: string) => `Edytuj: ${name}`,
+  emptyTitle: "Nie ma jeszcze żadnych tagów",
+  emptyDescription:
+    "Tag powstaje na transakcji: dodasz go na jej stronie albo przyciskiem „Tagi” na liście transakcji.",
+  emptyAction: "Przejdź do transakcji",
+  /** The page of one tag. */
+  editTitle: "Tag",
+  back: "← Tagi",
+  loadingTag: "Ładowanie tagu",
+  notFoundTitle: "Nie znaleziono tagu",
+  notFoundDescription: "Nie ma takiego tagu. Link może być niepełny albo tag został usunięty.",
+  notFoundBack: "Wróć do listy tagów",
+  nameTitle: "Nazwa tagu",
+  nameLabel: "Nazwa",
+  saveName: "Zapisz nazwę",
+  cancel: "Anuluj",
+  saving: "Zapisywanie…",
+  colorTitle: "Kolor tagu",
+  colorsFree: "Wybrać można kolor, którego nie ma inny tag.",
+  noColorFree: "Każdy kolor ma już jakiś tag, więc można wybrać dowolny.",
+  /** Under a colour other tags have: the first of them, and how many more. */
+  colorTaken: (names: readonly string[]) =>
+    names.length > 1
+      ? `Ma go tag „${names[0]}” i ${pluralForm(names.length - 1, "inny", "inne", "innych")}`
+      : `Ma go tag „${names[0]}”`,
+  saveColor: "Zapisz kolor",
+  deleteTitle: "Usuń tag",
+  deleteDescription: "Transakcje zostaną, stracą tylko ten tag. Tego nie można cofnąć.",
+  ask: "Usuń",
+  /** "Z" takes the genitive, "transakcji" for every number. */
+  question: (count: number) =>
+    count === 0
+      ? "Żadna transakcja nie ma tego tagu. Usunąć go?"
+      : `Tag zniknie z ${count} transakcji. Usunąć go?`,
+  confirm: "Tak, usuń tag",
+  takeBack: "Nie usuwaj",
+  deleting: "Usuwanie…",
+  nameTaken: "Jest już tag o tej nazwie. Wielkość liter i polskie znaki nie mają znaczenia.",
+  colorMissing: "Wybierz kolor z listy.",
+  colorRefused: "Ten kolor ma już inny tag. Wybierz wolny.",
+  countChanged:
+    "Liczba transakcji z tym tagiem zmieniła się od otwarcia tej strony. Sprawdź nową liczbę i potwierdź jeszcze raz.",
+} as const;
+
 /** The title of the history page. */
 export const historyPageTitle = "Historia zmian";
 
@@ -3663,6 +3723,10 @@ export const redirectNoticeTexts = {
   accountsMerged: (source: string, target: string) => `Połączono konto „${source}” z „${target}”.`,
   personSaved: (name: string) => `Zapisano osobę „${name}”.`,
   personDeleted: (name: string) => `Usunięto osobę „${name}”.`,
+  tagSaved: (name: string) => `Zapisano tag „${name}”.`,
+  /** `count` is the number of transactions it was taken off; "z" takes the genitive. */
+  tagDeleted: (name: string, count: number) =>
+    `Usunięto tag „${name}”${count === 0 ? "" : ` z ${count} transakcji`}.`,
   /** An edit that wrote nothing, since every field stayed the same. */
   unchanged: "Nic się nie zmieniło.",
   labelRenamed: (label: string) => `Zmieniono etykietę na „${label}”.`,

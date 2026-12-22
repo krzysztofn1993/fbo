@@ -35,7 +35,7 @@ import { tags, transactionTags } from "../db/schema.ts";
 import type { DbTransaction } from "../db/transaction.ts";
 import { appendHistoryEntry } from "../history/write.ts";
 import type { TagId } from "../ids.ts";
-import { nextTagColor, TAG_COLORS, type TagColor } from "./colors.ts";
+import { canTakeTagColor, nextTagColor, type TagColor } from "./colors.ts";
 import type { TagSummary } from "./queries.ts";
 import { checkTagName, tagNameKey, type TagNameProblem } from "./tag-name.ts";
 
@@ -187,8 +187,7 @@ export async function recolorTag(
     if (tag.color === color) {
       return { ok: true, changed: false, tag };
     }
-    const usage = await colorUsage(tx);
-    if (usage.has(color) && TAG_COLORS.some((each) => !usage.has(each))) {
+    if (!canTakeTagColor(await colorUsage(tx), color)) {
       return { ok: false, reason: "color-taken" };
     }
     await tx

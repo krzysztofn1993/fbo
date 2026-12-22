@@ -1,14 +1,16 @@
 // Made-up tags for the kitchen sink: one of each colour of the palette, named
 // as its colour; a name of the longest length; the tags of the field and of the
 // card "Tagi" of a transaction, with a refused name; rows of the list with
-// none, one and many tags; the filter by two tags; and rows of a trip in two
-// currencies.
+// none, one and many tags; the filter by two tags; rows of a trip in two
+// currencies; and the tags of the page "Tagi" with the states of its forms.
 
 import { tagColorNames } from "@/i18n/pl";
 import { TagIdSchema, TransactionIdSchema } from "@/lib/ids";
 import { TAG_COLORS, type TagColor } from "@/lib/tags/colors";
-import type { TagSummary } from "@/lib/tags/queries";
+import type { TagSummary, TagWithCount } from "@/lib/tags/queries";
 import {
+  type TagFormActionState,
+  tagFormErrorState,
   type TransactionTagsActionState,
   transactionTagsErrorState,
 } from "@/lib/tags/tag-action-state";
@@ -104,3 +106,28 @@ export const sampleTwoCurrencyItems: TransactionListItem[] = [
     currency: "EUR",
   }),
 ];
+
+/** The page "Tagi": a tag of no transaction, of one, of a few and of many. */
+export const samplePageTags: TagWithCount[] = [
+  { ...repair, transactionCount: 0 },
+  { ...tripB, transactionCount: 1 },
+  { ...tripA, transactionCount: 3 },
+  { ...sampleLongTag, transactionCount: 30 },
+];
+
+/** The tag whose page is shown, its colour free colours stand next to. */
+export const sampleEditedTag: TagSummary = tripA;
+
+/** Every colour taken, one of them by two tags and another by three more. */
+export const sampleTagsOfEveryColor: TagSummary[] = [
+  ...samplePaletteTags,
+  tag(25, "remont łazienki", "tag_2"),
+  tag(26, "rower", "tag_3"),
+  tag(27, "ogród", "tag_3"),
+  tag(28, "prezenty", "tag_3"),
+];
+
+export const sampleNameTakenState: TagFormActionState = tagFormErrorState("name-taken", {
+  name: "Wyjazd b 2026",
+});
+export const sampleColorTakenState: TagFormActionState = tagFormErrorState("color-taken");

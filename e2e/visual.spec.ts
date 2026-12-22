@@ -366,8 +366,9 @@ for (const [name, viewport] of [
       });
     });
 
-    // The chips of the tags, their field, the card of a transaction, and the
-    // rows and the panel of the list on made-up tags, apart from the slices of the whole page like the rules.
+    // The chips of the tags, their field, the card of a transaction, the rows
+    // and the panel of the list, and the page "Tagi" with its forms, on made-up
+    // tags, apart from the slices of the whole page like the rules.
     test("the states of the tags in the kitchen sink", async ({ page }) => {
       await signIn(page);
       await page.goto("/kitchen-sink");
@@ -377,7 +378,7 @@ for (const [name, viewport] of [
       await expect(
         tags.getByRole("heading", {
           level: 3,
-          name: "Panel tagów wiersza",
+          name: "Edycja tagu — ładowanie",
         }),
       ).toBeVisible();
       await expect(tags).toHaveScreenshot(`kitchen-sink-tags-${name}.png`, { timeout: 20_000 });
@@ -958,6 +959,31 @@ for (const [name, viewport] of [
         page.getByText("Wspólne", { exact: true }).filter({ visible: true }),
       ).toBeVisible();
       await expect(page).toHaveScreenshot(`people-${name}.png`, { fullPage: true });
+    });
+
+    test("the tags", async ({ page }) => {
+      await signIn(page);
+      await page.goto("/tags");
+      await settled(page, "Tagi", "Tagi");
+      await expect(
+        page.getByText("wyjazd B 2026", { exact: true }).filter({ visible: true }),
+      ).toBeVisible();
+      await expect(page).toHaveScreenshot(`tags-${name}.png`, { fullPage: true });
+    });
+
+    // The page of "wyjazd A" with the question of its deletion open. The view
+    // only: nothing is saved.
+    test("the edit page of a tag", async ({ page }) => {
+      await signIn(page);
+      await page.goto("/tags");
+      await settled(page, "Tagi", "Tagi");
+      await page.getByRole("link", { name: "Edytuj: wyjazd A" }).filter({ visible: true }).click();
+      await settled(page, "Tag", "Tagi");
+      await page.getByRole("button", { name: "Usuń", exact: true }).click();
+      await expect(
+        page.getByRole("group", { name: "Tag zniknie z 3 transakcji. Usunąć go?" }),
+      ).toBeVisible();
+      await expect(page).toHaveScreenshot(`tag-edit-${name}.png`, { fullPage: true });
     });
 
     // The days of the consent, of the last download and of the next automatic

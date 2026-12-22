@@ -1,15 +1,18 @@
 import { expect, test } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
 import { eq, like, notInArray } from "drizzle-orm";
-import { drizzle } from "drizzle-orm/node-postgres";
+import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import pg from "pg";
 
 import { accounts, tags, transactions, transactionTags } from "../src/lib/db/schema.ts";
-import { TagIdSchema } from "../src/lib/ids.ts";
+import { insertTag } from "../src/lib/db/test-rows.ts";
+import { type TagId, TagIdSchema } from "../src/lib/ids.ts";
+import type { TagColor } from "../src/lib/tags/colors.ts";
+import { expectEscapeTakesBack } from "./delete-question";
 import { fixtureTags } from "./fixtures/tags";
 import { password, username } from "./fixtures/test-account";
 import { e2eDatabaseUrl } from "./global-setup";
-import { expectToast } from "./toast";
+import { closeToasts, expectRedirectToast, expectToast } from "./toast";
 
 // The tags of a transaction: the card "Tagi" of its details, on the fixture
 // "Zakupy 7", which has none, with the tags of e2e/fixtures/tags.ts, and the
@@ -17,8 +20,10 @@ import { expectToast } from "./toast";
 // the row leaves the list, by a search or by the tag the list is filtered by,
 // is tested on transactions the test writes in a month no other file opens and
 // deletes after. The filter by tags and the sums of the list are tested on the
-// fixtures. Each test takes away the tags it puts on or makes, in a `finally` and straight in the
-// database, so the other files and the screenshots see the fixtures only; the
+// fixtures. The page "Tagi" shows the fixtures too, but renames, recolours and
+// deletes only a tag the test wrote. Each test takes away the tags it puts on
+// or makes, in a `finally` and straight in the database, so the other files
+// and the screenshots see the fixtures only; the
 // history entries stay, recorded today, outside the months the other files
 // open. Only correct sign-ins here: the sign-in throttle is shared by the
 // server. A page left by a link stays in the document, hidden, so the locators
@@ -221,7 +226,7 @@ async function tagOwn(): Promise<void> {
 }
 
 /** Runs `write` on the database of the browser tests. */
-async function onDatabase(write: (db: ReturnType<typeof drizzle>) => Promise<unknown>) {
+async function onDatabase(write: (db: NodePgDatabase) => Promise<unknown>) {
   const pool = new pg.Pool({ connectionString: e2eDatabaseUrl(), max: 1 });
   try {
     await write(drizzle({ client: pool }));
@@ -283,6 +288,68 @@ async function holdAnswers(page: Page): Promise<() => void> {
     await route.continue();
   });
   return release;
+}
+
+/**
+ * Writes the tag `name` straight to the database, on the first `count`
+ * transactions the test wrote, without an entry in the history.
+ */
+async function insertOwnTag(name: string, color: TagColor, count: number): Promise<TagId> {
+  let id: TagId | undefined;
+  await onDatabase(async (db) => {
+    id = await insertTag(db, name, color);
+  });
+  if (id === undefined) {
+    throw new Error("The tag of the test was not written");
+  }
+  for (let n = 1; n <= count; n += 1) {
+    await putOnOwn(id, n);
+  }
+  return id;
+}
+
+/** Puts the tag `tagId` on the transaction "<OWN> n". */
+async function putOnOwn(tagId: TagId, n: number): Promise<void> {
+  await onDatabase(async (db) => {
+    const [row] = await db
+      .select({ id: transactions.id })
+      .from(transactions)
+      .where(eq(transactions.description, `${OWN} ${n}`));
+    await db.insert(transactionTags).values({ transactionId: row.id, tagId });
+  });
+}
+
+/** The rows of the page "Tagi": of its table, or its cards on a phone. */
+function tagRows(page: Page): Locator {
+  return page.locator("tbody tr, ul[aria-label=Tagi] > li").filter({ visible: true });
+}
+
+/** The row of the tag `name` alone. */
+function tagRow(page: Page, name: string): Locator {
+  return tagRows(page).filter({
+    has: page.getByRole("link", { name: `Edytuj: ${name}`, exact: true }),
+  });
+}
+
+/** Opens the page of the tag `name` from the list, ready for the keyboard. */
+async function openTag(page: Page, name: string): Promise<void> {
+  await tagRow(page, name).getByRole("link", { name: `Edytuj: ${name}`, exact: true }).click();
+  await expect(page).toHaveURL(/\/tags\/[0-9a-f-]{36}\/edit$/);
+  await expect(nameField(page)).toHaveValue(name);
+  await hydrated(page, nameField(page));
+}
+
+/** One of the forms of the page of a tag, by its title. */
+function tagForm(page: Page, title: "Nazwa tagu" | "Kolor tagu" | "Usuń tag"): Locator {
+  return page.getByRole("form", { name: title, exact: true }).filter({ visible: true });
+}
+
+function nameField(page: Page): Locator {
+  return tagForm(page, "Nazwa tagu").getByLabel("Nazwa", { exact: true });
+}
+
+function colorRadio(page: Page, name: string): Locator {
+  return tagForm(page, "Kolor tagu").getByRole("radio", { name, exact: true });
 }
 
 for (const [name, viewport] of [
@@ -612,8 +679,206 @@ for (const [name, viewport] of [
         await restoreOwn();
       }
     });
+
+    test("the page of tags lists them with their transactions and leads to those", async ({
+      page,
+    }) => {
+      await signIn(page);
+      await page.goto("/tags");
+      await expect(page.getByRole("heading", { level: 1, name: "Tagi" })).toBeVisible();
+      await expect(tagRows(page)).toHaveText([
+        /^remont\s*Bez transakcji\s*Edytuj$/,
+        /^wyjazd A\s*3 transakcje\s*Edytuj$/,
+        /^wyjazd B 2026\s*1 transakcja\s*Edytuj$/,
+      ]);
+      // No transaction, no link to them.
+      await expect(tagRow(page, "remont").getByRole("link")).toHaveCount(1);
+
+      await page.getByRole("link", { name: "3 transakcje z tagiem „wyjazd A”" }).click();
+      await expect(page).toHaveURL(
+        `/transactions?tag=${(await fixtureTagIds()).get("wyjazd A")}`,
+      );
+      await expect(shownDescriptions(page)).toHaveText(["Wydatek w euro", "Zakupy 4", "Zakupy 3"]);
+    });
+
+    test("a tag is renamed, and the name of another tag is refused under the field", async ({
+      page,
+    }) => {
+      try {
+        await insertOwn(1);
+        await insertOwnTag("tag e2e", "tag_5", 1);
+        await signIn(page);
+        await page.goto("/tags");
+        await openTag(page, "tag e2e");
+
+        await nameField(page).fill("WYJAZD a");
+        await page.getByRole("button", { name: "Zapisz nazwę" }).click();
+        const taken =
+          "Jest już tag o tej nazwie. Wielkość liter i polskie znaki nie mają znaczenia.";
+        await expectToast(page, taken, { type: "error" });
+        await expect(nameField(page)).toHaveValue("WYJAZD a");
+        await expect(nameField(page)).toHaveAccessibleDescription(taken);
+        await expect(nameField(page)).toHaveAttribute("aria-invalid", "true");
+
+        await nameField(page).fill("  Tag   e2e po zmianie ");
+        await page.getByRole("button", { name: "Zapisz nazwę" }).click();
+        await expect(page).toHaveURL("/tags");
+        await expectRedirectToast(page, "Zapisano tag „Tag e2e po zmianie”.", { type: "success" });
+        await expect(tagRow(page, "Tag e2e po zmianie")).toHaveCount(1);
+        await expect(tagRow(page, "tag e2e")).toHaveCount(0);
+
+        // The same name writes nothing.
+        await openTag(page, "Tag e2e po zmianie");
+        await page.getByRole("button", { name: "Zapisz nazwę" }).click();
+        await expect(page).toHaveURL("/tags");
+        await expectToast(page, "Nic się nie zmieniło.", { type: "success" });
+
+        await page.goto(OWN_LIST);
+        await expect(rowChips(page, `${OWN} 1`)).toHaveText(["Tag e2e po zmianie"]);
+      } finally {
+        await restoreOwn();
+      }
+    });
+
+    test("a tag takes a free colour by the keyboard, and a taken one names its tag", async ({
+      page,
+    }) => {
+      try {
+        await insertOwnTag("tag e2e", "tag_5", 0);
+        await signIn(page);
+        await page.goto("/tags");
+        await openTag(page, "tag e2e");
+
+        await expect(tagForm(page, "Kolor tagu").getByRole("radio")).toHaveCount(16);
+        await expect(colorRadio(page, "Fioletowy")).toBeChecked();
+        for (const [color, tag] of [
+          ["Żółty", "wyjazd A"],
+          ["Niebieski", "wyjazd B 2026"],
+          ["Różowy", "remont"],
+        ]) {
+          await expect(colorRadio(page, color)).toBeDisabled();
+          await expect(colorRadio(page, color)).toHaveAccessibleDescription(`Ma go tag „${tag}”`);
+        }
+
+        // The arrows go round the free colours only: from the last to the fourth.
+        await colorRadio(page, "Fioletowy").focus();
+        await page.keyboard.press("ArrowRight");
+        await expect(colorRadio(page, "Rudy")).toBeChecked();
+        await colorRadio(page, "Szary").check({ force: true });
+        await page.keyboard.press("ArrowRight");
+        await expect(colorRadio(page, "Zielony")).toBeFocused();
+        await expect(colorRadio(page, "Zielony")).toBeChecked();
+
+        // Another tag takes that colour before the save: refused, and named now.
+        await insertOwnTag("tag e2e obok", "tag_4", 0);
+        await page.getByRole("button", { name: "Zapisz kolor" }).click();
+        const refused = "Ten kolor ma już inny tag. Wybierz wolny.";
+        await expectToast(page, refused, { type: "error" });
+        await expect(
+          tagForm(page, "Kolor tagu").getByRole("radiogroup", { name: "Kolor tagu" }),
+        ).toHaveAccessibleDescription(refused);
+        await expect(colorRadio(page, "Zielony")).toBeDisabled();
+        await expect(colorRadio(page, "Zielony")).toHaveAccessibleDescription(
+          "Ma go tag „tag e2e obok”",
+        );
+        await expect(colorRadio(page, "Fioletowy")).toBeChecked();
+
+        // A press on the swatch of a free one, 44 px high.
+        const gray = tagForm(page, "Kolor tagu").locator("label", { hasText: "Szary" });
+        expect((await gray.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+        await gray.click();
+        await page.getByRole("button", { name: "Zapisz kolor" }).click();
+        await expect(page).toHaveURL("/tags");
+        await expectToast(page, "Zapisano tag „tag e2e”.", { type: "success" });
+        await expect(tagRow(page, "tag e2e").locator("[data-slot=tag-chip]")).toHaveClass(
+          /(^| )bg-tag-16( |$)/,
+        );
+      } finally {
+        await restoreTags();
+      }
+    });
+
+    test("a tag is deleted after a question with its number of transactions, which stay", async ({
+      page,
+    }) => {
+      const tagName = `tag e2e do usunięcia ${viewport.width}`;
+      try {
+        await insertOwn(2);
+        const id = await insertOwnTag(tagName, "tag_5", 1);
+        await signIn(page);
+        await page.goto("/tags");
+        await openTag(page, tagName);
+
+        const form = tagForm(page, "Usuń tag");
+        const ask = form.getByRole("button", { name: "Usuń", exact: true });
+        const question = (count: number) =>
+          form.getByRole("group", { name: `Tag zniknie z ${count} transakcji. Usunąć go?` });
+        await expectEscapeTakesBack({
+          page,
+          ask,
+          takeBack: form.getByRole("button", { name: "Nie usuwaj" }),
+          question: question(1),
+        });
+
+        // Put on one more transaction meanwhile: refused, and counted again.
+        await ask.click();
+        await expect(question(1)).toBeVisible();
+        await putOnOwn(id, 2);
+        await form.getByRole("button", { name: "Tak, usuń tag" }).click();
+        await expectToast(page, /^Liczba transakcji z tym tagiem zmieniła się/, { type: "error" });
+        await expect(question(2)).toBeVisible();
+        await expect(form.getByRole("button", { name: "Nie usuwaj" })).toBeFocused();
+        await closeToasts(page);
+
+        await form.getByRole("button", { name: "Tak, usuń tag" }).click();
+        await expect(page).toHaveURL("/tags");
+        await expectRedirectToast(page, `Usunięto tag „${tagName}” z 2 transakcji.`, {
+          type: "success",
+        });
+        await expect(tagRows(page)).toHaveCount(fixtureTags.length);
+
+        await page.goto(OWN_LIST);
+        await expect(shownDescriptions(page)).toHaveText([`${OWN} 1`, `${OWN} 2`]);
+        await expect(rowChips(page, `${OWN} 1`)).toHaveCount(0);
+
+        // One entry, with the name the tag had and the number.
+        await page.goto("/history?kind=tag_deleted");
+        const entry = page
+          .locator("tbody tr, ul[aria-label='Wpisy historii'] > li")
+          .filter({ visible: true, hasText: tagName });
+        await expect(entry).toHaveCount(1);
+        await expect(entry).toContainText("Usunięto tag");
+        await expect(entry).toContainText("Transakcje, z których zdjęto tag: 2");
+      } finally {
+        await restoreOwn();
+      }
+    });
   });
 }
+
+test("an unknown tag ends in its own 404 that leads back to the tags", async ({ page }) => {
+  await signIn(page);
+  for (const id of ["01900000-0000-7000-8000-000000000000", "not-an-id"]) {
+    await page.goto(`/tags/${id}/edit`);
+    await expect(page.getByRole("heading", { level: 1, name: "Nie znaleziono tagu" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1);
+    await expect(page.getByRole("link", { name: "Wróć do listy tagów" })).toHaveAttribute(
+      "href",
+      "/tags",
+    );
+  }
+});
+
+test("the menu leads to the tags", async ({ page }) => {
+  await signIn(page);
+  const menu = page.getByRole("navigation", { name: "Sekcje" });
+  await menu.getByRole("link", { name: "Tagi", exact: true }).click();
+  await expect(page).toHaveURL("/tags");
+  await expect(menu.getByRole("link", { name: "Tagi", exact: true })).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
+});
 
 test("a tag that does not exist is no filter", async ({ page }) => {
   const unknown = "01900000-0000-7000-8000-000000000000";
@@ -692,6 +957,19 @@ test("the list opens on typing, a click or the down arrow, and Escape closes it"
 
 test.describe("on a phone", () => {
   test.use({ viewport: { width: 390, height: 844 } });
+
+  test("the menu leads to the tags, and its end can be reached", async ({ page }) => {
+    await signIn(page);
+    await page.getByRole("button", { name: "Menu" }).click();
+    const menu = page.getByRole("dialog");
+    const signOut = menu.getByRole("button", { name: "Wyloguj" });
+    // The menu is taller than the screen: it scrolls to its last button.
+    await signOut.scrollIntoViewIfNeeded();
+    await expect(signOut).toBeInViewport({ ratio: 1 });
+    await menu.getByRole("link", { name: "Tagi", exact: true }).click();
+    await expect(page).toHaveURL("/tags");
+    await expect(menu).toHaveCount(0);
+  });
 
   test("a press on a chip of a card or beside it opens the transaction, one on its button the panel", async ({
     page,

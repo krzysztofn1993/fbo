@@ -59,6 +59,13 @@ export const RedirectNoticeSchema = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("accounts-merged"), source: NameSchema, target: NameSchema }),
   z.strictObject({ kind: z.literal("person-saved"), name: NameSchema }),
   z.strictObject({ kind: z.literal("person-deleted"), name: NameSchema }),
+  z.strictObject({ kind: z.literal("tag-saved"), name: NameSchema }),
+  z.strictObject({
+    kind: z.literal("tag-deleted"),
+    name: NameSchema,
+    /** The number of transactions it was taken off. */
+    count: CountSchema,
+  }),
   z.strictObject({ kind: z.literal("unchanged") }),
   z.strictObject({ kind: z.literal("label-renamed"), label: NameSchema }),
   z.strictObject({ kind: z.literal("category-suggestions-updated") }),
@@ -185,6 +192,10 @@ export function redirectNoticeAnswer(notice: RedirectNotice): Answer {
       return success(texts.personSaved(notice.name));
     case "person-deleted":
       return success(texts.personDeleted(notice.name));
+    case "tag-saved":
+      return success(texts.tagSaved(notice.name));
+    case "tag-deleted":
+      return success(texts.tagDeleted(notice.name, notice.count));
     case "unchanged":
       return success(texts.unchanged);
     case "label-renamed":

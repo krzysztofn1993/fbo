@@ -29,6 +29,15 @@ const CASES: [RedirectNotice, Answer][] = [
   ],
   [{ kind: "person-saved", name: "osoba A" }, { tone: "success", message: "Zapisano osobę „osoba A”." }],
   [{ kind: "person-deleted", name: "osoba A" }, { tone: "success", message: "Usunięto osobę „osoba A”." }],
+  [{ kind: "tag-saved", name: "wyjazd A" }, { tone: "success", message: "Zapisano tag „wyjazd A”." }],
+  [
+    { kind: "tag-deleted", name: "wyjazd A", count: 3 },
+    { tone: "success", message: "Usunięto tag „wyjazd A” z 3 transakcji." },
+  ],
+  [
+    { kind: "tag-deleted", name: "remont", count: 0 },
+    { tone: "success", message: "Usunięto tag „remont”." },
+  ],
   [{ kind: "unchanged" }, { tone: "success", message: "Nic się nie zmieniło." }],
   [{ kind: "label-renamed", label: "Paliwo" }, { tone: "success", message: "Zmieniono etykietę na „Paliwo”." }],
   [{ kind: "category-suggestions-updated" }, { tone: "success", message: "Podpowiedzi zaktualizowane." }],

@@ -3,7 +3,15 @@ import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
 
-import { nextTagColor, TAG_COLORS, type TagColor } from "@/lib/tags/colors";
+import { TagIdSchema } from "@/lib/ids";
+import {
+  canTakeTagColor,
+  nextTagColor,
+  noTagColorFree,
+  TAG_COLORS,
+  type TagColor,
+  tagColorChoices,
+} from "@/lib/tags/colors";
 
 const CSS = readFileSync(fileURLToPath(new URL("../../app/globals.css", import.meta.url)), "utf8");
 
@@ -130,5 +138,59 @@ describe("nextTagColor", () => {
     expect(nextTagColor(used(1))).toBe("tag_1");
     expect(nextTagColor(used(2, { tag_9: 1 }))).toBe("tag_9");
     expect(nextTagColor(used(3, { tag_12: 2, tag_5: 2 }))).toBe("tag_5");
+  });
+});
+
+describe("canTakeTagColor", () => {
+  it("lets only a free colour be taken while there is one, and any once none is", () => {
+    const free = new Set(TAG_COLORS.slice(0, -1));
+    expect(TAG_COLORS.filter((color) => canTakeTagColor(free, color))).toEqual(["tag_16"]);
+    expect(TAG_COLORS.every((color) => canTakeTagColor(new Set(TAG_COLORS), color))).toBe(true);
+  });
+});
+
+describe("noTagColorFree", () => {
+  it("is false for a palette with free colours, also when no tag has any", () => {
+    expect(noTagColorFree(new Set())).toBe(false);
+    expect(noTagColorFree(new Set(TAG_COLORS.slice(1)))).toBe(false);
+    expect(noTagColorFree(new Set(TAG_COLORS))).toBe(true);
+  });
+});
+
+describe("tagColorChoices", () => {
+  const tag = (n: number, name: string, color: TagColor) => ({
+    id: TagIdSchema.parse(`01900000-0000-7000-8000-0000000000${String(n).padStart(2, "0")}`),
+    name,
+    color,
+  });
+  const own = tag(50, "wyjazd A", "tag_1");
+
+  it("names the other tags of a taken colour, which cannot be chosen while one is free", () => {
+    const choices = tagColorChoices(own, [
+      own,
+      tag(51, "wyjazd B", "tag_2"),
+      tag(52, "remont", "tag_2"),
+    ]);
+    expect(choices.map((choice) => choice.color)).toEqual(TAG_COLORS);
+    expect(choices.slice(0, 3)).toEqual([
+      { color: "tag_1", takenBy: [], available: true },
+      { color: "tag_2", takenBy: ["wyjazd B", "remont"], available: false },
+      { color: "tag_3", takenBy: [], available: true },
+    ]);
+  });
+
+  it("keeps the colour of the tag itself available when another tag has it too", () => {
+    expect(tagColorChoices(own, [own, tag(51, "wyjazd B", "tag_1")])[0]).toEqual({
+      color: "tag_1",
+      takenBy: ["wyjazd B"],
+      available: true,
+    });
+  });
+
+  it("makes every colour available once none is free, its own among the taken ones", () => {
+    const others = TAG_COLORS.slice(1).map((color, index) => tag(index + 1, color, color));
+    const choices = tagColorChoices(own, [own, ...others]);
+    expect(choices.every((choice) => choice.available)).toBe(true);
+    expect(choices[1].takenBy).toEqual(["tag_2"]);
   });
 });

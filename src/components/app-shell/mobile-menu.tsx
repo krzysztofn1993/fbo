@@ -33,7 +33,7 @@ export function MobileMenu({ user, badges }: { user: ReactNode; badges?: NavBadg
           Menu
         </Button>
       </SheetTrigger>
-      <SheetContent side="left" className="bg-sidebar text-sidebar-foreground">
+      <SheetContent side="left" className="overflow-y-auto bg-sidebar text-sidebar-foreground">
         <SheetHeader>
           <SheetTitle asChild>
             <div>

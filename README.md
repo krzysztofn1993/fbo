@@ -1,7 +1,7 @@
-# FBO
+# Kasa Nostra
 
-FBO is a self-hosted household finance app. It runs as a single instance on
-your own machine.
+Kasa Nostra is a self-hosted household finance app. It runs as a single
+instance on your own machine.
 
 The project is at an early stage: this repository holds the application
 scaffold, sign-in for the single administrator, a first domain rule, the
@@ -99,7 +99,7 @@ variables, for example (placeholders):
 ```bash
 ENABLE_BANKING_APP_ID=00000000-0000-0000-0000-000000000000
 ENABLE_BANKING_KEY_FILE=/path/to/enable-banking-app.pem
-ENABLE_BANKING_REDIRECT_URL=https://fbo.example.com/bank-connections/callback
+ENABLE_BANKING_REDIRECT_URL=https://kasa-nostra.example.com/bank-connections/callback
 ```
 
 The return address must use HTTPS, except `http://localhost` for
@@ -114,7 +114,7 @@ repository, and keeps running until it is stopped.
 
 ### HTTPS
 
-By default the session cookie is `Secure` and named `__Host-fbo_session`, so
+By default the session cookie is `Secure` and named `__Host-kn_session`, so
 browsers send it only over HTTPS; most also accept it on `http://localhost`
 for development. To use the app over plain HTTP, for example from another
 device on a home network, set `SESSION_COOKIE_SECURE=false`: the cookie loses
@@ -134,13 +134,14 @@ update. Cache only the files under `/_next/static/`.
 
 ## Database
 
-FBO keeps its data in PostgreSQL 18. For development, `compose.yaml` runs one
-in Docker on `127.0.0.1:5433`, a port chosen so that it does not collide with
-a server on the default 5432. Its user, password and database are all `fbo`;
-the password is for this local database only. Add the URL to `.env.local`:
+Kasa Nostra keeps its data in PostgreSQL 18. For development, `compose.yaml`
+runs one in Docker on `127.0.0.1:5433`, a port chosen so that it does not
+collide with a server on the default 5432. Its user, password and database are
+all `kasa_nostra`; the password is for this local database only. Add the URL to
+`.env.local`:
 
 ```bash
-DATABASE_URL=postgres://fbo:fbo@127.0.0.1:5433/fbo
+DATABASE_URL=postgres://kasa_nostra:kasa_nostra@127.0.0.1:5433/kasa_nostra
 ```
 
 Then start the server and create the schema:
@@ -286,17 +287,27 @@ budżetu na ten miesiąc" for a month without a plan, the three largest overruns
 of expense (by the amount beyond the plan, then the share, then the name),
 both leading to the budget, and the fixed items overdue (of any month) and
 still expected in the month, leading to "Stałe pozycje".
-The Compose project is always called `fbo-dev`, whatever the directory is
+
+The Compose project is always called `kasa-nostra`, whatever the directory is
 named; `COMPOSE_PROJECT_NAME` or `docker compose -p <name>` still override it,
-for example to give parallel worktrees separate stacks; only one of them can
-listen on port 5433 at a time.
+for example to give parallel worktrees separate stacks. Only one of them can
+listen on port 5433 at a time; `KASA_NOSTRA_DB_PORT` publishes the database on
+another port. It moves the port only: the database URLs of the app and the
+tests must name the same port, and a second server next to the first also
+needs a project name of its own.
+
+Before the rename of the app the Compose project was called `fbo-dev`. The
+project `kasa-nostra` starts with an empty database, and the old volume
+`fbo-dev_db-data` is not removed. The old container holds port 5433 until it is
+stopped (`docker compose -p fbo-dev stop`), and the new one cannot start before
+that.
 
 The database tests in `npm test`, the browser tests in `npm run test:e2e` and
 `npm run verify` need the server running. They use their own databases,
-`fbo_test` and `fbo_test_legacy` for the database tests and `fbo_e2e` for the
-browser tests, on the same server, which they create when missing and empty on
-every run; set `TEST_DATABASE_URL`, `TEST_LEGACY_DATABASE_URL` and
-`E2E_DATABASE_URL` to use others. The test
+`kasa_nostra_test` and `kasa_nostra_test_legacy` for the database tests and
+`kasa_nostra_e2e` for the browser tests, on the same server, which they create
+when missing and empty on every run; set `TEST_DATABASE_URL`,
+`TEST_LEGACY_DATABASE_URL` and `E2E_DATABASE_URL` to use others. The test
 setup refuses any database whose name does not end in `_test`, `_test_legacy`
 or `_e2e`, so it cannot empty the development database by mistake.
 
@@ -358,19 +369,19 @@ password of its own, and put them into `CHAT_DATABASE_URL` with the host,
 port and database of `DATABASE_URL`, for example (placeholders):
 
 ```bash
-CHAT_DATABASE_URL=postgres://fbo_chat:<chat-password>@127.0.0.1:5433/fbo
+CHAT_DATABASE_URL=postgres://kasa_nostra_chat:<chat-password>@127.0.0.1:5433/kasa_nostra
 ```
 
 A role belongs to the whole PostgreSQL server, so do not name it
-`fbo_chat_test`: the tests on the same server use that name and set its
-password to a made-up one on every run.
+`kasa_nostra_chat_test`: the tests on the same server use that name and set
+its password to a made-up one on every run.
 
 `npm run db:chat-role` reads the name and the password from that URL, so the
 password exists in one place, and works through the owner in `DATABASE_URL`,
-which must be a superuser or have the `CREATEROLE` attribute (the local `fbo`
-user of `compose.yaml` is a superuser). It gives the role the right to sign
-in, at most three connections, read-only sessions with short time limits,
-`SELECT` on the views of `chat` (also on views a later migration creates
+which must be a superuser or have the `CREATEROLE` attribute (the local
+`kasa_nostra` user of `compose.yaml` is a superuser). It gives the role the
+right to sign in, at most three connections, read-only sessions with short time
+limits, `SELECT` on the views of `chat` (also on views a later migration creates
 there) and nothing on any table. It prints what it changed, never the
 password; running it again changes nothing, and after a change of the
 password in `CHAT_DATABASE_URL` it sets the new one. An owner that is no
@@ -384,8 +395,9 @@ roles it created itself or holds `ADMIN OPTION` on. So when the role of
 example a superuser, or the owner of another database on the same server),
 `npm run db:chat-role` stops before it changes anything, with a message that
 names the role. To fix it, either drop the role as a superuser
-(`DROP ROLE fbo_chat`) or, as a superuser, give the owner `ADMIN OPTION` on it
-(`GRANT fbo_chat TO <owner> WITH ADMIN OPTION`), then run
+(`DROP ROLE kasa_nostra_chat`) or, as a superuser, give the owner
+`ADMIN OPTION` on it
+(`GRANT kasa_nostra_chat TO <owner> WITH ADMIN OPTION`), then run
 `npm run db:chat-role` again.
 
 ### Model on a home computer
@@ -408,8 +420,8 @@ On that computer:
   name or tag ends in `-cloud` or `:cloud`.
 - Let Ollama listen on the address of the computer in the home network
   (`OLLAMA_HOST=0.0.0.0:11434`, or that address with the port), and let a
-  firewall allow port 11434 only from the computer that runs FBO. Never
-  forward the port from the internet.
+  firewall allow port 11434 only from the computer that runs Kasa Nostra.
+  Never forward the port from the internet.
 - Set these variables of the Ollama server. The values are a suggested start;
   check them against the memory of your card:
 
@@ -430,8 +442,8 @@ On that computer:
   ollama pull qwen3.8:27b
   ```
 
-On the computer that runs FBO, add the model setting to `.env.local` (or the
-environment of the deployment) and restart the app:
+On the computer that runs Kasa Nostra, add the model setting to `.env.local`
+(or the environment of the deployment) and restart the app:
 
 ```bash
 MODEL_BASE_URL=http://<gpu-host-private-ip>:11434
@@ -483,11 +495,12 @@ MODEL_BASE_URL=http://<gpu-host-private-ip>:11434 MODEL_NAME=qwen3.8:27b npm run
 It reads the model setting from the environment or `.env.local` and checks
 it, and that the model is in the home network, before it touches a database.
 It never reads `DATABASE_URL`: it recreates its own database,
-`fbo_chat_check_e2e` on the local PostgreSQL of `compose.yaml`, with the
-made-up data of the browser tests, and lets the made-up chat role of the tests
-(`fbo_chat_test`, or the user and password of `TEST_CHAT_DATABASE_URL`) read it.
-Run it only against that local server. `CHAT_CHECK_DATABASE_URL` names
-another database, whose name must end in `_test`, `_test_legacy` or `_e2e`.
+`kasa_nostra_chat_check_e2e` on the local PostgreSQL of `compose.yaml`, with
+the made-up data of the browser tests, and lets the made-up chat role of the
+tests (`kasa_nostra_chat_test`, or the user and password of
+`TEST_CHAT_DATABASE_URL`) read it. Run it only against that local server.
+`CHAT_CHECK_DATABASE_URL` names another database, whose name must end in
+`_test`, `_test_legacy` or `_e2e`.
 An answer passes when every expected amount appears in it in the digits the
 app shows (with or without spaces between thousands, `,00` optional) and no
 amounts of different currencies are added up. Every answer fails when it
@@ -552,7 +565,7 @@ Transactions are described [below](#transactions), balances
 [classification rules](#classification-rules).
 
 1. Restore the dump of the old database into a database of its own, for
-   example `fbo_legacy` on the local server. The command only reads it.
+   example `kasa_nostra_legacy` on the local server. The command only reads it.
 2. Write the category layout file and keep it outside the repository. It lists
    the root categories in display order, and under each its subcategories in
    display order; `"type": "labeled"` marks a root category that takes labels,
@@ -926,10 +939,10 @@ history of decisions.
 | `npm run auth:hash-password`   | Print the `ADMIN_PASSWORD_HASH` line                                  |
 
 `npm run test:e2e` starts the production build on port 3100 (or the port in
-`E2E_PORT`) with a test-only account and the `fbo_e2e` database filled with
-made-up accounts, categories, transactions and a connection to a made-up bank,
-so run `npm run build` first and keep PostgreSQL running. It also starts a fake
-bank intermediary on 127.0.0.1, 100 ports above the app (or on
+`E2E_PORT`) with a test-only account and the `kasa_nostra_e2e` database filled
+with made-up accounts, categories, transactions and a connection to a made-up
+bank, so run `npm run build` first and keep PostgreSQL running. It also starts a
+fake bank intermediary on 127.0.0.1, 100 ports above the app (or on
 `FAKE_BANK_PORT`), and points the app at it with made-up `ENABLE_BANKING_*`
 values and a made-up key written to `test-results/`. Outside CI a server
 already listening on either port is reused, so when another app holds port

@@ -109,7 +109,7 @@ describe("escapePattern", () => {
 describe("describePattern", () => {
   it.each([
     "Sklep (test). 1",
-    "Żabka 1",
+    "Żuraw 1",
     "a^b$c",
     "\\back\\slash",
     "[kawa] {2} | herbata?",
@@ -147,9 +147,9 @@ describe("matchesDescription", () => {
   });
 
   it("matches a text anywhere for contains, Polish letters in any case", () => {
-    const compiled = compilePattern(containsPattern("żabka"));
-    expect(matchesDescription(compiled, "Zakupy ŻABKA 1")).toBe(true);
-    expect(matchesDescription(compiled, "Zakupy zabka 1")).toBe(false);
+    const compiled = compilePattern(containsPattern("żuraw"));
+    expect(matchesDescription(compiled, "Zakupy ŻURAW 1")).toBe(true);
+    expect(matchesDescription(compiled, "Zakupy zuraw 1")).toBe(false);
   });
 
   it("never matches a transaction without a description", () => {

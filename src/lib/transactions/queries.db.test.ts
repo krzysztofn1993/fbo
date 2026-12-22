@@ -633,17 +633,17 @@ describe("listTransactions with filters", () => {
     const account = await insertAccount(db);
     const category = await insertRoot();
     const shop = await insertOn(account, category, "2026-03-03", {
-      description: "Sklep Żabka 12",
+      description: "Sklep Żuraw 12",
     });
     const lowercase = await insertOn(account, category, "2026-03-02", {
-      description: "zakupy w żabce, łódź",
+      description: "zakupy u żurka, łódź",
     });
     await insertOn(account, category, "2026-03-01");
 
-    expect(await listed({ q: "zabka" })).toEqual([shop]);
-    expect(await listed({ q: "ŻAB" })).toEqual([shop, lowercase]);
+    expect(await listed({ q: "zuraw" })).toEqual([shop]);
+    expect(await listed({ q: "ŻUR" })).toEqual([shop, lowercase]);
     expect(await listed({ q: "LODZ" })).toEqual([lowercase]);
-    expect(await listed({ q: "sklep żabka 1" })).toEqual([shop]);
+    expect(await listed({ q: "sklep żuraw 1" })).toEqual([shop]);
     expect(await listed({ q: "brak" })).toEqual([]);
   });
 

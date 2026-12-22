@@ -204,7 +204,7 @@ describe("createRule", () => {
     const category = await expenseCategory("Kategoria A");
     const result = await createRule(db, {
       kind: "counterparty_exact",
-      counterpartyName: "  sklep   żabka 1 ",
+      counterpartyName: "  sklep   żuraw 1 ",
       categoryId: category,
       label: null,
       reportingClass: "standard",
@@ -218,7 +218,7 @@ describe("createRule", () => {
       {
         kind: "counterparty_exact",
         pattern: null,
-        counterpartyName: "sklep żabka 1",
+        counterpartyName: "sklep żuraw 1",
         categoryId: category,
         origin: "manual",
       },

@@ -1,7 +1,10 @@
 name: CI
 
 on:
+  # A branch of a pull request is checked by the pull_request run alone;
+  # a push runs the gate only on master, after a merge.
   push:
+    branches: [master]
   pull_request:
 
 permissions:

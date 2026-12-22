@@ -239,7 +239,7 @@ describe("transactionsHref", () => {
   });
 
   it("encodes the search text so it reads back the same", () => {
-    const filters: TransactionFilters = { q: "Żabka & 50% #1" };
+    const filters: TransactionFilters = { q: "Żuraw & 50% #1" };
     const href = transactionsHref(filters);
     const params = new URLSearchParams(href.slice(href.indexOf("?") + 1));
     expect(parseTransactionFilters(Object.fromEntries(params))).toEqual(filters);
@@ -282,7 +282,7 @@ describe("transactionDetailsHref", () => {
   });
 
   it("encodes the search text so the details read back the same filters and page", () => {
-    const filters: TransactionFilters = { q: "Żabka & 50% #1 ?x=/y", state: "approved" };
+    const filters: TransactionFilters = { q: "Żuraw & 50% #1 ?x=/y", state: "approved" };
     const href = transactionDetailsHref(transactionId, filters, 2);
     expect(href.startsWith(`/transactions/${transactionId}?q=`)).toBe(true);
     expect(href).not.toContain("#");

@@ -445,6 +445,7 @@ export type TermKey =
   | "attentionFilter"
   | "reportingScopeField"
   | "personOverridden"
+  | "tag"
   | "sourceTrace"
   | "parts"
   | "approvedFromProposal"
@@ -685,6 +686,7 @@ export const termGlossary = {
     "Czy transakcje liczą się w ujęciu „Prywatne”, czy „Firmowe”; oba liczą się w „Łącznie”. Transakcja bierze zakres swojego konta, chyba że ustawiono jej inny ręcznie.",
   personOverridden:
     "Osobę transakcji ustawiono ręcznie w jej ustawieniach, zamiast brać ją z konta. Filtr osoby na liście transakcji liczy transakcję przy tej osobie.",
+  tag: "Własne oznaczenie całej transakcji, jak „wyjazd A”; jedna transakcja może mieć wiele tagów. Tag nie należy do kategorii jak etykieta i nie zmienia sum w raportach.",
   "transactionOrigin.legacy_migration":
     "Transakcja przeniesiona ze starej wersji aplikacji, razem z częściami i notatką jako komentarzem. To nazwa jej źródła w starej wersji, a szczegóły są w „Szczegółach technicznych”.",
   "transactionOrigin.manual":
@@ -1138,6 +1140,35 @@ export const tagColorNames: Record<TagColor, string> = {
   tag_15: "Pudrowy",
   tag_16: "Szary",
 };
+
+/**
+ * The tags of a transaction: the card and the editor, the field with its
+ * suggestions, and the answer of each change.
+ */
+export const tagTexts = {
+  cardTitle: "Tagi",
+  cardDescription: "Każda zmiana tagów zapisuje się od razu.",
+  /** The name of the list of the tags a transaction has. */
+  listName: "Tagi transakcji",
+  empty: "Transakcja nie ma tagów.",
+  addLabel: "Dodaj tag",
+  addPlaceholder: "Fragment nazwy albo nowy tag",
+  remove: (name: string) => `Zdejmij tag „${name}”`,
+  create: (name: string) => `Utwórz tag „${name}”`,
+  suggestionsName: "Podpowiedzi tagów",
+  /** Said politely to a screen reader when the suggestions change. */
+  suggestionCount: (count: number) => `Podpowiedzi: ${count}`,
+  noMatch: "Brak pasujących tagów do wyboru.",
+  alreadyChosen: "Ten tag jest już wybrany.",
+  added: (name: string) => `Dodano tag „${name}”.`,
+  addUnchanged: (name: string) => `Bez zmian: transakcja ma już tag „${name}”.`,
+  removed: (name: string) => `Zdjęto tag „${name}”.`,
+  removeUnchanged: (name: string) => `Bez zmian: transakcja nie ma tagu „${name}”.`,
+  missing: "Wybierz tag z listy albo wpisz nazwę nowego.",
+  nameRequired: "Podaj nazwę tagu.",
+  nameTooLong: (limit: number) => `Nazwa tagu może mieć najwyżej ${limit} znaków.`,
+  notFound: "Nie ma już tego tagu. Odśwież stronę.",
+} as const;
 
 /** The title of the history page. */
 export const historyPageTitle = "Historia zmian";

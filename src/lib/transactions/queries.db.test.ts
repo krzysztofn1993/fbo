@@ -13,6 +13,7 @@ import {
   transactionBankSources,
   transactionParts,
   transactions,
+  transactionTags,
 } from "@/lib/db/schema";
 import { testDatabaseUrl, truncateTables } from "@/lib/db/test-database";
 import { updateAccount } from "@/lib/catalog/account-write";
@@ -23,6 +24,7 @@ import {
   insertPerson,
   insertRootCategory,
   insertSubcategory,
+  insertTag,
   starterPersonId,
   type TestCategoryFields,
 } from "@/lib/db/test-rows";
@@ -1002,6 +1004,13 @@ describe("getTransaction", () => {
       ],
     );
     await db.insert(legacyTransactionSources).values({ transactionId: id, sourceKind: "bank_api" });
+    const trip = await insertTag(db, "wyjazd A", "tag_2");
+    const repair = await insertTag(db, "remont", "tag_5");
+    await insertTag(db, "na żadnej transakcji");
+    await db.insert(transactionTags).values([
+      { transactionId: id, tagId: trip },
+      { transactionId: id, tagId: repair },
+    ]);
 
     expect(await getTransaction(db, id)).toEqual({
       id,
@@ -1069,6 +1078,10 @@ describe("getTransaction", () => {
       possibleDuplicates: [],
       version: expect.stringMatching(/^\d+$/),
       categorySuggestion: null,
+      tags: [
+        { id: repair, name: "remont", color: "tag_5" },
+        { id: trip, name: "wyjazd A", color: "tag_2" },
+      ],
     });
   });
 
@@ -1090,6 +1103,7 @@ describe("getTransaction", () => {
       sourceTrace: null,
       state: "unclassified",
       parts: [],
+      tags: [],
     });
   });
 

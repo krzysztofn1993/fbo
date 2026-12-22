@@ -38,6 +38,12 @@ import {
 } from "@/components/accounts/account-merge";
 import { NoPeople, PeopleList, PeopleListSkeleton } from "@/components/people/people-list";
 import { AddPersonFormPreview, EditPersonFormsPreview } from "@/components/people/person-forms";
+import { TagChip } from "@/components/tags/tag-chip";
+import { TagInputPreview } from "@/components/tags/tag-input";
+import {
+  TransactionTagEditorPreview,
+  TransactionTagsCard,
+} from "@/components/tags/transaction-tag-editor";
 import { Amount } from "@/components/amount";
 import { AnswerToastDemo } from "@/components/answer-toast-demo";
 import { NavLinks } from "@/components/app-shell/nav-links";
@@ -359,6 +365,14 @@ import {
   sampleRentOccurrence,
   sampleTransactionFixedPlanMatch,
 } from "./fixed-item-samples";
+import {
+  sampleAllTags,
+  sampleLongTag,
+  samplePaletteTags,
+  sampleRefusedTags,
+  sampleRefusedTagState,
+  sampleTransactionTags,
+} from "./tag-samples";
 import {
   sampleAddedByHandTransactionDetails,
   sampleApprovalOptions,
@@ -4275,6 +4289,58 @@ export default function KitchenSinkPage() {
             filters={{}}
             categoryPaths={sampleHistoryCategoryPaths}
           />
+        </State>
+      </Section>
+
+      <Section title="Tagi">
+        <State title="Kolory palety, w kolejności nadawania">
+          <ul className="flex flex-wrap gap-2">
+            {samplePaletteTags.map((tag) => (
+              <li key={tag.id} className="flex">
+                <TagChip tag={tag} />
+              </li>
+            ))}
+          </ul>
+        </State>
+        <State title="Długa nazwa">
+          <div className="flex max-w-sm">
+            <TagChip tag={sampleLongTag} />
+          </div>
+        </State>
+        <State title="Pole — zamknięte">
+          <TagInputPreview tags={sampleAllTags} />
+        </State>
+        <State title="Pole — otwarte z podpowiedziami, jeden tag już wybrany">
+          <TagInputPreview
+            tags={sampleAllTags}
+            chosenIds={sampleRefusedTags.map((tag) => tag.id)}
+            open
+          />
+        </State>
+        <State title="Pole — otwarte z „Utwórz tag” po pasujących tagach">
+          <TagInputPreview tags={sampleAllTags} text="wyjazd" open allowCreate />
+        </State>
+        <State title="Pole — bez pasującego tagu">
+          <TagInputPreview tags={sampleAllTags} text="nic takiego" open />
+        </State>
+        <State title="Karta transakcji bez tagów">
+          <TransactionTagsCard>
+            <TransactionTagEditorPreview tags={[]} allTags={sampleAllTags} />
+          </TransactionTagsCard>
+        </State>
+        <State title="Karta transakcji z kilkoma tagami">
+          <TransactionTagsCard>
+            <TransactionTagEditorPreview tags={sampleTransactionTags} allTags={sampleAllTags} />
+          </TransactionTagsCard>
+        </State>
+        <State title="Karta transakcji z odrzuconą nazwą nowego tagu">
+          <TransactionTagsCard>
+            <TransactionTagEditorPreview
+              tags={sampleRefusedTags}
+              allTags={sampleAllTags}
+              state={sampleRefusedTagState}
+            />
+          </TransactionTagsCard>
         </State>
       </Section>
 

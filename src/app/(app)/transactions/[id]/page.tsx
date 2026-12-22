@@ -4,6 +4,7 @@ import { Suspense } from "react";
 import { PageHeader } from "@/components/app-shell/page-header";
 import { DatabaseNotConfigured } from "@/components/database-not-configured";
 import { MatchedItemCard } from "@/components/fixed-plan/matched-item-card";
+import { TransactionTagEditor, TransactionTagsCard } from "@/components/tags/transaction-tag-editor";
 import { CategorySuggestionCard } from "@/components/transactions/category-suggestion-card";
 import { ClassificationForm } from "@/components/transactions/classification-form";
 import { DeleteTransactionCard } from "@/components/transactions/manual-transaction-form";
@@ -28,6 +29,7 @@ import {
 import { getDb } from "@/lib/db/client";
 import { getTransactionFixedPlanMatch } from "@/lib/fixed-plan/queries";
 import { type TransactionId, TransactionIdSchema } from "@/lib/ids";
+import { listTags } from "@/lib/tags/queries";
 import {
   parseTransactionFilters,
   parseTransactionsPage,
@@ -126,6 +128,7 @@ async function TransactionDetails({
     taxLabels,
     accounts,
     people,
+    allTags,
     returnTo,
   ] = await Promise.all([
     getTransaction(result.db, id.data),
@@ -136,6 +139,7 @@ async function TransactionDetails({
     listTaxLabels(result.db),
     listAccounts(result.db),
     listPeople(result.db),
+    listTags(result.db),
     readReturnTo(searchParams),
   ]);
   if (transaction === null) {
@@ -167,6 +171,15 @@ async function TransactionDetails({
         fixedPlanMatch === null ? null : (
           <MatchedItemCard match={fixedPlanMatch} transactionId={transaction.id} />
         )
+      }
+      tags={
+        <TransactionTagsCard>
+          <TransactionTagEditor
+            transactionId={transaction.id}
+            tags={transaction.tags}
+            allTags={allTags}
+          />
+        </TransactionTagsCard>
       }
       settings={
         <TransactionSettingsForm transaction={transaction} accounts={accounts} people={people} />

@@ -60,6 +60,7 @@ import { inView } from "../reporting/view-sql.ts";
 import { type FixedPlanHint, readFixedPlanHints } from "../fixed-plan/queries.ts";
 import { normalizeText } from "../rules/normalize.ts";
 import type { Target } from "../rules/target.ts";
+import { readTransactionTags, type TagSummary } from "../tags/queries.ts";
 import { isSelectableCategory, taxLabelKey } from "./classification-approval.ts";
 import type { ClassificationState } from "./classification-state.ts";
 import {
@@ -219,6 +220,8 @@ export type TransactionDetails = Omit<
     version: string;
     /** The current suggestion of a category with where it comes from, or null without one. */
     categorySuggestion: CategorySuggestionDetails | null;
+    /** In Polish order of the names. */
+    tags: TagSummary[];
   };
 
 const parentCategories = alias(categories, "parent_categories");
@@ -652,10 +655,11 @@ export async function getTransaction(
     return null;
   }
 
-  const [parts, pairs, categorySuggestion] = await Promise.all([
+  const [parts, pairs, categorySuggestion, tags] = await Promise.all([
     readPartDetails(db, id),
     readPairs(db, [id]),
     getCurrentCategorySuggestion(db, id),
+    readTransactionTags(db, [id]),
   ]);
   const otherIds = pairs.map((pair) =>
     pair.firstTransactionId === id ? pair.secondTransactionId : pair.firstTransactionId,
@@ -756,6 +760,7 @@ export async function getTransaction(
     hasPossibleDuplicate: others.length > 0,
     possibleDuplicates: others,
     categorySuggestion,
+    tags: tags.get(id) ?? [],
   };
 }
 

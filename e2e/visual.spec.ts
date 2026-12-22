@@ -22,8 +22,8 @@ import { e2eDatabaseUrl } from "./global-setup";
 import { closeToasts } from "./toast";
 
 // The visual gate of the UI contract: the kitchen sink (every component and
-// state of the views on the theme, made-up data; the states of the chat and of
-// the proposals also on their own), the chat with an empty conversation, the
+// state of the views on the theme, made-up data; the states of the chat, of
+// the proposals, of the rules, of the suggestions and of the tags also on their own), the chat with an empty conversation, the
 // proposals with none open (no spec leaves one open, so no count is in the
 // menu of any capture), the transaction list (also
 // filtered, and the rows with a pending suggestion and the confirmation of an
@@ -365,6 +365,23 @@ for (const [name, viewport] of [
       });
     });
 
+    // The chips of the tags, their field and the card of a transaction on
+    // made-up tags, apart from the slices of the whole page like the rules.
+    test("the states of the tags in the kitchen sink", async ({ page }) => {
+      await signIn(page);
+      await page.goto("/kitchen-sink");
+      await settled(page, "Stany komponentów");
+      // The section comes before the cards in it, which have the same name.
+      const tags = page.getByRole("region", { name: "Tagi", exact: true }).first();
+      await expect(
+        tags.getByRole("heading", {
+          level: 3,
+          name: "Karta transakcji z odrzuconą nazwą nowego tagu",
+        }),
+      ).toBeVisible();
+      await expect(tags).toHaveScreenshot(`kitchen-sink-tags-${name}.png`, { timeout: 20_000 });
+    });
+
     // The live toasts of the kitchen sink, in the window: at the bottom right
     // on a desktop and on the bottom edge, full width, on a phone. First one
     // refusal long enough to wrap to two lines, then a success, a warning and
@@ -558,6 +575,20 @@ for (const [name, viewport] of [
       await signIn(page);
       await openDetails(page, "Duplikat z banku");
       await expect(page).toHaveScreenshot(`transaction-details-${name}.png`, { fullPage: true });
+    });
+
+    // The transaction of the fixtures with two tags; every spec takes away the
+    // tags it makes or puts on.
+    test("the details of a transaction with tags", async ({ page }) => {
+      await signIn(page);
+      await page.goto("/transactions?q=Zakupy+4");
+      await page.getByRole("link", { name: "Zakupy 4", exact: true }).click();
+      await settled(page, "Transakcja", "Transakcje");
+      const tags = page.getByRole("region", { name: "Tagi", exact: true });
+      await expect(
+        tags.getByRole("list", { name: "Tagi transakcji" }).getByRole("listitem"),
+      ).toHaveText(["wyjazd A", "wyjazd B 2026"]);
+      await expect(page).toHaveScreenshot(`transaction-tags-${name}.png`, { fullPage: true });
     });
 
     // Opened on a split of the E2E data and closed unsaved, so the data stays.

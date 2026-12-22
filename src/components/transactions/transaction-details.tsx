@@ -3,8 +3,8 @@
 // migrated transaction, or of one downloaded from a bank, folded under
 // "Szczegóły techniczne", its parts (a table on wide screens, labelled rows on a phone),
 // the occurrence of a fixed item it paid (a slot filled by the page with the
-// card "Stała pozycja"), its settings (a slot filled by the page with the
-// form) and the transactions it may duplicate.
+// card "Stała pozycja"), its tags and its settings (slots filled by the page
+// with the card "Tagi" and the form) and the transactions it may duplicate.
 // Takes the data as props and reads nothing, so the kitchen sink can show it
 // with made-up data. The parts card holds the approval of the classification
 // (S-05) in a slot below the parts, filled by the page with the form and by
@@ -607,6 +607,7 @@ export function TransactionDetailsView({
   classification,
   categorySuggestion,
   fixedPlan,
+  tags,
   settings,
   deletion,
   chatApproval = null,
@@ -621,6 +622,8 @@ export function TransactionDetailsView({
   categorySuggestion?: ReactNode;
   /** The occurrence of a fixed item it paid, a card after the parts. */
   fixedPlan?: ReactNode;
+  /** The tags of the transaction, a card before its settings. */
+  tags?: ReactNode;
   /** The settings of the transaction (person, scope, comment), a card after the parts. */
   settings?: ReactNode;
   /** The deletion of a transaction added by hand, a card after its settings. */
@@ -644,6 +647,7 @@ export function TransactionDetailsView({
         chatApproval={chatApproval}
       />
       {fixedPlan}
+      {tags}
       {settings}
       {deletion}
       {transaction.possibleDuplicates.length > 0 && (

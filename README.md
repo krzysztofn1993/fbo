@@ -297,10 +297,14 @@ tests must name the same port, and a second server next to the first also
 needs a project name of its own.
 
 Before the rename of the app the Compose project was called `fbo-dev`. The
-project `kasa-nostra` starts with an empty database, and the old volume
-`fbo-dev_db-data` is not removed. The old container holds port 5433 until it is
-stopped (`docker compose -p fbo-dev stop`), and the new one cannot start before
-that.
+project `kasa-nostra` starts with an empty database: no data is moved, and the
+old volume `fbo-dev_db-data` is not removed. The old container holds port 5433
+until it is stopped (`docker compose -p fbo-dev stop`); the new one needs that
+port free, or another one in `KASA_NOSTRA_DB_PORT`. An `.env.local` from before
+the rename still names the old user and database, which the new server does not
+have: put the new names in `DATABASE_URL` and, if it is set, in
+`CHAT_DATABASE_URL`, then run `npm run db:migrate` and, for the chat,
+`npm run db:chat-role`.
 
 The database tests in `npm test`, the browser tests in `npm run test:e2e` and
 `npm run verify` need the server running. They use their own databases,

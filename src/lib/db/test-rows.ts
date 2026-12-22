@@ -1,6 +1,6 @@
 // For tests and the preparation of the browser tests only, never for
-// application code: inserts the people, accounts and categories that tests
-// need, filling what a test does not care about. An account gets the starter
+// application code: inserts the people, accounts, categories and tags that
+// tests need, filling what a test does not care about. An account gets the starter
 // person when the test names none, and a category goes at the end of its
 // siblings when the test gives no position, so a test written today keeps
 // working when the database starts with more rows: a fresh database, and
@@ -13,8 +13,10 @@
 import { asc, eq, sql } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 
-import type { AccountId, CategoryId, PersonId } from "../ids.ts";
-import { accounts, categories, persons } from "./schema.ts";
+import type { AccountId, CategoryId, PersonId, TagId } from "../ids.ts";
+import type { TagColor } from "../tags/colors.ts";
+import { tagNameKey } from "../tags/tag-name.ts";
+import { accounts, categories, persons, tags } from "./schema.ts";
 import type { DbTransaction } from "./transaction.ts";
 
 /** The plain database handle of a test or a setup script, or an open transaction. */
@@ -123,5 +125,18 @@ export async function insertSubcategory(
     .insert(categories)
     .values({ ...fields, parentId, position: fields.position ?? endOfSiblings(parentId) })
     .returning({ id: categories.id });
+  return row.id;
+}
+
+/** Inserts a tag, of the first colour unless the test names one, without an entry in the history. */
+export async function insertTag(
+  db: TestDbHandle,
+  name: string,
+  color: TagColor = "tag_1",
+): Promise<TagId> {
+  const [row] = await db
+    .insert(tags)
+    .values({ name, nameKey: tagNameKey(name), color })
+    .returning({ id: tags.id });
   return row.id;
 }

@@ -379,6 +379,13 @@
       "when": 1797950218939,
       "tag": "0053_rename_starter_rows_function",
       "breakpoints": true
+    },
+    {
+      "idx": 54,
+      "version": "7",
+      "when": 1797966226560,
+      "tag": "0054_transaction_tags",
+      "breakpoints": true
     }
   ]
 }

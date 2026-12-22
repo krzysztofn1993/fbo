@@ -10,8 +10,8 @@
 //   transaction of the bank with its source, as a download does
 //   (`insertBankTransactions`), and `skip` turns it down as a duplicate;
 // - `manual_match` also `replace`: the transaction of the bank comes in with
-//   the parts, the approval, the comment, the person and the scope of the
-//   transaction added by hand, which is deleted. The amount is the same, so
+//   the parts, the approval, the comment, the person, the scope and the tags
+//   of the transaction added by hand, which is deleted. The amount is the same, so
 //   the classification state stays. The transaction added by hand is locked
 //   with the version the page showed it with (`lockTransaction`): changed
 //   since, the decision is refused as `stale`; gone, no longer added by hand,
@@ -29,7 +29,9 @@
 // about the account of the app). `replace` decides about two transactions at
 // once: the deletion of the one added by hand appends its own entry
 // (`transaction_deleted`, with the snapshot `deleteManualTransaction` keeps),
-// and both entries share a batch ID the database gives (`SELECT uuidv7()`). A
+// and both entries share a batch ID the database gives (`SELECT uuidv7()`), as
+// do those about the copy that got its match to a fixed item
+// (`fixed_occurrence_matched`) and its tags (`transaction_tags_changed`). A
 // refusal writes nothing.
 //
 // Locks are taken in the order of the other writes: the transaction the
@@ -59,6 +61,7 @@ import {
 } from "../ids.ts";
 import { moveTransactionOccurrences } from "../fixed-plan/match-write.ts";
 import type { Month } from "../reporting/month.ts";
+import { moveTransactionTags } from "../tags/transaction-tag-write.ts";
 import { deletedTransactionSnapshot } from "../transactions/transaction-snapshot.ts";
 import { lockTransaction, NEXT_VERSION } from "../transactions/transaction-version-write.ts";
 import { type CarriedSettings, insertBankTransactions } from "./bank-transaction-write.ts";
@@ -300,11 +303,16 @@ export async function resolveHeldRecord(
         fromId: existingId,
         toId: transactionId,
       });
+      const movedTags = await moveTransactionTags(tx, {
+        fromId: existingId,
+        toId: transactionId,
+      });
       await tx.delete(transactions).where(eq(transactions.id, existingId));
       const batchId = await newHistoryBatchId(tx);
-      // The deletion broke no match: it moved with the copy.
+      // The deletion broke no match and took no tag: they moved to the copy.
       const deleted = { ...snapshot.details };
       delete deleted.fixedPlanMatch;
+      delete deleted.tagIds;
       entries.push(
         {
           kind: "bank_record_resolved",
@@ -333,6 +341,15 @@ export async function resolveHeldRecord(
           transactionId: paidBy,
           batchId,
           details,
+        });
+      }
+      if (movedTags.length > 0) {
+        entries.push({
+          kind: "transaction_tags_changed",
+          source: "manual",
+          transactionId,
+          batchId,
+          details: { added: movedTags, removed: [] },
         });
       }
       const moved = monthChange(snapshot.details.bookingDate, held.bookingDate);

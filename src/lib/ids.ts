@@ -82,6 +82,10 @@ export type ClassificationRuleId = z.infer<typeof ClassificationRuleIdSchema>;
 export const CategorySuggestionIdSchema = z.uuid({ version: "v7" }).brand<"CategorySuggestionId">();
 export type CategorySuggestionId = z.infer<typeof CategorySuggestionIdSchema>;
 
+/** A tag of the user: a named, coloured mark of whole transactions. */
+export const TagIdSchema = z.uuid({ version: "v7" }).brand<"TagId">();
+export type TagId = z.infer<typeof TagIdSchema>;
+
 // The old columns are of type `uuid`, which accepts any 8-4-4-4-12 hex value
 // regardless of version or variant, so old IDs are checked for that form only.
 

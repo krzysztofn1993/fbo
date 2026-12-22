@@ -1064,3 +1064,71 @@ describe("the entries of fixed items", () => {
     ).toThrow("(root): unrecognized_keys");
   });
 });
+
+describe("the entries of tags", () => {
+  const tagId = "019a1b2c-3d4e-7f00-8a00-0000000000f4";
+  const otherTagId = "019a1b2c-3d4e-7f00-8a00-0000000000f5";
+
+  it("reads the name of a tag only when it is deleted", () => {
+    const created = { tagId, color: "tag_16" };
+    expect(parseHistoryDetails("tag_created", created)).toEqual(created);
+    expect(parseHistoryDetails("tag_renamed", { tagId })).toEqual({ tagId });
+    const recolored = { tagId, before: "tag_1", after: "tag_2" };
+    expect(parseHistoryDetails("tag_recolored", recolored)).toEqual(recolored);
+    const deleted = { tagId, removedName: "wyjazd A", transactions: 0 };
+    expect(parseHistoryDetails("tag_deleted", deleted)).toEqual(deleted);
+
+    expect(() => parseHistoryDetails("tag_created", { ...created, name: "wyjazd A" })).toThrow(
+      "(root): unrecognized_keys",
+    );
+    expect(() => parseHistoryDetails("tag_renamed", { tagId, name: "wyjazd A" })).toThrow(
+      "(root): unrecognized_keys",
+    );
+    expect(() => parseHistoryDetails("tag_created", { tagId, color: "tag_17" })).toThrow(
+      "color: invalid_value",
+    );
+    expect(() => parseHistoryDetails("tag_deleted", { ...deleted, transactions: -1 })).toThrow(
+      "transactions: too_small",
+    );
+  });
+
+  it("reads the tags put on a transaction and taken off it, at least one in total", () => {
+    for (const details of [
+      { added: [tagId], removed: [] },
+      { added: [], removed: [tagId] },
+      { added: [tagId], removed: [otherTagId] },
+    ]) {
+      expect(parseHistoryDetails("transaction_tags_changed", details)).toEqual(details);
+    }
+    expect(() =>
+      parseHistoryDetails("transaction_tags_changed", { added: [], removed: [] }),
+    ).toThrow("(root): custom");
+    expect(() => parseHistoryDetails("transaction_tags_changed", { added: [tagId] })).toThrow(
+      "removed: invalid_type",
+    );
+    expect(() =>
+      parseHistoryDetails("transaction_tags_changed", {
+        added: [tagId],
+        removed: [],
+        names: ["wyjazd A"],
+      }),
+    ).toThrow("(root): unrecognized_keys");
+  });
+
+  it("reads the tags of a deleted transaction, and an entry written before the tags", () => {
+    const deleted = {
+      accountId: ACCOUNT_ID,
+      bookingDate: "2026-03-15",
+      amountMinor: "-1250",
+      currency: "PLN",
+      parts: [],
+    };
+    expect(parseHistoryDetails("transaction_deleted", deleted).tagIds).toBeUndefined();
+    expect(parseHistoryDetails("transaction_deleted", { ...deleted, tagIds: [tagId] }).tagIds).toEqual(
+      [tagId],
+    );
+    expect(() => parseHistoryDetails("transaction_deleted", { ...deleted, tagIds: [] })).toThrow(
+      "tagIds: too_small",
+    );
+  });
+});

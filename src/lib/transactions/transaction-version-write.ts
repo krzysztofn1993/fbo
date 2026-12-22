@@ -15,6 +15,15 @@
 // catalog (a person, an account, a category) takes them after the transaction,
 // never before, so two writes never wait for each other in opposite order.
 //
+// One exception: the tags of a transaction (`src/lib/tags/`) are written without
+// moving its version. They change neither its fields nor its parts, so what was
+// read with the version still holds: moving it would put a pending proposal of
+// the chat out of date, hide a suggestion of a category until its next run and
+// refuse a form open in another tab, all for a mark that decides nothing about
+// them. Such a write locks the row `FOR NO KEY UPDATE` instead and saves one
+// tag at a time or exactly the tags added or removed, so repeating it changes
+// nothing.
+//
 // Neither function records a decision: each is a part of a write that appends
 // its own history entry.
 //

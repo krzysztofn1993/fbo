@@ -126,17 +126,20 @@ function subjectItemName(subject: HistorySubjectItem, categoryPaths: CategoryPat
             categoryPaths.get(subject.name.categoryId) ?? historyMissingSubjectNames.category,
             subject.name.label,
           );
+    case "tag":
+      return subject.name;
   }
 }
 
 /**
  * What the history shows for a record an entry is about that is gone:
- * "Usunięta stała pozycja: <name>" for a record whose deletion kept its name,
+ * "Usunięta stała pozycja: <name>" or "Usunięty tag: <name>" for a record whose deletion kept its name,
  * otherwise only that it was deleted.
  */
 function missingSubjectItemName(subject: HistorySubjectItem): string {
   const missing = historyMissingSubjectNames[subject.kind];
-  const name = subject.kind === "fixed_plan_item" ? subject.removedName : undefined;
+  const name =
+    subject.kind === "fixed_plan_item" || subject.kind === "tag" ? subject.removedName : undefined;
   return name === undefined ? missing : `${missing}: ${name}`;
 }
 
@@ -496,6 +499,7 @@ const unknownSubjectDescriptions: Record<HistorySubjectKind, string> = {
     "Historia nie ma wpisów o niej z tego adresu. Sprawdź adres albo pokaż całą historię.",
   classification_rule:
     "Historia nie ma wpisów o niej z tego adresu. Sprawdź adres albo pokaż całą historię.",
+  tag: "Historia nie ma wpisów o nim z tego adresu. Sprawdź adres albo pokaż całą historię.",
 };
 
 /**
@@ -539,6 +543,10 @@ const noSubjectHistoryTexts: Record<HistorySubjectKind, { title: string; descrip
   classification_rule: {
     title: "Ta reguła nie ma jeszcze wpisów w historii",
     description: "Wpis pojawi się, gdy usuniesz tę regułę.",
+  },
+  tag: {
+    title: "Ten tag nie ma jeszcze wpisów w historii",
+    description: "Wpis pojawi się, gdy zmienisz ten tag, dodasz go transakcji albo z niej zdejmiesz.",
   },
 };
 

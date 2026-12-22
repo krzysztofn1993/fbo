@@ -247,6 +247,7 @@ import {
   sampleHistoryPerson,
   sampleHistoryRule,
   sampleHistoryRuleName,
+  sampleHistoryTag,
   sampleHistoryTransaction,
   samplePersonHistoryItems,
   sampleSubjectHistoryItems,
@@ -258,6 +259,7 @@ import {
   sampleOpeningBalanceHistoryItems,
   sampleRuleHistoryItems,
   sampleSuggestionHistoryItems,
+  sampleTagHistoryItems,
   sampleTransactionSettingsHistoryItems,
 } from "./history-samples";
 import { sampleMatrices, sampleRefund } from "./annual-matrix-samples";
@@ -1329,6 +1331,7 @@ const sampleHistoryCategoryFilters: HistoryFilters = { subject: sampleHistoryCat
 const sampleHistoryPersonFilters: HistoryFilters = { subject: sampleHistoryPerson };
 const sampleHistoryFixedItemFilters: HistoryFilters = { subject: sampleHistoryFixedItem };
 const sampleHistoryRuleFilters: HistoryFilters = { subject: sampleHistoryRule };
+const sampleHistoryTagFilters: HistoryFilters = { subject: sampleHistoryTag };
 // An area and a source chosen in the form.
 const sampleHistoryAreaFilters: HistoryFilters = { area: "migration", source: "migration" };
 // Only filters of the cards, which no entry matches together.
@@ -3727,6 +3730,38 @@ export default function KitchenSinkPage() {
           />
           <NoSubjectHistory kind="fixed_plan_item" />
           <UnknownSubjectHistory kind="fixed_plan_item" />
+        </div>
+      </Section>
+
+      <Section title="Historia zmian — tagi">
+        <FilteredHistory filters={{}}>
+          <HistoryList
+            items={sampleTagHistoryItems}
+            total={sampleTagHistoryItems.length}
+            page={1}
+            pageCount={1}
+            filters={{}}
+            categoryPaths={sampleHistoryCategoryPaths}
+          />
+        </FilteredHistory>
+      </Section>
+
+      <Section title="Historia zmian — karty filtra tagu">
+        <div className="flex flex-col gap-4">
+          <FilterCardSample
+            filters={sampleHistoryTagFilters}
+            subject={{ kind: "tag", status: "found", name: "remont" }}
+          />
+          <FilterCardSample
+            filters={sampleHistoryTagFilters}
+            subject={{ kind: "tag", status: "deleted", removedName: "wyjazd A" }}
+          />
+          <FilterCardSample
+            filters={sampleHistoryTagFilters}
+            subject={{ kind: "tag", status: "unknown" }}
+          />
+          <NoSubjectHistory kind="tag" />
+          <UnknownSubjectHistory kind="tag" />
         </div>
       </Section>
 

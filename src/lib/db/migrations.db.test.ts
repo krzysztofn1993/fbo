@@ -1211,3 +1211,75 @@ describe("the migration of the name of the function of the starter rows", () => 
     ]);
   });
 });
+
+/** The last migration before the tags. */
+const BEFORE_TAGS = "0053_rename_starter_rows_function";
+
+describe("the migration of the tags", () => {
+  it("leaves the transactions as they were, keeps one tag per name key and drops links with either side", async () => {
+    await prepareTestDatabase(url, { untilMigration: BEFORE_TAGS });
+    await connect().query(
+      "INSERT INTO accounts (name, type, currency, reporting_scope, person_id)" +
+        " SELECT 'bank 1', 'bank', 'PLN', 'personal', id FROM persons LIMIT 1",
+    );
+    await connect().query(
+      "INSERT INTO transactions (account_id, booking_date, amount_minor, origin)" +
+        " SELECT id, booked, -100, 'manual' FROM accounts," +
+        " unnest(ARRAY['2026-03-01', '2026-03-02']::date[]) AS booked",
+    );
+    const snapshot = async () =>
+      (await connect().query("SELECT to_jsonb(t) AS row FROM transactions t ORDER BY id")).rows;
+    const before = await snapshot();
+    expect(before).toHaveLength(2);
+    await pool?.end();
+    pool = undefined;
+
+    await applyMigrations(url);
+
+    expect(await snapshot()).toEqual(before);
+    const read = async (query: string) => (await connect().query(query)).rows;
+    expect(await read("SELECT count(*)::int AS rows FROM transaction_tags")).toEqual([{ rows: 0 }]);
+    expect(await read("SELECT unnest(enum_range(NULL::history_subject_kind))::text AS value")).toContainEqual(
+      { value: "tag" },
+    );
+
+    const insertTag = (name: string, key: string) =>
+      connect().query("INSERT INTO tags (name, name_key, color) VALUES ($1, $2, 'tag_1')", [
+        name,
+        key,
+      ]);
+    await insertTag("Wyjazd A", "wyjazd a");
+    await insertTag("remont", "remont");
+    await insertTag("x".repeat(60), "x");
+    await expect(insertTag("wyjazd a", "wyjazd a")).rejects.toThrow(/tags_name_key_key/);
+    for (const name of ["", "   ", "x".repeat(61)]) {
+      await expect(insertTag(name, "inny"), JSON.stringify(name)).rejects.toThrow(
+        /tags_name_check/,
+      );
+    }
+
+    // Both tags on both transactions, each link once.
+    const link = () =>
+      connect().query(
+        "INSERT INTO transaction_tags (transaction_id, tag_id)" +
+          " SELECT t.id, g.id FROM transactions t, tags g WHERE g.name_key <> 'x'",
+      );
+    await link();
+    await expect(link()).rejects.toThrow(/transaction_tags_transaction_id_tag_id_pk/);
+    const links = () =>
+      read(
+        "SELECT t.booking_date::text AS booked, g.name FROM transaction_tags l" +
+          " JOIN transactions t ON t.id = l.transaction_id JOIN tags g ON g.id = l.tag_id" +
+          " ORDER BY booked, g.name_key",
+      );
+    expect(await links()).toHaveLength(4);
+    await connect().query("DELETE FROM transactions WHERE booking_date = '2026-03-01'");
+    expect(await links()).toEqual([
+      { booked: "2026-03-02", name: "remont" },
+      { booked: "2026-03-02", name: "Wyjazd A" },
+    ]);
+    await connect().query("DELETE FROM tags WHERE name_key = 'remont'");
+    expect(await links()).toEqual([{ booked: "2026-03-02", name: "Wyjazd A" }]);
+    expect(await snapshot()).toEqual([before[1]]);
+  });
+});

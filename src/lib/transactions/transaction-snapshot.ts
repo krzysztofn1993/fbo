@@ -3,14 +3,17 @@
 // its description or comment (`transaction_deleted`), and, when it paid an
 // occurrence of a fixed item of the plan, the match its deletion breaks (the
 // item and the due date; the match goes with the transaction, `ON DELETE
-// CASCADE`, and the occurrence is expected again). Shared by the deletion
+// CASCADE`, and the occurrence is expected again), and the tags it had, whose
+// links go with it too. Shared by the deletion
 // of a transaction added by hand (`deleteManualTransaction` in
 // `manual-write.ts`) and its replacement by a transaction of a bank
 // (`resolveHeldRecord` in `src/lib/banking/held-record-write.ts`), so both
 // entries keep the same snapshot.
 //
-// Reads only, inside the database transaction of the write that deletes it,
-// after the write has locked the transaction row. Loaded by the database
+// Writes nothing: it reads inside the database transaction of the write that
+// deletes it, after the write has locked the transaction row, and locks the
+// tags of the transaction (`FOR KEY SHARE`), so none of them is deleted
+// before the entry that names them is there. Loaded by the database
 // tests, so it imports only packages and relative `.ts` paths.
 
 import { asc, eq } from "drizzle-orm";
@@ -19,6 +22,7 @@ import { accounts, fixedPlanMatches, transactionParts, transactions } from "../d
 import type { DbTransaction } from "../db/transaction.ts";
 import type { HistoryDetails, PartSnapshot } from "../history/entries.ts";
 import type { TransactionId } from "../ids.ts";
+import { lockTagsOfTransaction } from "../tags/queries.ts";
 
 /** A transaction about to be deleted, with its origin, which the write checks first. */
 export type DeletedTransactionSnapshot = {
@@ -64,9 +68,15 @@ export async function deletedTransactionSnapshot(
     .select({ itemId: fixedPlanMatches.itemId, dueDate: fixedPlanMatches.dueDate })
     .from(fixedPlanMatches)
     .where(eq(fixedPlanMatches.transactionId, transactionId));
+  const tagIds = await lockTagsOfTransaction(tx, transactionId);
   const { origin, ...snapshot } = transaction;
   return {
     origin,
-    details: { ...snapshot, parts, ...(match === undefined ? {} : { fixedPlanMatch: match }) },
+    details: {
+      ...snapshot,
+      parts,
+      ...(match === undefined ? {} : { fixedPlanMatch: match }),
+      ...(tagIds.length === 0 ? {} : { tagIds }),
+    },
   };
 }

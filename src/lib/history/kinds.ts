@@ -21,6 +21,7 @@ import {
   ClassificationRuleIdSchema,
   FixedPlanItemIdSchema,
   PersonIdSchema,
+  TagIdSchema,
 } from "../ids.ts";
 import type { HistoryArea } from "./areas.ts";
 import type {
@@ -41,6 +42,7 @@ export const HistorySubjectSchema = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("person"), id: PersonIdSchema }),
   z.strictObject({ kind: z.literal("fixed_plan_item"), id: FixedPlanItemIdSchema }),
   z.strictObject({ kind: z.literal("classification_rule"), id: ClassificationRuleIdSchema }),
+  z.strictObject({ kind: z.literal("tag"), id: TagIdSchema }),
 ]);
 export type HistorySubject = z.output<typeof HistorySubjectSchema>;
 
@@ -242,9 +244,27 @@ function fixedCandidateDismissedSubjects(
   return [fixedItemSubject(details), { kind: "category", id: details.categoryId }];
 }
 
+/** The tags `ids` as subjects. */
+function tagSubjects(ids: readonly HistorySubjectOf<"tag">["id"][]): HistorySubject[] {
+  return ids.map((id) => ({ kind: "tag" as const, id }));
+}
+
+/** For a kind whose entries are about one tag, named by `tagId` in the details. */
+function tagSubject(details: { tagId: HistorySubjectOf<"tag">["id"] }): HistorySubject[] {
+  return tagSubjects([details.tagId]);
+}
+
+/** A change of the tags of a transaction is about the tags put on it and taken off it. */
+function transactionTagsSubjects(
+  details: HistoryDetails<"transaction_tags_changed">,
+): HistorySubject[] {
+  return tagSubjects([...details.added, ...details.removed]);
+}
+
 /**
- * A transaction deleted by hand is about its account, and when it paid an
- * occurrence of a fixed item, about that item too, whose match broke.
+ * A transaction deleted by hand is about its account, when it paid an
+ * occurrence of a fixed item, about that item too, whose match broke, and
+ * about the tags it had.
  */
 function transactionDeletedSubjects(
   details: HistoryDetails<"transaction_deleted">,
@@ -252,6 +272,7 @@ function transactionDeletedSubjects(
   return [
     ...accountSubject(details),
     ...(details.fixedPlanMatch === undefined ? [] : [fixedItemSubject(details.fixedPlanMatch)]),
+    ...tagSubjects(details.tagIds ?? []),
   ];
 }
 
@@ -291,8 +312,8 @@ export const historyKinds: { [K in HistoryEntryKind]: HistoryKindDefinition<K> }
   transaction_account_changed: { area: "transactions", subjects: transactionAccountSubjects },
   account_merged: { area: "catalog", subjects: accountMergedSubjects },
   // A transaction added or deleted by hand is about its account (and a
-  // deleted one about the fixed item whose match it broke); the transaction
-  // itself is the transaction of the entry.
+  // deleted one about the fixed item whose match it broke and the tags it
+  // had); the transaction itself is the transaction of the entry.
   transaction_created: { area: "transactions", subjects: accountSubject },
   transaction_updated: { area: "transactions", subjects: noSubjects },
   transaction_deleted: { area: "transactions", subjects: transactionDeletedSubjects },
@@ -332,6 +353,11 @@ export const historyKinds: { [K in HistoryEntryKind]: HistoryKindDefinition<K> }
   fixed_candidate_dismissed: { area: "planning", subjects: fixedCandidateDismissedSubjects },
   rule_created: { area: "rules", subjects: ruleSubjects },
   rule_deleted: { area: "rules", subjects: ruleSubjects },
+  tag_created: { area: "catalog", subjects: tagSubject },
+  tag_renamed: { area: "catalog", subjects: tagSubject },
+  tag_recolored: { area: "catalog", subjects: tagSubject },
+  tag_deleted: { area: "catalog", subjects: tagSubject },
+  transaction_tags_changed: { area: "transactions", subjects: transactionTagsSubjects },
 };
 
 /**

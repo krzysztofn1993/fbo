@@ -2,9 +2,9 @@
 // their parts, the budgets of the months and the fixed items of the plan, the
 // history of decisions about them, the connections to banks with their
 // downloads, the proposals of the chat, the classification rules with the
-// suggestions of categories they give, and the tables that map rows of the
-// old version to the records created from them or keep old data that has no
-// target model yet.
+// suggestions of categories they give, the tags of transactions, and the tables
+// that map rows of the old version to the records created from them or keep old
+// data that has no target model yet.
 //
 // Loaded by the Next server, by plain `node` scripts and by drizzle-kit, so it
 // imports only from packages, plus types through relative `.ts` paths. Enum
@@ -69,6 +69,7 @@ import type {
   LegacyTransactionId,
   OpeningBalanceId,
   PersonId,
+  TagId,
   TransactionId,
   TransactionPartId,
 } from "../ids.ts";
@@ -160,6 +161,11 @@ export const historyEntryKind = pgEnum("history_entry_kind", [
   "fixed_candidate_dismissed",
   "rule_created",
   "rule_deleted",
+  "tag_created",
+  "tag_renamed",
+  "tag_recolored",
+  "tag_deleted",
+  "transaction_tags_changed",
 ]);
 
 /**
@@ -185,6 +191,7 @@ export const historySubjectKind = pgEnum("history_subject_kind", [
   "person",
   "fixed_plan_item",
   "classification_rule",
+  "tag",
 ]);
 
 /**
@@ -1860,5 +1867,79 @@ export const modelSuggestionAttempts = pgTable(
       "model_suggestion_attempts_offered_categories_key_check",
       sql`${t.offeredCategoriesKey} IS NULL OR ${t.offeredCategoriesKey} ~ '^[0-9a-f]{64}$'`,
     ),
+  ],
+);
+
+/**
+ * The colour of a tag: one of the sixteen tokens `--tag-1` … `--tag-16` of
+ * `src/app/globals.css`, in the order a new tag takes them (`nextTagColor` in
+ * `src/lib/tags/colors.ts`).
+ */
+export const tagColor = pgEnum("tag_color", [
+  "tag_1",
+  "tag_2",
+  "tag_3",
+  "tag_4",
+  "tag_5",
+  "tag_6",
+  "tag_7",
+  "tag_8",
+  "tag_9",
+  "tag_10",
+  "tag_11",
+  "tag_12",
+  "tag_13",
+  "tag_14",
+  "tag_15",
+  "tag_16",
+]);
+
+/**
+ * A tag: a mark the user puts on whole transactions, to find a group of them
+ * later. Unlike the label of a part it belongs to no category and changes no
+ * total. `name` is kept as typed (`checkTagName` in
+ * `src/lib/tags/tag-name.ts`); `name_key` is the name without case and Polish
+ * diacritics (`tagNameKey`), unique, so names that differ only in those are one
+ * tag. The colour is not unique: once every colour is taken, tags share them.
+ */
+export const tags = pgTable(
+  "tags",
+  {
+    id: uuid("id").$type<TagId>().primaryKey().default(sql`uuidv7()`),
+    name: text("name").notNull(),
+    nameKey: text("name_key").notNull().unique("tags_name_key_key"),
+    color: tagColor("color").notNull(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    check(
+      "tags_name_check",
+      sql`char_length(${t.name}) BETWEEN 1 AND 60 AND btrim(${t.name}) <> ''`,
+    ),
+  ],
+);
+
+/**
+ * A tag on a transaction. The row goes with its transaction and with its tag.
+ * Adding or removing one never moves the version of the transaction
+ * (`src/lib/tags/transaction-tag-write.ts`).
+ */
+export const transactionTags = pgTable(
+  "transaction_tags",
+  {
+    transactionId: uuid("transaction_id")
+      .$type<TransactionId>()
+      .notNull()
+      .references(() => transactions.id, { onDelete: "cascade" }),
+    tagId: uuid("tag_id")
+      .$type<TagId>()
+      .notNull()
+      .references(() => tags.id, { onDelete: "cascade" }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.transactionId, t.tagId] }),
+    index("transaction_tags_tag_id_transaction_id_idx").on(t.tagId, t.transactionId),
   ],
 );

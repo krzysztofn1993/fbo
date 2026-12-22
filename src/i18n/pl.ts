@@ -66,6 +66,7 @@ import type { RuleMatch, RuleMode } from "@/lib/rules/pattern";
 import type { RuleProblem } from "@/lib/rules/rule-problem";
 import type { MatrixSide } from "@/lib/reporting/category-totals";
 import type { MonthTotals, ReportingView } from "@/lib/reporting/month-totals";
+import type { TagColor } from "@/lib/tags/colors";
 import type { ClassificationState } from "@/lib/transactions/classification-state";
 import type { AttentionFilter, Direction, SuggestionFilter } from "@/lib/transactions/filters";
 import type { ManualDirection } from "@/lib/transactions/manual-fields";
@@ -329,6 +330,11 @@ export const historyEntryKindNames: Record<EnumValue<typeof historyEntryKind>, s
   fixed_candidate_dismissed: "Odrzucono podpowiedź do stałej pozycji",
   rule_created: "Dodano regułę",
   rule_deleted: "Usunięto regułę",
+  tag_created: "Dodano tag",
+  tag_renamed: "Zmieniono nazwę tagu",
+  tag_recolored: "Zmieniono kolor tagu",
+  tag_deleted: "Usunięto tag",
+  transaction_tags_changed: "Zmieniono tagi transakcji",
 };
 
 /** Where a stored opening balance came from. */
@@ -1100,6 +1106,7 @@ export const historySubjectKindNames: Record<EnumValue<typeof historySubjectKind
   person: "Osoba",
   fixed_plan_item: "Stała pozycja",
   classification_rule: "Reguła",
+  tag: "Tag",
 };
 
 /** What the history shows for a record an entry is about that was deleted since. */
@@ -1109,6 +1116,27 @@ export const historyMissingSubjectNames: Record<EnumValue<typeof historySubjectK
   person: "Usunięta osoba",
   fixed_plan_item: "Usunięta stała pozycja",
   classification_rule: "Usunięta reguła",
+  tag: "Usunięty tag",
+};
+
+/** The colours of the tags, in the order of the palette. */
+export const tagColorNames: Record<TagColor, string> = {
+  tag_1: "Żółty",
+  tag_2: "Niebieski",
+  tag_3: "Różowy",
+  tag_4: "Zielony",
+  tag_5: "Fioletowy",
+  tag_6: "Rudy",
+  tag_7: "Błękitny",
+  tag_8: "Miętowy",
+  tag_9: "Wrzosowy",
+  tag_10: "Oliwkowy",
+  tag_11: "Lawendowy",
+  tag_12: "Pomarańczowy",
+  tag_13: "Szmaragdowy",
+  tag_14: "Liliowy",
+  tag_15: "Pudrowy",
+  tag_16: "Szary",
 };
 
 /** The title of the history page. */

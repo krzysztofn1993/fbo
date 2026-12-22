@@ -49,7 +49,7 @@ const BACK_LABEL = "← Transakcje";
 /**
  * The filters and the page of the list the transaction was opened from, which
  * its address carries (`transactionDetailsHref`). Read as the list reads them;
- * an account or category the list does not know is passed on, because the
+ * an account, category or tag the list does not know is passed on, because the
  * list page leaves it out itself.
  */
 async function readReturnTo(
@@ -178,6 +178,7 @@ async function TransactionDetails({
             transactionId={transaction.id}
             tags={transaction.tags}
             allTags={allTags}
+            linked
           />
         </TransactionTagsCard>
       }

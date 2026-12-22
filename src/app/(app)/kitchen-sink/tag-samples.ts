@@ -1,7 +1,8 @@
 // Made-up tags for the kitchen sink: one of each colour of the palette, named
 // as its colour; a name of the longest length; the tags of the field and of the
-// card "Tagi" of a transaction, with a refused name; and rows of the list with
-// none, one and many tags.
+// card "Tagi" of a transaction, with a refused name; rows of the list with
+// none, one and many tags; the filter by two tags; and rows of a trip in two
+// currencies.
 
 import { tagColorNames } from "@/i18n/pl";
 import { TagIdSchema, TransactionIdSchema } from "@/lib/ids";
@@ -11,6 +12,7 @@ import {
   type TransactionTagsActionState,
   transactionTagsErrorState,
 } from "@/lib/tags/tag-action-state";
+import { tagsFilter, type TransactionFilters } from "@/lib/transactions/filters";
 import type { TransactionListItem } from "@/lib/transactions/queries";
 
 const tag = (n: number, name: string, color: TagColor): TagSummary => ({
@@ -86,5 +88,19 @@ export const sampleTaggedItems: TransactionListItem[] = [
     hasComment: true,
     hasPossibleDuplicate: true,
     reportingScopeOverride: "business",
+  }),
+];
+
+/** The list filtered by two tags. */
+export const sampleTagFilters: TransactionFilters = { tags: tagsFilter([tripA.id, tripB.id]) };
+
+/** Rows of a trip in two currencies, with a refund in one and expenses only in the other. */
+export const sampleTwoCurrencyItems: TransactionListItem[] = [
+  row(4, "Zwrot za nocleg", [tripA], { amountMinor: 45000n }),
+  row(5, "Nocleg", [tripA], { amountMinor: -123456n }),
+  row(6, "Obiad", [tripA], {
+    amountMinor: -4200n,
+    accountName: "Ćwiczebne konto",
+    currency: "EUR",
   }),
 ];

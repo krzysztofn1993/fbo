@@ -13,6 +13,7 @@ import {
   categories,
   classificationRules,
   modelSuggestionAttempts,
+  tags,
   transactionParts,
   transactions,
 } from "../src/lib/db/schema.ts";
@@ -26,7 +27,7 @@ import { closeToasts } from "./toast";
 // the proposals, of the rules, of the suggestions and of the tags also on their own), the chat with an empty conversation, the
 // proposals with none open (no spec leaves one open, so no count is in the
 // menu of any capture), the transaction list (also
-// filtered, with tags and the open panel of the tags of a row, and the rows with a pending suggestion and the confirmation of an
+// filtered, filtered by a tag with its sums in two currencies, with tags and the open panel of the tags of a row, and the rows with a pending suggestion and the confirmation of an
 // approval of suggestions on two transactions and a rule the test writes in a
 // month no other spec opens and deletes after), the history (also of one transaction and of one batch), the month overview (with the plan of its month), the
 // budget of a month (also with the editor of its plan open, and with the pool, a root category group and the fixed lists folded), the fixed items (their list with the occurrences of a month, the page of one, and the details of a transaction that paid one), the annual report (with its category matrices unfolded), the accounts (also the forms of a new and of an edited account, and the preview of a merge), the 404 of a transaction, an account, a category, a person and a fixed item, the people and the category tree (also the forms of a new and of an edited category, the labels of one with the preview of a rename, and the previews of a move and of a merge of a category) with the E2E data, on a desktop and on a phone, plus hover and keyboard focus (on the
@@ -569,6 +570,35 @@ for (const [name, viewport] of [
           .getByRole("listitem"),
       ).toHaveText(["wyjazd A", "wyjazd B 2026"]);
       await expect(page).toHaveScreenshot(`transactions-tags-${name}.png`, { fullPage: true });
+    });
+
+    // The list of the tag "wyjazd A": its chip in the filter, and the sums of
+    // its transactions in PLN and in EUR.
+    test("the transaction list filtered by a tag", async ({ page }) => {
+      const pool = new pg.Pool({ connectionString: e2eDatabaseUrl(), max: 1 });
+      let tagId: string;
+      try {
+        const [tag] = await drizzle({ client: pool })
+          .select({ id: tags.id })
+          .from(tags)
+          .where(eq(tags.name, "wyjazd A"));
+        tagId = tag.id;
+      } finally {
+        await pool.end();
+      }
+      await signIn(page);
+      await page.goto(`/transactions?tag=${tagId}`);
+      await settled(page, "Transakcje", "Transakcje");
+      await expect(page.getByText("Liczba transakcji: 3")).toBeVisible();
+      await expect(
+        page.getByRole("list", { name: "Wybrane tagi" }).getByRole("listitem"),
+      ).toHaveText(["wyjazd A"]);
+      await expect(
+        page.getByRole("list", { name: "Suma listy" }).getByRole("listitem"),
+      ).toHaveCount(2);
+      await expect(page).toHaveScreenshot(`transactions-tag-filter-${name}.png`, {
+        fullPage: true,
+      });
     });
 
     // The panel of the tags open on "Zakupy 4", its field with the focus and

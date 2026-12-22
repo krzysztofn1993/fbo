@@ -229,7 +229,7 @@ import type { TransactionFilters } from "@/lib/transactions/filters";
 import { newTransactionErrorState } from "@/lib/transactions/manual-action-state";
 import { moveErrorState } from "@/lib/transactions/move-action-state";
 import type { MoveGroup } from "@/lib/transactions/move-impact";
-import type { TransactionListItem } from "@/lib/transactions/queries";
+import type { TransactionListItem, TransactionListSum } from "@/lib/transactions/queries";
 import { settingsErrorState } from "@/lib/transactions/settings-action-state";
 import { splitProblemsState } from "@/lib/transactions/split-action-state";
 import { rootFoldKey } from "@/lib/budget/folds";
@@ -373,7 +373,9 @@ import {
   sampleRefusedTags,
   sampleRefusedTagState,
   sampleTaggedItems,
+  sampleTagFilters,
   sampleTransactionTags,
+  sampleTwoCurrencyItems,
 } from "./tag-samples";
 import {
   sampleAddedByHandTransactionDetails,
@@ -1323,10 +1325,27 @@ function FilteredList({ filters, children }: { filters: TransactionFilters; chil
         people={samplePeople}
         categories={sampleTree}
         currencies={sampleCurrencies}
+        tags={sampleAllTags}
       />
       {children}
     </div>
   );
+}
+
+/** The sums of the rows a sample list shows, as if they were all of its transactions. */
+function sumsOf(items: readonly TransactionListItem[]): TransactionListSum[] {
+  return [...new Set(items.map((item) => item.currency))].sort().map((currency) => {
+    const amounts = items
+      .filter((item) => item.currency === currency)
+      .map((item) => item.amountMinor);
+    const add = (some: readonly bigint[]) => some.reduce((sum, amount) => sum + amount, 0n);
+    return {
+      currency,
+      inflowMinor: add(amounts.filter((amount) => amount > 0n)),
+      outflowMinor: add(amounts.filter((amount) => amount < 0n)),
+      totalMinor: add(amounts),
+    };
+  });
 }
 
 // Made-up filters of the history: one transaction, and a kind with a period
@@ -1550,6 +1569,7 @@ export default function KitchenSinkPage() {
         <FilteredList filters={{}}>
           <TransactionList
             items={sampleItems}
+            sums={sumsOf(sampleItems)}
             total={54}
             page={1}
             pageCount={2}
@@ -1567,6 +1587,7 @@ export default function KitchenSinkPage() {
           taxLabels={sampleTaxLabels}
           allTags={sampleAllTags}
           items={sampleItems}
+          sums={sumsOf(sampleItems)}
           total={54}
           page={1}
           pageCount={2}
@@ -1582,6 +1603,7 @@ export default function KitchenSinkPage() {
             taxLabels={sampleTaxLabels}
             allTags={sampleAllTags}
             items={sampleItems.slice(0, 2)}
+            sums={sumsOf(sampleItems.slice(0, 2))}
             total={54}
             page={1}
             pageCount={2}
@@ -1597,6 +1619,7 @@ export default function KitchenSinkPage() {
           taxLabels={sampleTaxLabels}
           allTags={sampleAllTags}
           items={sampleQuickApprovalItems}
+          sums={sumsOf(sampleQuickApprovalItems)}
           total={sampleQuickApprovalItems.length}
           page={1}
           pageCount={1}
@@ -1610,6 +1633,7 @@ export default function KitchenSinkPage() {
           taxLabels={sampleTaxLabels}
           allTags={sampleAllTags}
           items={sampleQuickApprovalItems.slice(0, 1)}
+          sums={sumsOf(sampleQuickApprovalItems.slice(0, 1))}
           total={1}
           page={1}
           pageCount={1}
@@ -1690,6 +1714,7 @@ export default function KitchenSinkPage() {
             taxLabels={sampleTaxLabels}
             allTags={sampleAllTags}
             items={sampleItems.slice(1, 2)}
+            sums={sumsOf(sampleItems.slice(1, 2))}
             total={1}
             page={1}
             pageCount={1}
@@ -1705,6 +1730,7 @@ export default function KitchenSinkPage() {
             taxLabels={sampleTaxLabels}
             allTags={sampleAllTags}
             items={sampleItems.slice(0, 1)}
+            sums={sumsOf(sampleItems.slice(0, 1))}
             total={1}
             page={1}
             pageCount={1}
@@ -1720,6 +1746,7 @@ export default function KitchenSinkPage() {
             taxLabels={sampleTaxLabels}
             allTags={sampleAllTags}
             items={sampleItems.slice(0, 1)}
+            sums={sumsOf(sampleItems.slice(0, 1))}
             total={51}
             page={2}
             pageCount={2}
@@ -4224,6 +4251,7 @@ export default function KitchenSinkPage() {
               taxLabels={sampleTaxLabels}
               allTags={sampleAllTags}
               items={sampleSuggestionItems}
+              sums={sumsOf(sampleSuggestionItems)}
               total={sampleSuggestionItems.length}
               page={1}
               pageCount={1}
@@ -4238,6 +4266,7 @@ export default function KitchenSinkPage() {
               taxLabels={sampleTaxLabels}
               allTags={sampleAllTags}
               items={sampleSuggestionItems}
+              sums={sumsOf(sampleSuggestionItems)}
               total={16}
               page={1}
               pageCount={1}
@@ -4253,6 +4282,7 @@ export default function KitchenSinkPage() {
               taxLabels={sampleTaxLabels}
               allTags={sampleAllTags}
               items={sampleSuggestionItems.slice(0, 1)}
+              sums={sumsOf(sampleSuggestionItems.slice(0, 1))}
               total={1}
               page={1}
               pageCount={1}
@@ -4347,7 +4377,11 @@ export default function KitchenSinkPage() {
         </State>
         <State title="Karta transakcji z kilkoma tagami">
           <TransactionTagsCard>
-            <TransactionTagEditorPreview tags={sampleTransactionTags} allTags={sampleAllTags} />
+            <TransactionTagEditorPreview
+              tags={sampleTransactionTags}
+              allTags={sampleAllTags}
+              linked
+            />
           </TransactionTagsCard>
         </State>
         <State title="Karta transakcji z odrzuconą nazwą nowego tagu">
@@ -4365,7 +4399,36 @@ export default function KitchenSinkPage() {
             taxLabels={sampleTaxLabels}
             allTags={sampleAllTags}
             items={sampleTaggedItems}
+            sums={sumsOf(sampleTaggedItems)}
             total={sampleTaggedItems.length}
+            page={1}
+            pageCount={1}
+            filters={{}}
+          />
+        </State>
+        <State title="Lista — filtr po dwóch tagach, suma w jednej walucie">
+          <FilteredList filters={sampleTagFilters}>
+            <TransactionList
+              approvalOptions={sampleApprovalOptions}
+              taxLabels={sampleTaxLabels}
+              allTags={sampleAllTags}
+              items={sampleTaggedItems.slice(1)}
+              sums={sumsOf(sampleTaggedItems.slice(1))}
+              total={2}
+              page={1}
+              pageCount={1}
+              filters={sampleTagFilters}
+            />
+          </FilteredList>
+        </State>
+        <State title="Lista — suma w dwóch walutach, w jednej bez wpływów">
+          <TransactionList
+            approvalOptions={sampleApprovalOptions}
+            taxLabels={sampleTaxLabels}
+            allTags={sampleAllTags}
+            items={sampleTwoCurrencyItems}
+            sums={sumsOf(sampleTwoCurrencyItems)}
+            total={sampleTwoCurrencyItems.length}
             page={1}
             pageCount={1}
             filters={{}}

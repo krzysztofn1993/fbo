@@ -5,6 +5,7 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import pg from "pg";
 
 import { accounts, tags, transactions, transactionTags } from "../src/lib/db/schema.ts";
+import { TagIdSchema } from "../src/lib/ids.ts";
 import { fixtureTags } from "./fixtures/tags";
 import { password, username } from "./fixtures/test-account";
 import { e2eDatabaseUrl } from "./global-setup";
@@ -13,8 +14,10 @@ import { expectToast } from "./toast";
 // The tags of a transaction: the card "Tagi" of its details, on the fixture
 // "Zakupy 7", which has none, with the tags of e2e/fixtures/tags.ts, and the
 // panel "Tagi" of its row on the list. What the panel and the focus do when
-// the row leaves the list is tested on transactions the test writes in a month
-// no other file opens and deletes after. Each test takes away the tags it puts on or makes, in a `finally` and straight in the
+// the row leaves the list, by a search or by the tag the list is filtered by,
+// is tested on transactions the test writes in a month no other file opens and
+// deletes after. The filter by tags and the sums of the list are tested on the
+// fixtures. Each test takes away the tags it puts on or makes, in a `finally` and straight in the
 // database, so the other files and the screenshots see the fixtures only; the
 // history entries stay, recorded today, outside the months the other files
 // open. Only correct sign-ins here: the sign-in throttle is shared by the
@@ -22,6 +25,9 @@ import { expectToast } from "./toast";
 // take the visible one.
 
 const DESCRIPTION = "Zakupy 7";
+
+// Polish amounts separate the currency with a no-break space.
+const NBSP = "\u00a0";
 
 /** The transactions a test writes itself, all in September 2023. */
 const OWN = "Tagi z wiersza e2e";
@@ -144,6 +150,74 @@ async function openPanel(page: Page, description: string): Promise<void> {
   await expect(panel(page)).toBeVisible();
   await expect(panelField(page)).toBeFocused();
   await expect(panelField(page)).toHaveAttribute("aria-expanded", "false");
+}
+
+/** The form of the filters of the list. */
+function filterForm(page: Page): Locator {
+  return page.getByRole("search", { name: "Filtry transakcji" }).filter({ visible: true });
+}
+
+function filterField(page: Page): Locator {
+  return filterForm(page).getByRole("combobox", { name: "Tagi", exact: true });
+}
+
+/** The tags chosen in the filter, by their names. */
+function filterChips(page: Page): Locator {
+  return filterForm(page).getByRole("list", { name: "Wybrane tagi" }).getByRole("listitem");
+}
+
+/** The lines of "Suma listy", one per currency. */
+function sums(page: Page): Locator {
+  return page
+    .getByRole("list", { name: "Suma listy" })
+    .filter({ visible: true })
+    .getByRole("listitem");
+}
+
+/** The descriptions the list shows, in its order: the rows of the table, or the cards of a phone. */
+function shownDescriptions(page: Page): Locator {
+  return page
+    .locator("tbody tr, ul[aria-label=Transakcje] > li")
+    .filter({ visible: true })
+    .getByRole("link");
+}
+
+/** The values of `tag` in the address of the page. */
+function tagParams(page: Page): string[] {
+  return new URL(page.url()).searchParams.getAll("tag");
+}
+
+/** The IDs of the tags of the fixtures, by name. */
+async function fixtureTagIds(): Promise<Map<string, string>> {
+  const ids = new Map<string, string>();
+  await onDatabase(async (db) => {
+    for (const row of await db.select({ id: tags.id, name: tags.name }).from(tags)) {
+      ids.set(row.name, row.id);
+    }
+  });
+  return ids;
+}
+
+/** The address of the list filtered by "remont", which no transaction of the fixtures has. */
+async function repairList(): Promise<string> {
+  return `/transactions?tag=${(await fixtureTagIds()).get("remont")}`;
+}
+
+/** Puts "remont" on every transaction the test wrote. */
+async function tagOwn(): Promise<void> {
+  const tagId = (await fixtureTagIds()).get("remont");
+  if (tagId === undefined) {
+    throw new Error('No fixture tag "remont"');
+  }
+  await onDatabase(async (db) => {
+    const own = await db
+      .select({ id: transactions.id })
+      .from(transactions)
+      .where(like(transactions.description, `${OWN}%`));
+    await db
+      .insert(transactionTags)
+      .values(own.map(({ id }) => ({ transactionId: id, tagId: TagIdSchema.parse(tagId) })));
+  });
 }
 
 /** Runs `write` on the database of the browser tests. */
@@ -390,8 +464,169 @@ for (const [name, viewport] of [
         await restoreOwn();
       }
     });
+
+    test("two tags chosen by typing filter the list, which shows its sums, and the page of a transaction leads to it", async ({
+      page,
+    }) => {
+      const ids = await fixtureTagIds();
+      await signIn(page);
+      await page.goto("/transactions");
+      await hydrated(page, filterField(page));
+
+      // Finds tags by a fragment and never offers to make one.
+      await filterField(page).pressSequentially("jazd");
+      const options = filterForm(page).getByRole("listbox", { name: "Podpowiedzi tagów" });
+      await expect(options.getByRole("option")).toHaveText(["wyjazd A", "wyjazd B 2026"]);
+      // Enter takes the tag and does not send the form.
+      await page.keyboard.press("Enter");
+      await expect(filterChips(page)).toHaveText(["wyjazd A"]);
+      await expect(filterField(page)).toBeFocused();
+      await expect(filterField(page)).toHaveValue("");
+      await expect(page).toHaveURL("/transactions");
+
+      await filterForm(page).getByRole("button", { name: "Pokaż" }).click();
+      await expect(page).toHaveURL(`/transactions?tag=${ids.get("wyjazd A")}`);
+      await expect(page.getByText("Liczba transakcji: 3")).toBeVisible();
+      await expect(shownDescriptions(page)).toHaveText(["Wydatek w euro", "Zakupy 4", "Zakupy 3"]);
+      // Per currency, never added across currencies.
+      await expect(sums(page)).toHaveText([
+        `Wpływy0,00${NBSP}€Wydatki-42,00${NBSP}€Razem-42,00${NBSP}€`,
+        `Wpływy0,00${NBSP}złWydatki-20,70${NBSP}złRazem-20,70${NBSP}zł`,
+      ]);
+
+      // A second tag: two parameters, and the transaction with both listed once.
+      await expect(filterChips(page)).toHaveText(["wyjazd A"]);
+      await filterField(page).pressSequentially("2026");
+      await page.keyboard.press("Enter");
+      await expect(filterChips(page)).toHaveText(["wyjazd A", "wyjazd B 2026"]);
+      await filterForm(page).getByRole("button", { name: "Pokaż" }).click();
+      const both = [ids.get("wyjazd A"), ids.get("wyjazd B 2026")].sort();
+      await expect(page).toHaveURL(`/transactions?tag=${both[0]}&tag=${both[1]}`);
+      expect(tagParams(page)).toEqual(both);
+      await expect(page.getByText("Liczba transakcji: 3")).toBeVisible();
+
+      // A state keeps the tags, and the page of a transaction leads back to the same list.
+      await page
+        .getByRole("navigation", { name: "Stan klasyfikacji" })
+        .filter({ visible: true })
+        .getByRole("link", { name: "Zatwierdzone" })
+        .click();
+      await expect(page).toHaveURL(
+        `/transactions?tag=${both[0]}&tag=${both[1]}&state=approved`,
+      );
+      await page.getByRole("link", { name: "Zakupy 4", exact: true }).click();
+      await expect(chips(page)).toHaveText(["wyjazd A", "wyjazd B 2026"]);
+      await page.getByRole("link", { name: "← Transakcje" }).filter({ visible: true }).click();
+      await expect(page).toHaveURL(
+        `/transactions?tag=${both[0]}&tag=${both[1]}&state=approved`,
+      );
+
+      // A chip taken out of the filter gives the focus to the field.
+      await expect(filterChips(page)).toHaveText(["wyjazd A", "wyjazd B 2026"]);
+      await filterForm(page)
+        .getByRole("button", { name: "Usuń z filtra tag „wyjazd A”" })
+        .click();
+      await expect(filterChips(page)).toHaveText(["wyjazd B 2026"]);
+      await expect(filterField(page)).toBeFocused();
+      await filterForm(page).getByRole("button", { name: "Pokaż" }).click();
+      await expect(page).toHaveURL(
+        `/transactions?tag=${ids.get("wyjazd B 2026")}&state=approved`,
+      );
+      await expect(shownDescriptions(page)).toHaveText(["Zakupy 4"]);
+
+      await filterForm(page).getByRole("link", { name: "Wyczyść filtry" }).click();
+      await expect(page).toHaveURL("/transactions");
+      await expect(filterChips(page)).toHaveCount(0);
+
+      // A chip on the page of a transaction leads to the list of its tag.
+      await page.goto("/transactions?q=Zakupy+4");
+      await page.getByRole("link", { name: "Zakupy 4", exact: true }).click();
+      await chips(page).getByRole("link", { name: "wyjazd B 2026" }).click();
+      await expect(page).toHaveURL(`/transactions?tag=${ids.get("wyjazd B 2026")}`);
+      await expect(filterChips(page)).toHaveText(["wyjazd B 2026"]);
+      await expect(shownDescriptions(page)).toHaveText(["Zakupy 4"]);
+    });
+
+    test("the filtered tag taken off in the open panel takes its row away, and the panel stays usable", async ({
+      page,
+    }) => {
+      try {
+        await insertOwn(2);
+        await tagOwn();
+        await signIn(page);
+        await page.goto(await repairList());
+        await expect(shownDescriptions(page)).toHaveText([`${OWN} 1`, `${OWN} 2`]);
+        await openPanel(page, `${OWN} 2`);
+        await panel(page).getByRole("button", { name: "Zdejmij tag „remont”" }).click();
+        await expectToast(page, "Zdjęto tag „remont”.", { type: "success" });
+        await expect(page.getByText("Liczba transakcji: 1")).toBeAttached();
+        await expect(rowChips(page, `${OWN} 2`)).toHaveCount(0);
+
+        // Still about its transaction, and it still saves.
+        await expect(panel(page).getByText(`${OWN} 2`, { exact: true })).toBeVisible();
+        await expect(panel(page).getByText("Transakcja nie ma tagów.")).toBeVisible();
+        await expect(panelField(page)).toBeFocused();
+        await panelField(page).pressSequentially("jazd a");
+        await page.keyboard.press("Enter");
+        await expect(panelChips(page)).toHaveText(["wyjazd A"]);
+        await page.keyboard.press("Escape");
+        await expect(panel(page)).toHaveCount(0);
+        await expect(shownDescriptions(page)).toHaveText([`${OWN} 1`]);
+        // The nearest earlier row.
+        await expect(rowButton(page, `${OWN} 1`)).toBeFocused();
+      } finally {
+        await restoreOwn();
+      }
+    });
+
+    test("the filtered tag taken off in a panel closed before the answer gives the focus to the nearest earlier row, then to the list", async ({
+      page,
+    }) => {
+      try {
+        await insertOwn(2);
+        await tagOwn();
+        await signIn(page);
+        await page.goto(await repairList());
+
+        for (const [n, next] of [
+          [2, rowButton(page, `${OWN} 1`)],
+          [1, listBox(page)],
+        ] as const) {
+          await openPanel(page, `${OWN} ${n}`);
+          const release = await holdAnswers(page);
+          await panel(page).getByRole("button", { name: "Zdejmij tag „remont”" }).click();
+          await expect(panelField(page)).toBeDisabled();
+          await page.keyboard.press("Escape");
+          await expect(panel(page)).toHaveCount(0);
+          // The row is still there, so its button has the focus until it goes.
+          await expect(rowButton(page, `${OWN} ${n}`)).toBeFocused();
+
+          release();
+          await expect(rowButton(page, `${OWN} ${n}`)).toHaveCount(0);
+          await expect(next).toBeFocused();
+          await page.unrouteAll({ behavior: "wait" });
+        }
+        await expect(page.getByText("Brak transakcji dla tych filtrów")).toBeVisible();
+      } finally {
+        await page.unrouteAll({ behavior: "ignoreErrors" });
+        await restoreOwn();
+      }
+    });
   });
 }
+
+test("a tag that does not exist is no filter", async ({ page }) => {
+  const unknown = "01900000-0000-7000-8000-000000000000";
+  const trip = (await fixtureTagIds()).get("wyjazd B 2026");
+  await signIn(page);
+  await page.goto(`/transactions?tag=${unknown}&tag=wyjazd&tag=${trip}`);
+  await expect(filterChips(page)).toHaveText(["wyjazd B 2026"]);
+  await expect(shownDescriptions(page)).toHaveText(["Zakupy 4"]);
+
+  await page.goto(`/transactions?tag=${unknown}`);
+  await expect(page.getByText("Strona 1 z 2")).toBeVisible();
+  await expect(filterChips(page)).toHaveCount(0);
+});
 
 test("a comment typed but not saved survives the saving of a tag", async ({ page }) => {
   try {
@@ -500,7 +735,7 @@ test.describe("on a phone", () => {
     await expect(chips(page)).toHaveText(["wyjazd A", "wyjazd B 2026"]);
   });
 
-  test("the button that takes a tag off is 44 px in both directions, apart from the next one", async ({
+  test("the link of a tag and the button that takes it off are 44 px in both directions, apart from the next ones", async ({
     page,
   }) => {
     await signIn(page);
@@ -508,12 +743,14 @@ test.describe("on a phone", () => {
     await page.getByRole("link", { name: "Zakupy 4", exact: true }).click();
     await expect(chips(page)).toHaveText(["wyjazd A", "wyjazd B 2026"]);
 
-    for (const tag of ["wyjazd A", "wyjazd B 2026"]) {
-      const button = card(page).getByRole("button", { name: `Zdejmij tag „${tag}”` });
-      await button.scrollIntoViewIfNeeded();
-      // The size of the area whose presses reach the button, counted from its
+    for (const control of ["wyjazd A", "wyjazd B 2026"].flatMap((tag) => [
+      card(page).getByRole("link", { name: tag, exact: true }),
+      card(page).getByRole("button", { name: `Zdejmij tag „${tag}”` }),
+    ])) {
+      await control.scrollIntoViewIfNeeded();
+      // The size of the area whose presses reach the control, counted from its
       // middle in steps of a pixel, so up to one pixel less than it is.
-      const size = await button.evaluate((element) => {
+      const size = await control.evaluate((element) => {
         const rect = element.getBoundingClientRect();
         const x = rect.left + rect.width / 2;
         const y = rect.top + rect.height / 2;

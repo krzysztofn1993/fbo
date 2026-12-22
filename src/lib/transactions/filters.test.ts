@@ -4,21 +4,33 @@ import {
   AccountIdSchema,
   CategoryIdSchema,
   PersonIdSchema,
+  TagIdSchema,
   TransactionIdSchema,
 } from "@/lib/ids";
 import {
   hasFilters,
   parseTransactionFilters,
   parseTransactionsPage,
+  tagsFilter,
   transactionDetailsHref,
   type TransactionFilters,
   transactionsHref,
 } from "@/lib/transactions/filters";
+import { searchParamValues } from "@/lib/transactions/move-selection";
 
 const accountId = AccountIdSchema.parse("01900000-0000-7000-8000-000000000001");
 const categoryId = CategoryIdSchema.parse("01900000-0000-7000-8000-000000000002");
 const transactionId = TransactionIdSchema.parse("01900000-0000-7000-8000-000000000003");
 const personId = PersonIdSchema.parse("01900000-0000-7000-8000-000000000004");
+
+const tagA = TagIdSchema.parse("01900000-0000-7000-8000-000000000005");
+const tagB = TagIdSchema.parse("01900000-0000-7000-8000-000000000006");
+const tagC = TagIdSchema.parse("01900000-0000-7000-8000-000000000007");
+
+/** The query string values of an address, as Next gives them to its page. */
+function paramsOf(href: string) {
+  return searchParamValues(new URL(href, "http://localhost").searchParams);
+}
 
 const allFilters: TransactionFilters = {
   q: "opis 1",
@@ -28,6 +40,7 @@ const allFilters: TransactionFilters = {
   person: personId,
   category: categoryId,
   label: "Etykieta Ś",
+  tags: [tagA, tagB],
   direction: "expense",
   reportingClass: "business_tax",
   currency: "PLN",
@@ -49,6 +62,7 @@ describe("parseTransactionFilters", () => {
         person: personId,
         category: categoryId,
         label: "Etykieta Ś",
+        tag: [tagA, tagB],
         direction: "expense",
         class: "business_tax",
         currency: "PLN",
@@ -76,6 +90,7 @@ describe("parseTransactionFilters", () => {
         "person",
         "category",
         "label",
+        "tag",
         "direction",
         "class",
         "currency",
@@ -183,9 +198,28 @@ describe("parseTransactionFilters", () => {
       transactionsHref({ direction: "expense", label: "Bez etykiety", category: categoryId }),
     ).toBe(`/transactions?category=${categoryId}&label=Bez+etykiety&direction=expense`);
     const filters: TransactionFilters = { label: "A & B #1 ?x=/y" };
-    const href = transactionsHref(filters);
-    const params = Object.fromEntries(new URLSearchParams(href.slice(href.indexOf("?") + 1)));
-    expect(parseTransactionFilters(params)).toEqual(filters);
+    expect(parseTransactionFilters(paramsOf(transactionsHref(filters)))).toEqual(filters);
+  });
+
+  it("reads one tag or several, each once and in ascending order", () => {
+    expect(parseTransactionFilters({ tag: tagB })).toEqual({ tags: [tagB] });
+    expect(parseTransactionFilters({ tag: [tagC, tagA, tagC, tagB, tagA] })).toEqual({
+      tags: [tagA, tagB, tagC],
+    });
+  });
+
+  it("drops a malformed tag and keeps the others, and has no filter without a tag left", () => {
+    expect(
+      parseTransactionFilters({
+        tag: [tagB, "wyjazd", "", "01900000-0000-4000-8000-000000000005", tagA],
+        state: "approved",
+      }),
+    ).toEqual({ tags: [tagA, tagB], state: "approved" });
+    for (const tag of [undefined, "", "wyjazd", [], ["wyjazd", ""]]) {
+      const filters = parseTransactionFilters({ tag });
+      expect(filters).toEqual({});
+      expect(hasFilters(filters)).toBe(false);
+    }
   });
 
   it("reads the suggestion filter and puts it after the state in the address", () => {
@@ -216,10 +250,35 @@ describe("transactionsHref", () => {
     const expected =
       "/transactions?q=opis+1&from=2026-03-01&to=2026-03-31" +
       `&account=${accountId}&person=${personId}&category=${categoryId}` +
-      "&label=Etykieta+%C5%9A&direction=expense&class=business_tax&currency=PLN&scope=all" +
+      `&label=Etykieta+%C5%9A&tag=${tagA}&tag=${tagB}` +
+      "&direction=expense&class=business_tax&currency=PLN&scope=all" +
       "&duplicates=only&attention=income-in-expense&state=needs_review&suggestion=pending&page=3";
     expect(transactionsHref(allFilters, 3)).toBe(expected);
     expect(transactionsHref(reversed, 3)).toBe(expected);
+  });
+
+  it("gives the same tags one address, whatever their order, repeats and malformed values", () => {
+    const expected = `/transactions?label=x&tag=${tagA}&tag=${tagB}&direction=expense`;
+    for (const tag of [
+      [tagA, tagB],
+      [tagB, tagA],
+      [tagB, tagA, tagB, "wyjazd"],
+    ]) {
+      const filters = parseTransactionFilters({ direction: "expense", tag, label: "x" });
+      expect(transactionsHref(filters)).toBe(expected);
+    }
+    expect(transactionsHref({ tags: [tagB, tagA, tagB] })).toBe(
+      `/transactions?tag=${tagA}&tag=${tagB}`,
+    );
+    expect(transactionsHref({ tags: [] })).toBe("/transactions");
+  });
+
+  it("keeps the tags on every page and with another state", () => {
+    const filters: TransactionFilters = { tags: [tagA, tagB] };
+    expect(transactionsHref(filters, 2)).toBe(`/transactions?tag=${tagA}&tag=${tagB}&page=2`);
+    expect(transactionsHref({ ...filters, state: "approved" })).toBe(
+      `/transactions?tag=${tagA}&tag=${tagB}&state=approved`,
+    );
   });
 
   it("adds the page only beyond the first page", () => {
@@ -240,15 +299,13 @@ describe("transactionsHref", () => {
 
   it("encodes the search text so it reads back the same", () => {
     const filters: TransactionFilters = { q: "Żuraw & 50% #1" };
-    const href = transactionsHref(filters);
-    const params = new URLSearchParams(href.slice(href.indexOf("?") + 1));
-    expect(parseTransactionFilters(Object.fromEntries(params))).toEqual(filters);
+    expect(parseTransactionFilters(paramsOf(transactionsHref(filters)))).toEqual(filters);
   });
 
   it("reads back to the same filters", () => {
-    const href = transactionsHref(allFilters, 4);
-    const params = Object.fromEntries(new URLSearchParams(href.slice(href.indexOf("?") + 1)));
+    const params = paramsOf(transactionsHref(allFilters, 4));
     expect(parseTransactionFilters(params)).toEqual(allFilters);
+    expect(parseTransactionsPage(params)).toBe(4);
   });
 });
 
@@ -286,7 +343,7 @@ describe("transactionDetailsHref", () => {
     const href = transactionDetailsHref(transactionId, filters, 2);
     expect(href.startsWith(`/transactions/${transactionId}?q=`)).toBe(true);
     expect(href).not.toContain("#");
-    const params = Object.fromEntries(new URLSearchParams(href.slice(href.indexOf("?") + 1)));
+    const params = paramsOf(href);
     expect(parseTransactionFilters(params)).toEqual(filters);
     expect(parseTransactionsPage(params)).toBe(2);
   });
@@ -300,6 +357,14 @@ describe("parseTransactionsPage", () => {
       expect(parseTransactionsPage({ page: value })).toBe(1);
     }
     expect(parseTransactionsPage({ page: ["2", "3"] })).toBe(1);
+  });
+});
+
+describe("tagsFilter", () => {
+  it("gives each tag once in ascending order, and no filter for no tags", () => {
+    expect(tagsFilter([tagC, tagA, tagC])).toEqual([tagA, tagC]);
+    expect(tagsFilter([])).toBeUndefined();
+    expect(hasFilters({ tags: tagsFilter([]) })).toBe(false);
   });
 });
 

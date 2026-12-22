@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { AccountIdSchema, TransactionIdSchema } from "@/lib/ids";
+import { AccountIdSchema, TagIdSchema, TransactionIdSchema } from "@/lib/ids";
 import { parseTransactionFilters, type TransactionFilters } from "@/lib/transactions/filters";
 import {
   MOVE_SELECTION_LIMIT,
@@ -67,6 +67,24 @@ describe("transactionMoveHref", () => {
     expect(href).toBe(`/transactions/move?q=zakupy&account=${ACCOUNT}&direction=expense&all=1`);
     expect(parseMoveSelection(paramsOf(href))).toEqual({ filters: FILTERS });
     expect(transactionMoveHref({}, "filter")).toBe("/transactions/move?all=1");
+  });
+});
+
+describe("the filter by tags", () => {
+  const TAGS = [1, 2].map((n) => TagIdSchema.parse(`019a1b2c-3d4e-7f00-8a00-0000000000b${n}`));
+  const TAGGED: TransactionFilters = { tags: TAGS, direction: "expense" };
+  const query = `tag=${TAGS[0]}&tag=${TAGS[1]}&direction=expense`;
+
+  it("goes with a move and with a decision about suggestions, and back to the list", () => {
+    const move = transactionMoveHref(TAGGED, "filter");
+    expect(move).toBe(`/transactions/move?${query}&all=1`);
+    const decision = transactionSuggestionsHref(TAGGED, "filter", "approve");
+    expect(decision).toBe(`/transactions/suggestions?${query}&all=1&action=approve`);
+    for (const href of [move, decision]) {
+      expect(parseMoveSelection(paramsOf(href))).toEqual({ filters: TAGGED });
+    }
+    expect(transactionsMovedHref(TAGGED)).toBe(`/transactions?${query}`);
+    expect(transactionsSuggestionsDecidedHref(TAGGED)).toBe(`/transactions?${query}`);
   });
 });
 

@@ -41,6 +41,7 @@ import {
   initialTransactionTagsActionState,
   type TransactionTagsActionState,
 } from "@/lib/tags/tag-action-state";
+import { transactionsHref } from "@/lib/transactions/filters";
 
 import { TagChip } from "./tag-chip";
 import { TagInput } from "./tag-input";
@@ -73,6 +74,7 @@ function TagEditorView({
   allTags,
   state,
   pending,
+  linked,
   onChange,
   onOpenChange,
   rootRef,
@@ -82,6 +84,8 @@ function TagEditorView({
   allTags: readonly TagSummary[];
   state: TransactionTagsActionState;
   pending: boolean;
+  /** Whether each chip leads to the list filtered by its tag. */
+  linked: boolean;
   onChange: (change: TagChange) => void;
   onOpenChange?: (open: boolean) => void;
   rootRef?: RefObject<HTMLDivElement | null>;
@@ -101,6 +105,7 @@ function TagEditorView({
             <li key={tag.id} className="flex max-w-full min-w-0">
               <TagChip
                 tag={tag}
+                href={linked ? transactionsHref({ tags: [tag.id] }) : undefined}
                 disabled={pending}
                 onRemove={() => onChange({ change: "remove", field: "tagId", value: tag.id })}
               />
@@ -166,17 +171,21 @@ function useFocusAfterWrite(
  * read them, and `allTags` every tag there is. A panel around it gives
  * `fieldRef`, to put the focus in the field, and `onOpenChange`, called when
  * the suggestions of the field open or close; it must stay the same function.
+ * With `linked`, on the page of the transaction, each chip leads to the list
+ * filtered by its tag.
  */
 export function TransactionTagEditor({
   transactionId,
   tags,
   allTags,
+  linked = false,
   fieldRef: givenFieldRef,
   onOpenChange,
 }: {
   transactionId: TransactionId;
   tags: readonly TagSummary[];
   allTags: readonly TagSummary[];
+  linked?: boolean;
   fieldRef?: RefObject<HTMLInputElement | null>;
   onOpenChange?: (open: boolean) => void;
 }) {
@@ -218,6 +227,7 @@ export function TransactionTagEditor({
       allTags={allTags}
       state={state}
       pending={pending}
+      linked={linked}
       onChange={(change) => startTransition(() => dispatch(change))}
       onOpenChange={onOpenChange}
       rootRef={rootRef}
@@ -230,10 +240,12 @@ export function TransactionTagEditor({
 export function TransactionTagEditorPreview({
   tags,
   allTags,
+  linked = false,
   state = initialTransactionTagsActionState,
 }: {
   tags: readonly TagSummary[];
   allTags: readonly TagSummary[];
+  linked?: boolean;
   state?: TransactionTagsActionState;
 }) {
   return (
@@ -242,6 +254,7 @@ export function TransactionTagEditorPreview({
       allTags={allTags}
       state={state}
       pending={false}
+      linked={linked}
       onChange={() => undefined}
     />
   );

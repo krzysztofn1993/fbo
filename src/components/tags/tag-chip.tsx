@@ -36,17 +36,21 @@ const tagColorClasses: Record<TagColor, string> = {
 /**
  * The chip of `tag`. With `onRemove` it is 32 px high and its button reaches
  * 6 px above and below it and 12 px past its end on a phone, 44 × 44 px in
- * all, so such chips stand at least 12 px apart (`gap-3`).
+ * all, so such chips stand at least 12 px apart (`gap-3`). The link of such a
+ * chip has the same height there, and is at least 44 px wide.
  */
 export function TagChip({
   tag,
   href,
   onRemove,
+  removeName = tagTexts.remove(tag.name),
   disabled = false,
 }: {
   tag: { name: string; color: TagColor };
   href?: string;
   onRemove?: () => void;
+  /** The accessible name of the button, when it does not take the tag off a transaction. */
+  removeName?: string;
   /** Holds the button of `onRemove` while a write runs. */
   disabled?: boolean;
 }) {
@@ -63,7 +67,15 @@ export function TagChip({
       {href === undefined ? (
         <span className={nameClassName}>{tag.name}</span>
       ) : (
-        <Link href={href} className={cn(nameClassName, "underline-offset-4 hover:underline")}>
+        <Link
+          href={href}
+          className={cn(
+            nameClassName,
+            "underline-offset-4 hover:underline",
+            onRemove !== undefined &&
+              "relative min-w-11 after:absolute after:inset-x-0 after:-inset-y-1.5 md:min-w-0 md:after:hidden",
+          )}
+        >
           {tag.name}
         </Link>
       )}
@@ -72,7 +84,7 @@ export function TagChip({
           type="button"
           onClick={onRemove}
           disabled={disabled}
-          aria-label={tagTexts.remove(tag.name)}
+          aria-label={removeName}
           className="relative flex w-8 shrink-0 cursor-pointer items-center justify-center rounded-r-sm after:absolute after:-inset-y-1.5 after:-right-3 after:left-0 hover:bg-tag-foreground/15 disabled:pointer-events-none disabled:opacity-50 md:after:hidden"
         >
           <X aria-hidden="true" className="size-4" />

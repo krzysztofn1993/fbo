@@ -28,13 +28,20 @@ import {
   starterPersonId,
   type TestCategoryFields,
 } from "@/lib/db/test-rows";
-import { type AccountId, type CategoryId, type TransactionId, TransactionIdSchema } from "@/lib/ids";
+import {
+  type AccountId,
+  type CategoryId,
+  type TagId,
+  type TransactionId,
+  TransactionIdSchema,
+} from "@/lib/ids";
 import { CLASSIFICATION_STATE_CASES } from "@/lib/transactions/classification-state-cases";
 import { transactionVersion } from "@/lib/transactions/approval-sql";
 import { approveCategory } from "@/lib/transactions/classification-write";
 import type { TransactionFilters } from "@/lib/transactions/filters";
 import {
   getTransaction,
+  listMoveGroups,
   listTaxLabels,
   listTransactions,
   TRANSACTIONS_PAGE_SIZE,
@@ -371,6 +378,7 @@ describe("listTransactions", () => {
     expect(await listTransactions(db, {}, 3)).toEqual({
       items: [],
       total: 0,
+      sums: [],
       page: 1,
       pageCount: 1,
     });
@@ -839,6 +847,60 @@ describe("listTransactions with filters", () => {
     ]);
   });
 
+  /** Puts each of the tags on the transaction. */
+  async function tagWith(transactionId: TransactionId, tagIds: readonly TagId[]): Promise<void> {
+    await db.insert(transactionTags).values(tagIds.map((tagId) => ({ transactionId, tagId })));
+  }
+
+  it("keeps the transactions with any of the tags, each once", async () => {
+    const account = await insertAccount(db);
+    const category = await insertRoot();
+    const both = await insertOn(account, category, "2026-03-04");
+    const first = await insertOn(account, category, "2026-03-03");
+    const second = await insertOn(account, category, "2026-03-02");
+    const other = await insertOn(account, category, "2026-03-01");
+    await insertOn(account, category, "2026-02-28");
+    const tripA = await insertTag(db, "wyjazd A");
+    const tripB = await insertTag(db, "wyjazd B");
+    const repair = await insertTag(db, "remont");
+    const unused = await insertTag(db, "bez transakcji");
+    await tagWith(both, [tripA, tripB]);
+    await tagWith(first, [tripA]);
+    await tagWith(second, [tripB, repair]);
+    await tagWith(other, [repair]);
+
+    expect(await listed({ tags: [tripA] })).toEqual([both, first]);
+    expect(await listed({ tags: [tripA, tripB] })).toEqual([both, first, second]);
+    expect(await listed({ tags: [tripA, unused] })).toEqual([both, first]);
+    expect(await listed({ tags: [unused] })).toEqual([]);
+
+    // The sums count the transaction with both tags once, too.
+    const { sums } = await listTransactions(db, { tags: [tripA, tripB] }, 1);
+    expect(sums).toEqual([
+      { currency: "PLN", inflowMinor: 0n, outflowMinor: -3n, totalMinor: -3n },
+    ]);
+    // A move of every transaction of the filter takes the same ones.
+    const groups = await listMoveGroups(db, { filters: { tags: [tripA, tripB] } });
+    expect(groups.map((group) => group.count)).toEqual([3]);
+  });
+
+  it("joins the tags with the other filters by AND", async () => {
+    const account = await insertAccount(db);
+    const category = await insertRoot();
+    const other = await insertRoot("Kategoria B");
+    const trip = await insertTag(db, "wyjazd A");
+    const match = await insertOn(account, category, "2026-03-02", {}, [{ amountMinor: -1n }]);
+    const otherCategory = await insertOn(account, other, "2026-03-02", {}, [{ amountMinor: -1n }]);
+    const otherDate = await insertOn(account, category, "2026-04-02", {}, [{ amountMinor: -1n }]);
+    // The category and the date without the tag.
+    await insertOn(account, category, "2026-03-02", {}, [{ amountMinor: -1n }]);
+    for (const id of [match, otherCategory, otherDate]) {
+      await tagWith(id, [trip]);
+    }
+
+    expect(await listed({ tags: [trip], category, to: "2026-03-31" })).toEqual([match]);
+  });
+
   it("keeps the transactions with a current suggestion, pending or a conflict, and marks them", async () => {
     const account = await insertAccount(db);
     const category = await insertRoot();
@@ -1004,9 +1066,102 @@ describe("listTransactions with filters", () => {
     expect(await listTransactions(db, { direction: "income" }, 2)).toEqual({
       items: [],
       total: 0,
+      sums: [],
       page: 1,
       pageCount: 1,
     });
+  });
+});
+
+describe("the sums of listTransactions", () => {
+  it("adds up the full amounts, whatever the classification, own transfers included", async () => {
+    const account = await insertAccount(db);
+    const category = await insertCategory({ name: "Kategoria A", kind: "expense" });
+    const transfer = await insertCategory({ name: "Przelew własny", kind: "transfer" });
+    await insertTransaction(
+      account,
+      category,
+      { bookingDate: "2026-03-04", amountMinor: -1000n },
+      [{ amountMinor: -1000n, approved: true }],
+    );
+    await insertTransaction(account, category, { bookingDate: "2026-03-03", amountMinor: -200n });
+    await insertTransaction(
+      account,
+      category,
+      { bookingDate: "2026-03-02", amountMinor: 100n },
+      [{ amountMinor: 100n, approved: false }],
+    );
+    await insertTransaction(
+      account,
+      transfer,
+      { bookingDate: "2026-03-01", amountMinor: -500n },
+      [{ amountMinor: -500n, approved: true }],
+    );
+
+    expect(await listTransactions(db, {}, 1)).toMatchObject({
+      total: 4,
+      sums: [{ currency: "PLN", inflowMinor: 100n, outflowMinor: -1700n, totalMinor: -1600n }],
+    });
+  });
+
+  it("counts a split transaction found by one category whole", async () => {
+    const account = await insertAccount(db);
+    const first = await insertCategory({ name: "Kategoria A", kind: "expense" });
+    const second = await insertCategory({ name: "Kategoria B", kind: "expense" });
+    await insertTransaction(account, first, { bookingDate: "2026-03-01", amountMinor: -300n }, [
+      { amountMinor: -100n, approved: true },
+      { amountMinor: -50n, approved: true, label: "Etykieta 1" },
+      { categoryId: second, amountMinor: -150n, approved: true },
+    ]);
+    await insertTransaction(account, second, { bookingDate: "2026-03-01", amountMinor: -7n }, [
+      { amountMinor: -7n, approved: true },
+    ]);
+
+    expect(await listTransactions(db, { category: first }, 1)).toMatchObject({
+      total: 1,
+      sums: [{ currency: "PLN", inflowMinor: 0n, outflowMinor: -300n, totalMinor: -300n }],
+    });
+  });
+
+  it("gives a line per currency by its code, exact beyond the safe integers, also for zero", async () => {
+    const pln = await insertAccount(db, { name: "konto 1", currency: "PLN" });
+    const eur = await insertAccount(db, { name: "konto 2", currency: "EUR" });
+    const usd = await insertAccount(db, { name: "konto 3", currency: "USD" });
+    await insertAccount(db, { name: "konto 4", currency: "CHF" });
+    const category = await insertCategory({ name: "Kategoria A", kind: "expense" });
+    const big = 9_007_199_254_740_993n;
+    for (const [accountId, amountMinor] of [
+      [pln, big],
+      [pln, big],
+      [pln, -1n],
+      [eur, -4200n],
+      [usd, 0n],
+    ] as const) {
+      await insertTransaction(accountId, category, { bookingDate: "2026-03-01", amountMinor });
+    }
+
+    const { total, sums } = await listTransactions(db, {}, 1);
+    expect(total).toBe(5);
+    expect(sums).toEqual([
+      { currency: "EUR", inflowMinor: 0n, outflowMinor: -4200n, totalMinor: -4200n },
+      { currency: "PLN", inflowMinor: 2n * big, outflowMinor: -1n, totalMinor: 2n * big - 1n },
+      { currency: "USD", inflowMinor: 0n, outflowMinor: 0n, totalMinor: 0n },
+    ]);
+  });
+
+  it("covers every page of the list, the same on each", async () => {
+    const account = await insertAccount(db);
+    const category = await insertCategory({ name: "Kategoria A", kind: "expense" });
+    await insertMany(account, category, TRANSACTIONS_PAGE_SIZE + 1);
+    const outflowMinor = -100n * BigInt(TRANSACTIONS_PAGE_SIZE + 1);
+
+    for (const page of [1, 2]) {
+      expect(await listTransactions(db, {}, page)).toMatchObject({
+        total: TRANSACTIONS_PAGE_SIZE + 1,
+        page,
+        sums: [{ currency: "PLN", inflowMinor: 0n, outflowMinor, totalMinor: outflowMinor }],
+      });
+    }
   });
 });
 

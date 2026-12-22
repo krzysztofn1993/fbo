@@ -10,8 +10,10 @@
 // approval (`quick-approval.tsx`, which also moves the focus after an
 // approval). Under the description of every row stand "Tagi", which opens the
 // panel of its tags, and its tags as chips (`src/components/tags/row-tags.tsx`,
-// which also moves the focus after the panel). Takes the data as props and reads nothing, so the
-// kitchen sink can show it with made-up rows.
+// which also moves the focus after the panel). Under the rows stand the number
+// of the listed transactions and their sums in each currency, of every page.
+// Takes the data as props and reads nothing, so the kitchen sink can show it
+// with made-up rows.
 
 import { ChevronLeft, ChevronRight, Inbox, SearchX } from "lucide-react";
 import Link from "next/link";
@@ -25,7 +27,12 @@ import { TagChip } from "@/components/tags/tag-chip";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Term } from "@/components/ui/term";
-import { classificationStateColumnName, quickApprovalTexts, tagTexts } from "@/i18n/pl";
+import {
+  classificationStateColumnName,
+  quickApprovalTexts,
+  tagTexts,
+  transactionListSumTexts,
+} from "@/i18n/pl";
 import { formatDate } from "@/lib/dates/format";
 import {
   Empty,
@@ -58,6 +65,7 @@ import type {
   PartCategory,
   TransactionList as TransactionPage,
   TransactionListItem,
+  TransactionListSum,
 } from "@/lib/transactions/queries";
 
 import {
@@ -406,6 +414,50 @@ function TransactionCards({
   );
 }
 
+/**
+ * "Suma listy": what the listed transactions of each currency add up to, one
+ * line per currency: on a phone each name stands over its amount, so the three
+ * fit side by side, and from `sm` next to it, the amounts of the currencies
+ * under each other. The currency is in each amount.
+ */
+function ListSums({ sums }: { sums: readonly TransactionListSum[] }) {
+  return (
+    <div className="flex flex-col gap-1.5">
+      <p className="text-muted-foreground">
+        <Term term="listSum">{transactionListSumTexts.title}</Term>
+      </p>
+      <ul
+        aria-label={transactionListSumTexts.title}
+        className="flex flex-col gap-3 sm:grid sm:grid-cols-[repeat(3,auto)] sm:justify-start sm:gap-x-6 sm:gap-y-1.5"
+      >
+        {sums.map((sum) => (
+          <li key={sum.currency} className="sm:col-span-full sm:grid sm:grid-cols-subgrid">
+            <dl className="flex flex-wrap gap-x-4 gap-y-1 sm:col-span-full sm:grid sm:grid-cols-subgrid">
+              {(
+                [
+                  [transactionListSumTexts.inflow, sum.inflowMinor],
+                  [transactionListSumTexts.outflow, sum.outflowMinor],
+                  [transactionListSumTexts.total, sum.totalMinor],
+                ] as const
+              ).map(([name, amountMinor]) => (
+                <div
+                  key={name}
+                  className="flex flex-col sm:flex-row sm:items-baseline sm:justify-between sm:gap-2"
+                >
+                  <dt className="text-muted-foreground">{name}</dt>
+                  <dd>
+                    <Amount amountMinor={amountMinor} currency={sum.currency} />
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 function PageLink({
   filters,
   page,
@@ -457,6 +509,7 @@ function PageLink({
 export function TransactionList({
   items,
   total,
+  sums,
   page,
   pageCount,
   filters,
@@ -524,8 +577,11 @@ export function TransactionList({
             <TransactionTable items={items} position={position} errors={quickApprovalErrors} />
             <TransactionCards items={items} position={position} errors={quickApprovalErrors} />
           </TransactionSelection>
-          <div className="flex flex-col gap-3 border-t px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
-            <p className="text-sm text-muted-foreground">Liczba transakcji: {total}</p>
+          <div className="flex flex-col gap-3 border-t px-4 py-3 sm:flex-row sm:flex-wrap sm:items-end sm:justify-between">
+            <div className="flex flex-col gap-3 text-sm">
+              <p className="text-muted-foreground">Liczba transakcji: {total}</p>
+              <ListSums sums={sums} />
+            </div>
             {/* On a phone the counter takes its own row and the buttons half of the next each. */}
             <nav aria-label="Strony" className="grid grid-cols-2 items-center gap-3 sm:flex">
               <p className="col-span-2 text-center text-sm tabular-nums sm:order-2">
@@ -574,8 +630,8 @@ function TransactionCardSkeleton() {
 /**
  * The shape of the list while it loads, so nothing jumps when it arrives: the
  * filters above it, then table rows from `md`, the cards of a phone below it,
- * and the page navigation in its phone layout (counter, page number, then the
- * two buttons).
+ * and under them the counter with the sums of one currency and the page
+ * navigation in its phone layout (the page number, then the two buttons).
  */
 export function TransactionListSkeleton() {
   return (
@@ -612,8 +668,14 @@ export function TransactionListSkeleton() {
             <TransactionCardSkeleton key={index} />
           ))}
         </div>
-        <div className="flex flex-col gap-3 border-t px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
-          <Skeleton className="h-5 w-36" />
+        <div className="flex flex-col gap-3 border-t px-4 py-3 sm:flex-row sm:flex-wrap sm:items-end sm:justify-between">
+          <div className="flex flex-col gap-3">
+            <Skeleton className="h-5 w-36" />
+            <div className="flex flex-col gap-1.5">
+              <Skeleton className="h-5 w-20" />
+              <Skeleton className="h-10 w-72 sm:h-5" />
+            </div>
+          </div>
           <div className="grid grid-cols-2 items-center gap-3 sm:flex">
             <Skeleton className="col-span-2 mx-auto h-5 w-24 sm:order-2" />
             <Skeleton className="h-11 sm:order-1 sm:w-32 md:h-10" />

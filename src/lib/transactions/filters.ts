@@ -6,8 +6,10 @@
 // (`transactionDetailsHref`), so its page can link back to that list.
 //
 // Each parameter is one value: a repeated key (an array), an empty or a
-// malformed value is no filter. Imports only packages and relative `.ts`
-// paths.
+// malformed value is no filter. The tags are the one exception, on purpose: a
+// trip may span several of them, so `tag` may be repeated and the list shows
+// the transactions with any of the tags; of its values only the malformed ones
+// are dropped. Imports only packages and relative `.ts` paths.
 
 import { z } from "zod";
 
@@ -19,6 +21,8 @@ import {
   CategoryIdSchema,
   type PersonId,
   PersonIdSchema,
+  type TagId,
+  TagIdSchema,
   type TransactionId,
 } from "../ids.ts";
 import { MonthSchema } from "../reporting/month.ts";
@@ -63,6 +67,12 @@ export type TransactionFilters = {
    * category, the label of a part in that category.
    */
   label?: string;
+  /**
+   * Transactions with at least one of these tags. Never empty, without
+   * repeats and in ascending order (`tagsFilter`), so equal filters give one
+   * address.
+   */
+  tags?: readonly TagId[];
   /** `income` is a positive amount, `expense` a negative one. */
   direction?: Direction;
   reportingClass?: ReportingClass;
@@ -84,6 +94,28 @@ export const DateParamSchema = z.iso
   .date()
   .refine((value) => MonthSchema.safeParse(value.slice(0, 7)).success);
 
+/**
+ * The filter by the tags `ids`: each once, in ascending order, or `undefined`
+ * for none, as an empty list would count as a filter that is set.
+ */
+export function tagsFilter(ids: Iterable<TagId>): readonly TagId[] | undefined {
+  const tags = [...new Set(ids)].sort();
+  return tags.length === 0 ? undefined : tags;
+}
+
+/** The tags of one `tag` parameter or of a repeated one, without the malformed values. */
+const TagsParamSchema = z
+  .union([z.string().transform((value) => [value]), z.array(z.string())])
+  .catch([])
+  .transform((values) =>
+    tagsFilter(
+      values.flatMap((value) => {
+        const id = TagIdSchema.safeParse(value);
+        return id.success ? [id.data] : [];
+      }),
+    ),
+  );
+
 /** A value that fails its schema, an array or a missing value is no filter. */
 function optional<T extends z.ZodType>(schema: T) {
   return schema.optional().catch(undefined);
@@ -98,6 +130,7 @@ const ParamsSchema = z.object({
   person: optional(PersonIdSchema),
   category: optional(CategoryIdSchema),
   label: optional(z.string().trim().min(1)),
+  tag: TagsParamSchema,
   direction: optional(z.enum(DIRECTIONS)),
   class: optional(z.enum(reportingClass.enumValues)),
   currency: optional(z.string().regex(/^[A-Z]{3}$/)),
@@ -118,6 +151,7 @@ export function parseTransactionFilters(params: SearchParamValues): TransactionF
     person: params.person,
     category: params.category,
     label: params.label,
+    tag: params.tag,
     direction: params.direction,
     class: params.class,
     currency: params.currency,
@@ -135,6 +169,7 @@ export function parseTransactionFilters(params: SearchParamValues): TransactionF
     person: parsed.person,
     category: parsed.category,
     label: parsed.label,
+    tags: parsed.tag,
     direction: parsed.direction,
     reportingClass: parsed.class,
     currency: parsed.currency,
@@ -183,6 +218,7 @@ export function transactionsQuery(filters: TransactionFilters, page?: number): s
     ["person", filters.person],
     ["category", filters.category],
     ["label", filters.label],
+    ...(tagsFilter(filters.tags ?? []) ?? []).map((id): [string, string] => ["tag", id]),
     ["direction", filters.direction],
     ["class", filters.reportingClass],
     ["currency", filters.currency],

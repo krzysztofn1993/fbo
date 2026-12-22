@@ -267,9 +267,18 @@ export const attentionFilterNames: Record<AttentionFilter, string> = {
 
 /** The labels of the filters of the transaction list that are terms of their own. */
 export const transactionFilterTexts = {
+  tags: "Tagi",
   reportingClass: "Klasa raportowania",
   duplicates: "Duplikaty",
   attention: "Do sprawdzenia",
+} as const;
+
+/** The sums under the transaction list, one line per currency. */
+export const transactionListSumTexts = {
+  title: "Suma listy",
+  inflow: "Wpływy",
+  outflow: "Wydatki",
+  total: "Razem",
 } as const;
 
 /** The filter of the transaction list by the label of a part, which a link sets. */
@@ -446,6 +455,7 @@ export type TermKey =
   | "reportingScopeField"
   | "personOverridden"
   | "tag"
+  | "listSum"
   | "sourceTrace"
   | "parts"
   | "approvedFromProposal"
@@ -687,6 +697,8 @@ export const termGlossary = {
   personOverridden:
     "Osobę transakcji ustawiono ręcznie w jej ustawieniach, zamiast brać ją z konta. Filtr osoby na liście transakcji liczy transakcję przy tej osobie.",
   tag: "Własne oznaczenie całej transakcji, jak „wyjazd A”; jedna transakcja może mieć wiele tagów. Tag nie należy do kategorii jak etykieta i nie zmienia sum w raportach.",
+  listSum:
+    "Suma pełnych kwot wszystkich transakcji z listy, ze wszystkich jej stron, także niezatwierdzonych i przelewów między własnymi kontami. Dlatego może się różnić od sum w raportach.",
   "transactionOrigin.legacy_migration":
     "Transakcja przeniesiona ze starej wersji aplikacji, razem z częściami i notatką jako komentarzem. To nazwa jej źródła w starej wersji, a szczegóły są w „Szczegółach technicznych”.",
   "transactionOrigin.manual":
@@ -1159,6 +1171,12 @@ export const tagTexts = {
   addPlaceholder: "Fragment nazwy albo nowy tag",
   remove: (name: string) => `Zdejmij tag „${name}”`,
   create: (name: string) => `Utwórz tag „${name}”`,
+  /** The field of the filters of the list, which makes no tag. */
+  filterPlaceholder: "Fragment nazwy",
+  /** The name of the list of the tags chosen in the filter. */
+  filterListName: "Wybrane tagi",
+  /** The button of a chip in the filter, which changes no transaction. */
+  removeFromFilter: (name: string) => `Usuń z filtra tag „${name}”`,
   suggestionsName: "Podpowiedzi tagów",
   /** Said politely to a screen reader when the suggestions change. */
   suggestionCount: (count: number) => `Podpowiedzi: ${count}`,

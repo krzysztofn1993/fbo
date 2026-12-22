@@ -26,6 +26,7 @@ import {
   hasFilters,
   parseTransactionFilters,
   parseTransactionsPage,
+  tagsFilter,
   type TransactionFilters,
 } from "@/lib/transactions/filters";
 import { listTaxLabels, listTransactions } from "@/lib/transactions/queries";
@@ -71,7 +72,7 @@ async function Transactions({ searchParams }: { searchParams: SearchParams }) {
   const parsed = parseTransactionFilters(params);
 
   // The labels and the tax labels serve the manual approval of a row, the tags
-  // the panel "Tagi" of one.
+  // the panel "Tagi" of one and the field "Tagi" of the filters.
   const [accounts, people, categories, currencies, labels, taxLabels, allTags] = await Promise.all([
     listAccounts(db),
     listPeople(db),
@@ -82,7 +83,7 @@ async function Transactions({ searchParams }: { searchParams: SearchParams }) {
     listTags(db),
   ]);
 
-  // An account, person, category or currency the form does not offer is no filter, so
+  // An account, person, category, tag or currency the form does not offer is no filter, so
   // the form always shows what the list is filtered by.
   const categoryIds = new Set(
     categories.flatMap((root) => [root.id, ...root.children.map((child) => child.id)]),
@@ -97,6 +98,7 @@ async function Transactions({ searchParams }: { searchParams: SearchParams }) {
       parsed.category !== undefined && categoryIds.has(parsed.category)
         ? parsed.category
         : undefined,
+    tags: tagsFilter((parsed.tags ?? []).filter((id) => allTags.some((tag) => tag.id === id))),
     currency:
       parsed.currency !== undefined && currencies.includes(parsed.currency)
         ? parsed.currency
@@ -115,6 +117,7 @@ async function Transactions({ searchParams }: { searchParams: SearchParams }) {
         people={people}
         categories={categories}
         currencies={currencies}
+        tags={allTags}
       />
       {/* Shows the empty state itself, so the focus after its last approval stays. */}
       <TransactionList

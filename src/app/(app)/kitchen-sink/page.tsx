@@ -156,6 +156,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Term, TermPanel, TermSentence } from "@/components/ui/term";
 import {
+  appName,
   bankSyncResultParts,
   categoryMatrixTexts,
   categorySuggestionErrors,
@@ -386,7 +387,7 @@ const SAMPLE_TODAY = "2026-03-14";
 /** The labeled category of `sampleApprovalOptions`. */
 const SAMPLE_LABELED_CATEGORY = sampleApprovalOptions.find((option) => option.type === "labeled")!.id;
 
-export const metadata: Metadata = { title: "Stany komponentów — FBO" };
+export const metadata: Metadata = { title: `Stany komponentów — ${appName}` };
 
 /** A state inside a section that shows several, under its own heading. */
 function State({ title, children }: { title: string; children: ReactNode }) {

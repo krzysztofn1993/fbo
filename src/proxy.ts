@@ -138,7 +138,12 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
 }
 
 export const config = {
-  // Skips only build assets, the image optimizer and the favicon; each name
-  // is matched exactly, so a path that merely starts with one still runs here.
-  matcher: ["/((?!_next/static/|_next/image$|favicon\\.ico$).*)"],
+  // Skips only build assets, the image optimizer and the three icons of the
+  // app (the files `favicon.ico`, `icon.svg` and `apple-icon.png` of
+  // `src/app/`), which the browser loads on the sign-in page, before there is a
+  // session. Each icon is a full name, with its dot escaped and its end
+  // anchored, and never a prefix or an extension: a path that merely starts
+  // with one (`/icon.svgx`, `/icon.svg/x`) still runs here, so a page or a file
+  // added later under a similar name is not opened by accident.
+  matcher: ["/((?!_next/static/|_next/image$|favicon\\.ico$|icon\\.svg$|apple-icon\\.png$).*)"],
 };

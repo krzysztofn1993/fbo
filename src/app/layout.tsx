@@ -4,6 +4,7 @@ import { Suspense } from "react";
 
 import { DismissStaleAnswerToasts } from "@/components/answer-toast";
 import { Toaster } from "@/components/ui/sonner";
+import { appName } from "@/i18n/pl";
 
 import "./globals.css";
 
@@ -22,7 +23,7 @@ const robotoSlab = Roboto_Slab({
 });
 
 export const metadata: Metadata = {
-  title: "FBO",
+  title: appName,
   description: "Samodzielnie hostowana aplikacja do finansów domowych.",
 };
 

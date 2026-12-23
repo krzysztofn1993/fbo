@@ -33,6 +33,23 @@ describe("buildSystemPrompt", () => {
     expect(prompt).toContain("ELSE coalesce(p.reporting_class, 'standard')");
   });
 
+  it("counts a tag from approved transactions, each once, and those not approved with every answer", () => {
+    expect(prompt).toContain("# Tags");
+    expect(prompt).toContain("so only approved transactions count, as in the reports");
+    expect(prompt).toContain(
+      "With every answer about a tag, whether or not the question names a period, say how many transactions of that tag are not approved yet",
+    );
+    expect(prompt).toContain("Count them from transactions joined with transaction_tags");
+    expect(prompt).toContain("For several tags together never add up the amounts of single tags");
+    expect(prompt).toContain(
+      "WHERE transaction_id IN (SELECT transaction_id FROM transaction_tags WHERE tag_name IN (...))",
+    );
+    // The example shows both queries: the expense and the number not approved.
+    expect(prompt).toMatch(/^Example question: .+$/m);
+    expect(prompt).toContain("JOIN transaction_parts p ON p.transaction_id = tt.transaction_id");
+    expect(prompt).toContain("FILTER (WHERE t.classification_state <> 'approved')");
+  });
+
   it("lists the currencies and tells the model to copy amounts, never compute them", () => {
     expect(prompt).toMatch(/^- EUR$/m);
     expect(prompt).toMatch(/^- JPY$/m);

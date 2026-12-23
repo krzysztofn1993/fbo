@@ -513,7 +513,9 @@ describe("the migration of the chat views", () => {
       "category_month_totals",
       "month_status",
       "persons",
+      "tags",
       "transaction_parts",
+      "transaction_tags",
       "transactions",
     ]);
   });
@@ -1281,5 +1283,76 @@ describe("the migration of the tags", () => {
     await connect().query("DELETE FROM tags WHERE name_key = 'remont'");
     expect(await links()).toEqual([{ booked: "2026-03-02", name: "Wyjazd A" }]);
     expect(await snapshot()).toEqual([before[1]]);
+  });
+});
+
+/** The last migration before the views of the tags for the chat. */
+const BEFORE_CHAT_TAG_VIEWS = "0054_transaction_tags";
+
+describe("the migration of the views of the tags for the chat", () => {
+  /** The SQL of every view of chat, by name. */
+  async function viewDefinitions(): Promise<Map<string, string>> {
+    const result = await connect().query<{ name: string; definition: string }>(
+      "SELECT viewname AS name, definition FROM pg_views WHERE schemaname = 'chat'",
+    );
+    return new Map(result.rows.map((row) => [row.name, row.definition]));
+  }
+
+  it("adds two views the chat role reads at once and leaves the others as they were", async () => {
+    await prepareTestDatabase(url, { untilMigration: BEFORE_CHAT_TAG_VIEWS });
+    // As on a database where `npm run db:chat-role` ran before the update.
+    const chatUrl = chatRoleUrlOn(url);
+    await prepareChatRole(url, chatUrl);
+    await connect().query(
+      "INSERT INTO accounts (name, type, currency, reporting_scope, person_id)" +
+        " SELECT 'bank 1', 'bank', 'PLN', 'personal', id FROM persons LIMIT 1",
+    );
+    await connect().query(
+      "INSERT INTO transactions (account_id, booking_date, amount_minor, origin)" +
+        " SELECT id, '2026-03-01', -100, 'manual' FROM accounts",
+    );
+    await connect().query(
+      "INSERT INTO tags (name, name_key, color)" +
+        " VALUES ('Wyjazd A', 'wyjazd a', 'tag_1'), ('remont', 'remont', 'tag_2')",
+    );
+    await connect().query(
+      "INSERT INTO transaction_tags (transaction_id, tag_id)" +
+        " SELECT t.id, g.id FROM transactions t, tags g WHERE g.name = 'Wyjazd A'",
+    );
+    const before = await viewDefinitions();
+    expect(before.size).toBeGreaterThan(0);
+    expect(before.has("tags") || before.has("transaction_tags")).toBe(false);
+    await pool?.end();
+    pool = undefined;
+
+    await applyMigrations(url);
+
+    const after = await viewDefinitions();
+    expect([...after.keys()].filter((name) => !before.has(name)).sort()).toEqual([
+      "tags",
+      "transaction_tags",
+    ]);
+    for (const [name, definition] of before) {
+      expect(after.get(name), name).toBe(definition);
+    }
+
+    // Read as the chat role: the default privileges granted the new views.
+    const chat = new pg.Pool({ connectionString: chatUrl, max: 1 });
+    try {
+      const asChat = async (query: string) => (await chat.query(query)).rows;
+      expect(await asChat("SELECT name FROM chat.tags ORDER BY lower(name)")).toEqual([
+        { name: "remont" },
+        { name: "Wyjazd A" },
+      ]);
+      expect(
+        await asChat(
+          "SELECT t.booking_date::text AS booked, tt.tag_name, tt.tag_id = g.id AS same_tag" +
+            " FROM chat.transaction_tags tt JOIN chat.transactions t ON t.id = tt.transaction_id" +
+            " JOIN chat.tags g ON g.name = tt.tag_name",
+        ),
+      ).toEqual([{ booked: "2026-03-01", tag_name: "Wyjazd A", same_tag: true }]);
+    } finally {
+      await chat.end();
+    }
   });
 });

@@ -6,22 +6,24 @@
 // descriptions. The sums are read through the chat role, as the model reads
 // them.
 
+import { inArray } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import pg from "pg";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 
 import { listCategoryTree } from "@/lib/catalog/queries";
-import { transactionParts, transactions } from "@/lib/db/schema";
+import { transactionParts, transactions, transactionTags } from "@/lib/db/schema";
 import { testChatDatabaseUrl, testDatabaseUrl, truncateTables } from "@/lib/db/test-database";
 import {
   insertAccount,
   insertPerson,
   insertRootCategory,
   insertSubcategory,
+  insertTag,
   refundsCategoryId,
   starterPersonId,
 } from "@/lib/db/test-rows";
-import type { AccountId, CategoryId, PersonId } from "@/lib/ids";
+import type { AccountId, CategoryId, PersonId, TagId } from "@/lib/ids";
 import { buildAnnualReport } from "@/lib/reporting/annual";
 import { buildCategoryMatrix } from "@/lib/reporting/category-matrix";
 import {
@@ -336,6 +338,7 @@ describe("the views of chat", () => {
         "pending_amount_minor",
       ],
       persons: ["id", "name"],
+      tags: ["id", "name"],
       transaction_parts: [
         "transaction_id",
         "account_id",
@@ -359,6 +362,7 @@ describe("the views of chat", () => {
         "business_tax_minor",
         "savings_investment_minor",
       ],
+      transaction_tags: ["transaction_id", "tag_id", "tag_name"],
       transactions: [
         "id",
         "account_id",
@@ -596,6 +600,72 @@ describe("the views of chat", () => {
       [personA]: "108300",
       [personB]: "33000",
     });
+  });
+
+  it("give the expense of a tag, that of the approved transactions with it, and of several at once", async () => {
+    await insertFixtures();
+    // By booking date, each of one transaction of the fixtures.
+    const tagDays = async (name: string, days: string[]): Promise<TagId> => {
+      const tagId = await insertTag(db, name);
+      const rows = await db
+        .select({ transactionId: transactions.id })
+        .from(transactions)
+        .where(inArray(transactions.bookingDate, days));
+      expect(rows).toHaveLength(days.length);
+      await db.insert(transactionTags).values(rows.map((row) => ({ ...row, tagId })));
+      return tagId;
+    };
+    // A split, a transfer, one to review, one without parts, one in EUR and a refund.
+    const tripA = await tagDays("Wyjazd A", [
+      "2026-01-10",
+      "2026-01-15",
+      "2026-01-25",
+      "2026-01-26",
+      "2026-01-28",
+      "2026-03-06",
+    ]);
+    const tripB = await tagDays("wyjazd B", ["2026-01-10", "2026-01-12"]);
+    const unused = await insertTag(db, "remont");
+
+    const tags = await chatPool.query("SELECT id, name FROM chat.tags ORDER BY lower(name)");
+    expect(tags.rows).toEqual([
+      { id: unused, name: "remont" },
+      { id: tripA, name: "Wyjazd A" },
+      { id: tripB, name: "wyjazd B" },
+    ]);
+
+    // One tag: 45 000 (split) − 300 (refund in expense), and 5 000 in EUR; the
+    // other: 45 000 + 3 000.
+    const single = await chatPool.query(
+      "SELECT tt.tag_id, tt.tag_name, p.currency, sum(p.expense_minor)::text AS expense" +
+        " FROM chat.transaction_tags tt" +
+        " JOIN chat.transaction_parts p ON p.transaction_id = tt.transaction_id" +
+        " GROUP BY tt.tag_id, tt.tag_name, p.currency ORDER BY tt.tag_name, p.currency",
+    );
+    expect(single.rows).toEqual([
+      { tag_id: tripA, tag_name: "Wyjazd A", currency: "EUR", expense: "5000" },
+      { tag_id: tripA, tag_name: "Wyjazd A", currency: "PLN", expense: "44700" },
+      { tag_id: tripB, tag_name: "wyjazd B", currency: "PLN", expense: "48000" },
+    ]);
+
+    // Both together: the split has both tags and counts once.
+    const together = await chatPool.query(
+      "SELECT currency, sum(expense_minor)::text AS expense FROM chat.transaction_parts" +
+        " WHERE transaction_id IN (SELECT transaction_id FROM chat.transaction_tags" +
+        "   WHERE tag_name IN ('Wyjazd A', 'wyjazd B'))" +
+        " GROUP BY currency ORDER BY currency",
+    );
+    expect(together.rows).toEqual([
+      { currency: "EUR", expense: "5000" },
+      { currency: "PLN", expense: "47700" },
+    ]);
+
+    const notApproved = await chatPool.query(
+      "SELECT tt.tag_name, count(*)::int AS transactions FROM chat.transaction_tags tt" +
+        " JOIN chat.transactions t ON t.id = tt.transaction_id" +
+        " WHERE t.classification_state <> 'approved' GROUP BY tt.tag_name",
+    );
+    expect(notApproved.rows).toEqual([{ tag_name: "Wyjazd A", transactions: 2 }]);
   });
 
   it("list the business tax labels as the approval form knows them", async () => {

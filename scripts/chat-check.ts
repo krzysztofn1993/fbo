@@ -12,8 +12,9 @@
 // - Recreates its own database, `kasa_nostra_chat_check_e2e` on the local
 //   PostgreSQL of `compose.yaml` (or `CHAT_CHECK_DATABASE_URL`, whose name must
 //   end in `_test`, `_test_legacy` or `_e2e`), with the made-up data of the
-//   browser tests and the transactions of the proposal question, and lets the
-//   made-up chat role read its views. It never reads `DATABASE_URL`.
+//   browser tests and the transactions of the questions about a proposal and
+//   a tag, and lets the made-up chat role read its views. It never reads
+//   `DATABASE_URL`.
 // - Asks every question in a conversation of its own through the answer loop
 //   of the app (`answerQuestion`), one at a time.
 // - An answer passes when every expected amount appears in it, in the digits
@@ -38,7 +39,7 @@
 // Run by plain `node` (type stripping): erasable syntax and relative imports
 // with the `.ts` extension only.
 
-import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
+import { drizzle } from "drizzle-orm/node-postgres";
 import pg from "pg";
 
 import { seedFixtureDatabase } from "../e2e/global-setup.ts";
@@ -46,7 +47,6 @@ import { applyChatEvent, finishTurn, startTurn } from "../src/lib/chat/conversat
 import { answerQuestion } from "../src/lib/chat/loop.ts";
 import { assertChatRoleIsSafe } from "../src/lib/chat/sql-runner.ts";
 import { labelKey } from "../src/lib/catalog/labels.ts";
-import { transactionParts, transactions } from "../src/lib/db/schema.ts";
 import { chatRoleUrlOn, disposableDatabaseName } from "../src/lib/db/test-database.ts";
 import { nonBlankOr } from "../src/lib/env.ts";
 import { createModelClient } from "../src/lib/model/client.ts";
@@ -55,13 +55,11 @@ import { ModelQueue } from "../src/lib/model/queue.ts";
 import { assertLocalModel, ModelLocationError } from "../src/lib/model/private-network.ts";
 import { formatAmount } from "../src/lib/money/format.ts";
 import {
-  accountIdByName,
-  categoryIdByPath,
-  checkTransactions,
   controlQuestions,
   type ExpectedAmount,
   type ExpectedCount,
   type Expectation,
+  insertCheckTransactions,
 } from "./chat-check-questions.ts";
 
 const DEFAULT_CHECK_DATABASE_URL =
@@ -92,35 +90,6 @@ function checkDatabaseUrl(): string {
     );
   }
   return url;
-}
-
-// --- Seeding -----------------------------------------------------------------
-
-/** Writes the made-up transactions of the proposal question, with their parts. */
-async function insertCheckTransactions(db: NodePgDatabase): Promise<void> {
-  for (const fixture of checkTransactions) {
-    const [row] = await db
-      .insert(transactions)
-      .values({
-        accountId: await accountIdByName(db, fixture.account),
-        bookingDate: fixture.bookingDate,
-        amountMinor: fixture.amountMinor,
-        description: fixture.description,
-        reportingScopeOverride: fixture.reportingScopeOverride,
-        origin: "legacy_migration",
-      })
-      .returning({ id: transactions.id });
-    if (fixture.part !== undefined) {
-      await db.insert(transactionParts).values({
-        transactionId: row.id,
-        categoryId: await categoryIdByPath(db, fixture.part.category),
-        amountMinor: fixture.amountMinor,
-        label: fixture.part.label,
-        reportingClass: fixture.part.reportingClass,
-        approved: fixture.part.approved,
-      });
-    }
-  }
 }
 
 // --- Checking an answer ------------------------------------------------------
@@ -156,7 +125,7 @@ function describeAmount(amount: ExpectedAmount): string {
 
 const NUMBER_WORDS: Record<number, string[]> = {
   0: ["zero", "żadnej", "żadna", "żadnych"],
-  1: ["jedna", "jeden", "jedno"],
+  1: ["jedna", "jedną", "jednej", "jeden", "jedno"],
   2: ["dwie", "dwa"],
   3: ["trzy"],
   4: ["cztery"],

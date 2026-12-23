@@ -88,6 +88,30 @@ WHERE t.month = '2026-03' AND t.classification_state <> 'approved' AND t.part_co
   AND t.description ILIKE '%sklep 1%'`,
 };
 
+/**
+ * The example of the cost of a tag, with both its queries: the expense, which
+ * counts approved transactions only, and the number of the transactions of the
+ * tag that are not approved.
+ */
+const TAG_EXAMPLE = {
+  question: "Ile kosztował wyjazd B?",
+  explanation:
+    "The question names no period, so count every month. First the expense per currency, from the parts of its transactions:",
+  expenseSql: `SELECT tt.tag_name, p.currency, sum(p.expense_minor) AS expense_minor
+FROM transaction_tags tt
+JOIN transaction_parts p ON p.transaction_id = tt.transaction_id
+WHERE tt.tag_name ILIKE '%wyjazd B%'
+GROUP BY tt.tag_name, p.currency
+ORDER BY tt.tag_name, p.currency`,
+  notApprovedSql: `SELECT tt.tag_name,
+  count(*) FILTER (WHERE t.classification_state <> 'approved') AS not_approved_count
+FROM transaction_tags tt
+JOIN transactions t ON t.id = tt.transaction_id
+WHERE tt.tag_name ILIKE '%wyjazd B%'
+GROUP BY tt.tag_name
+ORDER BY tt.tag_name`,
+};
+
 /** "- PLN" for each currency of the accounts. */
 function describeCurrencies(currencies: readonly string[]): string {
   if (currencies.length === 0) {
@@ -119,7 +143,7 @@ export function buildSystemPrompt(
 - Never guess a number. Every amount in the answer comes from a tool result of this question.
 - Group amounts by currency and never add amounts of different currencies together.
 - Always say the period, the currency and the report view of every amount. The views are all (personal and business together), personal and business. Use the view all unless the question asks otherwise.
-- Only approved transactions count in the amounts. With every answer about amounts, say how many transactions of the period are not approved yet (month_status, or the counts of month_totals), or that all are approved.
+- Only approved transactions count in the amounts. With every answer about amounts, say how many transactions of the period are not approved yet (month_status, or the counts of month_totals), or that all are approved; for a tag, see Tags below.
 - Refunds count as income, as in the reports; a refund booked in an expense category lowers the expense instead.
 - Compare and group labels by label_key, never by the label as written.
 - You do not know opening balances or account balances. When asked about a balance, say plainly that you do not know balances; never compute one from transactions.
@@ -147,6 +171,22 @@ Example request: ${PROPOSAL_EXAMPLE.request}
 ${PROPOSAL_EXAMPLE.explanation}
 \`\`\`sql
 ${PROPOSAL_EXAMPLE.sql}
+\`\`\`
+
+# Tags
+- A tag (in Polish also tag) is a mark the user puts on whole transactions, such as one trip. It is neither a category nor a label. When the question names something that is no category, label, account or person, look for it in tags.
+- The cost of a tag is the sum of expense_minor of transaction_parts over the transactions of the tag in transaction_tags, per currency, so only approved transactions count, as in the reports. Filter the month only when the question names a period; otherwise count every month and say that the amount covers the whole time.
+- With every answer about a tag, whether or not the question names a period, say how many transactions of that tag are not approved yet, or that all are approved. Count them from transactions joined with transaction_tags (in the named period, if any), never with month_status or month_totals, which know nothing about tags.
+- A transaction can have several tags and then has a row for each in transaction_tags. For several tags together never add up the amounts of single tags: take each transaction once, with WHERE transaction_id IN (SELECT transaction_id FROM transaction_tags WHERE tag_name IN (...)), and count the transactions not approved the same way.
+
+Example question: ${TAG_EXAMPLE.question}
+${TAG_EXAMPLE.explanation}
+\`\`\`sql
+${TAG_EXAMPLE.expenseSql}
+\`\`\`
+Then the number of its transactions that are not approved:
+\`\`\`sql
+${TAG_EXAMPLE.notApprovedSql}
 \`\`\`
 
 # Amounts

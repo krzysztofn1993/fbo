@@ -18,12 +18,14 @@ import { z } from "zod";
 import {
   applyRulesTexts,
   bulkSuggestionTexts,
+  bulkTagsTexts,
   categorySuggestionsTexts,
   redirectNoticeTexts,
   ruleProposalTexts,
 } from "@/i18n/pl";
 import type { Answer } from "@/lib/answer-toast";
 import { AUTHORIZATION_ERRORS, authorizationErrorMessages } from "@/lib/banking/action-state";
+import { BULK_TAG_CHANGES } from "@/lib/tags/bulk-tags";
 import { SUGGESTION_DECISIONS } from "@/lib/transactions/move-selection";
 
 /** The name of the cookie. */
@@ -88,6 +90,13 @@ export const RedirectNoticeSchema = z.discriminatedUnion("kind", [
     alreadyThere: CountSchema,
     /** Null for an account that is gone since. */
     accountName: NameSchema.nullable(),
+  }),
+  z.strictObject({
+    kind: z.literal("transactions-tagged"),
+    change: z.enum(BULK_TAG_CHANGES),
+    changed: CountSchema,
+    /** The chosen transactions whose tags stayed as they were. */
+    unchanged: CountSchema,
   }),
   z.strictObject({
     kind: z.literal("suggestions-decided"),
@@ -222,6 +231,8 @@ export function redirectNoticeAnswer(notice: RedirectNotice): Answer {
       return success(texts.transactionDeleted);
     case "transactions-moved":
       return success(texts.moved(notice.moved, notice.alreadyThere, notice.accountName));
+    case "transactions-tagged":
+      return success(bulkTagsTexts.notice[notice.change](notice.changed, notice.unchanged));
     case "suggestions-decided":
       return success(bulkSuggestionTexts.notice[notice.decision](notice.count));
     case "proposal-refreshed":

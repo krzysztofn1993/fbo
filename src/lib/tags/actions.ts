@@ -8,7 +8,10 @@
 // (`src/components/tags/tag-forms.tsx`): renaming, recolouring and deleting
 // it, over `tag-write.ts`; each goes back to the list of tags with a toast
 // that says what was done (`setRedirectNotice`), and a refusal stays on the
-// page. Each takes the session first, then the form parsed, the database, the
+// page. For the confirmation page of many chosen transactions
+// (`src/components/tags/bulk-tags-form.tsx`): putting tags on all of them or
+// taking them off, which goes back to the list with its filters in the same
+// way. Each takes the session first, then the form parsed, the database, the
 // write and a Polish message. A write that changed something refreshes every
 // page, since the tags show on the list and in the history.
 //
@@ -28,9 +31,12 @@ import { verifySession } from "@/lib/auth/dal";
 import { getDb } from "@/lib/db/client";
 import { TagIdSchema, TransactionIdSchema } from "@/lib/ids";
 import { setRedirectNotice } from "@/lib/redirect-notice-server";
+import { BULK_TAG_CHANGES } from "@/lib/tags/bulk-tags";
 import { TAG_COLORS } from "@/lib/tags/colors";
 import { getTag } from "@/lib/tags/queries";
 import {
+  type BulkTagsActionState,
+  bulkTagsErrorState,
   type TagFormActionState,
   tagFormErrorState,
   type TransactionTagsActionState,
@@ -39,7 +45,13 @@ import {
 } from "@/lib/tags/tag-action-state";
 import { tagNameKey } from "@/lib/tags/tag-name";
 import { deleteTag, recolorTag, renameTag } from "@/lib/tags/tag-write";
-import { addTransactionTag, removeTransactionTag } from "@/lib/tags/transaction-tag-write";
+import {
+  addTransactionTag,
+  changeTagsOfTransactions,
+  removeTransactionTag,
+} from "@/lib/tags/transaction-tag-write";
+import { parseTransactionFilters, transactionsHref } from "@/lib/transactions/filters";
+import { parseMoveSelection, searchParamValues } from "@/lib/transactions/move-selection";
 import { tryWrite } from "@/lib/write-attempt";
 
 // A missing field, a file in place of the text, or a malformed ID is null, and
@@ -153,6 +165,14 @@ export async function removeTransactionTagAction(
   });
 }
 
+/** A number of transactions a page showed; null for a missing or malformed one. */
+const ExpectedCountSchema = z
+  .string()
+  .regex(/^\d{1,9}$/)
+  .transform(Number)
+  .nullable()
+  .catch(null);
+
 // A missing field or a file in place of the text is an empty name, which the
 // write refuses with its message; a colour that is none of the palette and a
 // malformed number are null.
@@ -160,12 +180,7 @@ const RenameFormSchema = z.object({ name: z.string().catch("") });
 const RecolorFormSchema = z.object({ color: z.enum(TAG_COLORS).nullable().catch(null) });
 const DeleteFormSchema = z.object({
   /** The number of transactions the question showed. */
-  expectedCount: z
-    .string()
-    .regex(/^\d{1,9}$/)
-    .transform(Number)
-    .nullable()
-    .catch(null),
+  expectedCount: ExpectedCountSchema,
 });
 
 const TAG_WRITE_FAILED = "Writing a tag failed:";
@@ -296,4 +311,82 @@ export async function deleteTagAction(
     count: result.transactions,
   });
   redirect("/tags");
+}
+
+const BulkTagsFormSchema = z.object({
+  /** The query string of the confirmation page: the filters of its list and the selection. */
+  query: z.string().catch(""),
+  /** The number of transactions the page showed. */
+  expectedCount: ExpectedCountSchema,
+  change: z.enum(BULK_TAG_CHANGES).nullable().catch(null),
+  /** Null when one of them is no ID, so no tag there is. */
+  tagIds: z.array(TagIdSchema).nullable().catch(null),
+  /** A file in place of a name is an empty one, which the write refuses. */
+  newNames: z.array(z.string().catch("")),
+});
+
+/**
+ * Puts the chosen tags on every transaction of the confirmation page, or takes
+ * them off, and goes back to the list with its filters. Fields: `query`,
+ * `expectedCount`, `change` (`add` or `remove`), and for each tag `tagId`, or
+ * `newTag` with the name of one to make. When the transactions are no longer as
+ * many, or a tag is gone, nothing is written and the page is refreshed.
+ */
+export async function changeTransactionTagsAction(
+  _prev: BulkTagsActionState,
+  formData: FormData,
+): Promise<BulkTagsActionState> {
+  await verifySession();
+
+  const form = BulkTagsFormSchema.parse({
+    query: formData.get("query"),
+    expectedCount: formData.get("expectedCount"),
+    change: formData.get("change"),
+    tagIds: formData.getAll("tagId"),
+    newNames: formData.getAll("newTag"),
+  });
+  const { change, tagIds, newNames, expectedCount } = form;
+  const params = searchParamValues(new URLSearchParams(form.query));
+  const selection = parseMoveSelection(params);
+  if (selection === null) {
+    return bulkTagsErrorState("nothing-selected");
+  }
+  if (change === null) {
+    return bulkTagsErrorState("change-missing");
+  }
+  if (tagIds === null) {
+    return bulkTagsErrorState("tag-not-found");
+  }
+  if (expectedCount === null) {
+    return bulkTagsErrorState("count-changed");
+  }
+  const db = getDb();
+  if (!db.ok) {
+    return bulkTagsErrorState("database-not-configured");
+  }
+  const result = await tryWrite(
+    () =>
+      changeTagsOfTransactions(db.db, { selection, change, tagIds, newNames, expectedCount }),
+    "Changing the tags of many transactions failed:",
+  );
+  if (result === null) {
+    return bulkTagsErrorState("write-failed");
+  }
+  if (!result.ok) {
+    if (result.reason === "count-changed" || result.reason === "tag-not-found") {
+      // The page counts again and offers the tags there are now.
+      refreshPages();
+    }
+    return bulkTagsErrorState(result.reason);
+  }
+  if (result.changed > 0) {
+    refreshPages();
+  }
+  await setRedirectNotice({
+    kind: "transactions-tagged",
+    change,
+    changed: result.changed,
+    unchanged: result.unchanged,
+  });
+  redirect(transactionsHref(parseTransactionFilters(params)));
 }

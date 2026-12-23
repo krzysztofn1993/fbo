@@ -27,7 +27,7 @@ import { closeToasts } from "./toast";
 // the proposals, of the rules, of the suggestions and of the tags also on their own), the chat with an empty conversation, the
 // proposals with none open (no spec leaves one open, so no count is in the
 // menu of any capture), the transaction list (also
-// filtered, filtered by a tag with its sums in two currencies, with tags and the open panel of the tags of a row, and the rows with a pending suggestion and the confirmation of an
+// filtered, filtered by a tag with its sums in two currencies, with tags, the open panel of the tags of a row and the confirmation of a change of the tags of two transactions, and the rows with a pending suggestion and the confirmation of an
 // approval of suggestions on two transactions and a rule the test writes in a
 // month no other spec opens and deletes after), the history (also of one transaction and of one batch), the month overview (with the plan of its month), the
 // budget of a month (also with the editor of its plan open, and with the pool, a root category group and the fixed lists folded), the fixed items (their list with the occurrences of a month, the page of one, and the details of a transaction that paid one), the annual report (with its category matrices unfolded), the accounts (also the forms of a new and of an edited account, and the preview of a merge), the 404 of a transaction, an account, a category, a person and a fixed item, the people and the category tree (also the forms of a new and of an edited category, the labels of one with the preview of a rename, and the previews of a move and of a merge of a category) with the E2E data, on a desktop and on a phone, plus hover and keyboard focus (on the
@@ -476,6 +476,32 @@ for (const [name, viewport] of [
         .selectOption({ label: "bank 1 — Prywatne, osoba A" });
       await expect(page.getByText("Do przeniesienia", { exact: true })).toBeVisible();
       await expect(page).toHaveScreenshot(`transaction-move-${name}.png`, { fullPage: true });
+    });
+
+    // A tag one of the two transactions has and a new one, chosen to be put
+    // on. The view only: nothing is confirmed.
+    test("the confirmation of a change of the tags of many transactions", async ({ page }) => {
+      await signIn(page);
+      await page.goto("/transactions/tags?from=2026-03-05&to=2026-03-06&all=1");
+      await settled(page, "Tagi wybranych transakcji", "Transakcje");
+      const form = page.getByRole("form", { name: "Tagi wybranych transakcji" });
+      const field = form.getByRole("combobox", { name: "Tagi do dodania" });
+      await expect(page.getByText("Wybrano 2 transakcje")).toBeVisible();
+      // React has hydrated the field once it opens its list.
+      await expect(async () => {
+        await field.fill("");
+        await field.fill("wyjazd A");
+        await expect(form.getByRole("listbox")).toBeVisible({ timeout: 500 });
+      }).toPass();
+      await field.press("Enter");
+      await field.pressSequentially("wyjazd C");
+      await field.press("Enter");
+      await expect(
+        form.getByRole("list", { name: "Wybrane tagi" }).getByRole("listitem"),
+      ).toHaveText(["wyjazd AZ tym tagiem: 1 z 2", "wyjazd CnowyZ tym tagiem: 0 z 2"]);
+      await expect(page).toHaveScreenshot(`transactions-tags-confirm-${name}.png`, {
+        fullPage: true,
+      });
     });
 
     // Every pending suggestion of a filter, with its target, count and sum.

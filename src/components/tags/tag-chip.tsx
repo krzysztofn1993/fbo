@@ -1,7 +1,9 @@
 // A tag as a chip: its name, always, on the colour of the palette it has. A
 // plain element, not a `Badge`: a badge explains a term of the app, while the
 // name of a tag is the user's own. The chip can lead somewhere (`href`) and
-// carry the button that takes the tag away (`onRemove`).
+// carry the button that takes the tag away (`onRemove`). A new tag, chosen but
+// not made yet, has no colour (`color: null`): its chip is neutral with a dashed
+// border and says it is new.
 //
 // No "use client": a server page draws a chip without a handler, a form of the
 // browser one with it.
@@ -46,7 +48,7 @@ export function TagChip({
   removeName = tagTexts.remove(tag.name),
   disabled = false,
 }: {
-  tag: { name: string; color: TagColor };
+  tag: { name: string; color: TagColor | null };
   href?: string;
   onRemove?: () => void;
   /** The accessible name of the button, when it does not take the tag off a transaction. */
@@ -55,12 +57,15 @@ export function TagChip({
   disabled?: boolean;
 }) {
   const nameClassName = "kn-label flex items-center px-2 py-0.5";
+  const isNew = tag.color === null;
   return (
     <span
       data-slot="tag-chip"
       className={cn(
-        "inline-flex max-w-full items-stretch rounded-sm text-sm font-medium text-tag-foreground",
-        tagColorClasses[tag.color],
+        "inline-flex max-w-full items-stretch rounded-sm text-sm font-medium",
+        tag.color === null
+          ? "border border-dashed border-border bg-muted text-foreground"
+          : cn("text-tag-foreground", tagColorClasses[tag.color]),
         onRemove === undefined ? "min-h-6" : "min-h-8",
       )}
     >
@@ -79,13 +84,21 @@ export function TagChip({
           {tag.name}
         </Link>
       )}
+      {isNew && (
+        <span className="flex shrink-0 items-center pr-2 font-normal text-muted-foreground">
+          {tagTexts.newTag}
+        </span>
+      )}
       {onRemove !== undefined && (
         <button
           type="button"
           onClick={onRemove}
           disabled={disabled}
           aria-label={removeName}
-          className="relative flex w-8 shrink-0 cursor-pointer items-center justify-center rounded-r-sm after:absolute after:-inset-y-1.5 after:-right-3 after:left-0 hover:bg-tag-foreground/15 disabled:pointer-events-none disabled:opacity-50 md:after:hidden"
+          className={cn(
+            "relative flex w-8 shrink-0 cursor-pointer items-center justify-center rounded-r-sm after:absolute after:-inset-y-1.5 after:-right-3 after:left-0 disabled:pointer-events-none disabled:opacity-50 md:after:hidden",
+            isNew ? "hover:bg-foreground/15" : "hover:bg-tag-foreground/15",
+          )}
         >
           <X aria-hidden="true" className="size-4" />
         </button>

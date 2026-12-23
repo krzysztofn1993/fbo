@@ -1,6 +1,6 @@
 // The state the tag actions of `actions.ts` give the editor of the tags of a
-// transaction and the forms of the page of a tag, and the Polish message of
-// each outcome. Apart from the actions because a "use server" file may export
+// transaction, the forms of the page of a tag and the confirmation of a change
+// of the tags of many transactions, and the Polish message of each outcome. Apart from the actions because a "use server" file may export
 // async functions only, while the editor and the forms need the initial state
 // too; and so the messages can be tested without a request.
 //
@@ -8,18 +8,23 @@
 // paths and the Polish texts of `src/i18n/pl.ts`, and from the write modules
 // only types.
 
-import { tagPageTexts, tagTexts } from "@/i18n/pl";
+import { bulkTagsTexts, tagPageTexts, tagTexts } from "@/i18n/pl";
 
 import {
   DATABASE_NOT_CONFIGURED_MESSAGE,
   NOT_FOUND_MESSAGE,
   WRITE_FAILED_MESSAGE,
 } from "../transactions/approval-action-state.ts";
+import { TAG_CHANGE_LIMIT } from "./bulk-tags.ts";
 import type { TagColor } from "./colors.ts";
 import type { TagSummary } from "./queries.ts";
 import { TAG_NAME_MAX_LENGTH } from "./tag-name.ts";
 import type { DeleteTagResult, RecolorTagResult, RenameTagResult } from "./tag-write.ts";
-import type { AddTransactionTagResult, RemoveTransactionTagResult } from "./transaction-tag-write.ts";
+import type {
+  AddTransactionTagResult,
+  ChangeTagsResult,
+  RemoveTransactionTagResult,
+} from "./transaction-tag-write.ts";
 
 export type TransactionTagsActionState =
   | { status: "idle" }
@@ -178,4 +183,60 @@ export function tagFormErrorState(
     ...(given.name !== undefined ? { name: given.name.slice(0, TAG_NAME_INPUT_MAX_LENGTH) } : {}),
     ...(given.color !== undefined && problem !== "color-taken" ? { color: given.color } : {}),
   };
+}
+
+/**
+ * The state of the confirmation of a change of the tags of many transactions.
+ * There is no saved one: a change goes back to the list, with a notice.
+ */
+export type BulkTagsActionState =
+  | { status: "idle" }
+  | {
+      status: "error";
+      message: string;
+      /** Set when the chosen tags were refused, for their field. */
+      field?: "tags";
+    };
+
+export const initialBulkTagsActionState: BulkTagsActionState = { status: "idle" };
+
+/**
+ * Why the action did not change the tags: a refusal of the write, neither
+ * adding nor removing chosen in the form, no database configured, or the write
+ * failing.
+ */
+export type BulkTagsActionProblem =
+  | Extract<ChangeTagsResult, { ok: false }>["reason"]
+  | "change-missing"
+  | "database-not-configured"
+  | "write-failed";
+
+function describeBulkProblem(problem: BulkTagsActionProblem): { message: string; field?: "tags" } {
+  switch (problem) {
+    case "no-tags":
+      return { message: bulkTagsTexts.noTags, field: "tags" };
+    case "too-many-tags":
+      return { message: bulkTagsTexts.tooManyTags(TAG_CHANGE_LIMIT), field: "tags" };
+    case "tag-not-found":
+      return { message: bulkTagsTexts.tagGone, field: "tags" };
+    case "name-required":
+      return { message: tagTexts.nameRequired, field: "tags" };
+    case "name-too-long":
+      return { message: tagTexts.nameTooLong(TAG_NAME_MAX_LENGTH), field: "tags" };
+    case "change-missing":
+      return { message: bulkTagsTexts.changeMissing };
+    case "count-changed":
+      return { message: bulkTagsTexts.countChanged };
+    case "nothing-selected":
+      return { message: bulkTagsTexts.nothingSelected };
+    case "database-not-configured":
+      return { message: DATABASE_NOT_CONFIGURED_MESSAGE };
+    case "write-failed":
+      return { message: WRITE_FAILED_MESSAGE };
+  }
+}
+
+/** The error state for this problem; the form keeps the tags chosen in it. */
+export function bulkTagsErrorState(problem: BulkTagsActionProblem): BulkTagsActionState {
+  return { status: "error", ...describeBulkProblem(problem) };
 }

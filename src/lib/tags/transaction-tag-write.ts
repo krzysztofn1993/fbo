@@ -34,12 +34,10 @@ import { appendHistoryEntries, appendHistoryEntry, newHistoryBatchId } from "../
 import type { TagId, TransactionId } from "../ids.ts";
 import { lockSelection } from "../transactions/lock-selection.ts";
 import type { MoveSelection } from "../transactions/move-selection.ts";
+import { type BulkTagChange, TAG_CHANGE_LIMIT } from "./bulk-tags.ts";
 import { lockTagsOfTransaction, readTransactionTags, type TagSummary } from "./queries.ts";
 import { checkTagName, tagNameKey, type TagNameProblem } from "./tag-name.ts";
 import { ensureTagInTx, lockTagCatalogue } from "./tag-write.ts";
-
-/** The most tags of one change of many transactions, the new ones among them. */
-export const TAG_CHANGE_LIMIT = 20;
 
 export type TransactionTagResult<Refusal extends string = never> =
   | {
@@ -162,7 +160,7 @@ export async function removeTransactionTag(
 
 export type ChangeTagsInput = {
   selection: MoveSelection;
-  change: "add" | "remove";
+  change: BulkTagChange;
   tagIds: readonly TagId[];
   /** Names of tags to make, only for `add`: a removal leaves them out. */
   newNames: readonly string[];

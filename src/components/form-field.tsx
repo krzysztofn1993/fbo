@@ -1,7 +1,7 @@
 // The pieces the forms of the catalog and of a transaction share: a labeled
-// field with its refusal and note, the IDs that tie them together, the spinner
-// of a pending button, and the handler that keeps a native list's choice after
-// a refused save.
+// field with its refusal and note, the IDs that tie them together, a choice of
+// one of a few as a switch, the spinner of a pending button, and the handler
+// that keeps a native list's choice after a refused save.
 
 import { Loader2 } from "lucide-react";
 import { type ChangeEvent, type ReactNode, useId } from "react";
@@ -35,6 +35,77 @@ export function keepChoice(event: ChangeEvent<HTMLSelectElement>): void {
   for (const option of event.currentTarget.options) {
     option.defaultSelected = option.selected;
   }
+}
+
+/** The same for a group of radio buttons: the default follows the choice. */
+function keepRadioChoice(event: ChangeEvent<HTMLInputElement>): void {
+  const group = event.currentTarget.form?.elements.namedItem(event.currentTarget.name);
+  if (group instanceof RadioNodeList) {
+    for (const radio of group) {
+      if (radio instanceof HTMLInputElement) {
+        radio.defaultChecked = radio.checked;
+      }
+    }
+  }
+}
+
+/**
+ * One of two values as radio buttons drawn as one switch, the chosen one
+ * filled. Works without JavaScript; the choice survives the reset of the form
+ * after its action (`keepRadioChoice`).
+ */
+export function SwitchField<Value extends string>({
+  legend,
+  name,
+  options,
+  defaultValue,
+  error = null,
+  onValueChange,
+}: {
+  legend: string;
+  name: string;
+  options: readonly { value: Value; label: string }[];
+  defaultValue: Value | null;
+  error?: string | null;
+  onValueChange?: (value: Value) => void;
+}) {
+  const id = useId();
+  const errorId = `${id}-error`;
+  return (
+    <fieldset
+      className="flex min-w-0 flex-col gap-2"
+      aria-describedby={error !== null ? errorId : undefined}
+    >
+      <legend className="mb-2 text-sm leading-none font-medium">{legend}</legend>
+      <div
+        className={cn(
+          "grid h-11 w-full grid-cols-2 gap-1 rounded-lg border border-input p-1 md:h-10 dark:bg-input/30",
+          error !== null && "border-destructive ring-3 ring-destructive/20",
+        )}
+      >
+        {options.map(({ value, label }) => (
+          <label
+            key={value}
+            className="flex cursor-pointer items-center justify-center rounded-md px-3 text-base text-muted-foreground transition-colors select-none hover:text-foreground has-checked:bg-primary has-checked:text-primary-foreground has-focus-visible:ring-3 has-focus-visible:ring-ring/50 md:text-sm"
+          >
+            <input
+              type="radio"
+              name={name}
+              value={value}
+              defaultChecked={defaultValue === value}
+              onChange={(event) => {
+                keepRadioChoice(event);
+                onValueChange?.(value);
+              }}
+              className="sr-only"
+            />
+            {label}
+          </label>
+        ))}
+      </div>
+      {error !== null && <FieldError id={errorId}>{error}</FieldError>}
+    </fieldset>
+  );
 }
 
 /** The IDs of a field: its control, its refusal and its note. */

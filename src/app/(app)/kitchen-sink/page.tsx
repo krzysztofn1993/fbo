@@ -38,6 +38,11 @@ import {
 } from "@/components/accounts/account-merge";
 import { NoPeople, PeopleList, PeopleListSkeleton } from "@/components/people/people-list";
 import { AddPersonFormPreview, EditPersonFormsPreview } from "@/components/people/person-forms";
+import {
+  BulkTagsFormPreview,
+  BulkTagsSkeleton,
+  NothingToTag,
+} from "@/components/tags/bulk-tags-form";
 import { TagChip } from "@/components/tags/tag-chip";
 import { RowTagsPanel } from "@/components/tags/row-tags";
 import {
@@ -159,6 +164,7 @@ import {
   SuggestionConfirmationSkeleton,
   SuggestionDecisionFormPreview,
 } from "@/components/transactions/suggestion-confirm";
+import { BulkMoveBar, TransactionSelection } from "@/components/transactions/bulk-move-bar";
 import {
   NoMatchingTransactions,
   NoTransactions,
@@ -373,6 +379,7 @@ import {
   sampleTransactionFixedPlanMatch,
 } from "./fixed-item-samples";
 import {
+  sampleAddedTags,
   sampleAllTags,
   sampleColorTakenState,
   sampleEditedTag,
@@ -382,8 +389,11 @@ import {
   samplePaletteTags,
   sampleRefusedTags,
   sampleRefusedTagState,
+  sampleRemovedTags,
+  sampleSelectionTags,
   sampleTaggedItems,
   sampleTagFilters,
+  sampleTagGoneState,
   sampleTagsOfEveryColor,
   sampleTransactionTags,
   sampleTwoCurrencyItems,
@@ -4454,6 +4464,54 @@ export default function KitchenSinkPage() {
               />
             </RowTagsPanel>
           </div>
+        </State>
+        <State title="Lista — pasek z dwoma zaznaczonymi wierszami">
+          <Card className="gap-0 py-0">
+            <TransactionSelection
+              pageIds={sampleTaggedItems.map((item) => item.id)}
+              filters={{}}
+              total={sampleTaggedItems.length}
+              initial={sampleTaggedItems.slice(0, 2).map((item) => item.id)}
+            >
+              <BulkMoveBar />
+            </TransactionSelection>
+          </Card>
+        </State>
+        <State title="Tagi wybranych transakcji — dodanie, z nowym tagiem">
+          <BulkTagsFormPreview
+            total={3}
+            tags={sampleSelectionTags}
+            initialChoice={sampleAddedTags}
+          />
+        </State>
+        <State title="Tagi wybranych transakcji — zdjęcie">
+          <BulkTagsFormPreview
+            total={3}
+            tags={sampleSelectionTags}
+            initialChange="remove"
+            initialChoice={sampleRemovedTags}
+          />
+        </State>
+        <State title="Tagi wybranych transakcji — nie ma czego zdjąć">
+          <BulkTagsFormPreview
+            total={3}
+            tags={sampleSelectionTags.slice(0, 1)}
+            initialChange="remove"
+          />
+        </State>
+        <State title="Tagi wybranych transakcji — odmowa pod polem">
+          <BulkTagsFormPreview
+            total={3}
+            tags={sampleSelectionTags}
+            initialChoice={sampleRemovedTags}
+            state={sampleTagGoneState}
+          />
+        </State>
+        <State title="Tagi wybranych transakcji — brak transakcji">
+          <NothingToTag backHref="/transactions" />
+        </State>
+        <State title="Tagi wybranych transakcji — ładowanie">
+          <BulkTagsSkeleton />
         </State>
         <State title="Strona tagów">
           <TagList tags={samplePageTags} />

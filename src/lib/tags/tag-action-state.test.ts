@@ -3,6 +3,8 @@ import { describe, expect, it } from "vitest";
 import { tagPageTexts } from "@/i18n/pl";
 import { TagIdSchema } from "@/lib/ids";
 import {
+  type BulkTagsActionProblem,
+  bulkTagsErrorState,
   TAG_NAME_INPUT_MAX_LENGTH,
   type TagFormActionProblem,
   tagFormErrorState,
@@ -106,6 +108,34 @@ describe("the answer of a refused form of the page of a tag", () => {
     ["database-not-configured", DATABASE_NOT_CONFIGURED_MESSAGE],
   ])("ties %s to no field", (problem, message) => {
     expect(tagFormErrorState(problem)).toEqual({ status: "error", message });
+  });
+});
+
+describe("the answer of a refused change of the tags of many transactions", () => {
+  it.each<[BulkTagsActionProblem, string]>([
+    ["no-tags", "Wybierz co najmniej jeden tag."],
+    ["too-many-tags", "Naraz można wybrać najwyżej 20 tagów."],
+    [
+      "tag-not-found",
+      "Któregoś z wybranych tagów już nie ma, więc zniknął z wyboru. Sprawdź pozostałe i potwierdź jeszcze raz.",
+    ],
+    ["name-required", "Podaj nazwę tagu."],
+    ["name-too-long", "Nazwa tagu może mieć najwyżej 60 znaków."],
+  ])("ties %s to the field of the tags", (problem, message) => {
+    expect(bulkTagsErrorState(problem)).toEqual({ status: "error", message, field: "tags" });
+  });
+
+  it.each<[BulkTagsActionProblem, string]>([
+    [
+      "count-changed",
+      "Liczba transakcji zmieniła się od otwarcia tej strony. Sprawdź nową liczbę i potwierdź jeszcze raz.",
+    ],
+    ["nothing-selected", "Nie ma transakcji do zmiany tagów."],
+    ["change-missing", "Wybierz, czy dodać tagi, czy je zdjąć."],
+    ["database-not-configured", DATABASE_NOT_CONFIGURED_MESSAGE],
+    ["write-failed", WRITE_FAILED_MESSAGE],
+  ])("ties %s to no field", (problem, message) => {
+    expect(bulkTagsErrorState(problem)).toEqual({ status: "error", message });
   });
 });
 

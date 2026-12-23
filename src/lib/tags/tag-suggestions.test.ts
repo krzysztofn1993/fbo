@@ -68,6 +68,11 @@ describe("the new tag offered for a text", () => {
     expect(create("wyjazd A", [tripA])).toBeNull();
   });
 
+  it("offers none for the name of a new tag chosen already", () => {
+    expect(tagSuggestionsFor(tags, [], "Wyjazd  c", ["wyjazd C"]).create).toBeNull();
+    expect(tagSuggestionsFor(tags, [], "wyjazd D", ["wyjazd C"]).create).toBe("wyjazd D");
+  });
+
   it("offers none for a text that is no name", () => {
     expect(create("")).toBeNull();
     expect(create("   ")).toBeNull();
@@ -83,6 +88,11 @@ describe("the reason of an empty list", () => {
       "name-too-long",
     );
     expect(noTagSuggestionReason(tags, [], "nic takiego")).toBe("no-match");
+  });
+
+  it("names a new tag chosen already", () => {
+    expect(noTagSuggestionReason(tags, [], "Wyjazd c", ["wyjazd C"])).toBe("chosen");
+    expect(noTagSuggestionReason(tags, [], "wyjazd D", ["wyjazd C"])).toBe("no-match");
   });
 
   it("gives none for a text without a name in it", () => {

@@ -1171,6 +1171,8 @@ export const tagTexts = {
   addPlaceholder: "Fragment nazwy albo nowy tag",
   remove: (name: string) => `Zdejmij tag „${name}”`,
   create: (name: string) => `Utwórz tag „${name}”`,
+  /** In the chip of a chosen tag that is made only with the save. */
+  newTag: "nowy",
   /** The field of the filters of the list, which makes no tag. */
   filterPlaceholder: "Fragment nazwy",
   /** The name of the list of the tags chosen in the filter. */
@@ -1190,6 +1192,64 @@ export const tagTexts = {
   nameRequired: "Podaj nazwę tagu.",
   nameTooLong: (limit: number) => `Nazwa tagu może mieć najwyżej ${limit} znaków.`,
   notFound: "Nie ma już tego tagu. Odśwież stronę.",
+} as const;
+
+/** The change of the tags of many chosen transactions: its link on the bar of the list and its page. */
+export const bulkTagsTexts = {
+  link: "Tagi…",
+  title: "Tagi wybranych transakcji",
+  description: "Wybierz tagi do dodania albo zdjęcia i potwierdź.",
+  back: "← Transakcje",
+  chosen: (count: number) => `Wybrano ${transactionCountName(count)}`,
+  effect:
+    "Tagi nie zmieniają sum w raportach ani stanu transakcji. Historia zmian zapisze każdą zmienioną transakcję, a kilka razem jako jedną partię.",
+  changeLegend: "Co zrobić z tagami",
+  change: { add: "Dodaj", remove: "Zdejmij" },
+  field: { add: "Tagi do dodania", remove: "Tagi do zdjęcia" },
+  placeholder: { add: "Fragment nazwy albo nowy tag", remove: "Fragment nazwy" },
+  note: {
+    add: "Nowy tag powstanie i dostanie kolor dopiero po potwierdzeniu.",
+    remove: "Do wyboru są tylko tagi, które ma któraś z wybranych transakcji.",
+  },
+  nothingToRemove: "Żadna z wybranych transakcji nie ma tagu, więc nie ma czego zdjąć.",
+  /** The name of the list of the chosen tags. */
+  listName: "Wybrane tagi",
+  /** Next to a chosen tag: how many of the chosen transactions have it. */
+  haveTag: (count: number, total: number) => `Z tym tagiem: ${count} z ${total}`,
+  /** The button of a chip, which changes no transaction. */
+  removeFromChoice: (name: string) => `Usuń z wyboru tag „${name}”`,
+  submit: { add: "Dodaj tagi", remove: "Zdejmij tagi" },
+  pending: { add: "Dodawanie…", remove: "Zdejmowanie…" },
+  cancel: "Anuluj",
+  nothingTitle: "Nie ma transakcji do zmiany tagów",
+  nothingDescription:
+    "Zaznacz transakcje na liście albo wybierz wszystkie z filtra i wróć tu przyciskiem „Tagi…”.",
+  nothingBack: "Wróć do listy",
+  loading: "Ładowanie tagów wybranych transakcji",
+  /** What a change did; "do" and "z" take the genitive, "transakcji" for every number. */
+  notice: {
+    add: (changed: number, unchanged: number) =>
+      changed === 0
+        ? "Nic się nie zmieniło: wybrane transakcje mają już te tagi."
+        : `Dodano tagi do ${changed} transakcji.${
+            unchanged === 0 ? "" : ` Pominięto ${transactionCountName(unchanged)} już z tymi tagami.`
+          }`,
+    remove: (changed: number, unchanged: number) =>
+      changed === 0
+        ? "Nic się nie zmieniło: wybrane transakcje nie mają już tych tagów."
+        : `Zdjęto tagi z ${changed} transakcji.${
+            unchanged === 0 ? "" : ` Pominięto ${transactionCountName(unchanged)} bez tych tagów.`
+          }`,
+  },
+  /** Why a change wrote nothing. */
+  changeMissing: "Wybierz, czy dodać tagi, czy je zdjąć.",
+  noTags: "Wybierz co najmniej jeden tag.",
+  tooManyTags: (limit: number) => `Naraz można wybrać najwyżej ${limit} tagów.`,
+  tagGone:
+    "Któregoś z wybranych tagów już nie ma, więc zniknął z wyboru. Sprawdź pozostałe i potwierdź jeszcze raz.",
+  countChanged:
+    "Liczba transakcji zmieniła się od otwarcia tej strony. Sprawdź nową liczbę i potwierdź jeszcze raz.",
+  nothingSelected: "Nie ma transakcji do zmiany tagów.",
 } as const;
 
 /** The page "Tagi" and the page of one tag, with its name, its colour and its deletion. */

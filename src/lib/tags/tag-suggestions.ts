@@ -19,13 +19,15 @@ type NamedTag = { id: TagId; name: string };
  * The suggestions for `text`: at most `TAG_SUGGESTION_LIMIT` of `tags` that
  * match it, in Polish order, without the chosen ones, and in `create` the
  * normalised name of a new tag, or null when the text is no valid name or a
- * tag (a chosen one too) has it. The tag with exactly the typed name is always
- * among the suggestions: it cannot be created, so it must be there to choose.
+ * tag (a chosen one too) has it, or it is among `chosenNames`, the new tags
+ * chosen already. The tag with exactly the typed name is always among the
+ * suggestions: it cannot be created, so it must be there to choose.
  */
 export function tagSuggestionsFor<Tag extends NamedTag>(
   tags: readonly Tag[],
   chosenIds: readonly TagId[],
   text: string,
+  chosenNames: readonly string[] = [],
 ): { tags: Tag[]; create: string | null } {
   // The key has its white space collapsed as the names have, unlike the text.
   const key = tagNameKey(text);
@@ -40,9 +42,10 @@ export function tagSuggestionsFor<Tag extends NamedTag>(
     shown[shown.length - 1] = exact;
   }
   const name = checkTagName(text);
+  const known = [...tags.map((tag) => tag.name), ...chosenNames];
   return {
     tags: shown,
-    create: name.ok && !tags.some((tag) => tagNameKey(tag.name) === key) ? name.name : null,
+    create: name.ok && !known.some((each) => tagNameKey(each) === key) ? name.name : null,
   };
 }
 
@@ -50,21 +53,26 @@ export function tagSuggestionsFor<Tag extends NamedTag>(
 export type NoTagSuggestion = "chosen" | "name-too-long" | "no-match";
 
 /**
- * Why nothing is suggested for `text`: the tag of that name is chosen already,
- * the text is too long for a new name, or no other tag matches it. Null for a
- * text without a name in it, which needs no reason. Only for a text without
- * suggestions.
+ * Why nothing is suggested for `text`: the tag of that name, there or new
+ * (`chosenNames`), is chosen already, the text is too long for a new name, or
+ * no other tag matches it. Null for a text without a name in it, which needs no
+ * reason. Only for a text without suggestions.
  */
 export function noTagSuggestionReason(
   tags: readonly NamedTag[],
   chosenIds: readonly TagId[],
   text: string,
+  chosenNames: readonly string[] = [],
 ): NoTagSuggestion | null {
   const key = tagNameKey(text);
   if (key === "") {
     return null;
   }
-  if (tags.some((tag) => chosenIds.includes(tag.id) && tagNameKey(tag.name) === key)) {
+  const chosen = [
+    ...tags.filter((tag) => chosenIds.includes(tag.id)).map((tag) => tag.name),
+    ...chosenNames,
+  ];
+  if (chosen.some((name) => tagNameKey(name) === key)) {
     return "chosen";
   }
   return checkTagName(text).ok ? "no-match" : "name-too-long";

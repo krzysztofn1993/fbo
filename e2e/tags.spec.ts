@@ -19,7 +19,9 @@ import { closeToasts, expectRedirectToast, expectToast } from "./toast";
 // panel "Tagi" of its row on the list. What the panel and the focus do when
 // the row leaves the list, by a search or by the tag the list is filtered by,
 // is tested on transactions the test writes in a month no other file opens and
-// deletes after. The filter by tags and the sums of the list are tested on the
+// deletes after. The confirmation of a change of the tags of many transactions
+// is tested on "Ten sam dzień" with a new tag, and on the test's own
+// transactions. The filter by tags and the sums of the list are tested on the
 // fixtures. The page "Tagi" shows the fixtures too, but renames, recolours and
 // deletes only a tag the test wrote. Each test takes away the tags it puts on
 // or makes, in a `finally` and straight in the database, so the other files
@@ -36,7 +38,7 @@ const NBSP = "\u00a0";
 
 /** The transactions a test writes itself, all in September 2023. */
 const OWN = "Tagi z wiersza e2e";
-const OWN_LIST = `/transactions?q=${encodeURIComponent(OWN)}`;
+const OWN_LIST = `/transactions?${new URLSearchParams({ q: OWN })}`;
 
 async function signIn(page: Page): Promise<void> {
   await page.goto("/login");
@@ -317,6 +319,52 @@ async function putOnOwn(tagId: TagId, n: number): Promise<void> {
       .where(eq(transactions.description, `${OWN} ${n}`));
     await db.insert(transactionTags).values({ transactionId: row.id, tagId });
   });
+}
+
+/** The checkbox of the row or the card of `description`, whichever is shown. */
+function rowCheckbox(page: Page, description: string): Locator {
+  return page
+    .getByRole("checkbox", { name: new RegExp(`^Zaznacz: ${description} \\(`) })
+    .filter({ visible: true });
+}
+
+/** The bar above the list. */
+function bar(page: Page): Locator {
+  return page.getByRole("group", { name: "Zaznaczone transakcje" }).filter({ visible: true });
+}
+
+/** The confirmation of a change of the tags of the chosen transactions. */
+function bulkForm(page: Page): Locator {
+  return page.getByRole("form", { name: "Tagi wybranych transakcji" }).filter({ visible: true });
+}
+
+function bulkField(page: Page): Locator {
+  return bulkForm(page).getByRole("combobox", { name: /^Tagi do (dodania|zdjęcia)$/ });
+}
+
+function bulkOptions(page: Page): Locator {
+  return bulkForm(page).getByRole("listbox", { name: "Podpowiedzi tagów" }).getByRole("option");
+}
+
+/** The tags chosen in the confirmation, each with the number of transactions that have it. */
+function bulkChosen(page: Page): Locator {
+  return bulkForm(page).getByRole("list", { name: "Wybrane tagi" }).getByRole("listitem");
+}
+
+/** Chooses "Dodaj" or "Zdejmij", whose radio button lies under its label. */
+async function chooseChange(page: Page, change: "Dodaj" | "Zdejmij"): Promise<void> {
+  await bulkForm(page).getByRole("radio", { name: change, exact: true }).check({ force: true });
+}
+
+/** Opens the confirmation for every transaction of the list at `listUrl`. */
+async function openBulkOfFilter(page: Page, listUrl: string): Promise<void> {
+  await page.goto(listUrl);
+  const all = bar(page).getByRole("button", { name: /^Wszystkie z filtra \(\d+\)$/ });
+  await hydrated(page, all);
+  await all.click();
+  await bar(page).getByRole("link", { name: "Tagi…", exact: true }).click();
+  await expect(page).toHaveURL(/\/transactions\/tags\?.*all=1$/);
+  await hydrated(page, bulkField(page));
 }
 
 /** The rows of the page "Tagi": of its table, or its cards on a phone. */
@@ -680,6 +728,200 @@ for (const [name, viewport] of [
       }
     });
 
+    test("two chosen transactions get a new tag in one batch, and the list comes back with its search", async ({
+      page,
+    }) => {
+      const list = `/transactions?${new URLSearchParams({ q: "Ten sam dzień" })}`;
+      const earlier = "Ten sam dzień, wcześniej w źródle";
+      const later = "Ten sam dzień, później w źródle";
+      const choose = async () => {
+        await hydrated(page, rowCheckbox(page, earlier));
+        await rowCheckbox(page, earlier).check();
+        await rowCheckbox(page, later).check();
+        await bar(page).getByRole("link", { name: "Tagi…", exact: true }).click();
+        await expect(page).toHaveURL(
+          /\/transactions\/tags\?q=.*&id=[0-9a-f-]{36}&id=[0-9a-f-]{36}$/,
+        );
+        await expect(bulkForm(page)).toBeVisible();
+        await hydrated(page, bulkField(page));
+      };
+      try {
+        await signIn(page);
+        await page.goto(list);
+        await expect(bar(page).getByRole("button", { name: "Tagi…", exact: true })).toBeDisabled();
+        await choose();
+        await expect(page.getByText("Wybrano 2 transakcje").filter({ visible: true })).toBeVisible();
+        await expect(bulkForm(page).getByRole("radio", { name: "Dodaj" })).toBeChecked();
+        const submit = bulkForm(page).getByRole("button", { name: "Dodaj tagi" });
+        await expect(submit).toBeDisabled();
+
+        await bulkField(page).pressSequentially("wyjazd C");
+        await bulkOptions(page).filter({ hasText: "Utwórz tag „wyjazd C”" }).click();
+        await expect(bulkChosen(page)).toHaveText(["wyjazd CnowyZ tym tagiem: 0 z 2"]);
+        await expect(bulkField(page)).toBeFocused();
+        // Chosen already, whatever its case, and Enter sends nothing.
+        await bulkField(page).pressSequentially("Wyjazd c");
+        await expect(bulkForm(page).getByText("Ten tag jest już wybrany.")).toBeVisible();
+        await page.keyboard.press("Enter");
+        await expect(bulkChosen(page)).toHaveCount(1);
+        await bulkField(page).fill("");
+        await page.keyboard.press("Escape");
+
+        await submit.click();
+        await expect(page).toHaveURL(list);
+        await expectRedirectToast(page, "Dodano tagi do 2 transakcji.", { type: "success" });
+        await expect(rowChips(page, earlier)).toHaveText(["wyjazd C"]);
+        await expect(rowChips(page, later)).toHaveText(["wyjazd C"]);
+
+        // The same two again: the tag is there now, and the form starts empty.
+        await choose();
+        await expect(bulkChosen(page)).toHaveCount(0);
+        await bulkField(page).pressSequentially("wyjazd c");
+        await expect(bulkOptions(page)).toHaveText(["wyjazd C"]);
+        await page.keyboard.press("Enter");
+        await expect(bulkChosen(page)).toHaveText(["wyjazd CZ tym tagiem: 2 z 2"]);
+        await bulkForm(page).getByRole("button", { name: "Dodaj tagi" }).click();
+        await expect(page).toHaveURL(list);
+        await expectToast(page, "Nic się nie zmieniło: wybrane transakcje mają już te tagi.", {
+          type: "success",
+        });
+        // Not kept from the last time without a load of the page in between.
+        await choose();
+        await expect(bulkChosen(page)).toHaveCount(0);
+
+        // One entry for each transaction, both leading to one batch.
+        await page.goto("/history?kind=transaction_tags_changed");
+        const entries = page
+          .locator("tbody tr, ul[aria-label='Wpisy historii'] > li")
+          .filter({ visible: true });
+        const links = [0, 1].map((n) =>
+          entries.nth(n).getByRole("link", { name: "Cała partia (2)" }),
+        );
+        const batch = await links[0].getAttribute("href");
+        expect(batch).toMatch(/batch=[0-9a-f-]{36}$/);
+        await expect(links[1]).toHaveAttribute("href", batch ?? "");
+        await links[0].click();
+        await expect(page.getByText("Partia: 2 wpisy", { exact: true })).toBeVisible();
+        await expect(entries).toHaveCount(2);
+        await expect(entries.filter({ hasText: "Dodano: wyjazd C" })).toHaveCount(2);
+        const tagged = await entries
+          .locator('a[href^="/transactions/"]')
+          .evaluateAll((all) => all.map((link) => link.getAttribute("href")));
+        expect(new Set(tagged).size).toBe(2);
+      } finally {
+        await restoreTags();
+      }
+    });
+
+    test("every transaction of the filter gets two tags, and only a tag they have is taken off", async ({
+      page,
+    }) => {
+      try {
+        await insertOwn(3);
+        const id = await insertOwnTag("tag e2e", "tag_5", 1);
+        await signIn(page);
+        await openBulkOfFilter(page, OWN_LIST);
+        await expect(page.getByText("Wybrano 3 transakcje").filter({ visible: true })).toBeVisible();
+
+        for (const text of ["tag e2e", "mont", "tag e2e nowy"]) {
+          await bulkField(page).pressSequentially(text);
+          await page.keyboard.press("Enter");
+        }
+        const toAdd = [
+          "remontZ tym tagiem: 0 z 3",
+          "tag e2eZ tym tagiem: 1 z 3",
+          "tag e2e nowynowyZ tym tagiem: 0 z 3",
+        ];
+        await expect(bulkChosen(page)).toHaveText(toAdd);
+
+        // Taking off offers and keeps only what the transactions have; what was
+        // chosen to put on is back with "Dodaj".
+        await chooseChange(page, "Zdejmij");
+        await expect(bulkChosen(page)).toHaveText(["tag e2eZ tym tagiem: 1 z 3"]);
+        await bulkField(page).pressSequentially("mont");
+        await expect(bulkOptions(page)).toHaveCount(0);
+        await expect(bulkForm(page).getByText("Brak pasujących tagów do wyboru.")).toBeVisible();
+        await bulkField(page).fill("");
+        await chooseChange(page, "Dodaj");
+        await expect(bulkChosen(page)).toHaveText(toAdd);
+        await bulkForm(page).getByRole("button", { name: "Usuń z wyboru tag „tag e2e nowy”" }).click();
+        await expect(bulkChosen(page)).toHaveText(toAdd.slice(0, 2));
+        await expect(bulkField(page)).toBeFocused();
+
+        await bulkForm(page).getByRole("button", { name: "Dodaj tagi" }).click();
+        await expect(page).toHaveURL(OWN_LIST);
+        await expectToast(page, "Dodano tagi do 3 transakcji.", { type: "success" });
+        for (const n of [1, 2, 3]) {
+          await expect(rowChips(page, `${OWN} ${n}`)).toHaveText(["remont", "tag e2e"]);
+        }
+
+        // From the list filtered by the tag, whose rows then leave it.
+        await openBulkOfFilter(page, `/transactions?tag=${id}`);
+        await chooseChange(page, "Zdejmij");
+        await bulkField(page).click();
+        await expect(bulkOptions(page)).toHaveText(["remont", "tag e2e"]);
+        await bulkOptions(page).filter({ hasText: "tag e2e" }).click();
+        await bulkForm(page).getByRole("button", { name: "Zdejmij tagi" }).click();
+        await expect(page).toHaveURL(`/transactions?tag=${id}`);
+        await expectToast(page, "Zdjęto tagi z 3 transakcji.", { type: "success" });
+        await expect(page.getByText("Brak transakcji dla tych filtrów")).toBeVisible();
+        await page.goto(OWN_LIST);
+        await expect(rowChips(page, `${OWN} 1`)).toHaveText(["remont"]);
+      } finally {
+        await restoreOwn();
+      }
+    });
+
+    test("a refused change of many keeps the chosen tags and shows the page as it is now", async ({
+      page,
+    }) => {
+      try {
+        await insertOwn(2);
+        await insertOwnTag("tag e2e", "tag_5", 0);
+        await signIn(page);
+        await openBulkOfFilter(page, OWN_LIST);
+        for (const text of ["mont", "tag e2e", "wyjazd C"]) {
+          await bulkField(page).pressSequentially(text);
+          await page.keyboard.press("Enter");
+        }
+        await expect(bulkChosen(page)).toHaveCount(3);
+
+        // A transaction leaves the filter meanwhile.
+        await takeOutOfList(2);
+        await bulkForm(page).getByRole("button", { name: "Dodaj tagi" }).click();
+        await expectToast(page, /^Liczba transakcji zmieniła się od otwarcia tej strony/, {
+          type: "error",
+        });
+        await expect(page.getByText("Wybrano 1 transakcję").filter({ visible: true })).toBeVisible();
+        await expect(bulkChosen(page)).toHaveText([
+          "remontZ tym tagiem: 0 z 1",
+          "tag e2eZ tym tagiem: 0 z 1",
+          "wyjazd CnowyZ tym tagiem: 0 z 1",
+        ]);
+        await closeToasts(page);
+
+        // A chosen tag is deleted meanwhile, and a new one was made elsewhere.
+        await onDatabase((db) => db.delete(tags).where(eq(tags.name, "tag e2e")));
+        await insertOwnTag("Wyjazd c", "tag_6", 1);
+        await bulkForm(page).getByRole("button", { name: "Dodaj tagi" }).click();
+        await expectToast(page, /^Któregoś z wybranych tagów już nie ma/, { type: "error" });
+        await expect(bulkField(page)).toHaveAccessibleDescription(
+          /^Któregoś z wybranych tagów już nie ma/,
+        );
+        await expect(bulkChosen(page)).toHaveText([
+          "remontZ tym tagiem: 0 z 1",
+          "Wyjazd cZ tym tagiem: 1 z 1",
+        ]);
+
+        await bulkForm(page).getByRole("button", { name: "Dodaj tagi" }).click();
+        await expect(page).toHaveURL(OWN_LIST);
+        await expectToast(page, "Dodano tagi do 1 transakcji.", { type: "success" });
+        await expect(rowChips(page, `${OWN} 1`)).toHaveText(["remont", "Wyjazd c"]);
+      } finally {
+        await restoreOwn();
+      }
+    });
+
     test("the page of tags lists them with their transactions and leads to those", async ({
       page,
     }) => {
@@ -855,6 +1097,30 @@ for (const [name, viewport] of [
     });
   });
 }
+
+test("a change of many without a selection leads back to the list, and nothing to take off is said", async ({
+  page,
+}) => {
+  await signIn(page);
+  for (const query of ["q=Zakupy", "q=Zakupy&id=not-an-id", "q=nic+takiego&all=1"]) {
+    await page.goto(`/transactions/tags?${query}`);
+    await expect(page.getByText("Nie ma transakcji do zmiany tagów")).toBeVisible();
+    await expect(bulkForm(page)).toHaveCount(0);
+    await expect(page.getByRole("link", { name: "Wróć do listy" })).toHaveAttribute(
+      "href",
+      `/transactions?${query.split("&")[0]}`,
+    );
+  }
+
+  await page.goto("/transactions/tags?q=Zakupy+7&all=1");
+  await hydrated(page, bulkField(page));
+  await chooseChange(page, "Zdejmij");
+  await expect(bulkField(page)).toBeDisabled();
+  await expect(bulkField(page)).toHaveAccessibleDescription(
+    "Żadna z wybranych transakcji nie ma tagu, więc nie ma czego zdjąć.",
+  );
+  await expect(bulkForm(page).getByRole("button", { name: "Zdejmij tagi" })).toBeDisabled();
+});
 
 test("an unknown tag ends in its own 404 that leads back to the tags", async ({ page }) => {
   await signIn(page);

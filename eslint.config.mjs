@@ -71,6 +71,7 @@ const eslintConfig = defineConfig([
       "src/app/(app)/transactions/page.tsx",
       "src/app/(app)/transactions/move/**/*.{ts,tsx}",
       "src/app/(app)/transactions/suggestions/**/*.{ts,tsx}",
+      "src/app/(app)/transactions/tags/**/*.{ts,tsx}",
       "src/app/(app)/transactions/new/**/*.{ts,tsx}",
       "src/app/(app)/history/**/*.{ts,tsx}",
       "src/app/(app)/chat/**/*.{ts,tsx}",

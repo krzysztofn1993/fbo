@@ -19,6 +19,7 @@ import {
   type TransactionId,
   TransactionIdSchema,
 } from "@/lib/ids";
+import { TAG_CHANGE_LIMIT } from "@/lib/tags/bulk-tags";
 import { TAG_COLORS } from "@/lib/tags/colors";
 import { ensureTagInTx, renameTag } from "@/lib/tags/tag-write";
 import {
@@ -27,7 +28,6 @@ import {
   type ChangeTagsInput,
   moveTransactionTags,
   removeTransactionTag,
-  TAG_CHANGE_LIMIT,
 } from "@/lib/tags/transaction-tag-write";
 import { transactionVersion } from "@/lib/transactions/approval-sql";
 

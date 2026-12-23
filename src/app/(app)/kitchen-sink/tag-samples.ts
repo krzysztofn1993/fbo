@@ -2,13 +2,17 @@
 // as its colour; a name of the longest length; the tags of the field and of the
 // card "Tagi" of a transaction, with a refused name; rows of the list with
 // none, one and many tags; the filter by two tags; rows of a trip in two
-// currencies; and the tags of the page "Tagi" with the states of its forms.
+// currencies; the tags of the page "Tagi" with the states of its forms; and the
+// confirmation of a change of the tags of many transactions.
 
 import { tagColorNames } from "@/i18n/pl";
 import { TagIdSchema, TransactionIdSchema } from "@/lib/ids";
+import type { BulkTagChoice, SelectionTag } from "@/lib/tags/bulk-tags";
 import { TAG_COLORS, type TagColor } from "@/lib/tags/colors";
 import type { TagSummary, TagWithCount } from "@/lib/tags/queries";
 import {
+  type BulkTagsActionState,
+  bulkTagsErrorState,
   type TagFormActionState,
   tagFormErrorState,
   type TransactionTagsActionState,
@@ -131,3 +135,22 @@ export const sampleNameTakenState: TagFormActionState = tagFormErrorState("name-
   name: "Wyjazd b 2026",
 });
 export const sampleColorTakenState: TagFormActionState = tagFormErrorState("color-taken");
+
+/** Every tag with the number of 3 chosen transactions that have it. */
+export const sampleSelectionTags: SelectionTag[] = [
+  { ...repair, selectedCount: 0 },
+  { ...tripA, selectedCount: 1 },
+  { ...tripB, selectedCount: 3 },
+  { ...sampleLongTag, selectedCount: 0 },
+];
+
+/** Two tags there are and a new one, to put on. */
+export const sampleAddedTags: BulkTagChoice = {
+  tagIds: [tripA.id, sampleLongTag.id],
+  newNames: ["wyjazd C"],
+};
+
+/** Two tags to take off. */
+export const sampleRemovedTags: BulkTagChoice = { tagIds: [tripA.id, tripB.id], newNames: [] };
+
+export const sampleTagGoneState: BulkTagsActionState = bulkTagsErrorState("tag-not-found");

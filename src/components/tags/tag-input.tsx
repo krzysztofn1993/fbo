@@ -43,6 +43,8 @@ type TagInputProps = Pick<
   tags: readonly TagSummary[];
   /** The tags chosen already, which are not suggested. */
   chosenIds: readonly TagId[];
+  /** The names of new tags chosen already, which are not offered again. */
+  chosenNames?: readonly string[];
   /** Called with the chosen tag, after the field was emptied and its list closed. */
   onPick: (tag: TagSummary) => void;
   /** Offers to make a tag of a name no tag has, and calls `onCreate` with it. */
@@ -61,9 +63,10 @@ type Option = { kind: "tag"; tag: TagSummary } | { kind: "create"; name: string 
 function emptyListNote(
   tags: readonly TagSummary[],
   chosenIds: readonly TagId[],
+  chosenNames: readonly string[],
   text: string,
 ): string | null {
-  switch (noTagSuggestionReason(tags, chosenIds, text)) {
+  switch (noTagSuggestionReason(tags, chosenIds, text, chosenNames)) {
     case "chosen":
       return tagTexts.alreadyChosen;
     case "name-too-long":
@@ -79,6 +82,7 @@ export function TagInput({
   id,
   tags,
   chosenIds,
+  chosenNames = [],
   onPick,
   allowCreate = false,
   onCreate,
@@ -93,7 +97,7 @@ export function TagInput({
   /** The option the arrow keys moved to, until the text changes. */
   const [moved, setMoved] = useState<number | null>(null);
 
-  const found = tagSuggestionsFor(tags, chosenIds, text);
+  const found = tagSuggestionsFor(tags, chosenIds, text, chosenNames);
   const options: Option[] = [
     ...found.tags.map((tag): Option => ({ kind: "tag", tag })),
     ...(allowCreate && found.create !== null
@@ -103,7 +107,7 @@ export function TagInput({
   const shown = open && options.length > 0;
   const active =
     moved !== null && moved < options.length ? moved : text.trim() !== "" ? 0 : null;
-  const note = open && !shown ? emptyListNote(tags, chosenIds, text) : null;
+  const note = open && !shown ? emptyListNote(tags, chosenIds, chosenNames, text) : null;
 
   useEffect(() => {
     onOpenChange?.(shown);

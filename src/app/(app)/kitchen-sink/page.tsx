@@ -38,6 +38,24 @@ import {
 } from "@/components/accounts/account-merge";
 import { NoPeople, PeopleList, PeopleListSkeleton } from "@/components/people/people-list";
 import { AddPersonFormPreview, EditPersonFormsPreview } from "@/components/people/person-forms";
+import {
+  BulkTagsFormPreview,
+  BulkTagsSkeleton,
+  NothingToTag,
+} from "@/components/tags/bulk-tags-form";
+import { TagChip } from "@/components/tags/tag-chip";
+import { RowTagsPanel } from "@/components/tags/row-tags";
+import {
+  TagColorCardPreview,
+  TagDeleteCardPreview,
+  TagNameCardPreview,
+} from "@/components/tags/tag-forms";
+import { TagInputPreview } from "@/components/tags/tag-input";
+import { EditTagSkeleton, NoTags, TagList, TagListSkeleton } from "@/components/tags/tag-list";
+import {
+  TransactionTagEditorPreview,
+  TransactionTagsCard,
+} from "@/components/tags/transaction-tag-editor";
 import { Amount } from "@/components/amount";
 import { AnswerToastDemo } from "@/components/answer-toast-demo";
 import { NavLinks } from "@/components/app-shell/nav-links";
@@ -146,6 +164,7 @@ import {
   SuggestionConfirmationSkeleton,
   SuggestionDecisionFormPreview,
 } from "@/components/transactions/suggestion-confirm";
+import { BulkMoveBar, TransactionSelection } from "@/components/transactions/bulk-move-bar";
 import {
   NoMatchingTransactions,
   NoTransactions,
@@ -222,7 +241,7 @@ import type { TransactionFilters } from "@/lib/transactions/filters";
 import { newTransactionErrorState } from "@/lib/transactions/manual-action-state";
 import { moveErrorState } from "@/lib/transactions/move-action-state";
 import type { MoveGroup } from "@/lib/transactions/move-impact";
-import type { TransactionListItem } from "@/lib/transactions/queries";
+import type { TransactionListItem, TransactionListSum } from "@/lib/transactions/queries";
 import { settingsErrorState } from "@/lib/transactions/settings-action-state";
 import { splitProblemsState } from "@/lib/transactions/split-action-state";
 import { rootFoldKey } from "@/lib/budget/folds";
@@ -247,6 +266,7 @@ import {
   sampleHistoryPerson,
   sampleHistoryRule,
   sampleHistoryRuleName,
+  sampleHistoryTag,
   sampleHistoryTransaction,
   samplePersonHistoryItems,
   sampleSubjectHistoryItems,
@@ -258,6 +278,7 @@ import {
   sampleOpeningBalanceHistoryItems,
   sampleRuleHistoryItems,
   sampleSuggestionHistoryItems,
+  sampleTagHistoryItems,
   sampleTransactionSettingsHistoryItems,
 } from "./history-samples";
 import { sampleMatrices, sampleRefund } from "./annual-matrix-samples";
@@ -357,6 +378,26 @@ import {
   sampleRentOccurrence,
   sampleTransactionFixedPlanMatch,
 } from "./fixed-item-samples";
+import {
+  sampleAddedTags,
+  sampleAllTags,
+  sampleColorTakenState,
+  sampleEditedTag,
+  sampleLongTag,
+  sampleNameTakenState,
+  samplePageTags,
+  samplePaletteTags,
+  sampleRefusedTags,
+  sampleRefusedTagState,
+  sampleRemovedTags,
+  sampleSelectionTags,
+  sampleTaggedItems,
+  sampleTagFilters,
+  sampleTagGoneState,
+  sampleTagsOfEveryColor,
+  sampleTransactionTags,
+  sampleTwoCurrencyItems,
+} from "./tag-samples";
 import {
   sampleAddedByHandTransactionDetails,
   sampleApprovalOptions,
@@ -468,6 +509,7 @@ const sampleItems: TransactionListItem[] = [
     categorySuggestion: null,
     reportingScopeOverride: null,
     hasComment: true,
+    tags: [],
   },
   {
     id: id(2),
@@ -487,6 +529,7 @@ const sampleItems: TransactionListItem[] = [
     categorySuggestion: null,
     reportingScopeOverride: "business",
     hasComment: false,
+    tags: [],
   },
   {
     id: id(3),
@@ -503,6 +546,7 @@ const sampleItems: TransactionListItem[] = [
     categorySuggestion: null,
     reportingScopeOverride: null,
     hasComment: false,
+    tags: [],
   },
   {
     id: id(4),
@@ -519,6 +563,7 @@ const sampleItems: TransactionListItem[] = [
     categorySuggestion: null,
     reportingScopeOverride: null,
     hasComment: false,
+    tags: [],
   },
 ];
 
@@ -1301,10 +1346,27 @@ function FilteredList({ filters, children }: { filters: TransactionFilters; chil
         people={samplePeople}
         categories={sampleTree}
         currencies={sampleCurrencies}
+        tags={sampleAllTags}
       />
       {children}
     </div>
   );
+}
+
+/** The sums of the rows a sample list shows, as if they were all of its transactions. */
+function sumsOf(items: readonly TransactionListItem[]): TransactionListSum[] {
+  return [...new Set(items.map((item) => item.currency))].sort().map((currency) => {
+    const amounts = items
+      .filter((item) => item.currency === currency)
+      .map((item) => item.amountMinor);
+    const add = (some: readonly bigint[]) => some.reduce((sum, amount) => sum + amount, 0n);
+    return {
+      currency,
+      inflowMinor: add(amounts.filter((amount) => amount > 0n)),
+      outflowMinor: add(amounts.filter((amount) => amount < 0n)),
+      totalMinor: add(amounts),
+    };
+  });
 }
 
 // Made-up filters of the history: one transaction, and a kind with a period
@@ -1329,6 +1391,7 @@ const sampleHistoryCategoryFilters: HistoryFilters = { subject: sampleHistoryCat
 const sampleHistoryPersonFilters: HistoryFilters = { subject: sampleHistoryPerson };
 const sampleHistoryFixedItemFilters: HistoryFilters = { subject: sampleHistoryFixedItem };
 const sampleHistoryRuleFilters: HistoryFilters = { subject: sampleHistoryRule };
+const sampleHistoryTagFilters: HistoryFilters = { subject: sampleHistoryTag };
 // An area and a source chosen in the form.
 const sampleHistoryAreaFilters: HistoryFilters = { area: "migration", source: "migration" };
 // Only filters of the cards, which no entry matches together.
@@ -1527,12 +1590,14 @@ export default function KitchenSinkPage() {
         <FilteredList filters={{}}>
           <TransactionList
             items={sampleItems}
+            sums={sumsOf(sampleItems)}
             total={54}
             page={1}
             pageCount={2}
             filters={{}}
             approvalOptions={sampleApprovalOptions}
             taxLabels={sampleTaxLabels}
+            allTags={sampleAllTags}
           />
         </FilteredList>
       </Section>
@@ -1541,7 +1606,9 @@ export default function KitchenSinkPage() {
         <TransactionList
           approvalOptions={sampleApprovalOptions}
           taxLabels={sampleTaxLabels}
+          allTags={sampleAllTags}
           items={sampleItems}
+          sums={sumsOf(sampleItems)}
           total={54}
           page={1}
           pageCount={2}
@@ -1555,7 +1622,9 @@ export default function KitchenSinkPage() {
           <TransactionList
             approvalOptions={sampleApprovalOptions}
             taxLabels={sampleTaxLabels}
+            allTags={sampleAllTags}
             items={sampleItems.slice(0, 2)}
+            sums={sumsOf(sampleItems.slice(0, 2))}
             total={54}
             page={1}
             pageCount={2}
@@ -1569,7 +1638,9 @@ export default function KitchenSinkPage() {
         <TransactionList
           approvalOptions={sampleApprovalOptions}
           taxLabels={sampleTaxLabels}
+          allTags={sampleAllTags}
           items={sampleQuickApprovalItems}
+          sums={sumsOf(sampleQuickApprovalItems)}
           total={sampleQuickApprovalItems.length}
           page={1}
           pageCount={1}
@@ -1581,7 +1652,9 @@ export default function KitchenSinkPage() {
         <TransactionList
           approvalOptions={sampleApprovalOptions}
           taxLabels={sampleTaxLabels}
+          allTags={sampleAllTags}
           items={sampleQuickApprovalItems.slice(0, 1)}
+          sums={sumsOf(sampleQuickApprovalItems.slice(0, 1))}
           total={1}
           page={1}
           pageCount={1}
@@ -1660,7 +1733,9 @@ export default function KitchenSinkPage() {
           <TransactionList
             approvalOptions={sampleApprovalOptions}
             taxLabels={sampleTaxLabels}
+            allTags={sampleAllTags}
             items={sampleItems.slice(1, 2)}
+            sums={sumsOf(sampleItems.slice(1, 2))}
             total={1}
             page={1}
             pageCount={1}
@@ -1674,7 +1749,9 @@ export default function KitchenSinkPage() {
           <TransactionList
             approvalOptions={sampleApprovalOptions}
             taxLabels={sampleTaxLabels}
+            allTags={sampleAllTags}
             items={sampleItems.slice(0, 1)}
+            sums={sumsOf(sampleItems.slice(0, 1))}
             total={1}
             page={1}
             pageCount={1}
@@ -1688,7 +1765,9 @@ export default function KitchenSinkPage() {
           <TransactionList
             approvalOptions={sampleApprovalOptions}
             taxLabels={sampleTaxLabels}
+            allTags={sampleAllTags}
             items={sampleItems.slice(0, 1)}
+            sums={sumsOf(sampleItems.slice(0, 1))}
             total={51}
             page={2}
             pageCount={2}
@@ -3730,6 +3809,38 @@ export default function KitchenSinkPage() {
         </div>
       </Section>
 
+      <Section title="Historia zmian — tagi">
+        <FilteredHistory filters={{}}>
+          <HistoryList
+            items={sampleTagHistoryItems}
+            total={sampleTagHistoryItems.length}
+            page={1}
+            pageCount={1}
+            filters={{}}
+            categoryPaths={sampleHistoryCategoryPaths}
+          />
+        </FilteredHistory>
+      </Section>
+
+      <Section title="Historia zmian — karty filtra tagu">
+        <div className="flex flex-col gap-4">
+          <FilterCardSample
+            filters={sampleHistoryTagFilters}
+            subject={{ kind: "tag", status: "found", name: "remont" }}
+          />
+          <FilterCardSample
+            filters={sampleHistoryTagFilters}
+            subject={{ kind: "tag", status: "deleted", removedName: "wyjazd A" }}
+          />
+          <FilterCardSample
+            filters={sampleHistoryTagFilters}
+            subject={{ kind: "tag", status: "unknown" }}
+          />
+          <NoSubjectHistory kind="tag" />
+          <UnknownSubjectHistory kind="tag" />
+        </div>
+      </Section>
+
       <Section title="Czat">
         <State title="Pusta rozmowa">
           <ChatViewPreview turns={[]} />
@@ -4159,7 +4270,9 @@ export default function KitchenSinkPage() {
             <TransactionList
               approvalOptions={sampleApprovalOptions}
               taxLabels={sampleTaxLabels}
+              allTags={sampleAllTags}
               items={sampleSuggestionItems}
+              sums={sumsOf(sampleSuggestionItems)}
               total={sampleSuggestionItems.length}
               page={1}
               pageCount={1}
@@ -4172,7 +4285,9 @@ export default function KitchenSinkPage() {
             <TransactionList
               approvalOptions={sampleApprovalOptions}
               taxLabels={sampleTaxLabels}
+              allTags={sampleAllTags}
               items={sampleSuggestionItems}
+              sums={sumsOf(sampleSuggestionItems)}
               total={16}
               page={1}
               pageCount={1}
@@ -4186,7 +4301,9 @@ export default function KitchenSinkPage() {
             <TransactionList
               approvalOptions={sampleApprovalOptions}
               taxLabels={sampleTaxLabels}
+              allTags={sampleAllTags}
               items={sampleSuggestionItems.slice(0, 1)}
+              sums={sumsOf(sampleSuggestionItems.slice(0, 1))}
               total={1}
               page={1}
               pageCount={1}
@@ -4240,6 +4357,192 @@ export default function KitchenSinkPage() {
             filters={{}}
             categoryPaths={sampleHistoryCategoryPaths}
           />
+        </State>
+      </Section>
+
+      <Section title="Tagi">
+        <State title="Kolory palety, w kolejności nadawania">
+          <ul className="flex flex-wrap gap-2">
+            {samplePaletteTags.map((tag) => (
+              <li key={tag.id} className="flex">
+                <TagChip tag={tag} />
+              </li>
+            ))}
+          </ul>
+        </State>
+        <State title="Długa nazwa">
+          <div className="flex max-w-sm">
+            <TagChip tag={sampleLongTag} />
+          </div>
+        </State>
+        <State title="Pole — zamknięte">
+          <TagInputPreview tags={sampleAllTags} />
+        </State>
+        <State title="Pole — otwarte z podpowiedziami, jeden tag już wybrany">
+          <TagInputPreview
+            tags={sampleAllTags}
+            chosenIds={sampleRefusedTags.map((tag) => tag.id)}
+            open
+          />
+        </State>
+        <State title="Pole — otwarte z „Utwórz tag” po pasujących tagach">
+          <TagInputPreview tags={sampleAllTags} text="wyjazd" open allowCreate />
+        </State>
+        <State title="Pole — bez pasującego tagu">
+          <TagInputPreview tags={sampleAllTags} text="nic takiego" open />
+        </State>
+        <State title="Karta transakcji bez tagów">
+          <TransactionTagsCard>
+            <TransactionTagEditorPreview tags={[]} allTags={sampleAllTags} />
+          </TransactionTagsCard>
+        </State>
+        <State title="Karta transakcji z kilkoma tagami">
+          <TransactionTagsCard>
+            <TransactionTagEditorPreview
+              tags={sampleTransactionTags}
+              allTags={sampleAllTags}
+              linked
+            />
+          </TransactionTagsCard>
+        </State>
+        <State title="Karta transakcji z odrzuconą nazwą nowego tagu">
+          <TransactionTagsCard>
+            <TransactionTagEditorPreview
+              tags={sampleRefusedTags}
+              allTags={sampleAllTags}
+              state={sampleRefusedTagState}
+            />
+          </TransactionTagsCard>
+        </State>
+        <State title="Lista — wiersze bez tagów, z jednym i z wieloma">
+          <TransactionList
+            approvalOptions={sampleApprovalOptions}
+            taxLabels={sampleTaxLabels}
+            allTags={sampleAllTags}
+            items={sampleTaggedItems}
+            sums={sumsOf(sampleTaggedItems)}
+            total={sampleTaggedItems.length}
+            page={1}
+            pageCount={1}
+            filters={{}}
+          />
+        </State>
+        <State title="Lista — filtr po dwóch tagach, suma w jednej walucie">
+          <FilteredList filters={sampleTagFilters}>
+            <TransactionList
+              approvalOptions={sampleApprovalOptions}
+              taxLabels={sampleTaxLabels}
+              allTags={sampleAllTags}
+              items={sampleTaggedItems.slice(1)}
+              sums={sumsOf(sampleTaggedItems.slice(1))}
+              total={2}
+              page={1}
+              pageCount={1}
+              filters={sampleTagFilters}
+            />
+          </FilteredList>
+        </State>
+        <State title="Lista — suma w dwóch walutach, w jednej bez wpływów">
+          <TransactionList
+            approvalOptions={sampleApprovalOptions}
+            taxLabels={sampleTaxLabels}
+            allTags={sampleAllTags}
+            items={sampleTwoCurrencyItems}
+            sums={sumsOf(sampleTwoCurrencyItems)}
+            total={sampleTwoCurrencyItems.length}
+            page={1}
+            pageCount={1}
+            filters={{}}
+          />
+        </State>
+        <State title="Panel tagów wiersza">
+          <div className="max-w-md rounded-lg border bg-popover p-4 text-popover-foreground">
+            <RowTagsPanel transaction={sampleTaggedItems[2]}>
+              <TransactionTagEditorPreview
+                tags={sampleTaggedItems[2].tags}
+                allTags={sampleAllTags}
+              />
+            </RowTagsPanel>
+          </div>
+        </State>
+        <State title="Lista — pasek z dwoma zaznaczonymi wierszami">
+          <Card className="gap-0 py-0">
+            <TransactionSelection
+              pageIds={sampleTaggedItems.map((item) => item.id)}
+              filters={{}}
+              total={sampleTaggedItems.length}
+              initial={sampleTaggedItems.slice(0, 2).map((item) => item.id)}
+            >
+              <BulkMoveBar />
+            </TransactionSelection>
+          </Card>
+        </State>
+        <State title="Tagi wybranych transakcji — dodanie, z nowym tagiem">
+          <BulkTagsFormPreview
+            total={3}
+            tags={sampleSelectionTags}
+            initialChoice={sampleAddedTags}
+          />
+        </State>
+        <State title="Tagi wybranych transakcji — zdjęcie">
+          <BulkTagsFormPreview
+            total={3}
+            tags={sampleSelectionTags}
+            initialChange="remove"
+            initialChoice={sampleRemovedTags}
+          />
+        </State>
+        <State title="Tagi wybranych transakcji — nie ma czego zdjąć">
+          <BulkTagsFormPreview
+            total={3}
+            tags={sampleSelectionTags.slice(0, 1)}
+            initialChange="remove"
+          />
+        </State>
+        <State title="Tagi wybranych transakcji — odmowa pod polem">
+          <BulkTagsFormPreview
+            total={3}
+            tags={sampleSelectionTags}
+            initialChoice={sampleRemovedTags}
+            state={sampleTagGoneState}
+          />
+        </State>
+        <State title="Tagi wybranych transakcji — brak transakcji">
+          <NothingToTag backHref="/transactions" />
+        </State>
+        <State title="Tagi wybranych transakcji — ładowanie">
+          <BulkTagsSkeleton />
+        </State>
+        <State title="Strona tagów">
+          <TagList tags={samplePageTags} />
+        </State>
+        <State title="Strona tagów — brak tagów">
+          <NoTags />
+        </State>
+        <State title="Strona tagów — ładowanie">
+          <TagListSkeleton />
+        </State>
+        <State title="Edycja tagu — zajęta nazwa">
+          <TagNameCardPreview name={sampleEditedTag.name} state={sampleNameTakenState} />
+        </State>
+        <State title="Edycja tagu — wolne i zajęte kolory">
+          <TagColorCardPreview tag={sampleEditedTag} tags={sampleAllTags} />
+        </State>
+        <State title="Edycja tagu — żaden kolor nie jest wolny">
+          <TagColorCardPreview tag={samplePaletteTags[0]} tags={sampleTagsOfEveryColor} />
+        </State>
+        <State title="Edycja tagu — odrzucony kolor">
+          <TagColorCardPreview
+            tag={sampleEditedTag}
+            tags={sampleAllTags}
+            state={sampleColorTakenState}
+          />
+        </State>
+        <State title="Edycja tagu — pytanie o usunięcie">
+          <TagDeleteCardPreview transactionCount={30} />
+        </State>
+        <State title="Edycja tagu — ładowanie">
+          <EditTagSkeleton />
         </State>
       </Section>
 

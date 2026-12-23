@@ -14,7 +14,6 @@
 import { Plus, Trash2 } from "lucide-react";
 import Link from "next/link";
 import {
-  type ChangeEvent,
   type FormEvent,
   useActionState,
   useId,
@@ -23,7 +22,7 @@ import {
 
 import { useAnswerToast } from "@/components/answer-toast";
 import { useDeleteQuestion, useDeleteQuestionKeyboard } from "@/components/delete-question";
-import { Field, keepChoice, Spinner } from "@/components/form-field";
+import { Field, keepChoice, Spinner, SwitchField } from "@/components/form-field";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -61,7 +60,6 @@ import {
   type ManualDirection,
 } from "@/lib/transactions/manual-fields";
 import type { ManualField, ManualTypedValues } from "@/lib/transactions/settings-action-state";
-import { cn } from "@/lib/utils";
 
 import { CategoryCombobox } from "./category-combobox";
 import {
@@ -86,23 +84,7 @@ const preventSubmit: Submit = {
   },
 };
 
-/** The same for a group of radio buttons: the default follows the choice. */
-function keepRadioChoice(event: ChangeEvent<HTMLInputElement>): void {
-  const group = event.currentTarget.form?.elements.namedItem(event.currentTarget.name);
-  if (group instanceof RadioNodeList) {
-    for (const radio of group) {
-      if (radio instanceof HTMLInputElement) {
-        radio.defaultChecked = radio.checked;
-      }
-    }
-  }
-}
-
-/**
- * "Wydatek / Wpływ" as two radio buttons drawn as one switch, the chosen one
- * filled. Works without JavaScript; the choice survives the reset of the form
- * after its action (`keepRadioChoice`).
- */
+/** "Wydatek / Wpływ" as one switch. */
 function DirectionField({
   defaultValue,
   error,
@@ -112,42 +94,18 @@ function DirectionField({
   error: string | null;
   onValueChange?: (direction: ManualDirection) => void;
 }) {
-  const id = useId();
-  const errorId = `${id}-error`;
   return (
-    <fieldset
-      className="flex min-w-0 flex-col gap-2"
-      aria-describedby={error !== null ? errorId : undefined}
-    >
-      <legend className="mb-2 text-sm leading-none font-medium">Kierunek</legend>
-      <div
-        className={cn(
-          "grid h-11 w-full grid-cols-2 gap-1 rounded-lg border border-input p-1 md:h-10 dark:bg-input/30",
-          error !== null && "border-destructive ring-3 ring-destructive/20",
-        )}
-      >
-        {MANUAL_DIRECTIONS.map((direction) => (
-          <label
-            key={direction}
-            className="flex cursor-pointer items-center justify-center rounded-md px-3 text-base text-muted-foreground transition-colors select-none hover:text-foreground has-checked:bg-primary has-checked:text-primary-foreground has-focus-visible:ring-3 has-focus-visible:ring-ring/50 md:text-sm"
-          >
-            <input
-              type="radio"
-              name="direction"
-              value={direction}
-              defaultChecked={defaultValue === direction}
-              onChange={(event) => {
-                keepRadioChoice(event);
-                onValueChange?.(direction);
-              }}
-              className="sr-only"
-            />
-            {manualDirectionNames[direction]}
-          </label>
-        ))}
-      </div>
-      {error !== null && <FieldError id={errorId}>{error}</FieldError>}
-    </fieldset>
+    <SwitchField
+      legend="Kierunek"
+      name="direction"
+      options={MANUAL_DIRECTIONS.map((direction) => ({
+        value: direction,
+        label: manualDirectionNames[direction],
+      }))}
+      defaultValue={defaultValue}
+      error={error}
+      onValueChange={onValueChange}
+    />
   );
 }
 

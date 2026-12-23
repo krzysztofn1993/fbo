@@ -66,6 +66,7 @@ import type { RuleMatch, RuleMode } from "@/lib/rules/pattern";
 import type { RuleProblem } from "@/lib/rules/rule-problem";
 import type { MatrixSide } from "@/lib/reporting/category-totals";
 import type { MonthTotals, ReportingView } from "@/lib/reporting/month-totals";
+import type { TagColor } from "@/lib/tags/colors";
 import type { ClassificationState } from "@/lib/transactions/classification-state";
 import type { AttentionFilter, Direction, SuggestionFilter } from "@/lib/transactions/filters";
 import type { ManualDirection } from "@/lib/transactions/manual-fields";
@@ -266,9 +267,18 @@ export const attentionFilterNames: Record<AttentionFilter, string> = {
 
 /** The labels of the filters of the transaction list that are terms of their own. */
 export const transactionFilterTexts = {
+  tags: "Tagi",
   reportingClass: "Klasa raportowania",
   duplicates: "Duplikaty",
   attention: "Do sprawdzenia",
+} as const;
+
+/** The sums under the transaction list, one line per currency. */
+export const transactionListSumTexts = {
+  title: "Suma listy",
+  inflow: "Wpływy",
+  outflow: "Wydatki",
+  total: "Razem",
 } as const;
 
 /** The filter of the transaction list by the label of a part, which a link sets. */
@@ -329,6 +339,11 @@ export const historyEntryKindNames: Record<EnumValue<typeof historyEntryKind>, s
   fixed_candidate_dismissed: "Odrzucono podpowiedź do stałej pozycji",
   rule_created: "Dodano regułę",
   rule_deleted: "Usunięto regułę",
+  tag_created: "Dodano tag",
+  tag_renamed: "Zmieniono nazwę tagu",
+  tag_recolored: "Zmieniono kolor tagu",
+  tag_deleted: "Usunięto tag",
+  transaction_tags_changed: "Zmieniono tagi transakcji",
 };
 
 /** Where a stored opening balance came from. */
@@ -439,6 +454,8 @@ export type TermKey =
   | "attentionFilter"
   | "reportingScopeField"
   | "personOverridden"
+  | "tag"
+  | "listSum"
   | "sourceTrace"
   | "parts"
   | "approvedFromProposal"
@@ -679,6 +696,9 @@ export const termGlossary = {
     "Czy transakcje liczą się w ujęciu „Prywatne”, czy „Firmowe”; oba liczą się w „Łącznie”. Transakcja bierze zakres swojego konta, chyba że ustawiono jej inny ręcznie.",
   personOverridden:
     "Osobę transakcji ustawiono ręcznie w jej ustawieniach, zamiast brać ją z konta. Filtr osoby na liście transakcji liczy transakcję przy tej osobie.",
+  tag: "Własne oznaczenie całej transakcji, jak „wyjazd A”; jedna transakcja może mieć wiele tagów. Tag nie należy do kategorii jak etykieta i nie zmienia sum w raportach.",
+  listSum:
+    "Suma pełnych kwot wszystkich transakcji z listy, ze wszystkich jej stron, także niezatwierdzonych i przelewów między własnymi kontami. Dlatego może się różnić od sum w raportach.",
   "transactionOrigin.legacy_migration":
     "Transakcja przeniesiona ze starej wersji aplikacji, razem z częściami i notatką jako komentarzem. To nazwa jej źródła w starej wersji, a szczegóły są w „Szczegółach technicznych”.",
   "transactionOrigin.manual":
@@ -1100,6 +1120,7 @@ export const historySubjectKindNames: Record<EnumValue<typeof historySubjectKind
   person: "Osoba",
   fixed_plan_item: "Stała pozycja",
   classification_rule: "Reguła",
+  tag: "Tag",
 };
 
 /** What the history shows for a record an entry is about that was deleted since. */
@@ -1109,7 +1130,187 @@ export const historyMissingSubjectNames: Record<EnumValue<typeof historySubjectK
   person: "Usunięta osoba",
   fixed_plan_item: "Usunięta stała pozycja",
   classification_rule: "Usunięta reguła",
+  tag: "Usunięty tag",
 };
+
+/** The colours of the tags, in the order of the palette. */
+export const tagColorNames: Record<TagColor, string> = {
+  tag_1: "Żółty",
+  tag_2: "Niebieski",
+  tag_3: "Różowy",
+  tag_4: "Zielony",
+  tag_5: "Fioletowy",
+  tag_6: "Rudy",
+  tag_7: "Błękitny",
+  tag_8: "Miętowy",
+  tag_9: "Wrzosowy",
+  tag_10: "Oliwkowy",
+  tag_11: "Lawendowy",
+  tag_12: "Pomarańczowy",
+  tag_13: "Szmaragdowy",
+  tag_14: "Liliowy",
+  tag_15: "Pudrowy",
+  tag_16: "Szary",
+};
+
+/**
+ * The tags of a transaction: the card and the editor, the field with its
+ * suggestions, and the answer of each change.
+ */
+export const tagTexts = {
+  cardTitle: "Tagi",
+  cardDescription: "Każda zmiana tagów zapisuje się od razu.",
+  /** The side panel of a row of the list. */
+  panelTitle: "Tagi transakcji",
+  /** The button of a row that opens it, named by the description and the date. */
+  rowButtonName: (rowName: string) => `Tagi: ${rowName}`,
+  /** The name of the list of the tags a transaction has. */
+  listName: "Tagi transakcji",
+  empty: "Transakcja nie ma tagów.",
+  addLabel: "Dodaj tag",
+  addPlaceholder: "Fragment nazwy albo nowy tag",
+  remove: (name: string) => `Zdejmij tag „${name}”`,
+  create: (name: string) => `Utwórz tag „${name}”`,
+  /** In the chip of a chosen tag that is made only with the save. */
+  newTag: "nowy",
+  /** The field of the filters of the list, which makes no tag. */
+  filterPlaceholder: "Fragment nazwy",
+  /** The name of the list of the tags chosen in the filter. */
+  filterListName: "Wybrane tagi",
+  /** The button of a chip in the filter, which changes no transaction. */
+  removeFromFilter: (name: string) => `Usuń z filtra tag „${name}”`,
+  suggestionsName: "Podpowiedzi tagów",
+  /** Said politely to a screen reader when the suggestions change. */
+  suggestionCount: (count: number) => `Podpowiedzi: ${count}`,
+  noMatch: "Brak pasujących tagów do wyboru.",
+  alreadyChosen: "Ten tag jest już wybrany.",
+  added: (name: string) => `Dodano tag „${name}”.`,
+  addUnchanged: (name: string) => `Bez zmian: transakcja ma już tag „${name}”.`,
+  removed: (name: string) => `Zdjęto tag „${name}”.`,
+  removeUnchanged: (name: string) => `Bez zmian: transakcja nie ma tagu „${name}”.`,
+  missing: "Wybierz tag z listy albo wpisz nazwę nowego.",
+  nameRequired: "Podaj nazwę tagu.",
+  nameTooLong: (limit: number) => `Nazwa tagu może mieć najwyżej ${limit} znaków.`,
+  notFound: "Nie ma już tego tagu. Odśwież stronę.",
+} as const;
+
+/** The change of the tags of many chosen transactions: its link on the bar of the list and its page. */
+export const bulkTagsTexts = {
+  link: "Tagi…",
+  title: "Tagi wybranych transakcji",
+  description: "Wybierz tagi do dodania albo zdjęcia i potwierdź.",
+  back: "← Transakcje",
+  chosen: (count: number) => `Wybrano ${transactionCountName(count)}`,
+  effect:
+    "Tagi nie zmieniają sum w raportach ani stanu transakcji. Historia zmian zapisze każdą zmienioną transakcję, a kilka razem jako jedną partię.",
+  changeLegend: "Co zrobić z tagami",
+  change: { add: "Dodaj", remove: "Zdejmij" },
+  field: { add: "Tagi do dodania", remove: "Tagi do zdjęcia" },
+  placeholder: { add: "Fragment nazwy albo nowy tag", remove: "Fragment nazwy" },
+  note: {
+    add: "Nowy tag powstanie i dostanie kolor dopiero po potwierdzeniu.",
+    remove: "Do wyboru są tylko tagi, które ma któraś z wybranych transakcji.",
+  },
+  nothingToRemove: "Żadna z wybranych transakcji nie ma tagu, więc nie ma czego zdjąć.",
+  /** The name of the list of the chosen tags. */
+  listName: "Wybrane tagi",
+  /** Next to a chosen tag: how many of the chosen transactions have it. */
+  haveTag: (count: number, total: number) => `Z tym tagiem: ${count} z ${total}`,
+  /** The button of a chip, which changes no transaction. */
+  removeFromChoice: (name: string) => `Usuń z wyboru tag „${name}”`,
+  submit: { add: "Dodaj tagi", remove: "Zdejmij tagi" },
+  pending: { add: "Dodawanie…", remove: "Zdejmowanie…" },
+  cancel: "Anuluj",
+  nothingTitle: "Nie ma transakcji do zmiany tagów",
+  nothingDescription:
+    "Zaznacz transakcje na liście albo wybierz wszystkie z filtra i wróć tu przyciskiem „Tagi…”.",
+  nothingBack: "Wróć do listy",
+  loading: "Ładowanie tagów wybranych transakcji",
+  /** What a change did; "do" and "z" take the genitive, "transakcji" for every number. */
+  notice: {
+    add: (changed: number, unchanged: number) =>
+      changed === 0
+        ? "Nic się nie zmieniło: wybrane transakcje mają już te tagi."
+        : `Dodano tagi do ${changed} transakcji.${
+            unchanged === 0 ? "" : ` Pominięto ${transactionCountName(unchanged)} już z tymi tagami.`
+          }`,
+    remove: (changed: number, unchanged: number) =>
+      changed === 0
+        ? "Nic się nie zmieniło: wybrane transakcje nie mają już tych tagów."
+        : `Zdjęto tagi z ${changed} transakcji.${
+            unchanged === 0 ? "" : ` Pominięto ${transactionCountName(unchanged)} bez tych tagów.`
+          }`,
+  },
+  /** Why a change wrote nothing. */
+  changeMissing: "Wybierz, czy dodać tagi, czy je zdjąć.",
+  noTags: "Wybierz co najmniej jeden tag.",
+  tooManyTags: (limit: number) => `Naraz można wybrać najwyżej ${limit} tagów.`,
+  tagGone:
+    "Któregoś z wybranych tagów już nie ma, więc zniknął z wyboru. Sprawdź pozostałe i potwierdź jeszcze raz.",
+  countChanged:
+    "Liczba transakcji zmieniła się od otwarcia tej strony. Sprawdź nową liczbę i potwierdź jeszcze raz.",
+  nothingSelected: "Nie ma transakcji do zmiany tagów.",
+} as const;
+
+/** The page "Tagi" and the page of one tag, with its name, its colour and its deletion. */
+export const tagPageTexts = {
+  description: "Tagi, którymi oznaczasz transakcje, i liczba transakcji każdego z nich.",
+  /** The columns of the list. */
+  nameColumn: "Tag",
+  countColumn: "Transakcje",
+  actionsColumn: "Działania",
+  listName: "Tagi",
+  loadingList: "Ładowanie tagów",
+  /** The number of transactions of a tag: "Bez transakcji", "1 transakcja", "2 transakcje". */
+  count: (count: number) =>
+    count === 0 ? "Bez transakcji" : pluralForm(count, "transakcja", "transakcje", "transakcji"),
+  /** The link from that number to the list, for a screen reader. */
+  countLinkName: (count: number, name: string) =>
+    `${pluralForm(count, "transakcja", "transakcje", "transakcji")} z tagiem „${name}”`,
+  edit: "Edytuj",
+  editName: (name: string) => `Edytuj: ${name}`,
+  emptyTitle: "Nie ma jeszcze żadnych tagów",
+  emptyDescription:
+    "Tag powstaje na transakcji: dodasz go na jej stronie albo przyciskiem „Tagi” na liście transakcji.",
+  emptyAction: "Przejdź do transakcji",
+  /** The page of one tag. */
+  editTitle: "Tag",
+  back: "← Tagi",
+  loadingTag: "Ładowanie tagu",
+  notFoundTitle: "Nie znaleziono tagu",
+  notFoundDescription: "Nie ma takiego tagu. Link może być niepełny albo tag został usunięty.",
+  notFoundBack: "Wróć do listy tagów",
+  nameTitle: "Nazwa tagu",
+  nameLabel: "Nazwa",
+  saveName: "Zapisz nazwę",
+  cancel: "Anuluj",
+  saving: "Zapisywanie…",
+  colorTitle: "Kolor tagu",
+  colorsFree: "Wybrać można kolor, którego nie ma inny tag.",
+  noColorFree: "Każdy kolor ma już jakiś tag, więc można wybrać dowolny.",
+  /** Under a colour other tags have: the first of them, and how many more. */
+  colorTaken: (names: readonly string[]) =>
+    names.length > 1
+      ? `Ma go tag „${names[0]}” i ${pluralForm(names.length - 1, "inny", "inne", "innych")}`
+      : `Ma go tag „${names[0]}”`,
+  saveColor: "Zapisz kolor",
+  deleteTitle: "Usuń tag",
+  deleteDescription: "Transakcje zostaną, stracą tylko ten tag. Tego nie można cofnąć.",
+  ask: "Usuń",
+  /** "Z" takes the genitive, "transakcji" for every number. */
+  question: (count: number) =>
+    count === 0
+      ? "Żadna transakcja nie ma tego tagu. Usunąć go?"
+      : `Tag zniknie z ${count} transakcji. Usunąć go?`,
+  confirm: "Tak, usuń tag",
+  takeBack: "Nie usuwaj",
+  deleting: "Usuwanie…",
+  nameTaken: "Jest już tag o tej nazwie. Wielkość liter i polskie znaki nie mają znaczenia.",
+  colorMissing: "Wybierz kolor z listy.",
+  colorRefused: "Ten kolor ma już inny tag. Wybierz wolny.",
+  countChanged:
+    "Liczba transakcji z tym tagiem zmieniła się od otwarcia tej strony. Sprawdź nową liczbę i potwierdź jeszcze raz.",
+} as const;
 
 /** The title of the history page. */
 export const historyPageTitle = "Historia zmian";
@@ -3582,6 +3783,10 @@ export const redirectNoticeTexts = {
   accountsMerged: (source: string, target: string) => `Połączono konto „${source}” z „${target}”.`,
   personSaved: (name: string) => `Zapisano osobę „${name}”.`,
   personDeleted: (name: string) => `Usunięto osobę „${name}”.`,
+  tagSaved: (name: string) => `Zapisano tag „${name}”.`,
+  /** `count` is the number of transactions it was taken off; "z" takes the genitive. */
+  tagDeleted: (name: string, count: number) =>
+    `Usunięto tag „${name}”${count === 0 ? "" : ` z ${count} transakcji`}.`,
   /** An edit that wrote nothing, since every field stayed the same. */
   unchanged: "Nic się nie zmieniło.",
   labelRenamed: (label: string) => `Zmieniono etykietę na „${label}”.`,

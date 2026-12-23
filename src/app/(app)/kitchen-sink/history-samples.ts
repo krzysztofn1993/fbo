@@ -31,7 +31,9 @@
 // and a new name), its schedule changed, ended, an occurrence skipped and one
 // given another amount, and one deleted since, named by the name its entry
 // kept. Last, the classification rules: one added with a label and narrowed
-// to an account and a direction, and one deleted since.
+// to an account and a direction, and one deleted since. Then the tags: one
+// made, renamed, recoloured and deleted since, the tags of a transaction
+// changed (one of them deleted since) and a transaction deleted with its tag.
 
 import type { CategoryPaths } from "@/components/history/entry-change";
 import type { PartSnapshot } from "@/lib/history/entries";
@@ -55,6 +57,7 @@ import {
   HistoryBatchIdSchema,
   HistoryEntryIdSchema,
   PersonIdSchema,
+  TagIdSchema,
   TransactionIdSchema,
 } from "@/lib/ids";
 
@@ -2012,6 +2015,115 @@ export const sampleSuggestionHistoryItems: HistoryListItem[] = [
       suggestion: { source: "exact_history" },
     },
     transactionId: transactionId(41),
+    transaction: null,
+  },
+];
+
+const tagEntryId = (n: number) =>
+  HistoryEntryIdSchema.parse(`01900000-0000-7000-8000-0000000c00${String(n).padStart(2, "0")}`);
+const tagId = (n: number) =>
+  TagIdSchema.parse(`01900000-0000-7000-8000-000000000d${String(n).padStart(2, "0")}`);
+
+const TAG = tagId(1);
+const OTHER_TAG = tagId(2);
+// Deleted since: named by the name the entry of its deletion kept.
+const DELETED_TAG = tagId(3);
+
+/** A tag the entries below are about. */
+export const sampleHistoryTag: HistorySubject = { kind: "tag", id: TAG };
+
+const TAG_SUBJECT = { kind: "tag", id: TAG, name: "remont" } as const;
+const OTHER_TAG_SUBJECT = { kind: "tag", id: OTHER_TAG, name: "wyjazd B" } as const;
+const DELETED_TAG_SUBJECT = {
+  kind: "tag",
+  id: DELETED_TAG,
+  name: null,
+  removedName: "wyjazd A",
+} as const;
+
+/**
+ * The decisions about tags, newest first: a transaction added by hand deleted
+ * with its tags, a tag deleted, the tags of a transaction changed, a tag given
+ * another colour and another name, and one made.
+ */
+export const sampleTagHistoryItems: HistoryListItem[] = [
+  {
+    id: tagEntryId(6),
+    batch: null,
+    subjects: [FIXED_ACCOUNT_SUBJECT, TAG_SUBJECT, DELETED_TAG_SUBJECT],
+    recordedAt: new Date("2026-04-06T12:00:00Z"),
+    kind: "transaction_deleted",
+    source: "manual",
+    details: {
+      accountId: SAMPLE_ACCOUNT,
+      bookingDate: "2026-04-02",
+      amountMinor: -3000n,
+      currency: "PLN",
+      parts: [],
+      tagIds: [TAG, DELETED_TAG],
+    },
+    transactionId: transactionId(52),
+    transaction: null,
+  },
+  {
+    id: tagEntryId(5),
+    batch: null,
+    subjects: [DELETED_TAG_SUBJECT],
+    recordedAt: new Date("2026-04-06T11:00:00Z"),
+    kind: "tag_deleted",
+    source: "manual",
+    details: { tagId: DELETED_TAG, removedName: "wyjazd A", transactions: 12 },
+    transactionId: null,
+    transaction: null,
+  },
+  {
+    id: tagEntryId(4),
+    batch: null,
+    subjects: [TAG_SUBJECT, OTHER_TAG_SUBJECT, DELETED_TAG_SUBJECT],
+    recordedAt: new Date("2026-04-05T10:30:00Z"),
+    kind: "transaction_tags_changed",
+    source: "manual",
+    details: { added: [TAG, OTHER_TAG], removed: [DELETED_TAG] },
+    transactionId: transactionId(51),
+    transaction: {
+      id: transactionId(51),
+      bookingDate: "2026-04-01",
+      amountMinor: -12000n,
+      accountName: "bank 1",
+      currency: "PLN",
+    },
+  },
+  {
+    id: tagEntryId(3),
+    batch: null,
+    subjects: [TAG_SUBJECT],
+    recordedAt: new Date("2026-04-04T09:20:00Z"),
+    kind: "tag_recolored",
+    source: "manual",
+    details: { tagId: TAG, before: "tag_1", after: "tag_12" },
+    transactionId: null,
+    transaction: null,
+  },
+  {
+    id: tagEntryId(2),
+    batch: null,
+    subjects: [TAG_SUBJECT],
+    recordedAt: new Date("2026-04-04T09:10:00Z"),
+    kind: "tag_renamed",
+    source: "manual",
+    details: { tagId: TAG },
+    transactionId: null,
+    transaction: null,
+  },
+  {
+    id: tagEntryId(1),
+    batch: null,
+    subjects: [TAG_SUBJECT],
+    recordedAt: new Date("2026-04-04T09:00:00Z"),
+    kind: "tag_created",
+    source: "manual",
+    details: { tagId: TAG, color: "tag_1" },
+    transactionId: null,
     transaction: null,
   },
 ];

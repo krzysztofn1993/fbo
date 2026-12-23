@@ -32,6 +32,7 @@ import {
   openingBalanceSource,
   reportingClass,
   reportingScope,
+  tagColor,
 } from "../db/schema.ts";
 import { MonthSchema } from "../reporting/month.ts";
 import {
@@ -46,6 +47,7 @@ import {
   FixedPlanItemIdSchema,
   type HistoryBatchId,
   PersonIdSchema,
+  TagIdSchema,
   type TransactionId,
   TransactionIdSchema,
 } from "../ids.ts";
@@ -289,7 +291,8 @@ export const TransactionCreatedDetailsSchema = TransactionSnapshotSchema;
  * record is gone; the description and the comment stay out of it. When the
  * transaction paid an occurrence of a fixed item, the match broken with it:
  * the item and the due date of the occurrence, which is expected again (an
- * optional field: entries written before the matches have none).
+ * optional field: entries written before the matches have none). `tagIds` are
+ * the tags it had, left out when it had none.
  */
 export const TransactionDeletedDetailsSchema = TransactionSnapshotSchema.extend({
   fixedPlanMatch: z
@@ -298,6 +301,7 @@ export const TransactionDeletedDetailsSchema = TransactionSnapshotSchema.extend(
       dueDate: IsoDateSchema,
     })
     .optional(),
+  tagIds: z.array(TagIdSchema).min(1).optional(),
 });
 
 /** The fields of a transaction added by hand that a correction changed, on one side of it. */
@@ -886,6 +890,45 @@ export const RuleDetailsSchema = z.strictObject({
 });
 export type RuleDetails = z.output<typeof RuleDetailsSchema>;
 
+const TagColorSchema = z.enum(tagColor.enumValues);
+
+/**
+ * A tag made where it was first put on a transaction, with the colour it got.
+ * Its name is read from the tag, or from the entry of its deletion.
+ */
+export const TagCreatedDetailsSchema = z.strictObject({
+  tagId: TagIdSchema,
+  color: TagColorSchema,
+});
+
+/** A tag given another name; the names stay out, as those of a person renamed. */
+export const TagRenamedDetailsSchema = z.strictObject({ tagId: TagIdSchema });
+
+/** A tag given another colour. */
+export const TagRecoloredDetailsSchema = z.strictObject({
+  tagId: TagIdSchema,
+  before: TagColorSchema,
+  after: TagColorSchema,
+});
+
+/** A tag deleted: the name it had and the number of transactions it was taken off. */
+export const TagDeletedDetailsSchema = z.strictObject({
+  tagId: TagIdSchema,
+  removedName: z.string(),
+  transactions: z.int().nonnegative(),
+});
+
+/**
+ * The tags of the transaction of the entry changed: only those really put on
+ * it and taken off it, at least one in total.
+ */
+export const TransactionTagsChangedDetailsSchema = z
+  .strictObject({
+    added: z.array(TagIdSchema),
+    removed: z.array(TagIdSchema),
+  })
+  .refine((details) => details.added.length + details.removed.length > 0);
+
 /** The details schema of every kind; a kind without one does not compile. */
 export const historyDetailsSchemas = {
   classification_assigned: ClassificationChangeDetailsSchema,
@@ -945,6 +988,11 @@ export const historyDetailsSchemas = {
   fixed_candidate_dismissed: FixedCandidateDismissedDetailsSchema,
   rule_created: RuleDetailsSchema,
   rule_deleted: RuleDetailsSchema,
+  tag_created: TagCreatedDetailsSchema,
+  tag_renamed: TagRenamedDetailsSchema,
+  tag_recolored: TagRecoloredDetailsSchema,
+  tag_deleted: TagDeletedDetailsSchema,
+  transaction_tags_changed: TransactionTagsChangedDetailsSchema,
 } satisfies Record<HistoryEntryKind, z.ZodType>;
 
 /** The details of an entry of kind `K`, as code works with them. */

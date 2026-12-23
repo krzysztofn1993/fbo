@@ -40,6 +40,7 @@ import {
   historyEntrySubjects,
   historySource,
   persons,
+  tags,
   transactions,
 } from "../db/schema.ts";
 import type {
@@ -50,6 +51,7 @@ import type {
   HistoryBatchId,
   HistoryEntryId,
   PersonId,
+  TagId,
   TransactionId,
 } from "../ids.ts";
 import { describeRule, type RuleMatch } from "../rules/pattern.ts";
@@ -97,6 +99,7 @@ type ResolvedSubjectNames = {
   person: string | null;
   fixed_plan_item: string | null;
   classification_rule: RuleSubjectName | null;
+  tag: string | null;
 };
 
 /**
@@ -111,7 +114,7 @@ export type RuleSubjectName = { match: RuleMatch; categoryId: CategoryId; label:
  * The kinds of subject whose records keep their name in the entry of their
  * deletion (`removedName`), which the history shows once they are gone.
  */
-type RemovedNameSubjectKind = "fixed_plan_item";
+type RemovedNameSubjectKind = "fixed_plan_item" | "tag";
 
 /**
  * The kinds of subject whose records can be merged into another record of the
@@ -400,8 +403,11 @@ type SubjectNames = {
   persons: ReadonlyMap<PersonId, string>;
   fixedPlanItems: ReadonlyMap<FixedPlanItemId, string>;
   rules: ReadonlyMap<ClassificationRuleId, RuleSubjectName>;
+  tags: ReadonlyMap<TagId, string>;
   /** The names the entries of their deletion kept, of the fixed items that are gone. */
   removedFixedPlanItems: ReadonlyMap<FixedPlanItemId, string>;
+  /** The same of the tags that are gone. */
+  removedTags: ReadonlyMap<TagId, string>;
 };
 
 /** The subject with its name, for a kind whose name the query resolves. */
@@ -420,6 +426,11 @@ function namedSubject(subject: HistorySubject, names: SubjectNames): HistorySubj
     }
     case "classification_rule":
       return { ...subject, name: names.rules.get(subject.id) ?? null };
+    case "tag": {
+      const name = names.tags.get(subject.id) ?? null;
+      const removedName = name === null ? names.removedTags.get(subject.id) : undefined;
+      return removedName === undefined ? { ...subject, name } : { ...subject, name, removedName };
+    }
   }
 }
 
@@ -450,36 +461,54 @@ async function ruleSubjectNames(
 }
 
 /**
- * The names the entries of the deletion of the fixed items `ids` kept, by
- * item, for the items that are gone; an entry this version cannot read is
- * left out.
+ * The details of the entries of the deletion `kind` about the records `ids`,
+ * named by `field` in the details; an entry this version cannot read is left
+ * out.
  */
-async function removedFixedItemNames(
+async function deletionDetails<K extends "fixed_item_deleted" | "tag_deleted">(
   db: NodePgDatabase,
-  ids: readonly FixedPlanItemId[],
-): Promise<Map<FixedPlanItemId, string>> {
+  kind: K,
+  field: keyof HistoryDetails<K> & string,
+  ids: readonly string[],
+): Promise<HistoryDetails<K>[]> {
   if (ids.length === 0) {
-    return new Map();
+    return [];
   }
   const rows = await db
     .select({ details: historyEntries.details })
     .from(historyEntries)
     .where(
       and(
-        eq(historyEntries.kind, "fixed_item_deleted"),
-        inArray(sql<string>`${historyEntries.details} ->> 'itemId'`, [...ids]),
+        eq(historyEntries.kind, kind),
+        inArray(sql<string>`${historyEntries.details} ->> ${field}`, [...ids]),
       ),
     );
-  const names = new Map<FixedPlanItemId, string>();
-  for (const row of rows) {
+  return rows.flatMap((row) => {
     try {
-      const details = parseHistoryDetails("fixed_item_deleted", row.details);
-      names.set(details.itemId, details.removedName);
+      return [parseHistoryDetails(kind, row.details)];
     } catch (error) {
-      console.error(error instanceof Error ? error.message : "A deleted fixed item cannot be read.");
+      console.error(error instanceof Error ? error.message : `An entry "${kind}" cannot be read.`);
+      return [];
     }
-  }
-  return names;
+  });
+}
+
+/** The names the entries of the deletion of the fixed items `ids` kept, for the items that are gone. */
+async function removedFixedItemNames(
+  db: NodePgDatabase,
+  ids: readonly FixedPlanItemId[],
+): Promise<Map<FixedPlanItemId, string>> {
+  const deletions = await deletionDetails(db, "fixed_item_deleted", "itemId", ids);
+  return new Map(deletions.map((details) => [details.itemId, details.removedName]));
+}
+
+/** The names the entries of the deletion of the tags `ids` kept, for the tags that are gone. */
+async function removedTagNames(
+  db: NodePgDatabase,
+  ids: readonly TagId[],
+): Promise<Map<TagId, string>> {
+  const deletions = await deletionDetails(db, "tag_deleted", "tagId", ids);
+  return new Map(deletions.map((details) => [details.tagId, details.removedName]));
 }
 
 /**
@@ -506,6 +535,7 @@ function redirectedSubject(
     case "person":
     case "fixed_plan_item":
     case "classification_rule":
+    case "tag":
       return { subject, mergedId: null };
   }
 }
@@ -564,7 +594,10 @@ async function resolveSubjectNames(
       all.flatMap((subject) => (subject.kind === "classification_rule" ? [subject.id] : [])),
     ),
   ];
-  const [accountRows, personRows, fixedItemRows, rules] = await Promise.all([
+  const tagIds = [
+    ...new Set(all.flatMap((subject) => (subject.kind === "tag" ? [subject.id] : []))),
+  ];
+  const [accountRows, personRows, fixedItemRows, rules, tagRows] = await Promise.all([
     accountIds.length === 0
       ? []
       : db
@@ -584,8 +617,12 @@ async function resolveSubjectNames(
           .from(fixedPlanItems)
           .where(inArray(fixedPlanItems.id, fixedItemIds)),
     ruleSubjectNames(db, ruleIds),
+    tagIds.length === 0
+      ? []
+      : db.select({ id: tags.id, name: tags.name }).from(tags).where(inArray(tags.id, tagIds)),
   ]);
   const fixedItemNames = new Map(fixedItemRows.map((row) => [row.id, row.name]));
+  const tagNames = new Map(tagRows.map((row) => [row.id, row.name]));
   const names: SubjectNames = {
     accounts: new Map(accountRows.map((row) => [row.id, row.name])),
     persons: new Map(personRows.map((row) => [row.id, row.name])),
@@ -594,6 +631,11 @@ async function resolveSubjectNames(
     removedFixedPlanItems: await removedFixedItemNames(
       db,
       fixedItemIds.filter((id) => !fixedItemNames.has(id)),
+    ),
+    tags: tagNames,
+    removedTags: await removedTagNames(
+      db,
+      tagIds.filter((id) => !tagNames.has(id)),
     ),
   };
   return new Map(
@@ -621,6 +663,7 @@ function withMergedIds(item: HistorySubjectItem, mergedIds: readonly string[]): 
     case "person":
     case "fixed_plan_item":
     case "classification_rule":
+    case "tag":
       return item;
   }
 }
@@ -869,6 +912,10 @@ async function findSubjectRecord(
       const name = (await ruleSubjectNames(db, [subject.id])).get(subject.id);
       return name === undefined ? null : { kind: "classification_rule", status: "found", name };
     }
+    case "tag": {
+      const [row] = await db.select({ name: tags.name }).from(tags).where(eq(tags.id, subject.id));
+      return row === undefined ? null : { kind: "tag", status: "found", name: row.name };
+    }
   }
 }
 
@@ -902,6 +949,12 @@ export async function getHistorySubject(
   }
   if (subject.kind === "fixed_plan_item") {
     const removedName = (await removedFixedItemNames(db, [subject.id])).get(subject.id);
+    return removedName === undefined
+      ? { kind: subject.kind, status: "deleted" }
+      : { kind: subject.kind, status: "deleted", removedName };
+  }
+  if (subject.kind === "tag") {
+    const removedName = (await removedTagNames(db, [subject.id])).get(subject.id);
     return removedName === undefined
       ? { kind: subject.kind, status: "deleted" }
       : { kind: subject.kind, status: "deleted", removedName };

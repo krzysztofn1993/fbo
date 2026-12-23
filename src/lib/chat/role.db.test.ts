@@ -59,7 +59,7 @@ describe("the chat role", () => {
     const views = await ownerPool.query<{ name: string }>(
       "SELECT table_name AS name FROM information_schema.views WHERE table_schema = 'chat'",
     );
-    expect(views.rows).toHaveLength(8);
+    expect(views.rows).toHaveLength(10);
     for (const { name } of views.rows) {
       await expect(chatPool.query(`SELECT * FROM chat.${name} LIMIT 1`)).resolves.toBeDefined();
     }

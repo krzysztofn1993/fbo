@@ -8,7 +8,16 @@ and the annual report; under each answer "Jak policzono" shows every query
 and its result. The model is told never to add up amounts of different
 currencies, to name the period, currency and view of each amount, and to say
 how many transactions of the period are not approved yet. It does not know
-opening balances and is told to say so. The conversation lives only in the browser tab: a reload starts a new
+opening balances and is told to say so.
+
+It can also count a tag: "Ile kosztował wyjazd A?" gives the expense of the
+transactions with the tag "wyjazd A" per currency, and how many of them are
+not approved yet. Only approved transactions count, by the rules of the
+reports, so the answer can differ from the sum under the list of transactions,
+which takes the whole amount of every listed one. The chat reads the names of
+the tags and which transactions have them, and cannot change them.
+
+The conversation lives only in the browser tab: a reload starts a new
 one, and neither the questions nor the answers are stored.
 
 Before an answer is shown, the server checks it: every amount it writes must be
@@ -161,7 +170,7 @@ empty database the chat answers that there is no data.
 
 ## Control questions
 
-`npm run chat:check` asks the configured model fourteen fixed questions about
+`npm run chat:check` asks the configured model fifteen fixed questions about
 made-up data and checks every answer against the numbers of the reports: one
 month and one category, two months compared, a range of months as in the
 annual report, two currencies never added up, a month with transactions not
@@ -169,7 +178,8 @@ approved, a month without transactions, the business view, one account, one
 person, an opening balance (which the chat must say it does not know), a
 request to delete transactions (which must change nothing), a proposal
 whose classes follow the labels of the business tax class, a total of two
-months per currency and one person in a foreign currency. Run it before you
+months per currency, one person in a foreign currency, and the cost of a tag
+with the number of its transactions not approved. Run it before you
 change the model or the prompt. It calls the model, so it never runs in CI.
 It asks at the same temperature as the app (`MODEL_TEMPERATURE`, 0.2 by
 default) and prints it, so runs can be compared.

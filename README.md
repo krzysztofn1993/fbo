@@ -40,6 +40,8 @@ copying rows and fixing formulas. Kasa Nostra takes over that work:
 
 - **Transactions.** Add them by hand or download them from your banks. Give
   each one a category, or split it between several.
+- **Tags.** Mark the transactions of one trip or one renovation with a tag such
+  as "Trip A", then list them together and see what they add up to.
 - **Budget.** Plan each month by category and see what is left. The app can
   suggest amounts from your past months.
 - **Fixed items.** Rent, subscriptions or a salary come back on their own

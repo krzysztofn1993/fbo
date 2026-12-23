@@ -23,6 +23,7 @@ import {
   insertPerson,
   insertRootCategory,
   insertSubcategory,
+  insertTag,
   refundsCategoryId,
   type TestCategoryFields,
 } from "@/lib/db/test-rows";
@@ -41,7 +42,7 @@ import {
   NO_MERGE_REDIRECTS,
   readHistorySubjects,
 } from "@/lib/history/queries";
-import { historyEntryValues } from "@/lib/history/write";
+import { appendHistoryEntry, historyEntryValues } from "@/lib/history/write";
 import {
   type AccountId,
   AccountIdSchema,
@@ -52,9 +53,11 @@ import {
   type HistoryEntryId,
   HistoryEntryIdSchema,
   PersonIdSchema,
+  TagIdSchema,
   type TransactionId,
   TransactionIdSchema,
 } from "@/lib/ids";
+import { deleteTag, renameTag } from "@/lib/tags/tag-write";
 
 // One connection, so the UUIDv7 IDs of rows inserted one after another grow
 // in insertion order.
@@ -935,6 +938,68 @@ describe("getHistorySubject of a person", () => {
 
     expect(await getHistorySubject(db, { kind: "person", id: MISSING_PERSON })).toEqual({
       kind: "person",
+      status: "unknown",
+    });
+  });
+});
+
+describe("the history of a tag", () => {
+  const MISSING_TAG = TagIdSchema.parse("019a1b2c-3d4e-7f00-8a00-0000000000f9");
+
+  it("names a tag by its current name, and once deleted by the name its deletion kept", async () => {
+    const transaction = await insertTransaction(await insertAccount(db));
+    const deleted = await insertTag(db, "wyjazd");
+    const kept = await insertTag(db, "remont", "tag_2");
+    await db.transaction((tx) =>
+      appendHistoryEntry(tx, {
+        kind: "transaction_tags_changed",
+        source: "manual",
+        transactionId: transaction,
+        details: { added: [deleted, kept], removed: [] },
+      }),
+    );
+    expect((await listHistoryEntries(db, {}, 1)).items[0].subjects).toEqual([
+      { kind: "tag", id: deleted, name: "wyjazd" },
+      { kind: "tag", id: kept, name: "remont" },
+    ]);
+
+    expect(await renameTag(db, { id: deleted, name: "wyjazd A" })).toMatchObject({ ok: true });
+    expect(await getHistorySubject(db, { kind: "tag", id: deleted })).toEqual({
+      kind: "tag",
+      status: "found",
+      name: "wyjazd A",
+    });
+
+    expect(await deleteTag(db, { id: deleted, expectedCount: 0 })).toMatchObject({ ok: true });
+    const { items } = await listHistoryEntries(db, { subject: { kind: "tag", id: deleted } }, 1);
+    // Also in the entries written before its deletion.
+    expect(items.map((item) => [item.kind, item.subjects])).toEqual([
+      ["tag_deleted", [{ kind: "tag", id: deleted, name: null, removedName: "wyjazd A" }]],
+      ["tag_renamed", [{ kind: "tag", id: deleted, name: null, removedName: "wyjazd A" }]],
+      [
+        "transaction_tags_changed",
+        [
+          { kind: "tag", id: deleted, name: null, removedName: "wyjazd A" },
+          { kind: "tag", id: kept, name: "remont" },
+        ],
+      ],
+    ]);
+    expect(await getHistorySubject(db, { kind: "tag", id: deleted })).toEqual({
+      kind: "tag",
+      status: "deleted",
+      removedName: "wyjazd A",
+    });
+  });
+
+  it("gives a tag without entries as found, and one that never was as unknown", async () => {
+    const tag = await insertTag(db, "remont");
+    expect(await getHistorySubject(db, { kind: "tag", id: tag })).toEqual({
+      kind: "tag",
+      status: "found",
+      name: "remont",
+    });
+    expect(await getHistorySubject(db, { kind: "tag", id: MISSING_TAG })).toEqual({
+      kind: "tag",
       status: "unknown",
     });
   });

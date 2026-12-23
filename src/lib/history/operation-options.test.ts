@@ -56,6 +56,10 @@ describe("historyOperationOptions", () => {
           "Zmieniono nazwę etykiety",
           "Przeniesiono kategorię",
           "Scalono kategorie",
+          "Dodano tag",
+          "Zmieniono nazwę tagu",
+          "Zmieniono kolor tagu",
+          "Usunięto tag",
         ],
       },
       {
@@ -69,6 +73,7 @@ describe("historyOperationOptions", () => {
           "Dodano transakcję",
           "Poprawiono transakcję",
           "Usunięto transakcję",
+          "Zmieniono tagi transakcji",
         ],
       },
       {

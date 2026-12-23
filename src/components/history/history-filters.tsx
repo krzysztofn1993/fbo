@@ -92,6 +92,7 @@ export const unknownSubjectTexts: Record<HistorySubjectKind, string> = {
   person: "Nie ma takiej osoby",
   fixed_plan_item: "Nie ma takiej stałej pozycji",
   classification_rule: "Nie ma takiej reguły",
+  tag: "Nie ma takiego tagu",
 };
 
 /**
@@ -188,17 +189,21 @@ function subjectName(
         categoryPaths.get(lookup.name.categoryId) ?? historyMissingSubjectNames.category,
         lookup.name.label,
       );
+    case "tag":
+      return lookup.name;
   }
 }
 
 /**
  * What the card says of a record the history is narrowed to that is gone:
- * "Usunięta stała pozycja: <name>" for a record whose deletion kept its name,
- * otherwise only that it was deleted.
+ * "Usunięta stała pozycja: <name>" or "Usunięty tag: <name>" for a record whose
+ * deletion kept its name, otherwise only that it was deleted.
  */
 function missingSubjectText(lookup: HistorySubjectLookup): string {
   const name =
-    lookup.status === "deleted" && lookup.kind === "fixed_plan_item" ? lookup.removedName : undefined;
+    lookup.status === "deleted" && (lookup.kind === "fixed_plan_item" || lookup.kind === "tag")
+      ? lookup.removedName
+      : undefined;
   const missing = historyMissingSubjectNames[lookup.kind];
   return name === undefined ? missing : `${missing}: ${name}`;
 }

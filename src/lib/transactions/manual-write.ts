@@ -19,8 +19,9 @@
 // with it (`ON DELETE CASCADE`), its match to an occurrence of a fixed item of
 // the plan too, so that occurrence is expected again. Its entry
 // (`transaction_deleted`) keeps a snapshot of what it was, its account, date,
-// amount, currency and parts, and the match it broke (the item and the due
-// date), but never its description or comment (`deletedTransactionSnapshot`);
+// amount, currency and parts, the match it broke (the item and the due date) and
+// the tags it had, but never its description or comment
+// (`deletedTransactionSnapshot`);
 // the entries about it stay, since the history outlives the transaction. A
 // correction of its date or amount keeps its match, whose difference of days
 // and amounts the pages show.

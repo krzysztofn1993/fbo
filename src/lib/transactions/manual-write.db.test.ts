@@ -8,11 +8,13 @@ import {
   fixedPlanOccurrences,
   historyEntries,
   historyEntrySubjects,
+  tags,
   transactionParts,
   transactions,
+  transactionTags,
 } from "@/lib/db/schema";
 import { testDatabaseUrl, truncateTables } from "@/lib/db/test-database";
-import { insertAccount, insertRootCategory, insertSubcategory } from "@/lib/db/test-rows";
+import { insertAccount, insertRootCategory, insertSubcategory, insertTag } from "@/lib/db/test-rows";
 import { createFixedItem } from "@/lib/fixed-plan/fixed-item-write";
 import { confirmMatch } from "@/lib/fixed-plan/match-write";
 import { readMonthOccurrences } from "@/lib/fixed-plan/queries";
@@ -411,6 +413,38 @@ describe("deleteManualTransaction", () => {
     expect(stored).not.toContain("targu");
     expect(stored).not.toContain("komentarz");
     expect(await march()).toBeNull();
+  });
+
+  it("keeps the tags of a deleted transaction in its entry, and the tags themselves", async () => {
+    const account = await insertAccount(db);
+    const added = await createManualTransaction(db, cashExpense(account));
+    if (!added.ok) {
+      throw new Error(`refused: ${added.reason}`);
+    }
+    const first = await insertTag(db, "wyjazd A");
+    const second = await insertTag(db, "remont", "tag_2");
+    await insertTag(db, "bez transakcji", "tag_3");
+    await db.insert(transactionTags).values([
+      { transactionId: added.id, tagId: second },
+      { transactionId: added.id, tagId: first },
+    ]);
+
+    expect(
+      await deleteManualTransaction(db, {
+        transactionId: added.id,
+        version: await versionOf(added.id),
+      }),
+    ).toEqual({ ok: true });
+
+    expect((await historyOf()).at(-1)).toMatchObject({
+      kind: "transaction_deleted",
+      details: { tagIds: [first, second] },
+    });
+    expect(
+      (await subjectsOf()).filter((subject) => subject.kind === "tag").map((subject) => subject.id),
+    ).toEqual(expect.arrayContaining([first, second]));
+    expect(await db.select().from(transactionTags)).toEqual([]);
+    expect(await db.select().from(tags)).toHaveLength(3);
   });
 
   it("refuses a stale version, an unknown transaction and one not added by hand, deleting nothing", async () => {

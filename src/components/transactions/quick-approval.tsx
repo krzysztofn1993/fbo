@@ -39,6 +39,7 @@ import { Check, ListChecks } from "lucide-react";
 import {
   createContext,
   type ReactNode,
+  type RefObject,
   useActionState,
   useCallback,
   useContext,
@@ -49,15 +50,15 @@ import {
   useState,
 } from "react";
 
-import { Amount } from "@/components/amount";
 import { showAnswerToast } from "@/components/answer-toast";
-import { DateText } from "@/components/date-text";
 import { Spinner } from "@/components/form-field";
 import {
   CategoryApprovalForm,
   type CategoryApprovalPreset,
 } from "@/components/transactions/category-approval-form";
+import { controlAt, focusLost, nearestControl } from "@/components/transactions/row-focus";
 import { FieldError } from "@/components/transactions/split-editor";
+import { TransactionSummary } from "@/components/transactions/transaction-summary";
 import { Button } from "@/components/ui/button";
 import {
   Sheet,
@@ -84,6 +85,8 @@ import {
 } from "@/lib/transactions/approval-action-state";
 import type { QuickApprovalRow, TransactionListItem } from "@/lib/transactions/queries";
 import { cn } from "@/lib/utils";
+
+const POSITION = "data-quick-approval-index";
 
 /** A row of the list as the provider follows it. */
 export type QuickApprovalRowState = {
@@ -113,6 +116,8 @@ type QuickApprovalContext = {
   options: readonly CategoryApprovalOption[];
   /** The labels with the business tax class in their category (`listTaxLabels`). */
   taxLabels: readonly string[];
+  /** The box around the list, which takes the focus when no row is left to move it to. */
+  listBox: RefObject<HTMLDivElement | null>;
 };
 
 /** Where a decision comes from: the row, its position and its key when it was sent. */
@@ -128,37 +133,17 @@ function useQuickApproval(): QuickApprovalContext {
   return context;
 }
 
-/** The first shown control at `index` within `container`; the table and the cards both have one. */
-function controlAt(container: HTMLElement, index: number): HTMLElement | null {
-  const candidates = container.querySelectorAll<HTMLElement>(
-    `[data-quick-approval-index="${index}"]`,
-  );
-  return [...candidates].find((element) => element.getClientRects().length > 0) ?? null;
-}
-
 /**
- * The control at `index`, else at the nearest earlier position that has one:
- * two approvals sent one after the other leave the rows fewer than the second
- * remembered.
+ * The box around the list, for whatever else moves the focus once a row is
+ * gone (the panel of the tags of a row).
  */
-function nearestControl(container: HTMLElement, index: number): HTMLElement | null {
-  for (let position = index; position >= 0; position -= 1) {
-    const control = controlAt(container, position);
-    if (control !== null) {
-      return control;
-    }
-  }
-  return null;
+export function useListBox(): RefObject<HTMLDivElement | null> {
+  return useQuickApproval().listBox;
 }
 
 /** The base ID of the toasts of a row, the same for its control in the table, its card and its sheet. */
 function rowToastId(transactionId: TransactionId): string {
   return `quick-approval-${transactionId}`;
-}
-
-/** Whether the page has lost the focus, as a disabled button drops it while its action runs. */
-function focusLost(): boolean {
-  return document.activeElement === null || document.activeElement === document.body;
 }
 
 /**
@@ -199,7 +184,7 @@ export function QuickApprovalProvider({
       // when it dropped it while disabled, wherever the row now is.
       const index = rows.findIndex((row) => row.id === decision.transactionId);
       const control =
-        index >= 0 && container.current !== null ? controlAt(container.current, index) : null;
+        index >= 0 && container.current !== null ? controlAt(container.current, POSITION, index) : null;
       if (control !== null && focusLost()) {
         control.focus();
       }
@@ -207,7 +192,7 @@ export function QuickApprovalProvider({
     }
     const control =
       decision.kind === "approved" && container.current !== null
-        ? nearestControl(container.current, decision.index)
+        ? nearestControl(container.current, POSITION, decision.index)
         : null;
     (control ?? container.current)?.focus();
   }, [decision, settled, rowGone, rows]);
@@ -225,7 +210,7 @@ export function QuickApprovalProvider({
     setDecision({ kind: "refused", ...row, sequence: sequence.current });
   }, []);
   const context = useMemo(
-    () => ({ approved, refused, options, taxLabels }),
+    () => ({ approved, refused, options, taxLabels, listBox: container }),
     [approved, refused, options, taxLabels],
   );
 
@@ -409,24 +394,7 @@ export function QuickApprovalPanel({
 
   return (
     <div className="flex flex-col gap-5">
-      <section aria-label={quickApprovalTexts.summaryName}>
-        <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-sm">
-          <dt className="text-muted-foreground">{quickApprovalTexts.summaryDescription}</dt>
-          <dd className="kn-label font-medium">
-            {transaction.description ?? quickApprovalTexts.noDescription}
-          </dd>
-          <dt className="text-muted-foreground">{quickApprovalTexts.summaryDate}</dt>
-          <dd>
-            <DateText value={transaction.bookingDate} />
-          </dd>
-          <dt className="text-muted-foreground">{quickApprovalTexts.summaryAccount}</dt>
-          <dd className="kn-label">{transaction.accountName}</dd>
-          <dt className="text-muted-foreground">{quickApprovalTexts.summaryAmount}</dt>
-          <dd>
-            <Amount amountMinor={transaction.amountMinor} currency={transaction.currency} />
-          </dd>
-        </dl>
-      </section>
+      <TransactionSummary transaction={transaction} />
       {transaction.suggestion !== null && (
         <section className="flex flex-col gap-3 border-t pt-5">
           <h3 className="font-heading text-base font-medium">

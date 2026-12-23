@@ -25,9 +25,10 @@ import {
   transactionBankSources,
   transactionParts,
   transactions,
+  transactionTags,
 } from "@/lib/db/schema";
 import { testDatabaseUrl, truncateTables } from "@/lib/db/test-database";
-import { insertAccount, insertPerson, insertRootCategory } from "@/lib/db/test-rows";
+import { insertAccount, insertPerson, insertRootCategory, insertTag } from "@/lib/db/test-rows";
 import {
   type AccountId,
   type BankConnectionId,
@@ -636,6 +637,55 @@ describe("resolveHeldRecord: a transaction like one added by hand", () => {
       currency: "PLN",
       resolved: { amountMinor: "4250", categoryId, label: null, reportingClass: "standard" },
     });
+  });
+
+  it("moves the tags of the one added by hand to its copy, with an entry about the copy", async () => {
+    const { held, manual } = await manualSetUp();
+    const first = await insertTag(db, "wyjazd A");
+    const second = await insertTag(db, "remont", "tag_2");
+    await insertTag(db, "bez transakcji", "tag_3");
+    await db.insert(transactionTags).values([
+      { transactionId: manual, tagId: second },
+      { transactionId: manual, tagId: first },
+    ]);
+    const before = (await decisionEntries()).length;
+
+    const result = await decide(held.id, "replace", { expectedVersion: await version(manual) });
+    expect(result).toMatchObject({ ok: true });
+    const copy = (result.ok ? result.transactionId : undefined) as TransactionId;
+
+    expect(
+      await db
+        .select({ transactionId: transactionTags.transactionId, tagId: transactionTags.tagId })
+        .from(transactionTags)
+        .orderBy(asc(transactionTags.tagId)),
+    ).toEqual([
+      { transactionId: copy, tagId: first },
+      { transactionId: copy, tagId: second },
+    ]);
+    const recorded = (await decisionEntries()).slice(before);
+    expect(recorded.map((entry) => [entry.kind, entry.transactionId])).toEqual([
+      ["bank_record_resolved", copy],
+      ["transaction_deleted", manual],
+      ["transaction_tags_changed", copy],
+    ]);
+    expect(recorded[0].batchId).not.toBeNull();
+    expect(new Set(recorded.map((entry) => entry.batchId)).size).toBe(1);
+    // The deletion took no tag: the copy has them.
+    expect(recorded[1].details).not.toHaveProperty("tagIds");
+    expect(recorded[2].details).toEqual({ added: [first, second], removed: [] });
+  });
+
+  it("leaves no entry about tags when the one added by hand had none", async () => {
+    const { held, manual } = await manualSetUp();
+    const before = (await decisionEntries()).length;
+    expect(
+      await decide(held.id, "replace", { expectedVersion: await version(manual) }),
+    ).toMatchObject({ ok: true });
+    expect((await decisionEntries()).slice(before).map((entry) => entry.kind)).toEqual([
+      "bank_record_resolved",
+      "transaction_deleted",
+    ]);
   });
 
   it("says when the transaction of the bank is booked in another month", async () => {

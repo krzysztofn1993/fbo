@@ -1,9 +1,10 @@
 // What a decision about many transactions of the list takes: the
 // transactions chosen on one page of the list, or every transaction of the
-// filters of the list. A move to another account and the approval or the
-// rejection of their suggestions of categories share it. The list leads to
-// the confirmation page with the selection in its address
-// (`transactionMoveHref`, `transactionSuggestionsHref`), the confirmation form
+// filters of the list. A move to another account, a change of their tags and
+// the approval or the rejection of their suggestions of categories share it.
+// The list leads to the confirmation page with the selection in its address
+// (`transactionMoveHref`, `transactionTagsHref`,
+// `transactionSuggestionsHref`), the confirmation form
 // sends the same query back to the action, and both read it here, so the page
 // and the write see the same selection. After the decision the action goes
 // back to the list with its filters (`transactionsMovedHref`,
@@ -48,6 +49,17 @@ export function transactionMoveHref(
   selection: { ids: readonly TransactionId[] } | "filter",
 ): string {
   return `/transactions/move?${selectionParams(filters, selection).toString()}`;
+}
+
+/**
+ * The address of the confirmation of a change of tags: the filters of the list
+ * and the selection, as for a move.
+ */
+export function transactionTagsHref(
+  filters: TransactionFilters,
+  selection: { ids: readonly TransactionId[] } | "filter",
+): string {
+  return `/transactions/tags?${selectionParams(filters, selection).toString()}`;
 }
 
 /** The filters of the list, then the selection: `all=1`, or the `id` of each transaction chosen. */
@@ -154,6 +166,20 @@ export function parseMoveSelection(params: SearchParamValues): MoveSelection | n
   }
   const parsed = z.array(TransactionIdSchema).safeParse(ids);
   return parsed.success ? { ids: [...new Set(parsed.data)] } : null;
+}
+
+/**
+ * The query string a confirmation page was opened with, from the values Next
+ * gives it, as its form sends it back; `searchParamValues` reads it again.
+ */
+export function selectionQuery(params: SearchParamValues): string {
+  const query = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    for (const item of values(value)) {
+      query.append(key, item);
+    }
+  }
+  return query.toString();
 }
 
 /** The query string values of a query, as Next gives them to a page. */

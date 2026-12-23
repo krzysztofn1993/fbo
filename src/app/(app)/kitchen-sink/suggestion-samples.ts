@@ -166,6 +166,7 @@ export const sampleSuggestionItems: TransactionListItem[] = [
     hasPossibleDuplicate: false,
     reportingScopeOverride: null,
     hasComment: false,
+    tags: [],
     version: "1773300000000002",
     quickApproval: { part: null, fixedPlanHint: null },
     categorySuggestion: {
@@ -190,6 +191,7 @@ export const sampleSuggestionItems: TransactionListItem[] = [
     hasPossibleDuplicate: true,
     reportingScopeOverride: null,
     hasComment: false,
+    tags: [],
     version: "1773300000000003",
     quickApproval: { part: null, fixedPlanHint: null },
     categorySuggestion: { status: "conflict", source: "description_rule" },

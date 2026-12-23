@@ -1,7 +1,7 @@
 // Playwright global setup: recreates the `_e2e` database, applies the
 // migrations (which give it the starter person and the built-in refunds
 // category), lets the made-up chat role read its `chat` views and writes the made-up people, accounts, categories,
-// transactions, opening balances, budgets, fixed items, connection to a bank and history
+// transactions, tags, opening balances, budgets, fixed items, connection to a bank and history
 // entries the pages show. It also writes the made-up key of the application at the
 // fake bank intermediary (`e2e/e2e-env.ts`), after Playwright has emptied
 // `test-results/`. The control questions of the chat (`npm run chat:check`)
@@ -33,6 +33,7 @@ import {
   possibleDuplicates,
   transactionParts,
   transactions,
+  transactionTags,
 } from "../src/lib/db/schema.ts";
 import {
   chatRoleUrlOn,
@@ -44,6 +45,7 @@ import {
   insertPerson,
   insertRootCategory,
   insertSubcategory,
+  insertTag,
 } from "../src/lib/db/test-rows.ts";
 import { type Env, nonBlankOr } from "../src/lib/env.ts";
 import type { NewHistoryEntry, PartSnapshot } from "../src/lib/history/entries.ts";
@@ -71,6 +73,7 @@ import {
   type FixturePartSnapshot,
 } from "./fixtures/history.ts";
 import { fixtureRules } from "./fixtures/rules.ts";
+import { fixtureTags } from "./fixtures/tags.ts";
 import { fixtureDuplicatePairs, fixtureTransactions } from "./fixtures/transactions.ts";
 
 export const DEFAULT_E2E_DATABASE_URL =
@@ -116,7 +119,7 @@ export async function seedFixtureDatabase(url: string, chatUrl: string): Promise
 
 /**
  * Writes the made-up rows of `e2e/fixtures/` (people, accounts, categories,
- * classification rules, transactions with their parts, opening balances,
+ * classification rules, transactions with their parts and tags, opening balances,
  * budgets, fixed items, connections to a bank and history entries, then
  * checks that they give no suggestion of a category) into a migrated database whose
  * starter rows are in place and which holds no other data. The one writer of
@@ -227,6 +230,15 @@ export async function writeFixtureData(db: NodePgDatabase): Promise<void> {
       });
     } else if (fixture.source !== undefined) {
       throw new Error(`A fixture with a source trace needs a source kind: ${fixture.description}`);
+    }
+  }
+
+  for (const fixture of fixtureTags) {
+    const tagId = await insertTag(db, fixture.name, fixture.color);
+    for (const transaction of fixture.transactions) {
+      await db
+        .insert(transactionTags)
+        .values({ transactionId: lookUp(transactionIds, transaction), tagId });
     }
   }
 

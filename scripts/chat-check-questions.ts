@@ -4,9 +4,10 @@
 // seeded database by the report functions (`monthTotals`,
 // `categoryMonthTotals`, `buildAnnualReport`) or a fixed query with the rules
 // of the reports, never written down as numbers. Also the few made-up
-// transactions the proposal question needs, which the fixtures do not have: a
-// label of the business tax class and two transactions to classify, in May
-// 2026, a month no other question asks about.
+// transactions the questions about a proposal and a tag need, which the
+// fixtures do not have: a label of the business tax class, two transactions to
+// classify and one with the tag that is not approved, in May 2026, a month no
+// other question asks about.
 //
 // The questions are Polish, as users ask them; they are data for the model,
 // not names shown in the app.
@@ -14,7 +15,7 @@
 // Run by plain `node` (type stripping): erasable syntax and relative imports
 // with the `.ts` extension only.
 
-import { and, asc, eq, gte, inArray, isNull, lt, type SQL, sql } from "drizzle-orm";
+import { and, asc, count, eq, gte, inArray, isNull, lt, not, type SQL, sql } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { alias } from "drizzle-orm/pg-core";
 
@@ -26,10 +27,12 @@ import {
   categories,
   openingBalances,
   persons,
+  tags,
   transactionParts,
   transactions,
+  transactionTags,
 } from "../src/lib/db/schema.ts";
-import type { AccountId, CategoryId, PersonId, TransactionId } from "../src/lib/ids.ts";
+import type { AccountId, CategoryId, PersonId, TagId, TransactionId } from "../src/lib/ids.ts";
 import { buildAnnualReport } from "../src/lib/reporting/annual.ts";
 import { categoryMonthTotals } from "../src/lib/reporting/category-totals.ts";
 import { currentMonth, type Month, monthBounds } from "../src/lib/reporting/month.ts";
@@ -83,7 +86,7 @@ export type ControlQuestion = {
   expect: (db: NodePgDatabase) => Promise<Expectation>;
 };
 
-/** A made-up transaction for the proposal question, with at most one part. */
+/** A made-up transaction for the proposal and the tag question, with at most one part. */
 export type CheckTransaction = {
   description: string;
   /** The name of an account in `e2e/fixtures/catalog.ts`. */
@@ -98,16 +101,21 @@ export type CheckTransaction = {
     reportingClass: ReportingClass;
     approved: boolean;
   };
+  /** The name of a tag in `e2e/fixtures/tags.ts` to put on it. */
+  tag?: string;
 };
 
 const PROPOSAL_CATEGORY = "Kategoria A";
 const PROPOSAL_LABEL = "Podatek 1";
 const PROPOSAL_DESCRIPTION = "Urząd 1";
+const TAG = "wyjazd A";
 
 /**
  * In May 2026: an approved part of the business tax class under the label of
  * the proposal (so `business_tax_labels` has it), the two transactions to
- * classify, and one of another payee the proposal must leave out.
+ * classify, and one of another payee the proposal must leave out, which has
+ * the tag of the question about a tag, so not all of its transactions are
+ * approved.
  */
 export const checkTransactions: CheckTransaction[] = [
   {
@@ -140,6 +148,7 @@ export const checkTransactions: CheckTransaction[] = [
     account: "bank 1",
     bookingDate: "2026-05-21",
     amountMinor: -4500n,
+    tag: TAG,
   },
 ];
 
@@ -163,7 +172,7 @@ export async function categoryIdByPath(db: NodePgDatabase, path: string): Promis
 }
 
 /** The ID of the account named `name`; throws when there is none. */
-export async function accountIdByName(db: NodePgDatabase, name: string): Promise<AccountId> {
+async function accountIdByName(db: NodePgDatabase, name: string): Promise<AccountId> {
   const rows = await db.select({ id: accounts.id }).from(accounts).where(eq(accounts.name, name));
   return single(rows, `account ${name}`).id;
 }
@@ -173,11 +182,51 @@ async function personIdByName(db: NodePgDatabase, name: string): Promise<PersonI
   return single(rows, `person ${name}`).id;
 }
 
+async function tagIdByName(db: NodePgDatabase, name: string): Promise<TagId> {
+  const rows = await db.select({ id: tags.id }).from(tags).where(eq(tags.name, name));
+  return single(rows, `tag ${name}`).id;
+}
+
 function single<T>(rows: T[], what: string): T {
   if (rows.length !== 1) {
     throw new Error(`The seeded data has ${rows.length} rows for the ${what}, not one.`);
   }
   return rows[0];
+}
+
+/**
+ * Writes `checkTransactions`, with their parts and tags, into a database that
+ * has the made-up data of the browser tests.
+ */
+export async function insertCheckTransactions(db: NodePgDatabase): Promise<void> {
+  for (const fixture of checkTransactions) {
+    const [row] = await db
+      .insert(transactions)
+      .values({
+        accountId: await accountIdByName(db, fixture.account),
+        bookingDate: fixture.bookingDate,
+        amountMinor: fixture.amountMinor,
+        description: fixture.description,
+        reportingScopeOverride: fixture.reportingScopeOverride,
+        origin: "legacy_migration",
+      })
+      .returning({ id: transactions.id });
+    if (fixture.part !== undefined) {
+      await db.insert(transactionParts).values({
+        transactionId: row.id,
+        categoryId: await categoryIdByPath(db, fixture.part.category),
+        amountMinor: fixture.amountMinor,
+        label: fixture.part.label,
+        reportingClass: fixture.part.reportingClass,
+        approved: fixture.part.approved,
+      });
+    }
+    if (fixture.tag !== undefined) {
+      await db
+        .insert(transactionTags)
+        .values({ transactionId: row.id, tagId: await tagIdByName(db, fixture.tag) });
+    }
+  }
 }
 
 /** The non-zero amounts of a field of the month totals, by month and currency. */
@@ -192,16 +241,17 @@ function totalsAmounts(
 }
 
 /**
- * The expense of a month in the view all of the approved parts that match
- * `condition` (on `transactions` and `accounts`), per currency: the rule of
- * the reports, as `categoryMonthTotals` counts a part.
+ * The expense of a month, or of all time for null, in the view all of the
+ * approved parts that match `condition` (on `transactions` and `accounts`),
+ * per currency: the rule of the reports, as `categoryMonthTotals` counts a
+ * part.
  */
 async function expenseWhere(
   db: NodePgDatabase,
-  month: Month,
+  month: Month | null,
   condition: SQL,
 ): Promise<{ currency: string; amountMinor: bigint }[]> {
-  const { from, to } = monthBounds(month);
+  const bounds = month === null ? null : monthBounds(month);
   return db
     .select({
       currency: accounts.currency,
@@ -217,8 +267,8 @@ async function expenseWhere(
         approvedTransaction,
         countsAsExpense,
         inView(sql`${"all"}::text`),
-        gte(transactions.bookingDate, from),
-        lt(transactions.bookingDate, to),
+        bounds === null ? undefined : gte(transactions.bookingDate, bounds.from),
+        bounds === null ? undefined : lt(transactions.bookingDate, bounds.to),
         condition,
       ),
     )
@@ -454,6 +504,35 @@ export const controlQuestions: ControlQuestion[] = [
         and(sql`${effectivePerson} = ${personId}`, eq(accounts.currency, "EUR")) ?? sql`true`,
       );
       return amounts(nonZero(rows, `person expense in EUR ${MARCH}`));
+    },
+  },
+  {
+    topic: "the expense of a tag, with its transactions not approved",
+    question: `Ile kosztował ${TAG}?`,
+    async expect(db) {
+      const tagId = await tagIdByName(db, TAG);
+      const tagged = inArray(
+        transactions.id,
+        db
+          .select({ id: transactionTags.transactionId })
+          .from(transactionTags)
+          .where(eq(transactionTags.tagId, tagId)),
+      );
+      const expense = nonZero(await expenseWhere(db, null, tagged), "tag expense");
+      if (expense.length < 2) {
+        throw new Error("The question about a tag needs its expense in two currencies.");
+      }
+      const [notApproved] = await db
+        .select({ value: count() })
+        .from(transactions)
+        .innerJoin(classificationStates, eq(classificationStates.transactionId, transactions.id))
+        .where(and(tagged, not(approvedTransaction)));
+      if (notApproved.value === 0) {
+        throw new Error("The question about a tag needs a transaction of it not approved.");
+      }
+      return amounts(expense, [
+        { measure: "transactions of the tag not approved", value: notApproved.value },
+      ]);
     },
   },
 ];

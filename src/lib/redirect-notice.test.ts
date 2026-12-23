@@ -29,6 +29,15 @@ const CASES: [RedirectNotice, Answer][] = [
   ],
   [{ kind: "person-saved", name: "osoba A" }, { tone: "success", message: "Zapisano osobę „osoba A”." }],
   [{ kind: "person-deleted", name: "osoba A" }, { tone: "success", message: "Usunięto osobę „osoba A”." }],
+  [{ kind: "tag-saved", name: "wyjazd A" }, { tone: "success", message: "Zapisano tag „wyjazd A”." }],
+  [
+    { kind: "tag-deleted", name: "wyjazd A", count: 3 },
+    { tone: "success", message: "Usunięto tag „wyjazd A” z 3 transakcji." },
+  ],
+  [
+    { kind: "tag-deleted", name: "remont", count: 0 },
+    { tone: "success", message: "Usunięto tag „remont”." },
+  ],
   [{ kind: "unchanged" }, { tone: "success", message: "Nic się nie zmieniło." }],
   [{ kind: "label-renamed", label: "Paliwo" }, { tone: "success", message: "Zmieniono etykietę na „Paliwo”." }],
   [{ kind: "category-suggestions-updated" }, { tone: "success", message: "Podpowiedzi zaktualizowane." }],
@@ -77,6 +86,38 @@ const CASES: [RedirectNotice, Answer][] = [
   [
     { kind: "transactions-moved", moved: 12, alreadyThere: 1, accountName: null },
     { tone: "success", message: "Przeniesiono 12 transakcji. Pominięto 1 transakcję już na tym koncie." },
+  ],
+  [
+    { kind: "transactions-tagged", change: "add", changed: 2, unchanged: 0 },
+    { tone: "success", message: "Dodano tagi do 2 transakcji." },
+  ],
+  [
+    { kind: "transactions-tagged", change: "add", changed: 1, unchanged: 3 },
+    {
+      tone: "success",
+      message: "Dodano tagi do 1 transakcji. Pominięto 3 transakcje już z tymi tagami.",
+    },
+  ],
+  [
+    { kind: "transactions-tagged", change: "add", changed: 0, unchanged: 3 },
+    {
+      tone: "success",
+      message: "Nic się nie zmieniło: wybrane transakcje mają już te tagi.",
+    },
+  ],
+  [
+    { kind: "transactions-tagged", change: "remove", changed: 5, unchanged: 1 },
+    {
+      tone: "success",
+      message: "Zdjęto tagi z 5 transakcji. Pominięto 1 transakcję bez tych tagów.",
+    },
+  ],
+  [
+    { kind: "transactions-tagged", change: "remove", changed: 0, unchanged: 1 },
+    {
+      tone: "success",
+      message: "Nic się nie zmieniło: wybrane transakcje nie mają już tych tagów.",
+    },
   ],
   [
     { kind: "suggestions-decided", decision: "approve", count: 2 },
@@ -135,6 +176,10 @@ describe("the notice of a redirect", () => {
       }),
       JSON.stringify({ notice: { kind: "suggestions-decided", decision: "delete", count: 1 }, at: AT }),
       JSON.stringify({ notice: { kind: "suggestions-decided", decision: "approve", count: -1 }, at: AT }),
+      JSON.stringify({
+        notice: { kind: "transactions-tagged", change: "replace", changed: 1, unchanged: 0 },
+        at: AT,
+      }),
       JSON.stringify({ notice: { kind: "bank-authorization-failed", reason: "<script>" }, at: AT }),
     ];
     for (const value of invalid) {

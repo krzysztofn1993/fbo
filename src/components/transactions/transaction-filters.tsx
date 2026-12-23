@@ -8,6 +8,7 @@ import { type ReactNode, useId } from "react";
 
 import { cn } from "@/lib/utils";
 
+import { TagFilterField } from "@/components/tags/tag-filter-field";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -34,6 +35,7 @@ import { categoryFilterOptions } from "@/lib/catalog/category-options";
 import type { AccountListItem, PersonListItem, RootCategoryNode } from "@/lib/catalog/queries";
 import { reportingClass } from "@/lib/db/schema";
 import { REPORTING_VIEWS } from "@/lib/reporting/month-totals";
+import type { TagSummary } from "@/lib/tags/queries";
 import { CLASSIFICATION_STATES } from "@/lib/transactions/classification-state";
 import {
   ATTENTION_FILTERS,
@@ -58,6 +60,8 @@ export type TransactionFiltersData = {
   categories: readonly RootCategoryNode[];
   /** The currencies of the accounts. */
   currencies: readonly string[];
+  /** Every tag there is (`listTags`). */
+  tags: readonly TagSummary[];
 };
 
 /**
@@ -112,6 +116,7 @@ function FilterFields({
   people,
   categories,
   currencies,
+  tags,
 }: TransactionFiltersData) {
   // The IDs that tie a label with a term to its control, unique in the
   // document: by the page, as Next keeps a page left by client navigation
@@ -177,6 +182,14 @@ function FilterFields({
           {filters.label !== undefined && (
             <input type="hidden" name="label" value={filters.label} />
           )}
+          <Field
+            label={transactionFilterTexts.tags}
+            term="tag"
+            id={`${id}-tags`}
+            className={WIDE_ON_PHONE}
+          >
+            <TagFilterField id={`${id}-tags`} tags={tags} defaultIds={filters.tags} />
+          </Field>
           <Field label="Typ" className={WIDE_ON_PHONE}>
             <NativeSelect
               name="direction"
@@ -421,6 +434,7 @@ export function TransactionFiltersSkeleton() {
             <FieldSkeleton className="col-span-2" />
             <FieldSkeleton />
             <FieldSkeleton />
+            <FieldSkeleton className={WIDE_ON_PHONE} />
             <FieldSkeleton className={WIDE_ON_PHONE} />
             <FieldSkeleton className={WIDE_ON_PHONE} />
             <FieldSkeleton className={WIDE_ON_PHONE} />

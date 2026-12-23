@@ -18,7 +18,8 @@
 // Locks are taken in one order by every write that touches many transactions
 // and a record of the catalog: the transaction rows first (`FOR UPDATE`, by
 // ascending ID), then the target account (`FOR SHARE`, enough to keep its
-// currency until the end), and last the set is counted again under the locks.
+// currency until the end). The set is counted again under the locks of its
+// transactions (`lockSelection` in `lock-selection.ts`).
 // The confirmation page counts the set when it is shown and the form sends
 // that count back: a set that grew or shrank in between is refused
 // (`count-changed`), as is one whose transactions are not all in the currency
@@ -27,7 +28,7 @@
 // Takes the database handle as a parameter and is loaded by the database
 // tests, so it imports only packages and relative `.ts` paths.
 
-import { asc, eq, inArray, type SQL } from "drizzle-orm";
+import { asc, eq, type SQL } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 
 import { accounts, transactions } from "../db/schema.ts";
@@ -40,8 +41,8 @@ import {
   type HistoryBatchId,
   type TransactionId,
 } from "../ids.ts";
+import { lockSelection } from "./lock-selection.ts";
 import type { MoveSelection } from "./move-selection.ts";
-import { filteredTransactionIds } from "./queries.ts";
 import { NEXT_VERSION } from "./transaction-version-write.ts";
 
 /** Why the core of a move did not move: no such account, or another currency. */
@@ -144,47 +145,6 @@ export type MoveTransactionsResult =
       reason: MoveRefusal | "count-changed" | "nothing-selected";
     };
 
-/** Same members, in any order. */
-function sameSet(a: readonly TransactionId[], b: readonly TransactionId[]): boolean {
-  const set = new Set(a);
-  return a.length === b.length && set.size === new Set(b).size && b.every((id) => set.has(id));
-}
-
-/**
- * Locks the transactions of the selection `FOR UPDATE` by ascending ID and
- * gives their IDs. The set of filters is counted again under the locks: null
- * when it is no longer the set that was locked.
- */
-async function lockSelection(
-  tx: DbTransaction,
-  selection: MoveSelection,
-): Promise<TransactionId[] | null> {
-  if ("ids" in selection) {
-    const rows = await tx
-      .select({ id: transactions.id })
-      .from(transactions)
-      .where(idIn(selection.ids))
-      .orderBy(asc(transactions.id))
-      .for("update");
-    return rows.map((row) => row.id);
-  }
-  const rows = await tx
-    .select({ id: transactions.id })
-    .from(transactions)
-    .where(inArray(transactions.id, filteredTransactionIds(selection.filters)))
-    .orderBy(asc(transactions.id))
-    .for("update");
-  const locked = rows.map((row) => row.id);
-  const filtered = filteredTransactionIds(selection.filters).as("filtered");
-  const again = await tx.select({ id: filtered.id }).from(filtered);
-  return sameSet(
-    locked,
-    again.map((row) => row.id),
-  )
-    ? locked
-    : null;
-}
-
 /**
  * Moves the transactions of the selection, chosen by ID or every one of the
  * filters, to the account `targetAccountId`, when there are exactly
@@ -200,7 +160,7 @@ export async function moveTransactionsToAccount(
     return { ok: false, reason: "nothing-selected" };
   }
   return db.transaction(async (tx): Promise<MoveTransactionsResult> => {
-    const locked = await lockSelection(tx, input.selection);
+    const locked = await lockSelection(tx, input.selection, "update");
     if (locked === null || locked.length !== input.expectedCount) {
       return { ok: false, reason: "count-changed" };
     }

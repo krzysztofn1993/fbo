@@ -60,6 +60,8 @@ const SUGGESTION_WRITE = "src/lib/category-suggestions/suggestion-write.ts";
 const SUGGESTION_SETTLE_WRITE = "src/lib/category-suggestions/settle-write.ts";
 const SUGGESTION_BULK_WRITE = "src/lib/category-suggestions/bulk-write.ts";
 const MODEL_ATTEMPT_WRITE = "src/lib/category-suggestions/model-attempt-write.ts";
+const TAG_WRITE = "src/lib/tags/tag-write.ts";
+const TRANSACTION_TAG_WRITE = "src/lib/tags/transaction-tag-write.ts";
 
 export const historyCoverage: readonly HistoryCoverage[] = [
   {
@@ -199,7 +201,12 @@ export const historyCoverage: readonly HistoryCoverage[] = [
   {
     module: HELD_RECORD_WRITE,
     fn: "resolveHeldRecord",
-    kinds: ["bank_record_resolved", "transaction_deleted", "fixed_occurrence_matched"],
+    kinds: [
+      "bank_record_resolved",
+      "transaction_deleted",
+      "fixed_occurrence_matched",
+      "transaction_tags_changed",
+    ],
   },
   // One entry for a connection removed: deleted, or kept unused when the
   // intermediary did not confirm the end of the consent; a retry that deletes
@@ -240,6 +247,26 @@ export const historyCoverage: readonly HistoryCoverage[] = [
   { module: RULE_WRITE, fn: "deleteRule", kinds: ["rule_deleted"] },
   // A proposal of the history accepted adds its rule through `createRule`.
   { module: RULE_PROPOSAL_WRITE, fn: "acceptRuleProposal", kinds: ["rule_created"] },
+  // A tag is made inside the write that first puts it on a transaction.
+  { module: TAG_WRITE, fn: "ensureTagInTx", kinds: ["tag_created"] },
+  { module: TAG_WRITE, fn: "renameTag", kinds: ["tag_renamed"] },
+  { module: TAG_WRITE, fn: "recolorTag", kinds: ["tag_recolored"] },
+  { module: TAG_WRITE, fn: "deleteTag", kinds: ["tag_deleted"] },
+  {
+    module: TRANSACTION_TAG_WRITE,
+    fn: "addTransactionTag",
+    kinds: ["tag_created", "transaction_tags_changed"],
+  },
+  {
+    module: TRANSACTION_TAG_WRITE,
+    fn: "removeTransactionTag",
+    kinds: ["transaction_tags_changed"],
+  },
+  {
+    module: TRANSACTION_TAG_WRITE,
+    fn: "changeTagsOfTransactions",
+    kinds: ["tag_created", "transaction_tags_changed"],
+  },
   // An approved suggestion is an approval of a category of a transaction
   // without parts, with the source `manual` and the source of the suggestion
   // in its details: always the first parts of the transaction.
@@ -311,6 +338,12 @@ export const historyExempt: readonly HistoryExemption[] = [
   // to its copy from the bank; the resolution of the held record appends
   // `fixed_occurrence_matched` about the copy with what it gives.
   { module: MATCH_WRITE, fn: "moveTransactionOccurrences", reason: PART_OF_A_WRITE },
+  // The tags of a transaction by hand moved to its copy from the bank; the
+  // resolution of the held record appends `transaction_tags_changed` about the
+  // copy with what it gives.
+  { module: TRANSACTION_TAG_WRITE, fn: "moveTransactionTags", reason: PART_OF_A_WRITE },
+  // The advisory lock of the writes that choose the name or colour of a tag.
+  { module: TAG_WRITE, fn: "lockTagCatalogue", reason: PART_OF_A_WRITE },
   // The positions of the siblings of a category, contiguous from 0 again
   // after a change of their order, a delete or a move.
   { module: CATEGORY_WRITE, fn: "renumberSiblings", reason: PART_OF_A_WRITE },

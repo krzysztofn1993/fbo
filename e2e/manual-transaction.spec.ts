@@ -179,15 +179,35 @@ test("an inflow without a category waits for its classification", async ({ page 
   await signIn(page);
   const form = await startNew(page, {
     date: `${MONTH}-13`,
-    amount: "120",
+    amount: "0",
     description: WITHOUT_CATEGORY,
   });
   await chooseDirection(form, "Wpływ");
+  // A refusal keeps the direction: an inflow never becomes an expense.
+  await form.getByRole("button", { name: "Dodaj transakcję", exact: true }).click();
+  await expect(form.getByText("Kwota nie może być równa 0.")).toBeVisible();
+  await expect(form.getByRole("radio", { name: "Wpływ" })).toBeChecked();
+  await form.getByLabel("Kwota", { exact: true }).fill("120");
   await addAndOpen(form, page);
 
   await expect(detailsField(page, "Opis")).toHaveText(WITHOUT_CATEGORY);
   await expect(detailsField(page, "Stan")).toHaveText("Niesklasyfikowana");
   await expect(detailsField(page, "Źródło")).toHaveText("Dodana ręcznie");
+
+  // The same in its settings, and a save shows the direction saved.
+  await expect(settings(page).getByRole("radio", { name: "Wpływ" })).toBeChecked();
+  await chooseDirection(settings(page), "Wydatek");
+  await settings(page).getByLabel("Kwota", { exact: true }).fill("0");
+  await settings(page).getByRole("button", { name: "Zapisz ustawienia" }).click();
+  await expect(settings(page).getByText("Kwota nie może być równa 0.")).toBeVisible();
+  await expect(settings(page).getByRole("radio", { name: "Wydatek" })).toBeChecked();
+  await settings(page).getByLabel("Kwota", { exact: true }).fill("120");
+  await settings(page).getByRole("button", { name: "Zapisz ustawienia" }).click();
+  await expectToast(page, "Zapisano ustawienia transakcji.", { type: "success" });
+  await expect(settings(page).getByRole("radio", { name: "Wydatek" })).toBeChecked();
+  await page.reload();
+  await expect(settings(page).getByRole("radio", { name: "Wydatek" })).toBeChecked();
+
   await expectMonthExpenses(page, "0,00");
 });
 

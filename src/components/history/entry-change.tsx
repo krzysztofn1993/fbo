@@ -34,6 +34,7 @@ import {
   ruleDirectionText,
   ruleKindNames,
   ruleOriginNames,
+  tagColorNames,
   UNLABELED_PART_LABEL,
 } from "@/i18n/pl";
 import { formatMonthName } from "@/lib/dates/format";
@@ -51,7 +52,7 @@ import type {
 } from "@/lib/history/entries";
 import { onePartChangeView } from "@/lib/history/part-change-view";
 import type { HistorySubjectItem } from "@/lib/history/queries";
-import type { CategoryId } from "@/lib/ids";
+import type { CategoryId, TagId } from "@/lib/ids";
 
 /** The current "Root / Subcategory" name of every category, by ID (`historyCategoryPaths`). */
 export type CategoryPaths = ReadonlyMap<CategoryId, string>;
@@ -66,7 +67,10 @@ type ChangeContext = {
 };
 
 /** A subject whose name the query resolves as text. */
-type NamedSubjectItem = Extract<HistorySubjectItem, { kind: "account" | "person" | "fixed_plan_item" }>;
+type NamedSubjectItem = Extract<
+  HistorySubjectItem,
+  { kind: "account" | "person" | "fixed_plan_item" | "tag" }
+>;
 
 /** Whether `item` is the record `id` of the entry, or the record it was merged into. */
 function isRecord(item: HistorySubjectItem, id: string): boolean {
@@ -93,6 +97,19 @@ function subjectName(
   );
   const name = subject?.name ?? null;
   return name ?? historyMissingSubjectNames[kind];
+}
+
+/**
+ * The name a tag of the entry has now, or "Usunięty tag: <name>" with the name
+ * the entry of its deletion kept.
+ */
+function tagName(context: ChangeContext, id: TagId): string {
+  const name = subjectName(context, "tag", id);
+  const removedName = context.subjects.find(
+    (item): item is Extract<HistorySubjectItem, { kind: "tag" }> =>
+      item.kind === "tag" && item.id === id,
+  )?.removedName;
+  return removedName === undefined ? name : `${name}: ${removedName}`;
 }
 
 /** The name a category has now; a category that is no longer there was deleted. */
@@ -315,12 +332,31 @@ function partCount(parts: number): string {
 function Lines({ lines }: { lines: readonly string[] }) {
   return (
     <ul className="flex flex-col gap-1">
-      {lines.map((line) => (
-        <li key={line} className="kn-label">
+      {lines.map((line, index) => (
+        // Two lines can be equal, as two deleted tags may have had one name.
+        <li key={index} className="kn-label">
           {line}
         </li>
       ))}
     </ul>
+  );
+}
+
+/** The tags put on a transaction and taken off it, a line for each. */
+function TagsChange({
+  details,
+  context,
+}: {
+  details: HistoryDetails<"transaction_tags_changed">;
+  context: ChangeContext;
+}) {
+  return (
+    <Lines
+      lines={[
+        ...details.added.map((id) => `Dodano: ${tagName(context, id)}`),
+        ...details.removed.map((id) => `Zdjęto: ${tagName(context, id)}`),
+      ]}
+    />
   );
 }
 
@@ -1163,6 +1199,11 @@ const entryChangeRenderers: {
           <DateText value={details.fixedPlanMatch.dueDate} /> jest znowu spodziewane
         </span>
       )}
+      {details.tagIds !== undefined && (
+        <span className="kn-label">
+          Tagi: {details.tagIds.map((id) => tagName(context, id)).join(", ")}
+        </span>
+      )}
     </div>
   ),
   // The category by its current name, then each label: its old spellings → the one it has now.
@@ -1333,6 +1374,38 @@ const entryChangeRenderers: {
   // The rule is a subject of the entry, named by what it matches now.
   rule_created: (details, context) => <Lines lines={ruleLines(details, context)} />,
   rule_deleted: (details, context) => <Lines lines={ruleLines(details, context)} />,
+  // The name a tag has now; the history keeps no names of the past.
+  tag_created: (details, context) => (
+    <Lines
+      lines={[
+        `Nazwa: ${tagName(context, details.tagId)}`,
+        `Kolor: ${tagColorNames[details.color]}`,
+      ]}
+    />
+  ),
+  tag_renamed: (details, context) => (
+    <span className="kn-label">Obecna nazwa: {tagName(context, details.tagId)}</span>
+  ),
+  tag_recolored: (details, context) => (
+    <Lines
+      lines={[
+        `Nazwa: ${tagName(context, details.tagId)}`,
+        `Kolor: ${tagColorNames[details.before]} → ${tagColorNames[details.after]}`,
+      ]}
+    />
+  ),
+  // The tag is gone, so its entry keeps the name it had.
+  tag_deleted: (details) => (
+    <Lines
+      lines={[
+        `Nazwa: ${details.removedName}`,
+        `Transakcje, z których zdjęto tag: ${details.transactions}`,
+      ]}
+    />
+  ),
+  transaction_tags_changed: (details, context) => (
+    <TagsChange details={details} context={context} />
+  ),
 };
 
 /** The change recorded by an entry, by the renderer of its kind. */

@@ -13,6 +13,7 @@ import {
   categories,
   classificationRules,
   modelSuggestionAttempts,
+  tags,
   transactionParts,
   transactions,
 } from "../src/lib/db/schema.ts";
@@ -22,21 +23,34 @@ import { e2eDatabaseUrl } from "./global-setup";
 import { closeToasts } from "./toast";
 
 // The visual gate of the UI contract: the kitchen sink (every component and
-// state of the views on the theme, made-up data; the states of the chat and of
-// the proposals also on their own), the chat with an empty conversation, the
-// proposals with none open (no spec leaves one open, so no count is in the
-// menu of any capture), the transaction list (also
-// filtered, and the rows with a pending suggestion and the confirmation of an
-// approval of suggestions on two transactions and a rule the test writes in a
-// month no other spec opens and deletes after), the history (also of one transaction and of one batch), the month overview (with the plan of its month), the
-// budget of a month (also with the editor of its plan open, and with the pool, a root category group and the fixed lists folded), the fixed items (their list with the occurrences of a month, the page of one, and the details of a transaction that paid one), the annual report (with its category matrices unfolded), the accounts (also the forms of a new and of an edited account, and the preview of a merge), the 404 of a transaction, an account, a category, a person and a fixed item, the people and the category tree (also the forms of a new and of an edited category, the labels of one with the preview of a rename, and the previews of a move and of a merge of a category) with the E2E data, on a desktop and on a phone, plus hover and keyboard focus (on the
-// category tree with a folded group), and at the narrowest tablet width (next
-// to the sidebar) the month overview and the parts table of the details; also
-// the form of a new transaction and the details of one added by hand, which
-// the test writes in a month no other spec opens and deletes after. The
-// full-page captures longer than the screen (desktop and tablet) also show the
-// sidebar background down to the bottom of the page. The live toasts of the
-// kitchen sink are shot in the window, on a desktop and on a phone.
+// state of the views on the theme, made-up data; the states of the chat, of
+// the proposals, of the rules, of the suggestions and of the tags also on
+// their own), the chat with an empty conversation, the proposals with none
+// open (no spec leaves one open, so no count is in the menu of any capture),
+// the transaction list (also filtered, filtered by a tag with its sums in two
+// currencies, with tags, the open panel of the tags of a row and the
+// confirmation of a change of the tags of two transactions, and the rows with
+// a pending suggestion and the confirmation of an approval of suggestions on
+// two transactions and a rule the test writes in a month no other spec opens
+// and deletes after), the history (also of one transaction and of one batch),
+// the month overview (with the plan of its month), the budget of a month (also
+// with the editor of its plan open, and with the pool, a root category group
+// and the fixed lists folded), the fixed items (their list with the
+// occurrences of a month, the page of one, and the details of a transaction
+// that paid one), the annual report (with its category matrices unfolded), the
+// accounts (also the forms of a new and of an edited account, and the preview
+// of a merge), the 404 of a transaction, an account, a category, a person and
+// a fixed item, the people and the category tree (also the forms of a new and
+// of an edited category, the labels of one with the preview of a rename, and
+// the previews of a move and of a merge of a category) with the E2E data, on a
+// desktop and on a phone, plus hover and keyboard focus (on the category tree
+// with a folded group), and at the narrowest tablet width (next to the
+// sidebar) the month overview and the parts table of the details; also the
+// form of a new transaction and the details of one added by hand, which the
+// test writes in a month no other spec opens and deletes after. The full-page
+// captures longer than the screen (desktop and tablet) also show the sidebar
+// background down to the bottom of the page. The live toasts of the kitchen
+// sink are shot in the window, on a desktop and on a phone.
 // Update a baseline (`npx playwright test e2e/visual.spec.ts
 // --update-snapshots`) only for an intended visual change, and say in the
 // commit what changed.
@@ -365,6 +379,24 @@ for (const [name, viewport] of [
       });
     });
 
+    // The chips of the tags, their field, the card of a transaction, the rows
+    // and the panel of the list, and the page "Tagi" with its forms, on made-up
+    // tags, apart from the slices of the whole page like the rules.
+    test("the states of the tags in the kitchen sink", async ({ page }) => {
+      await signIn(page);
+      await page.goto("/kitchen-sink");
+      await settled(page, "Stany komponentów");
+      // The section comes before the cards in it, which have the same name.
+      const tags = page.getByRole("region", { name: "Tagi", exact: true }).first();
+      await expect(
+        tags.getByRole("heading", {
+          level: 3,
+          name: "Edycja tagu — ładowanie",
+        }),
+      ).toBeVisible();
+      await expect(tags).toHaveScreenshot(`kitchen-sink-tags-${name}.png`, { timeout: 20_000 });
+    });
+
     // The live toasts of the kitchen sink, in the window: at the bottom right
     // on a desktop and on the bottom edge, full width, on a phone. First one
     // refusal long enough to wrap to two lines, then a success, a warning and
@@ -459,6 +491,32 @@ for (const [name, viewport] of [
       await expect(page).toHaveScreenshot(`transaction-move-${name}.png`, { fullPage: true });
     });
 
+    // A tag one of the two transactions has and a new one, chosen to be put
+    // on. The view only: nothing is confirmed.
+    test("the confirmation of a change of the tags of many transactions", async ({ page }) => {
+      await signIn(page);
+      await page.goto("/transactions/tags?from=2026-03-05&to=2026-03-06&all=1");
+      await settled(page, "Tagi wybranych transakcji", "Transakcje");
+      const form = page.getByRole("form", { name: "Tagi wybranych transakcji" });
+      const field = form.getByRole("combobox", { name: "Tagi do dodania" });
+      await expect(page.getByText("Wybrano 2 transakcje")).toBeVisible();
+      // React has hydrated the field once it opens its list.
+      await expect(async () => {
+        await field.fill("");
+        await field.fill("wyjazd A");
+        await expect(form.getByRole("listbox")).toBeVisible({ timeout: 500 });
+      }).toPass();
+      await field.press("Enter");
+      await field.pressSequentially("wyjazd C");
+      await field.press("Enter");
+      await expect(
+        form.getByRole("list", { name: "Wybrane tagi" }).getByRole("listitem"),
+      ).toHaveText(["wyjazd AZ tym tagiem: 1 z 2", "wyjazd CnowyZ tym tagiem: 0 z 2"]);
+      await expect(page).toHaveScreenshot(`transactions-tags-confirm-${name}.png`, {
+        fullPage: true,
+      });
+    });
+
     // Every pending suggestion of a filter, with its target, count and sum.
     test("the confirmation of an approval of suggestions", async ({ page }) => {
       const pool = new pg.Pool({ connectionString: e2eDatabaseUrl(), max: 1 });
@@ -540,6 +598,65 @@ for (const [name, viewport] of [
       await expect(page).toHaveScreenshot(`transactions-quick-approval-sheet-${name}.png`);
     });
 
+    // "Zakupy 4" with two tags, first on a desktop among rows without any.
+    test("the transaction list with tags", async ({ page }) => {
+      await signIn(page);
+      await page.goto("/transactions?q=Zakupy+4");
+      await settled(page, "Transakcje", "Transakcje");
+      await expect(
+        page
+          .getByRole("list", { name: "Tagi transakcji" })
+          .filter({ visible: true })
+          .getByRole("listitem"),
+      ).toHaveText(["wyjazd A", "wyjazd B 2026"]);
+      await expect(page).toHaveScreenshot(`transactions-tags-${name}.png`, { fullPage: true });
+    });
+
+    // The list of the tag "wyjazd A": its chip in the filter, and the sums of
+    // its transactions in PLN and in EUR.
+    test("the transaction list filtered by a tag", async ({ page }) => {
+      const pool = new pg.Pool({ connectionString: e2eDatabaseUrl(), max: 1 });
+      let tagId: string;
+      try {
+        const [tag] = await drizzle({ client: pool })
+          .select({ id: tags.id })
+          .from(tags)
+          .where(eq(tags.name, "wyjazd A"));
+        tagId = tag.id;
+      } finally {
+        await pool.end();
+      }
+      await signIn(page);
+      await page.goto(`/transactions?tag=${tagId}`);
+      await settled(page, "Transakcje", "Transakcje");
+      await expect(page.getByText("Liczba transakcji: 3")).toBeVisible();
+      await expect(
+        page.getByRole("list", { name: "Wybrane tagi" }).getByRole("listitem"),
+      ).toHaveText(["wyjazd A"]);
+      await expect(
+        page.getByRole("list", { name: "Suma listy" }).getByRole("listitem"),
+      ).toHaveCount(2);
+      await expect(page).toHaveScreenshot(`transactions-tag-filter-${name}.png`, {
+        fullPage: true,
+      });
+    });
+
+    // The panel of the tags open on "Zakupy 4", its field with the focus and
+    // no suggestions. The view only: no tag changes.
+    test("the panel of the tags of a row", async ({ page }) => {
+      await signIn(page);
+      await page.goto("/transactions?q=Zakupy+4");
+      await settled(page, "Transakcje", "Transakcje");
+      await page
+        .getByRole("button", { name: /^Tagi: Zakupy 4 \(/ })
+        .filter({ visible: true })
+        .click();
+      const sheet = page.getByRole("dialog", { name: "Tagi transakcji" });
+      await expect(sheet).toBeVisible();
+      await expect(sheet.getByRole("combobox", { name: "Dodaj tag" })).toBeFocused();
+      await expect(page).toHaveScreenshot(`transactions-tags-sheet-${name}.png`);
+    });
+
     test("the sign-in page", async ({ page }) => {
       await page.goto("/login");
       await expect(page.getByRole("heading", { level: 1, name: "Logowanie" })).toBeVisible();
@@ -558,6 +675,20 @@ for (const [name, viewport] of [
       await signIn(page);
       await openDetails(page, "Duplikat z banku");
       await expect(page).toHaveScreenshot(`transaction-details-${name}.png`, { fullPage: true });
+    });
+
+    // The transaction of the fixtures with two tags; every spec takes away the
+    // tags it makes or puts on.
+    test("the details of a transaction with tags", async ({ page }) => {
+      await signIn(page);
+      await page.goto("/transactions?q=Zakupy+4");
+      await page.getByRole("link", { name: "Zakupy 4", exact: true }).click();
+      await settled(page, "Transakcja", "Transakcje");
+      const tags = page.getByRole("region", { name: "Tagi", exact: true });
+      await expect(
+        tags.getByRole("list", { name: "Tagi transakcji" }).getByRole("listitem"),
+      ).toHaveText(["wyjazd A", "wyjazd B 2026"]);
+      await expect(page).toHaveScreenshot(`transaction-tags-${name}.png`, { fullPage: true });
     });
 
     // Opened on a split of the E2E data and closed unsaved, so the data stays.
@@ -867,6 +998,31 @@ for (const [name, viewport] of [
         page.getByText("Wspólne", { exact: true }).filter({ visible: true }),
       ).toBeVisible();
       await expect(page).toHaveScreenshot(`people-${name}.png`, { fullPage: true });
+    });
+
+    test("the tags", async ({ page }) => {
+      await signIn(page);
+      await page.goto("/tags");
+      await settled(page, "Tagi", "Tagi");
+      await expect(
+        page.getByText("wyjazd B 2026", { exact: true }).filter({ visible: true }),
+      ).toBeVisible();
+      await expect(page).toHaveScreenshot(`tags-${name}.png`, { fullPage: true });
+    });
+
+    // The page of "wyjazd A" with the question of its deletion open. The view
+    // only: nothing is saved.
+    test("the edit page of a tag", async ({ page }) => {
+      await signIn(page);
+      await page.goto("/tags");
+      await settled(page, "Tagi", "Tagi");
+      await page.getByRole("link", { name: "Edytuj: wyjazd A" }).filter({ visible: true }).click();
+      await settled(page, "Tag", "Tagi");
+      await page.getByRole("button", { name: "Usuń", exact: true }).click();
+      await expect(
+        page.getByRole("group", { name: "Tag zniknie z 3 transakcji. Usunąć go?" }),
+      ).toBeVisible();
+      await expect(page).toHaveScreenshot(`tag-edit-${name}.png`, { fullPage: true });
     });
 
     // The days of the consent, of the last download and of the next automatic

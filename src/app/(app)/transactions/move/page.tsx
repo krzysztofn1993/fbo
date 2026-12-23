@@ -11,13 +11,9 @@ import {
 import { verifySession } from "@/lib/auth/dal";
 import { listAccounts } from "@/lib/catalog/queries";
 import { getDb } from "@/lib/db/client";
-import {
-  parseTransactionFilters,
-  type SearchParamValues,
-  transactionsHref,
-} from "@/lib/transactions/filters";
+import { parseTransactionFilters, transactionsHref } from "@/lib/transactions/filters";
 import { groupCurrencies, groupTotal } from "@/lib/transactions/move-impact";
-import { parseMoveSelection } from "@/lib/transactions/move-selection";
+import { parseMoveSelection, selectionQuery } from "@/lib/transactions/move-selection";
 import { listMoveGroups } from "@/lib/transactions/queries";
 
 // The confirmation of a move of transactions to another account, reached from
@@ -30,17 +26,6 @@ type SearchParams = PageProps<"/transactions/move">["searchParams"];
 const TITLE = "Przeniesienie na inne konto";
 const DESCRIPTION = "Wybierz konto, na które trafią zaznaczone transakcje, i potwierdź.";
 const BACK_LABEL = "← Transakcje";
-
-/** The query string the page was opened with, as the form sends it back. */
-function queryOf(params: SearchParamValues): string {
-  const query = new URLSearchParams();
-  for (const [key, value] of Object.entries(params)) {
-    for (const item of value === undefined ? [] : Array.isArray(value) ? value : [value]) {
-      query.append(key, item);
-    }
-  }
-  return query.toString();
-}
 
 export default function MoveTransactionsPage({ searchParams }: PageProps<"/transactions/move">) {
   return (
@@ -102,9 +87,12 @@ async function MoveConfirmation({ searchParams }: { searchParams: SearchParams }
     return <MixedCurrencies groups={groups} filters={filters} />;
   }
   const [currency] = currencies;
+  const query = selectionQuery(params);
   return (
+    // A page left by a link is kept with its state: another selection starts empty.
     <MoveTransactionsForm
-      query={queryOf(params)}
+      key={query}
+      query={query}
       groups={groups}
       targets={accounts.filter((account) => account.currency === currency)}
       backHref={backHref}

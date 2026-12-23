@@ -1,14 +1,15 @@
 "use client";
 
 // The selection of the transaction list and the bar above it that moves the
-// selection to another account. A checkbox on every row chooses transactions
-// of the page shown, "Zaznacz stronę" chooses or clears the whole page, and
-// "Wszystkie z filtra (N)" chooses every transaction of the filters, on every
-// page. "Przenieś na konto…" leads to the confirmation page with the filters
-// and the selection in its address; nothing is written before it is
-// confirmed there. Under the filter of the pending suggestions
-// (`suggestion=pending`) the bar also has "Zatwierdź podpowiedzi" and "Odrzuć
-// podpowiedzi", which lead the same way to the confirmation of that decision.
+// selection to another account or changes its tags. A checkbox on every row
+// chooses transactions of the page shown, "Zaznacz stronę" chooses or clears
+// the whole page, and "Wszystkie z filtra (N)" chooses every transaction of
+// the filters, on every page. "Przenieś na konto…" and "Tagi…" each lead to
+// their confirmation page with the filters and the selection in its address;
+// nothing is written before it is confirmed there. Under the filter of the
+// pending suggestions (`suggestion=pending`) the bar also has "Zatwierdź
+// podpowiedzi" and "Odrzuć podpowiedzi", which lead the same way to the
+// confirmation of that decision.
 // The selection lives in the browser only, so it starts empty on every page of
 // the list and with new filters. A refresh of the same page and filters (after
 // an approval from a row, which may take the row out of the filters) keeps the
@@ -19,14 +20,14 @@
 // alike: both read the same selection. On a phone a card is one link to the
 // details, so the checkbox sits above that link, in its own 44 px target.
 
-import { ArrowRightLeft, Check, X } from "lucide-react";
+import { ArrowRightLeft, Check, Hash, X } from "lucide-react";
 import Link from "next/link";
 import { createContext, type ReactNode, useContext, useId, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
-import { bulkSuggestionTexts } from "@/i18n/pl";
+import { bulkSuggestionTexts, bulkTagsTexts } from "@/i18n/pl";
 import type { TransactionId } from "@/lib/ids";
 import type { TransactionFilters } from "@/lib/transactions/filters";
 import {
@@ -34,6 +35,7 @@ import {
   type SuggestionDecision,
   transactionMoveHref,
   transactionSuggestionsHref,
+  transactionTagsHref,
 } from "@/lib/transactions/move-selection";
 
 /** What is chosen: transactions of the page, or every transaction of the filters. */
@@ -172,7 +174,7 @@ function BarLink({
 
 /**
  * The bar above the list: the page checkbox, the count, every transaction of
- * the filters, the move, and under the filter of the pending suggestions the
+ * the filters, the move, the change of tags, and under the filter of the pending suggestions the
  * decisions about them.
  */
 export function BulkMoveBar() {
@@ -188,6 +190,7 @@ export function BulkMoveBar() {
   const count = selection.all ? selection.total : selection.chosen.size;
   const chosen = selection.all ? ("filter" as const) : { ids: [...selection.chosen] };
   const href = count === 0 ? null : transactionMoveHref(selection.filters, chosen);
+  const tagsHref = count === 0 ? null : transactionTagsHref(selection.filters, chosen);
   const suggestionHref = (decision: SuggestionDecision) =>
     count === 0 ? null : transactionSuggestionsHref(selection.filters, chosen, decision);
 
@@ -237,6 +240,9 @@ export function BulkMoveBar() {
             </Link>
           </Button>
         )}
+        <BarLink href={tagsHref} icon={<Hash aria-hidden="true" data-icon="inline-start" />}>
+          {bulkTagsTexts.link}
+        </BarLink>
         {selection.filters.suggestion === "pending" && (
           <>
             <BarLink

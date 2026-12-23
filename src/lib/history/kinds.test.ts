@@ -26,6 +26,8 @@ import {
   FixedPlanItemIdSchema,
   type PersonId,
   PersonIdSchema,
+  type TagId,
+  TagIdSchema,
   TransactionIdSchema,
 } from "@/lib/ids";
 
@@ -51,6 +53,9 @@ const FIXED_ITEM_ID = "019a1b2c-3d4e-7f00-8a00-0000000000f2";
 const FIXED_ITEM = FixedPlanItemIdSchema.parse(FIXED_ITEM_ID);
 const RULE_ID = "019a1b2c-3d4e-7f00-8a00-0000000000f3";
 const RULE = ClassificationRuleIdSchema.parse(RULE_ID);
+const TAG_ID = "019a1b2c-3d4e-7f00-8a00-0000000000f4";
+const TAG = TagIdSchema.parse(TAG_ID);
+const OTHER_TAG = TagIdSchema.parse("019a1b2c-3d4e-7f00-8a00-0000000000f5");
 
 /** A rule on a labeled category, narrowed to expenses on one account. */
 const RULE_DETAILS = {
@@ -611,6 +616,36 @@ const ENTRIES: { [K in NewHistoryEntry["kind"]]: Extract<NewHistoryEntry, { kind
     transactionId: null,
     details: { ...RULE_DETAILS, accountId: null, direction: null },
   },
+  tag_created: {
+    kind: "tag_created",
+    source: "manual",
+    transactionId: null,
+    details: { tagId: TAG, color: "tag_1" },
+  },
+  tag_renamed: {
+    kind: "tag_renamed",
+    source: "manual",
+    transactionId: null,
+    details: { tagId: TAG },
+  },
+  tag_recolored: {
+    kind: "tag_recolored",
+    source: "manual",
+    transactionId: null,
+    details: { tagId: TAG, before: "tag_1", after: "tag_2" },
+  },
+  tag_deleted: {
+    kind: "tag_deleted",
+    source: "manual",
+    transactionId: null,
+    details: { tagId: TAG, removedName: "wyjazd A", transactions: 2 },
+  },
+  transaction_tags_changed: {
+    kind: "transaction_tags_changed",
+    source: "manual",
+    transactionId: TRANSACTION_ID,
+    details: { added: [TAG], removed: [OTHER_TAG] },
+  },
 };
 
 /** The kinds whose entries are about one person, named in their details. */
@@ -668,6 +703,11 @@ const KINDS_WITH_SUBJECTS: readonly string[] = [
   "fixed_candidate_dismissed",
   "rule_created",
   "rule_deleted",
+  "tag_created",
+  "tag_renamed",
+  "tag_recolored",
+  "tag_deleted",
+  "transaction_tags_changed",
 ];
 
 describe("historyKinds", () => {
@@ -739,6 +779,11 @@ describe("historyKinds", () => {
       fixed_candidate_dismissed: "planning",
       rule_created: "rules",
       rule_deleted: "rules",
+      tag_created: "catalog",
+      tag_renamed: "catalog",
+      tag_recolored: "catalog",
+      tag_deleted: "catalog",
+      transaction_tags_changed: "transactions",
     });
   });
 });
@@ -981,6 +1026,34 @@ describe("subjectsOf", () => {
     ]);
   });
 
+  it("gives the tags a deleted transaction had", () => {
+    expect(
+      subjectsOf({
+        ...ENTRIES.transaction_deleted,
+        details: { ...ENTRIES.transaction_deleted.details, tagIds: [TAG, OTHER_TAG] },
+      }),
+    ).toEqual([
+      { kind: "account", id: ACCOUNT },
+      { kind: "tag", id: TAG },
+      { kind: "tag", id: OTHER_TAG },
+    ]);
+  });
+
+  it("gives the tag of a decision about it, and every tag put on a transaction or taken off it", () => {
+    for (const entry of [
+      ENTRIES.tag_created,
+      ENTRIES.tag_renamed,
+      ENTRIES.tag_recolored,
+      ENTRIES.tag_deleted,
+    ]) {
+      expect(subjectsOf(entry), entry.kind).toEqual([{ kind: "tag", id: TAG }]);
+    }
+    expect(subjectsOf(ENTRIES.transaction_tags_changed)).toEqual([
+      { kind: "tag", id: TAG },
+      { kind: "tag", id: OTHER_TAG },
+    ]);
+  });
+
   it("gives the rule, its category and the account it is narrowed to, if any", () => {
     expect(subjectsOf(ENTRIES.rule_created)).toEqual([
       { kind: "classification_rule", id: RULE },
@@ -1045,12 +1118,14 @@ describe("HistorySubjectSchema", () => {
     const person = HistorySubjectSchema.parse({ kind: "person", id: PERSON_ID });
     const fixedItem = HistorySubjectSchema.parse({ kind: "fixed_plan_item", id: FIXED_ITEM_ID });
     const rule = HistorySubjectSchema.parse({ kind: "classification_rule", id: RULE_ID });
+    const tag = HistorySubjectSchema.parse({ kind: "tag", id: TAG_ID });
 
     expect(account).toEqual({ kind: "account", id: AccountIdSchema.parse(ACCOUNT_ID) });
     expect(category).toEqual({ kind: "category", id: CategoryIdSchema.parse(CATEGORY_ID) });
     expect(person).toEqual({ kind: "person", id: PERSON });
     expect(fixedItem).toEqual({ kind: "fixed_plan_item", id: FIXED_ITEM });
     expect(rule).toEqual({ kind: "classification_rule", id: RULE });
+    expect(tag).toEqual({ kind: "tag", id: TAG });
     expectTypeOf<Extract<HistorySubject, { kind: "account" }>["id"]>().toEqualTypeOf<AccountId>();
     expectTypeOf<
       Extract<HistorySubject, { kind: "category" }>["id"]
@@ -1062,6 +1137,7 @@ describe("HistorySubjectSchema", () => {
     expectTypeOf<
       Extract<HistorySubject, { kind: "classification_rule" }>["id"]
     >().toEqualTypeOf<ClassificationRuleId>();
+    expectTypeOf<Extract<HistorySubject, { kind: "tag" }>["id"]>().toEqualTypeOf<TagId>();
   });
 
   it("rejects an unknown kind, an ID that is not a UUIDv7 and an extra field", () => {

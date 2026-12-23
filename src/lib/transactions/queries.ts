@@ -53,13 +53,16 @@ import {
   transactionBankSources,
   transactionParts,
   transactions,
+  transactionTags,
 } from "../db/schema.ts";
-import type { CategoryId, PersonId, TransactionId } from "../ids.ts";
+import { uuidIn } from "../db/uuid-any.ts";
+import type { CategoryId, PersonId, TagId, TransactionId } from "../ids.ts";
 import { countedPartLabel } from "../reporting/part-rules-sql.ts";
 import { inView } from "../reporting/view-sql.ts";
 import { type FixedPlanHint, readFixedPlanHints } from "../fixed-plan/queries.ts";
 import { normalizeText } from "../rules/normalize.ts";
 import type { Target } from "../rules/target.ts";
+import { readTransactionTags, type TagSummary } from "../tags/queries.ts";
 import { isSelectableCategory, taxLabelKey } from "./classification-approval.ts";
 import type { ClassificationState } from "./classification-state.ts";
 import {
@@ -115,11 +118,30 @@ export type TransactionListItem = Pick<
    * exactly one part: only then is a quick approval offered on its row.
    */
   quickApproval: QuickApprovalRow | null;
+  /** In Polish order of the names. */
+  tags: TagSummary[];
+};
+
+/**
+ * The full amounts of the listed transactions of one currency: what came in,
+ * what went out (zero or negative) and both together. Whatever the
+ * classification: also without a category, in review and between own accounts.
+ */
+export type TransactionListSum = {
+  currency: string;
+  inflowMinor: bigint;
+  outflowMinor: bigint;
+  totalMinor: bigint;
 };
 
 export type TransactionList = {
   items: TransactionListItem[];
   total: number;
+  /**
+   * The sums of all `total` transactions, on every page of the list, by
+   * currency code; never added across currencies.
+   */
+  sums: TransactionListSum[];
   /** The page shown, from 1 to `pageCount`. */
   page: number;
   /** At least 1, even without transactions. */
@@ -336,6 +358,18 @@ function hasPartWithLabel(label: string, category: CategoryId | undefined): SQL 
   );
 }
 
+/** At least one of the tags; several of them still give one transaction. */
+function hasAnyTag(tags: readonly TagId[]): SQL {
+  return exists(
+    new QueryBuilder()
+      .select({ one: sql`1` })
+      .from(transactionTags)
+      .where(
+        and(eq(transactionTags.transactionId, transactions.id), uuidIn(transactionTags.tagId, tags)),
+      ),
+  );
+}
+
 /** A part with the reporting class; a transaction without parts never has one. */
 function hasPartOfClass(reportingClass: ReportingClass): SQL {
   return exists(
@@ -398,6 +432,9 @@ function filterConditions(filters: TransactionFilters): SQL | undefined {
   if (filters.label !== undefined) {
     conditions.push(hasPartWithLabel(filters.label, filters.category));
   }
+  if (filters.tags !== undefined) {
+    conditions.push(hasAnyTag(filters.tags));
+  }
   if (filters.direction === "income") {
     conditions.push(sql`${transactions.amountMinor} > 0`);
   } else if (filters.direction === "expense") {
@@ -429,9 +466,9 @@ function filterConditions(filters: TransactionFilters): SQL | undefined {
 
 /**
  * The IDs of the transactions that match the filters, as a subquery with the
- * joins `filterConditions` needs. The count of the list, the confirmation of a
- * move and the move itself take the set of a filter from here, so all three
- * see the same transactions.
+ * joins `filterConditions` needs. The count and the sums of the list, the
+ * confirmation of a move and the move itself take the set of a filter from
+ * here, so all of them see the same transactions.
  */
 export function filteredTransactionIds(filters: TransactionFilters) {
   return new QueryBuilder()
@@ -464,10 +501,42 @@ function quickApprovalRow(
   return null;
 }
 
+/** The sum of the amounts for which `condition` holds, zero for none, never as a number. */
+function amountSum(condition: SQL): SQL<bigint> {
+  return sql`coalesce(sum(${transactions.amountMinor}) FILTER (WHERE ${condition}), 0)::text`.mapWith(
+    BigInt,
+  );
+}
+
+/**
+ * The number of the transactions that match the filters and their sums in each
+ * currency, counted together over the set of `filteredTransactionIds`.
+ */
+function countAndSums(db: NodePgDatabase, filters: TransactionFilters) {
+  const filtered = filteredTransactionIds(filters).as("filtered");
+  return db
+    .select({
+      currency: accounts.currency,
+      count: count(),
+      inflowMinor: amountSum(sql`${transactions.amountMinor} > 0`),
+      outflowMinor: amountSum(sql`${transactions.amountMinor} < 0`),
+    })
+    .from(filtered)
+    .innerJoin(transactions, eq(transactions.id, filtered.id))
+    .innerJoin(accounts, eq(accounts.id, transactions.accountId))
+    .groupBy(accounts.currency)
+    .orderBy(asc(accounts.currency));
+}
+
 /**
  * One page of the transactions that match the filters, newest booking date
  * first and, within a date, the later in the source first (IDs are UUIDv7
  * given in source order). A page outside `1…pageCount` gives the nearest one.
+ *
+ * The count comes with the sums of the list in one query (`countAndSums`), so
+ * they always agree. On 20 000 made-up rows without a filter the medians of
+ * three runs of EXPLAIN ANALYZE were about 38 ms with the sums and 27 ms for
+ * the count alone.
  */
 export async function listTransactions(
   db: NodePgDatabase,
@@ -475,9 +544,16 @@ export async function listTransactions(
   page: number,
 ): Promise<TransactionList> {
   const where = filterConditions(filters);
-  const [{ total }] = await db
-    .select({ total: count() })
-    .from(filteredTransactionIds(filters).as("filtered"));
+  const byCurrency = await countAndSums(db, filters);
+  const total = byCurrency.reduce((sum, row) => sum + row.count, 0);
+  const sums = byCurrency.map(
+    ({ currency, inflowMinor, outflowMinor }): TransactionListSum => ({
+      currency,
+      inflowMinor,
+      outflowMinor,
+      totalMinor: inflowMinor + outflowMinor,
+    }),
+  );
   const pageCount = Math.max(1, Math.ceil(total / TRANSACTIONS_PAGE_SIZE));
   const shown = clamp(Number.isInteger(page) ? page : 1, 1, pageCount);
 
@@ -509,11 +585,12 @@ export async function listTransactions(
     .offset((shown - 1) * TRANSACTIONS_PAGE_SIZE);
 
   const ids = rows.map((row) => row.id);
-  const [parts, pairs, suggestions, fixedPlanHints] = await Promise.all([
+  const [parts, pairs, suggestions, fixedPlanHints, tags] = await Promise.all([
     readParts(db, ids),
     readPairs(db, ids),
     readSuggestionMarks(db, ids),
     readFixedPlanHints(db, ids),
+    readTransactionTags(db, ids),
   ]);
 
   const partsByTransaction = new Map<TransactionId, typeof parts>();
@@ -539,10 +616,11 @@ export async function listTransactions(
       hasPossibleDuplicate: paired.has(row.id),
       categorySuggestion: suggestions.get(row.id) ?? null,
       quickApproval: quickApprovalRow(row.state, own, fixedPlanHints.get(row.id) ?? null),
+      tags: tags.get(row.id) ?? [],
     };
   });
 
-  return { items, total, page: shown, pageCount };
+  return { items, total, sums, page: shown, pageCount };
 }
 
 /**
@@ -652,10 +730,11 @@ export async function getTransaction(
     return null;
   }
 
-  const [parts, pairs, categorySuggestion] = await Promise.all([
+  const [parts, pairs, categorySuggestion, tags] = await Promise.all([
     readPartDetails(db, id),
     readPairs(db, [id]),
     getCurrentCategorySuggestion(db, id),
+    readTransactionTags(db, [id]),
   ]);
   const otherIds = pairs.map((pair) =>
     pair.firstTransactionId === id ? pair.secondTransactionId : pair.firstTransactionId,
@@ -756,6 +835,7 @@ export async function getTransaction(
     hasPossibleDuplicate: others.length > 0,
     possibleDuplicates: others,
     categorySuggestion,
+    tags: tags.get(id) ?? [],
   };
 }
 

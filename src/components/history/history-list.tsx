@@ -133,8 +133,8 @@ function subjectItemName(subject: HistorySubjectItem, categoryPaths: CategoryPat
 
 /**
  * What the history shows for a record an entry is about that is gone:
- * "Usunięta stała pozycja: <name>" or "Usunięty tag: <name>" for a record whose deletion kept its name,
- * otherwise only that it was deleted.
+ * "Usunięta stała pozycja: <name>" or "Usunięty tag: <name>" for a record whose
+ * deletion kept its name, otherwise only that it was deleted.
  */
 function missingSubjectItemName(subject: HistorySubjectItem): string {
   const missing = historyMissingSubjectNames[subject.kind];

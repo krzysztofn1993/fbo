@@ -1,8 +1,9 @@
 // The state the tag actions of `actions.ts` give the editor of the tags of a
 // transaction, the forms of the page of a tag and the confirmation of a change
-// of the tags of many transactions, and the Polish message of each outcome. Apart from the actions because a "use server" file may export
-// async functions only, while the editor and the forms need the initial state
-// too; and so the messages can be tested without a request.
+// of the tags of many transactions, and the Polish message of each outcome.
+// Apart from the actions because a "use server" file may export async
+// functions only, while the editor and the forms need the initial state too;
+// and so the messages can be tested without a request.
 //
 // Loaded by the unit tests and by the browser, so it imports relative `.ts`
 // paths and the Polish texts of `src/i18n/pl.ts`, and from the write modules

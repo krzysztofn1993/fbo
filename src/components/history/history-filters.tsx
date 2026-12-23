@@ -196,8 +196,8 @@ function subjectName(
 
 /**
  * What the card says of a record the history is narrowed to that is gone:
- * "Usunięta stała pozycja: <name>" or "Usunięty tag: <name>" for a record whose deletion kept its name,
- * otherwise only that it was deleted.
+ * "Usunięta stała pozycja: <name>" or "Usunięty tag: <name>" for a record whose
+ * deletion kept its name, otherwise only that it was deleted.
  */
 function missingSubjectText(lookup: HistorySubjectLookup): string {
   const name =

@@ -332,8 +332,9 @@ function partCount(parts: number): string {
 function Lines({ lines }: { lines: readonly string[] }) {
   return (
     <ul className="flex flex-col gap-1">
-      {lines.map((line) => (
-        <li key={line} className="kn-label">
+      {lines.map((line, index) => (
+        // Two lines can be equal, as two deleted tags may have had one name.
+        <li key={index} className="kn-label">
           {line}
         </li>
       ))}
@@ -350,18 +351,12 @@ function TagsChange({
   context: ChangeContext;
 }) {
   return (
-    <ul className="flex flex-col gap-1">
-      {details.added.map((id) => (
-        <li key={id} className="kn-label">
-          Dodano: {tagName(context, id)}
-        </li>
-      ))}
-      {details.removed.map((id) => (
-        <li key={id} className="kn-label">
-          Zdjęto: {tagName(context, id)}
-        </li>
-      ))}
-    </ul>
+    <Lines
+      lines={[
+        ...details.added.map((id) => `Dodano: ${tagName(context, id)}`),
+        ...details.removed.map((id) => `Zdjęto: ${tagName(context, id)}`),
+      ]}
+    />
   );
 }
 

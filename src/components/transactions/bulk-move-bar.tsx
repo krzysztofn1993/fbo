@@ -1,14 +1,15 @@
 "use client";
 
 // The selection of the transaction list and the bar above it that moves the
-// selection to another account or changes its tags. A checkbox on every row chooses transactions
-// of the page shown, "Zaznacz stronę" chooses or clears the whole page, and
-// "Wszystkie z filtra (N)" chooses every transaction of the filters, on every
-// page. "Przenieś na konto…" and "Tagi…" each lead to their confirmation page
-// with the filters and the selection in its address; nothing is written before
-// it is confirmed there. Under the filter of the pending suggestions
-// (`suggestion=pending`) the bar also has "Zatwierdź podpowiedzi" and "Odrzuć
-// podpowiedzi", which lead the same way to the confirmation of that decision.
+// selection to another account or changes its tags. A checkbox on every row
+// chooses transactions of the page shown, "Zaznacz stronę" chooses or clears
+// the whole page, and "Wszystkie z filtra (N)" chooses every transaction of
+// the filters, on every page. "Przenieś na konto…" and "Tagi…" each lead to
+// their confirmation page with the filters and the selection in its address;
+// nothing is written before it is confirmed there. Under the filter of the
+// pending suggestions (`suggestion=pending`) the bar also has "Zatwierdź
+// podpowiedzi" and "Odrzuć podpowiedzi", which lead the same way to the
+// confirmation of that decision.
 // The selection lives in the browser only, so it starts empty on every page of
 // the list and with new filters. A refresh of the same page and filters (after
 // an approval from a row, which may take the row out of the filters) keeps the

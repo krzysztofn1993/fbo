@@ -56,6 +56,7 @@ export type RowTagsTransaction = Pick<
 
 /** The transaction the panel was opened on, and the position of its row then. */
 type Opened = {
+  /** With the tags its row has now, or had last once the row has left the list. */
   transaction: RowTagsTransaction;
   index: number;
   /** Tells two openings apart, so each starts a new editor. */
@@ -101,15 +102,15 @@ function focusRow(
 
 /**
  * Wraps the rows of one page of the list, or its empty state, inside
- * `QuickApprovalProvider`. `rows` are the IDs of the rows shown, in order, and
- * `allTags` every tag there is, once for the page.
+ * `QuickApprovalProvider`. `rows` are the transactions of the rows shown with
+ * their tags, in order, and `allTags` every tag there is, once for the page.
  */
 export function RowTagsProvider({
   rows,
   allTags,
   children,
 }: {
-  rows: readonly TransactionId[];
+  rows: readonly Pick<RowTagsTransaction, "id" | "tags">[];
   allTags: readonly TagSummary[];
   children: ReactNode;
 }) {
@@ -119,21 +120,30 @@ export function RowTagsProvider({
   const [opened, setOpened] = useState<Opened | null>(null);
   const suggestionsOpen = useRef(false);
   const fieldRef = useRef<HTMLInputElement>(null);
-  const shownRows = useRef(rows);
+  const rowIds = useMemo(() => rows.map(({ id }) => id), [rows]);
+  const shownRows = useRef(rowIds);
   /** The row whose closed panel gave the focus back, until the row leaves. */
   const left = useRef<RowPlace | null>(null);
 
+  // A panel opened again before the answer of its last change was opened on the
+  // tags from before it, so the panel follows its row. A row that has left the
+  // list gives nothing new, and the editor keeps the tags of the last answer.
+  const rowNow = rows.find(({ id }) => id === opened?.transaction.id);
+  if (opened !== null && rowNow !== undefined && rowNow.tags !== opened.transaction.tags) {
+    setOpened({ ...opened, transaction: { ...opened.transaction, tags: rowNow.tags } });
+  }
+
   useEffect(() => {
-    shownRows.current = rows;
+    shownRows.current = rowIds;
     const row = left.current;
-    if (row === null || rows.includes(row.id)) {
+    if (row === null || rowIds.includes(row.id)) {
       return;
     }
     left.current = null;
     if (focusLost()) {
-      focusRow(listBox.current, rows, row);
+      focusRow(listBox.current, rowIds, row);
     }
-  }, [rows, listBox]);
+  }, [rowIds, listBox]);
 
   // A page left by a link is kept hidden: what it remembers of a closed panel
   // must not move the focus when it is shown again.

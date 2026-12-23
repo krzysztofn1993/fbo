@@ -739,6 +739,31 @@ for (const [name, viewport] of [
       }
     });
 
+    test("a panel opened again before the answer shows the tag once it is saved", async ({
+      page,
+    }) => {
+      try {
+        await insertOwn(1);
+        await signIn(page);
+        await page.goto(OWN_LIST);
+        await openPanel(page, `${OWN} 1`);
+        const release = await holdAnswers(page);
+        await panelField(page).pressSequentially("mont");
+        await page.keyboard.press("Enter");
+        await expect(panelField(page)).toBeDisabled();
+        await page.keyboard.press("Escape");
+        await expect(panel(page)).toHaveCount(0);
+        await openPanel(page, `${OWN} 1`);
+        await expect(panelChips(page)).toHaveCount(0);
+
+        release();
+        await expect(panelChips(page)).toHaveText(["remont"]);
+      } finally {
+        await page.unrouteAll({ behavior: "ignoreErrors" });
+        await restoreOwn();
+      }
+    });
+
     test("two chosen transactions get a new tag in one batch, and the list comes back with its search", async ({
       page,
     }) => {

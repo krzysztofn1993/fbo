@@ -533,6 +533,7 @@ export function TransactionList({
 }) {
   const position: ListPosition = { filters, page };
   const pageIds = items.map((item) => item.id);
+  const rowTags = items.map(({ id, tags }) => ({ id, tags }));
   const rows: QuickApprovalRowState[] = items.map((item) => ({
     id: item.id,
     key: quickApprovalRowKey(item),
@@ -551,7 +552,7 @@ export function TransactionList({
         options={approvalOptions}
         taxLabels={taxLabels}
       >
-        <RowTagsProvider rows={pageIds} allTags={allTags}>
+        <RowTagsProvider rows={rowTags} allTags={allTags}>
           <NoMatchingTransactions />
         </RowTagsProvider>
       </QuickApprovalProvider>
@@ -564,7 +565,7 @@ export function TransactionList({
       options={approvalOptions}
       taxLabels={taxLabels}
     >
-      <RowTagsProvider rows={pageIds} allTags={allTags}>
+      <RowTagsProvider rows={rowTags} allTags={allTags}>
         <Card className="gap-0 py-0">
           <TransactionSelection
             key={listKey}

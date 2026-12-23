@@ -76,9 +76,12 @@ async function TagsConfirmation({ searchParams }: { searchParams: SearchParams }
   if (counts.total === 0) {
     return <NothingToTag backHref={backHref} />;
   }
+  const query = selectionQuery(params);
   return (
+    // A page left by a link is kept with its state: another selection starts empty.
     <BulkTagsForm
-      query={selectionQuery(params)}
+      key={query}
+      query={query}
       total={counts.total}
       tags={allTags.map(
         ({ id, name, color }): SelectionTag => ({

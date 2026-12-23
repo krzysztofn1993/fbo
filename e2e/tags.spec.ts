@@ -971,6 +971,33 @@ for (const [name, viewport] of [
       }
     });
 
+    test("a change cancelled for some transactions does not wait for others", async ({ page }) => {
+      try {
+        await insertOwn(4);
+        await insertOwnTag("tag e2e", "tag_5", 4);
+        await signIn(page);
+        await page.goto(OWN_LIST);
+        await openBulkOfRows(page, [1, 2]);
+        await chooseChange(page, "Zdejmij");
+        await bulkField(page).pressSequentially("tag e2e");
+        await page.keyboard.press("Enter");
+        await expect(bulkChosen(page)).toHaveCount(1);
+        await bulkForm(page).getByRole("link", { name: "Anuluj" }).click();
+        await expect(page).toHaveURL(OWN_LIST);
+
+        // The list kept its choice, which is the way back after "Anuluj".
+        for (const n of [1, 2]) {
+          await rowCheckbox(page, `${OWN} ${n}`).uncheck();
+        }
+        await openBulkOfRows(page, [3, 4]);
+        await expect(page.getByText("Wybrano 2 transakcje").filter({ visible: true })).toBeVisible();
+        await expect(bulkForm(page).getByRole("radio", { name: "Dodaj" })).toBeChecked();
+        await expect(bulkChosen(page)).toHaveCount(0);
+      } finally {
+        await restoreOwn();
+      }
+    });
+
     test("the page of tags lists them with their transactions and leads to those", async ({
       page,
     }) => {

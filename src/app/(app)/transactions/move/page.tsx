@@ -87,9 +87,12 @@ async function MoveConfirmation({ searchParams }: { searchParams: SearchParams }
     return <MixedCurrencies groups={groups} filters={filters} />;
   }
   const [currency] = currencies;
+  const query = selectionQuery(params);
   return (
+    // A page left by a link is kept with its state: another selection starts empty.
     <MoveTransactionsForm
-      query={selectionQuery(params)}
+      key={query}
+      query={query}
       groups={groups}
       targets={accounts.filter((account) => account.currency === currency)}
       backHref={backHref}

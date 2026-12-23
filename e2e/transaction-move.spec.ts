@@ -154,6 +154,31 @@ test("transactions chosen on the list, then every one of the filter, move to ano
   await expect(rowAccount(page, LATER)).toHaveText("Dom");
 });
 
+test("an account chosen for some transactions and cancelled does not wait for others", async ({
+  page,
+}) => {
+  await signIn(page);
+  await page.goto(SAME_DAY_LIST);
+  const bar = page.getByRole("group", { name: "Zaznaczone transakcje" }).filter({ visible: true });
+  const target = confirmation(page).filter({ visible: true }).getByLabel("Konto docelowe");
+  await rowCheckbox(page, EARLIER).check();
+  await bar.getByRole("link", { name: "Przenieś na konto…" }).click();
+  await expect(page).toHaveURL(/\/transactions\/move\?/);
+  await target.selectOption({ label: "bank 1 — Prywatne, osoba A" });
+  await expect(confirmation(page).getByText("Do przeniesienia")).toBeVisible();
+  await page.getByRole("link", { name: "Anuluj" }).filter({ visible: true }).click();
+  await expect(page).toHaveURL(/\/transactions\?q=[^&]*$/);
+
+  await rowCheckbox(page, EARLIER).uncheck();
+  await rowCheckbox(page, LATER).check();
+  await bar.getByRole("link", { name: "Przenieś na konto…" }).click();
+  await expect(page).toHaveURL(/\/transactions\/move\?/);
+  await expect(target).toHaveValue("");
+  await expect(
+    confirmation(page).filter({ visible: true }).getByRole("button", { name: "Przenieś", exact: true }),
+  ).toBeDisabled();
+});
+
 test("a selection in two currencies is not moved, and the page narrows it to each", async ({
   page,
 }) => {

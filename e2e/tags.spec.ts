@@ -367,6 +367,17 @@ async function openBulkOfFilter(page: Page, listUrl: string): Promise<void> {
   await hydrated(page, bulkField(page));
 }
 
+/** Ticks the transactions "<OWN> n" on the list shown and opens the confirmation for them. */
+async function openBulkOfRows(page: Page, numbers: readonly number[]): Promise<void> {
+  await hydrated(page, rowCheckbox(page, `${OWN} ${numbers[0]}`));
+  for (const n of numbers) {
+    await rowCheckbox(page, `${OWN} ${n}`).check();
+  }
+  await bar(page).getByRole("link", { name: "Tagi…", exact: true }).click();
+  await expect(page).toHaveURL(/\/transactions\/tags\?.*&id=[0-9a-f-]{36}$/);
+  await hydrated(page, bulkField(page));
+}
+
 /** The rows of the page "Tagi": of its table, or its cards on a phone. */
 function tagRows(page: Page): Locator {
   return page.locator("tbody tr, ul[aria-label=Tagi] > li").filter({ visible: true });
@@ -917,6 +928,44 @@ for (const [name, viewport] of [
         await expect(page).toHaveURL(OWN_LIST);
         await expectToast(page, "Dodano tagi do 1 transakcji.", { type: "success" });
         await expect(rowChips(page, `${OWN} 1`)).toHaveText(["remont", "Wyjazd c"]);
+      } finally {
+        await restoreOwn();
+      }
+    });
+
+    test("a refused removal from chosen rows stays a removal, and the next press takes the tag off", async ({
+      page,
+    }) => {
+      try {
+        await insertOwn(3);
+        await insertOwnTag("tag e2e", "tag_5", 1);
+        await signIn(page);
+        await page.goto(OWN_LIST);
+        await openBulkOfRows(page, [1, 2, 3]);
+        await chooseChange(page, "Zdejmij");
+        await bulkField(page).pressSequentially("tag e2e");
+        await page.keyboard.press("Enter");
+        await expect(bulkChosen(page)).toHaveText(["tag e2eZ tym tagiem: 1 z 3"]);
+
+        // One of the chosen transactions is deleted meanwhile.
+        await onDatabase((db) =>
+          db.delete(transactions).where(eq(transactions.description, `${OWN} 3`)),
+        );
+        await bulkForm(page).getByRole("button", { name: "Zdejmij tagi" }).click();
+        await expectToast(page, /^Liczba transakcji zmieniła się od otwarcia tej strony/, {
+          type: "error",
+        });
+        await expect(page.getByText("Wybrano 2 transakcje").filter({ visible: true })).toBeVisible();
+        await expect(bulkForm(page).getByRole("radio", { name: "Zdejmij" })).toBeChecked();
+        await expect(bulkChosen(page)).toHaveText(["tag e2eZ tym tagiem: 1 z 2"]);
+
+        await bulkForm(page).getByRole("button", { name: "Zdejmij tagi" }).click();
+        await expect(page).toHaveURL(OWN_LIST);
+        await expectToast(page, "Zdjęto tagi z 1 transakcji.", { type: "success" });
+        for (const n of [1, 2]) {
+          await expect(rowButton(page, `${OWN} ${n}`)).toBeVisible();
+          await expect(rowChips(page, `${OWN} ${n}`)).toHaveCount(0);
+        }
       } finally {
         await restoreOwn();
       }

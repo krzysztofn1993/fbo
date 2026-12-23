@@ -4,7 +4,7 @@
 // that keeps a native list's choice after a refused save.
 
 import { Loader2 } from "lucide-react";
-import { type ChangeEvent, type ReactNode, useId } from "react";
+import { type ChangeEvent, type ReactNode, useId, useState } from "react";
 
 import { FieldError } from "@/components/transactions/split-editor";
 import { Label } from "@/components/ui/label";
@@ -37,22 +37,13 @@ export function keepChoice(event: ChangeEvent<HTMLSelectElement>): void {
   }
 }
 
-/** The same for a group of radio buttons: the default follows the choice. */
-function keepRadioChoice(event: ChangeEvent<HTMLInputElement>): void {
-  const group = event.currentTarget.form?.elements.namedItem(event.currentTarget.name);
-  if (group instanceof RadioNodeList) {
-    for (const radio of group) {
-      if (radio instanceof HTMLInputElement) {
-        radio.defaultChecked = radio.checked;
-      }
-    }
-  }
-}
-
 /**
  * One of two values as radio buttons drawn as one switch, the chosen one
- * filled. Works without JavaScript; the choice survives the reset of the form
- * after its action (`keepRadioChoice`).
+ * filled. Works without JavaScript. React resets a form after its action to
+ * the defaults of its fields, and writes those defaults again from the props
+ * at every render, so the switch keeps the choice itself and gives it as the
+ * default: a refused save keeps what was chosen. Another `defaultValue`, as
+ * after a save, replaces the choice.
  */
 export function SwitchField<Value extends string>({
   legend,
@@ -71,6 +62,10 @@ export function SwitchField<Value extends string>({
 }) {
   const id = useId();
   const errorId = `${id}-error`;
+  const [choice, setChoice] = useState({ value: defaultValue, given: defaultValue });
+  if (choice.given !== defaultValue) {
+    setChoice({ value: defaultValue, given: defaultValue });
+  }
   return (
     <fieldset
       className="flex min-w-0 flex-col gap-2"
@@ -92,9 +87,9 @@ export function SwitchField<Value extends string>({
               type="radio"
               name={name}
               value={value}
-              defaultChecked={defaultValue === value}
-              onChange={(event) => {
-                keepRadioChoice(event);
+              defaultChecked={choice.value === value}
+              onChange={() => {
+                setChoice({ value, given: defaultValue });
                 onValueChange?.(value);
               }}
               className="sr-only"
